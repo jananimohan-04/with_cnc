@@ -374,6 +374,79 @@ module.exports = function mountSimCalls(app, SB) {
     } catch (e) { fail(res, e); }
   });
 
+  // ---------------------------------------------------------------- transcript in English (signed-in BI users)
+  // Translates the saved transcript text (not the audio again), keeping "Speaker N:" turns.
+  app.post('/api/simcalls/translate', async (req, res) => {
+    try {
+      if (!db() || !SB_URL || !SB_PUB) return fail(res, new Error('Not available'), 503);
+      const h = String(req.headers.authorization || '');
+      const token = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
+      const user = token ? await SB.authUserFromToken(token) : null;
+      if (!user) return fail(res, new Error('Your BI session has ended. Sign in again.'), 401);
+      const callId = String((req.body && req.body.callId) || '');
+      if (!/^[0-9a-f-]{36}$/i.test(callId)) return fail(res, new Error('Call not found'), 400);
+      const asUser = createClient(SB_URL, SB_PUB, { global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false } });
+      const { data: call, error: callErr } = await asUser.from('sim_calls').select('id, transcript').eq('id', callId).maybeSingle();
+      if (callErr) throw callErr;
+      if (!call) return fail(res, new Error('You cannot open this call.'), 404);
+      const text = String(call.transcript || '').trim();
+      if (!text) return fail(res, new Error('Make the transcript first.'), 400);
+      if (!groqKey() && !geminiKey()) return fail(res, new Error('Translation is not switched on yet. Ask your administrator.'), 503);
+
+      const RULES = 'Translate this business phone call transcript into clear, natural English. It may mix Tamil, Hindi and English. '
+        + 'Keep every "Speaker 1:" / "Speaker 2:" label and line break exactly as they are, one turn per line. '
+        + 'Keep names, company names, product names, numbers, prices, quantities and dates exactly. '
+        + 'Lines already in English stay as they are. Reply with only the translated transcript, nothing else.';
+      // long calls are translated in parts so no part is cut short
+      const parts = [];
+      let cur = '';
+      for (const line of text.split('\n')) {
+        if (cur && (cur.length + line.length) > 6000) { parts.push(cur); cur = ''; }
+        cur += (cur ? '\n' : '') + line;
+      }
+      if (cur) parts.push(cur);
+
+      const translatePart = async (part) => {
+        if (groqKey()) {
+          const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${groqKey()}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model: String(process.env.GROQ_MODEL || 'llama-3.3-70b-versatile').trim(),
+              temperature: 0.1,
+              max_tokens: 8000,
+              messages: [{ role: 'system', content: RULES }, { role: 'user', content: part }],
+            }),
+          });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) { const e = new Error(String((j && j.error && (j.error.message || j.error.code)) || '')); e.status = r.status; throw e; }
+          return String((j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '').trim();
+        }
+        const model = String(process.env.GEMINI_TRANSCRIBE_MODEL || 'gemini-2.5-flash').trim();
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey() },
+          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: RULES + '\n\n' + part }] }], generationConfig: { temperature: 0.1 } }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) { const e = new Error(String((j && j.error && (j.error.message || j.error.status)) || '')); e.status = r.status; throw e; }
+        return ((((j.candidates || [])[0] || {}).content || {}).parts || []).map((p) => p.text || '').join('').trim();
+      };
+
+      let english = '';
+      try {
+        const out = [];
+        for (const p of parts) out.push(await translatePart(p));
+        english = out.join('\n').trim();
+      } catch (e) {
+        console.error('[simcalls] translate failed', e.status, e.message);
+        return fail(res, new Error(reason(e.status, e.message, '').replace('turned into text', 'translated')), 502);
+      }
+      if (!english) return fail(res, new Error('The transcript could not be translated. Try again in a minute.'), 502);
+      res.json({ ok: true, english });
+    } catch (e) { fail(res, e); }
+  });
+
   app.get('/api/simcalls/cron/retention', async (req, res) => {
     const secret = String(process.env.CRON_SECRET || '');
     if (!secret || String(req.headers.authorization || '') !== `Bearer ${secret}`) return res.status(401).json({ ok: false });

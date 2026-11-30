@@ -33,6 +33,27 @@ export function CallDetail({ call, title, who, myId, onClose }: {
     try { const v = localStorage.getItem('sim-transcript-lang'); return v === 'ta' || v === 'hi' ? v : 'auto'; } catch { return 'auto'; }
   });
   const [waitMsg, setWaitMsg] = useState('');
+  // the transcript in English (translated on first view, kept while this call is open)
+  const [view, setView] = useState<'original' | 'english'>('original');
+  const [english, setEnglish] = useState('');
+  const [translating, setTranslating] = useState(false);
+  const showView = async (v: 'original' | 'english') => {
+    setView(v);
+    if (v !== 'english' || english) return;
+    setTranslating(true); setErr('');
+    try {
+      const { data: s } = await supabase.auth.getSession();
+      const r = await fetch(`${SIM_API}/api/simcalls/translate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.session?.access_token ?? ''}` },
+        body: JSON.stringify({ callId: call.id }),
+      });
+      const j = await r.json().catch(() => ({})) as { ok?: boolean; error?: string; english?: string };
+      if (!r.ok || !j.ok) throw new Error(j.error || `Could not translate the transcript (${r.status}).`);
+      setEnglish(j.english ?? '');
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); setView('original'); }
+    finally { setTranslating(false); }
+  };
   const pickLang = (v: 'auto' | 'ta' | 'hi') => { setLang(v); try { localStorage.setItem('sim-transcript-lang', v); } catch { /* not kept */ } };
 
   // recording link (5 minutes) + saved transcript
@@ -75,6 +96,7 @@ export function CallDetail({ call, title, who, myId, onClose }: {
         j = await ask({ job: j.job, sig: j.sig });
       }
       setTranscript(j.transcript ?? ''); setSummary(j.summary ?? '');
+      setEnglish(''); setView('original');
     } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); setWaitMsg(''); }
   };
@@ -105,7 +127,7 @@ export function CallDetail({ call, title, who, myId, onClose }: {
               <FileText size={15} className="text-indigo-600" />
               <span className="text-sm font-bold text-slate-800">Transcript</span>
               <span className="flex-1" />
-              {transcript && <button onClick={() => void copy('t', (summary ? `Summary\n${summary}\n\n` : '') + `Transcript\n${transcript}`)} className="h-7 px-2 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 flex items-center gap-1">{copied === 't' ? <Check size={12} /> : <Copy size={12} />}Copy</button>}
+              {transcript && <button onClick={() => void copy('t', (summary ? `Summary\n${summary}\n\n` : '') + (view === 'english' && english ? `Transcript (English)\n${english}` : `Transcript\n${transcript}`))} className="h-7 px-2 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 flex items-center gap-1">{copied === 't' ? <Check size={12} /> : <Copy size={12} />}Copy</button>}
               {transcript && (
                 <select value={lang} disabled={busy} onChange={(e) => pickLang(e.target.value as 'auto' | 'ta' | 'hi')} title="Language for Make again" className="h-7 rounded-lg border border-slate-200 bg-white px-1 text-[11px] font-semibold text-slate-600">
                   <option value="auto">Auto</option>
@@ -143,7 +165,21 @@ export function CallDetail({ call, title, who, myId, onClose }: {
                       <div className="text-xs text-slate-700 whitespace-pre-wrap">{summary}</div>
                     </div>
                   )}
-                  <div className="text-sm leading-relaxed text-slate-700 whitespace-pre-wrap max-h-72 overflow-y-auto">{transcript}</div>
+                  <div className="flex items-center gap-1">
+                    {(['original', 'english'] as const).map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        disabled={translating}
+                        onClick={() => void showView(v)}
+                        className={`h-7 px-3 rounded-lg text-[11px] font-bold transition-colors ${view === v ? 'bg-indigo-600 text-white' : 'border border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+                      >
+                        {v === 'original' ? 'Original' : 'English'}
+                      </button>
+                    ))}
+                    {translating && <span className="ml-1 text-[11px] text-slate-500"><Loader2 size={12} className="inline animate-spin mr-1" />Translating…</span>}
+                  </div>
+                  <div className="text-sm leading-relaxed text-slate-700 whitespace-pre-wrap max-h-72 overflow-y-auto">{view === 'english' && english ? english : transcript}</div>
                 </div>
               )}
               {err && <p className="mt-2 text-xs text-rose-600">{missingCol(err) ? SETUP_MSG : err}</p>}
