@@ -1255,8 +1255,11 @@ export async function buildSalesInvoiceDocument(input: SalesInvoiceInput, docIns
   autoTable(doc, {
     startY: y,
     head: [['SI No', 'HSN CODE', 'DESCRIPTION', 'QTY', 'UNIT', 'PRICE', 'AMOUNT']],
-    body: (input.items.length ? input.items : [{ description: '', hsn: '', qty: 0, unit: '', price: 0, amount: 0 }])
-      .map((it, i) => [String(i + 1), it.hsn || '', productOnly(it.description || ''), it.qty ? fmt(it.qty) : '', it.unit || '', it.price ? fmt(it.price) : '', it.amount ? fmt(it.amount) : '']),
+    // At least 10 numbered rows, so a short invoice fills the table instead of leaving a gap below it.
+    body: [
+      ...input.items.map((it, i) => [String(i + 1), it.hsn || '', productOnly(it.description || ''), it.qty ? fmt(it.qty) : '', it.unit || '', it.price ? fmt(it.price) : '', it.amount ? fmt(it.amount) : '']),
+      ...Array.from({ length: Math.max(0, 10 - input.items.length) }, (_, k) => [String(input.items.length + k + 1), '', '', '', '', '', '']),
+    ],
     theme: 'grid',
     headStyles: { fillColor: SHADING, textColor: 0, fontSize: 8.5, fontStyle: 'bold', halign: 'center', lineColor: GRID, lineWidth: 0.3 },
     styles: { fontSize: 8.5, cellPadding: 2.0, textColor: INK, lineColor: GRID, lineWidth: 0.3 },
