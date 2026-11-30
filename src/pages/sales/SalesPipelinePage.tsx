@@ -10671,6 +10671,11 @@ export function SalesPipelinePage() {
                 </div>
               </div>
             )}
+            {docKind === 'dc' && (
+              <div className="flex items-center justify-end border-b border-slate-200 bg-white px-3 py-1.5 shrink-0">
+                <InvoiceTemplateButton kind="dc" onChanged={() => setInvoiceTplVer((v) => v + 1)} />
+              </div>
+            )}
             {docKind === 'invoice' && !viewModalData?.dc && (
               <div className="flex items-center justify-end border-b border-slate-200 bg-white px-3 py-1.5 shrink-0">
                 <InvoiceTemplateButton onChanged={() => setInvoiceTplVer((v) => v + 1)} />
@@ -10717,6 +10722,7 @@ export function SalesPipelinePage() {
                 <div className="flex items-center gap-2 text-[11px] font-medium text-slate-500">
                   {invoiceDocTab === 'combined' ? 'Showing Invoice & DC together' : invoiceDocTab === 'dc' ? 'Showing Delivery Challan' : 'Showing Sales Invoice'}
                   {invoiceDocTab !== 'dc' && <InvoiceTemplateButton onChanged={() => setInvoiceTplVer((v) => v + 1)} />}
+                  {invoiceDocTab !== 'invoice' && <InvoiceTemplateButton kind="dc" onChanged={() => setInvoiceTplVer((v) => v + 1)} />}
                 </div>
               </div>
             )}

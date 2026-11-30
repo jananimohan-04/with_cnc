@@ -525,6 +525,8 @@ export interface DeliveryChallanInput {
   authorizedSignature?: string | null;
   /** The issuing company (logo, address, GSTIN, contacts, signature). Left out = the profile saved in Settings > Delivery Challan Profile. */
   seller?: QuoteSeller | null;
+  /** Layout to print; left out = the choice saved in the DC template picker (classic by default). */
+  template?: { templateId: string; colorId: string };
 }
 
 function challanDate(iso: string | null | undefined): string {
@@ -534,7 +536,69 @@ function challanDate(iso: string | null | undefined): string {
   return s || '—';
 }
 
+/** The challan in one of the quotation layouts (Template 1-10) and colours. */
+async function buildTemplatedDeliveryChallan(input: DeliveryChallanInput, templateId: string, colorId: string, docInstance?: any) {
+  const { buildQuotePdf } = await import('./quotationDocument');
+  const seller = await sellerFor(input, 'dc');
+  const sellerOut: QuoteSeller = {
+    name: seller?.name || input.companyName || '',
+    gstin: seller?.gstin || '',
+    address: seller?.address || [input.letterheadLine1, input.letterheadLine2].filter(Boolean).join(', '),
+    website: seller?.website || '',
+    phones: seller?.phones || [],
+    emails: seller?.emails || [],
+    bankLines: [],
+    logo: seller?.logo || '',
+    signature: input.authorizedSignature || seller?.signature || '',
+    qrCode: undefined,
+  };
+  const num = (v: string | number | null | undefined) => Number(String(v ?? '').replace(/,/g, '')) || 0;
+  const lines = (input.items || []).filter((it) => String(it.partName || '').trim() || num(it.qty)).map((it, i) => {
+    const qty = num(it.qty);
+    const amount = num(it.amount);
+    const price = num(it.price) || (qty && amount ? amount / qty : 0);
+    return {
+      id: String(i + 1), hsn: it.hsn || '', description: productOnly(it.partName || '') || it.partName || '',
+      qty: String(qty || it.qty || 1), unit: it.unit || 'Nos', unitPrice: String(price), discount: '',
+      printAmount: amount || (price && qty ? Math.round(price * qty * 100) / 100 : 0),
+    };
+  });
+  const value = Math.round(lines.reduce((a, l) => a + (l.printAmount || 0), 0) * 100) / 100;
+  const code = input.customerCode && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(input.customerCode) ? `Customer Code: ${input.customerCode}` : '';
+  return buildQuotePdf({
+    kind: 'dc',
+    docTitle: 'Delivery Challan',
+    quoteNo: String(input.dcNo || ''),
+    date: String(input.dcDate || '').slice(0, 10),
+    sellerName: sellerOut.name,
+    clients: [{ key: 'party', name: input.customerName || '', email: '', phone: input.phoneNo || '', address: input.customerAddress || '', gstin: input.customerGstin || '' }],
+    lines,
+    tax: { cgst: '0', sgst: '0', igst: '0' },
+    terms: 'Received the above goods in good condition and in the quantities stated.',
+    notes: '',
+    extraInfo: code,
+    refs: [
+      { label: 'PO No', value: String(input.poNumber || '') },
+      { label: 'E-Way Bill', value: String(input.ewayBill || '') },
+      { label: 'Transport No', value: String(input.transportNo || '') },
+      { label: 'Place of Supply', value: String(input.placeOfSupply || '') },
+    ].filter((r) => r.value.trim() && r.value.trim() !== '—'),
+    dispatchRows: [
+      { label: 'Process', value: String(input.process || '') },
+      { label: 'Category', value: String(input.category || '') },
+      { label: 'Packaging', value: String(input.packaging || '') },
+      { label: 'Enquiry No', value: String(input.enquiryNo || '') },
+      { label: 'Sent by', value: String(input.senderName || '') },
+    ],
+    receiverName: String(input.receiverName || ''),
+    appendTo: docInstance,
+    totalsOverride: { subtotal: value, cgst: 0, sgst: 0, igst: 0, taxTotal: 0, roundOff: 0, total: value },
+  }, false, colorId, sellerOut, templateId);
+}
+
 export async function buildDeliveryChallanDocument(input: DeliveryChallanInput, docInstance?: any) {
+  const pick = input.template || (await import('./invoiceTemplate')).getDcTemplate();
+  if (pick.templateId && pick.templateId !== 'classic') return buildTemplatedDeliveryChallan(input, pick.templateId, pick.colorId, docInstance);
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([
     import('jspdf'),
     import('jspdf-autotable'),

@@ -23,7 +23,7 @@ export interface QuoteDoc {
   terms: string;
   notes: string;
   /** 'invoice' prints the same layouts as a tax invoice (titles, numbers, notices). */
-  kind?: 'quote' | 'invoice';
+  kind?: 'quote' | 'invoice' | 'dc';
   /** Invoice title, e.g. "Tax Invoice", "Credit Note". */
   docTitle?: string;
   /** Exact figures to print instead of recalculating from the lines (invoices). */
@@ -32,6 +32,12 @@ export interface QuoteDoc {
   extraInfo?: string;
   /** Invoice references shown as a labelled strip above the items (PO No, DC No, …). */
   refs?: { label: string; value: string }[];
+  /** Delivery challan: rows for the "Dispatch Details" box (shown where the bank box is). */
+  dispatchRows?: { label: string; value: string }[];
+  /** Delivery challan: name printed under the receiver's signature line. */
+  receiverName?: string;
+  /** Append the pages to this PDF (e.g. the DC after an invoice) instead of starting a new one. */
+  appendTo?: any;
 }
 
 /** GST state codes (first two digits of a GSTIN) for "Place of Supply". */
@@ -44,6 +50,8 @@ const GST_STATES: Record<string, string> = {
   '31': 'Lakshadweep', '32': 'Kerala', '33': 'Tamil Nadu', '34': 'Puducherry', '35': 'Andaman & Nicobar Islands',
   '36': 'Telangana', '37': 'Andhra Pradesh', '38': 'Ladakh',
 };
+const isDcKind = (d: QuoteDoc) => d.kind === 'dc';
+
 export function placeOfSupplyFromGstin(gstin: string | null | undefined): string {
   const code = String(gstin || '').trim().slice(0, 2);
   return GST_STATES[code] ? `${GST_STATES[code]} (${code})` : '';
@@ -326,6 +334,9 @@ export function renderQuoteTermsWithHangingIndent(
 }
 
 export interface BankDetailsObj {
+  /** Replaces the bank fields with these rows (e.g. a DC's dispatch details). */
+  rows?: { label: string; value: string }[];
+  title?: string;
   accountHolder?: string;
   bankName?: string;
   accountNumber?: string;
@@ -384,7 +395,7 @@ export function renderCompanyBankDetailsBox(
   colorPalette: PdfThemeColor,
   options: { rounded?: boolean; title?: string } = {}
 ): { bankBoxH: number } {
-  const bFields = [
+  const bFields = bankDetails.rows ? bankDetails.rows.map(r => ({ label: r.label + ':', value: r.value })) : [
     { label: 'Account holder:', value: bankDetails.accountHolder || displayCompanyName },
     { label: 'Account number:', value: bankDetails.accountNumber || '' },
     { label: 'Bank:', value: bankDetails.bankName || '' },
@@ -414,7 +425,7 @@ export function renderCompanyBankDetailsBox(
   doc.setFontSize(7.8);
   const headerColor = colorPalette.cardHeaderText || [15, 23, 42];
   doc.setTextColor(headerColor[0], headerColor[1], headerColor[2]);
-  doc.text(options.title || 'Bank Details', startX + 3, startY + 5);
+  doc.text(options.title || bankDetails.title || 'Bank Details', startX + 3, startY + 5);
 
   let curBankY = startY + 9.5;
 
@@ -475,11 +486,13 @@ export async function buildQuotePdf(
     import('jspdf-autotable'),
   ]);
 
-  const pdf = new JsPDF({
+  const pdf = doc.appendTo || new JsPDF({
     orientation: 'portrait',
     unit: 'mm',
     format: 'a4',
   });
+  const startPage = doc.appendTo ? pdf.getNumberOfPages() + 1 : 1;
+  if (doc.appendTo) pdf.addPage();
 
   const selectedThemeId = templateId || 'template-1';
   const colorPalette: PdfThemeColor = PDF_THEMES[themeId] || PDF_THEMES.orange;
@@ -491,7 +504,7 @@ export async function buildQuotePdf(
 
   const displayCompanyName = (seller?.name || doc.sellerName || 'ARGUS TECHNOLOGIES').trim().toUpperCase();
   // Invoices print only the issuing company's own details, never sample defaults.
-  const noDefaults = doc.kind === 'invoice';
+  const noDefaults = doc.kind === 'invoice' || doc.kind === 'dc';
   const orgGstin = seller?.gstin || (noDefaults ? '-' : '33CZEPS8675J1ZN');
   const orgPhones = seller?.phones && seller.phones.filter(Boolean).length > 0 ? seller.phones.filter(Boolean) : (noDefaults ? [] : ['9092992995', '99444 84944']);
   const orgAddress = seller?.address || (noDefaults ? '' : 'SF NO.515, Bharathiyar Road, Maniyakaranpalayam, Ganapathy (PO), Coimbatore - 641 006.');
@@ -504,26 +517,43 @@ export async function buildQuotePdf(
     bankDetails.bankName = ''; bankDetails.accountNumber = ''; bankDetails.branch = ''; bankDetails.ifscCode = '';
   }
 
+  const boxDetails: BankDetailsObj = isDcKind(doc)
+    ? { title: 'Dispatch Details', rows: (doc.dispatchRows || []).filter(r => String(r.value || '').trim()) }
+    : bankDetails;
   const activeQuoteTerms = doc.terms || '';
   const activeQuoteNotes = doc.notes || '';
   const dateStr = dmy(doc.date) || new Date().toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' });
   const rawNum = String(doc.quoteNo || '001').trim();
-  const isInvoiceDoc = doc.kind === 'invoice';
+  const isDc = doc.kind === 'dc';
+  // A delivery challan uses the invoice wording, with its own labels below.
+  const isInvoiceDoc = doc.kind === 'invoice' || isDc;
   const quoteNum = isInvoiceDoc ? rawNum : formatQuoteDisplayNumber(rawNum);
-  const docTitleText = isInvoiceDoc ? (doc.docTitle || 'Tax Invoice') : 'Quotation';
+  const docTitleText = isDc ? (doc.docTitle || 'Delivery Challan') : isInvoiceDoc ? (doc.docTitle || 'Tax Invoice') : 'Quotation';
   // "Credit Note No" / "Proforma Invoice No"; any other invoice title is numbered as "Invoice No".
-  const invKind = /credit note|proforma/i.test(docTitleText) ? docTitleText : 'Invoice';
+  const invKind = isDc ? 'DC' : /credit note|proforma/i.test(docTitleText) ? docTitleText : 'Invoice';
+  // DC values: prices are optional on a challan; without them the totals show quantities.
+  const dcActive = doc.lines.filter(l => calcLine(l).active || l.printAmount != null);
+  const dcQty = dcActive.reduce((a, l) => a + (Number(String(l.qty).replace(/,/g, '')) || 0), 0);
+  const dcHasValues = isDc && dcActive.some(l => (l.printAmount ?? 0) > 0 || (Number(String(l.unitPrice).replace(/,/g, '')) || 0) > 0);
+  const showMoney = !isDc || dcHasValues;
   const L = {
     title: docTitleText,
     TITLE: docTitleText.toUpperCase(),
-    short: isInvoiceDoc ? (/invoice$/i.test(docTitleText) && !/proforma/i.test(docTitleText) ? 'INVOICE' : docTitleText.toUpperCase()) : 'QUOTE',
-    by: isInvoiceDoc ? 'Invoice by' : 'Quotation by',
-    to: isInvoiceDoc ? 'Bill to' : 'Quotation to',
+    short: isDc ? 'CHALLAN' : isInvoiceDoc ? (/invoice$/i.test(docTitleText) && !/proforma/i.test(docTitleText) ? 'INVOICE' : docTitleText.toUpperCase()) : 'QUOTE',
+    by: isDc ? 'Dispatched by' : isInvoiceDoc ? 'Invoice by' : 'Quotation by',
+    to: isDc ? 'Deliver to' : isInvoiceDoc ? 'Bill to' : 'Quotation to',
     no: isInvoiceDoc ? `${invKind} No` : 'Quotation',
     date: isInvoiceDoc ? `${invKind} Date` : 'Quotation Date',
-    electronic: isInvoiceDoc
+    electronic: isDc
+      ? 'This delivery challan is digitally created and signed. If it carries a handwritten signature, it is not valid.'
+      : isInvoiceDoc
       ? 'This invoice is digitally created and signed. If it carries a handwritten signature, it is not valid.'
       : 'This quotation was generated electronically through Argus and requires no physical signature.',
+    terms: isDc ? 'Declaration' : 'Terms and ' + 'Conditions',
+    copy: isDc ? 'ORIGINAL FOR CONSIGNEE' : 'ORIGINAL FOR RECIPIENT',
+    before: isDc ? (showMoney ? 'GOODS VALUE :' : 'TOTAL ITEMS :') : 'TOTAL AMOUNT BEFORE TAX' + ' :',
+    after: isDc ? (showMoney ? 'TOTAL VALUE :' : 'TOTAL QUANTITY :') : 'TOTAL AMOUNT AFTER TAX' + ' :',
+    words: showMoney ? 'Value (in words)' : 'Quantity (in words)',
   };
 
   const primaryClient = targetClient || doc.clients[0] || {
@@ -546,14 +576,17 @@ export async function buildQuotePdf(
   const roundedGrandTotal = doc.totalsOverride ? t.total : Math.round(t.total || exactGrandTotal);
   const roundOff = t.roundOff !== undefined ? t.roundOff : (roundedGrandTotal - exactGrandTotal);
   const taxLines: [string, string][] = [];
-  if (!(t.igst > 0) || t.cgst > 0 || t.sgst > 0) {
+  if (isDc) { /* a challan carries no tax */ } else if (!(t.igst > 0) || t.cgst > 0 || t.sgst > 0) {
     taxLines.push([`Add: CGST ${doc.tax.cgst || 9}% :`, `Rs. ${formatNumber(halfTaxAmount)}`]);
     taxLines.push([`Add: SGST ${doc.tax.sgst || 9}% :`, `Rs. ${formatNumber(t.sgst || halfTaxAmount)}`]);
   }
   if (t.igst > 0) taxLines.push([`Add: IGST ${doc.tax.igst || 0}% :`, `Rs. ${formatNumber(t.igst)}`]);
-  taxLines.push(['Round Off :', `Rs. ${roundOff >= 0 ? '+' : ''}${formatNumber(roundOff)}`]);
+  if (!isDc) taxLines.push(['Round Off :', `Rs. ${roundOff >= 0 ? '+' : ''}${formatNumber(roundOff)}`]);
 
-  const hasAnyDiscount = doc.lines.some(l => {
+  const subText = showMoney ? 'Rs. ' + formatNumber(subtotalAll) : String(dcActive.length);
+  const grandText = showMoney ? 'Rs. ' + formatNumber(roundedGrandTotal) : dcQty.toLocaleString('en-IN');
+  const wordsText = showMoney ? numberToWordsINR(roundedGrandTotal) : numberToWordsINR(dcQty).replace(/\s*Rupees Only$/, '') + ' Only';
+  const hasAnyDiscount = !isDc && doc.lines.some(l => {
     const d = Number((l.discount || '').replace(/,/g, ''));
     return !Number.isNaN(d) && d > 0;
   });
@@ -562,7 +595,17 @@ export async function buildQuotePdf(
   let tableRows: string[][];
   let columnStyles: Record<number, any>;
 
-  if (hasAnyDiscount) {
+  if (isDc && !dcHasValues) {
+    tableHeaders = [['SL.NO', 'HSN/SAC', 'DESCRIPTION', 'QTY', 'UNIT']];
+    columnStyles = {
+      0: { halign: 'center', cellWidth: 14 },
+      1: { halign: 'center', cellWidth: 24 },
+      2: { halign: 'left', cellWidth: 104 },
+      3: { halign: 'center', cellWidth: 20 },
+      4: { halign: 'center', cellWidth: 20 },
+    };
+    tableRows = dcActive.map((l, i) => [String(i + 1), l.hsn || '-', l.description || 'Item ' + (i + 1), l.qty || '1', l.unit || 'Nos']);
+  } else if (hasAnyDiscount) {
     tableHeaders = [['SL.NO', 'HSN/SAC', 'DESCRIPTION', 'QTY', 'UNIT', 'UNIT PRICE', 'DISCOUNT %', 'DISC. PRICE', 'AMOUNT']];
     columnStyles = {
       0: { halign: 'center', cellWidth: 12 },
@@ -623,7 +666,7 @@ export async function buildQuotePdf(
   const lineAmount = (l: QuoteLine) => (l.printAmount ?? calcLine(l).amount);
   const activeLines = doc.lines.filter(l => calcLine(l).active || l.printAmount != null);
   const drawInvoiceRefs = (y: number): number => {
-    const pos = placeOfSupplyFromGstin(primaryClient.gstin);
+    const pos = (doc.refs || []).some(r => /place of supply/i.test(r.label)) ? '' : placeOfSupplyFromGstin(primaryClient.gstin);
     const refs = [...(doc.refs || []), ...(pos ? [{ label: 'Place of Supply', value: pos }] : [])].filter(r => String(r.value || '').trim());
     if (!refs.length) return y;
     autoTable(pdf, {
@@ -695,7 +738,7 @@ export async function buildQuotePdf(
     const footRow: any[] = Array.from({ length: cols }, () => '');
     footRow[2] = { content: 'Total', styles: { halign: 'right' } };
     footRow[3] = { content: totalQty.toLocaleString('en-IN'), styles: { halign: 'center' } };
-    footRow[cols - 1] = { content: inr(activeLines.reduce((a, l) => a + lineAmount(l), 0)), styles: { halign: 'right' } };
+    if (showMoney) footRow[cols - 1] = { content: inr(activeLines.reduce((a, l) => a + lineAmount(l), 0)), styles: { halign: 'right' } };
     autoTable(pdf, {
       ...opts,
       startY,
@@ -704,7 +747,7 @@ export async function buildQuotePdf(
       footStyles: { fillColor: colorPalette.cardBg, textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 7, cellPadding: 1.8 },
     });
     // @ts-expect-error lastAutoTable is injected by plugin
-    drawHsnSummary(pdf.lastAutoTable.finalY + 2);
+    if (!isDc) drawHsnSummary(pdf.lastAutoTable.finalY + 2);
   };
 
   // =========================================================================
@@ -908,7 +951,7 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7.8);
     pdf.setTextColor(colorPalette.cardHeaderText[0], colorPalette.cardHeaderText[1], colorPalette.cardHeaderText[2]);
-    pdf.text('Terms and Conditions', frameX, curTermsY + 2);
+    pdf.text(L.terms, frameX, curTermsY + 2);
     curTermsY += 5.5;
 
     curTermsY = renderQuoteTermsWithHangingIndent(pdf, activeQuoteTerms, frameX, curTermsY, leftColW, {
@@ -921,17 +964,17 @@ export async function buildQuotePdf(
     });
 
     const bankBoxY = curTermsY + 2;
-    const bankBoxRes = renderCompanyBankDetailsBox(pdf, bankDetails, displayCompanyName, roundedGrandTotal, frameX, bankBoxY, leftColW, colorPalette, { rounded: false });
+    const bankBoxRes = renderCompanyBankDetailsBox(pdf, boxDetails, displayCompanyName, roundedGrandTotal, frameX, bankBoxY, leftColW, colorPalette, { rounded: false });
     const bankBoxH = bankBoxRes.bankBoxH;
 
     let curTotalsY = afterTableY + 2;
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(6.8);
     pdf.setTextColor(71, 85, 105);
-    pdf.text('TOTAL AMOUNT BEFORE TAX :', rightColX, curTotalsY);
+    pdf.text(L.before, rightColX, curTotalsY);
     pdf.setFont('helvetica', 'bold');
     pdf.setTextColor(15, 23, 42);
-    pdf.text(`Rs. ${formatNumber(subtotalAll)}`, frameEndX, curTotalsY, { align: 'right' });
+    pdf.text(subText, frameEndX, curTotalsY, { align: 'right' });
     curTotalsY += 4.5;
 
     pdf.setFont('helvetica', 'normal');
@@ -950,20 +993,20 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7.8);
     pdf.setTextColor(colorPalette.totalText[0], colorPalette.totalText[1], colorPalette.totalText[2]);
-    pdf.text('TOTAL AMOUNT AFTER TAX :', rightColX, curTotalsY + 3.5);
-    pdf.text(`Rs. ${formatNumber(roundedGrandTotal)}`, frameEndX, curTotalsY + 3.5, { align: 'right' });
+    pdf.text(L.after, rightColX, curTotalsY + 3.5);
+    pdf.text(grandText, frameEndX, curTotalsY + 3.5, { align: 'right' });
     curTotalsY += 8;
 
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(6.8);
     pdf.setTextColor(100, 116, 139);
-    pdf.text('Invoice Total (in words)', rightColX, curTotalsY);
+    pdf.text(isDc ? L.words : 'Invoice Total (in words)', rightColX, curTotalsY);
     curTotalsY += 3.8;
 
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(6.8);
     pdf.setTextColor(30, 41, 59);
-    const wordsLines = pdf.splitTextToSize(`${numberToWordsINR(roundedGrandTotal)}`, rightColW);
+    const wordsLines = pdf.splitTextToSize(wordsText, rightColW);
     pdf.text(wordsLines, rightColX, curTotalsY);
     curTotalsY += (wordsLines.length * 3.2) + 4;
 
@@ -1156,10 +1199,10 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(6.8);
     pdf.setTextColor(71, 85, 105);
-    pdf.text('TOTAL AMOUNT BEFORE TAX :', totalsBoxX, curTotalsY);
+    pdf.text(L.before, totalsBoxX, curTotalsY);
     pdf.setFont('helvetica', 'bold');
     pdf.setTextColor(15, 23, 42);
-    pdf.text(`Rs. ${formatNumber(subtotalAll)}`, frameEndX, curTotalsY, { align: 'right' });
+    pdf.text(subText, frameEndX, curTotalsY, { align: 'right' });
     curTotalsY += 4.5;
 
     pdf.setFont('helvetica', 'normal');
@@ -1180,18 +1223,18 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7.8);
     pdf.setTextColor(colorPalette.totalText[0], colorPalette.totalText[1], colorPalette.totalText[2]);
-    pdf.text('TOTAL AMOUNT AFTER TAX :', totalsBoxX + 1, curTotalsY + 5);
-    pdf.text(`Rs. ${formatNumber(roundedGrandTotal)}`, frameEndX - 1, curTotalsY + 5, { align: 'right' });
+    pdf.text(L.after, totalsBoxX + 1, curTotalsY + 5);
+    pdf.text(grandText, frameEndX - 1, curTotalsY + 5, { align: 'right' });
     let t7WordsY = curTotalsY + totalBarH + 4.5;
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(6.8);
     pdf.setTextColor(100, 116, 139);
-    pdf.text('Amount (in words)', totalsBoxX, t7WordsY);
+    pdf.text(isDc ? L.words : 'Amount (in words)', totalsBoxX, t7WordsY);
     t7WordsY += 3.6;
     pdf.setFont('helvetica', 'normal');
     pdf.setTextColor(30, 41, 59);
     {
-      const wl = pdf.splitTextToSize(numberToWordsINR(roundedGrandTotal), totalsBoxW);
+      const wl = pdf.splitTextToSize(wordsText, totalsBoxW);
       pdf.text(wl, totalsBoxX, t7WordsY);
       t7WordsY += wl.length * 3.2;
     }
@@ -1200,7 +1243,7 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8);
     pdf.setTextColor(colorPalette.cardHeaderText[0], colorPalette.cardHeaderText[1], colorPalette.cardHeaderText[2]);
-    pdf.text('Terms and Conditions', frameX, curTermsY);
+    pdf.text(L.terms, frameX, curTermsY);
     curTermsY += 4.2;
 
     curTermsY = renderQuoteTermsWithHangingIndent(pdf, activeQuoteTerms, frameX, curTermsY, frameWidth * 0.52, {
@@ -1230,7 +1273,7 @@ export async function buildQuotePdf(
 
     const t7BankY = curTermsY + 3;
     const t7BankWidth = frameWidth * 0.52;
-    const t7BankRes = renderCompanyBankDetailsBox(pdf, bankDetails, displayCompanyName, roundedGrandTotal, frameX, t7BankY, t7BankWidth, colorPalette, { rounded: true });
+    const t7BankRes = renderCompanyBankDetailsBox(pdf, boxDetails, displayCompanyName, roundedGrandTotal, frameX, t7BankY, t7BankWidth, colorPalette, { rounded: true });
     const t7BankBoxH = t7BankRes.bankBoxH;
 
     if (selectedThemeId === 'template-7') {
@@ -1423,17 +1466,17 @@ export async function buildQuotePdf(
     const taxBoxWidth = frameWidth - bankBoxWidth - 2;
     const taxBoxX = frameX + bankBoxWidth + 2;
 
-    const bankBoxRes = renderCompanyBankDetailsBox(pdf, bankDetails, displayCompanyName, roundedGrandTotal, frameX, bottomSplitY, bankBoxWidth, colorPalette, { rounded: false });
+    const bankBoxRes = renderCompanyBankDetailsBox(pdf, boxDetails, displayCompanyName, roundedGrandTotal, frameX, bottomSplitY, bankBoxWidth, colorPalette, { rounded: false });
     const bankBoxH = bankBoxRes.bankBoxH;
 
     let curTaxY = bottomSplitY + 2;
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(6.8);
     pdf.setTextColor(71, 85, 105);
-    pdf.text('TOTAL AMOUNT BEFORE TAX :', taxBoxX, curTaxY);
+    pdf.text(L.before, taxBoxX, curTaxY);
     pdf.setFont('helvetica', 'bold');
     pdf.setTextColor(15, 23, 42);
-    pdf.text(`Rs. ${formatNumber(subtotalAll)}`, taxBoxX + taxBoxWidth - 2, curTaxY, { align: 'right' });
+    pdf.text(subText, taxBoxX + taxBoxWidth - 2, curTaxY, { align: 'right' });
 
     curTaxY += 5;
     pdf.setFont('helvetica', 'normal');
@@ -1454,18 +1497,18 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7.8);
     pdf.setTextColor(colorPalette.totalText[0], colorPalette.totalText[1], colorPalette.totalText[2]);
-    pdf.text('TOTAL AMOUNT AFTER TAX :', taxBoxX, curTaxY);
-    pdf.text(`Rs. ${formatNumber(roundedGrandTotal)}`, taxBoxX + taxBoxWidth - 2, curTaxY, { align: 'right' });
+    pdf.text(L.after, taxBoxX, curTaxY);
+    pdf.text(grandText, taxBoxX + taxBoxWidth - 2, curTaxY, { align: 'right' });
     curTaxY += 5.5;
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(6.8);
     pdf.setTextColor(100, 116, 139);
-    pdf.text('Amount (in words)', taxBoxX, curTaxY);
+    pdf.text(isDc ? L.words : 'Amount (in words)', taxBoxX, curTaxY);
     curTaxY += 3.6;
     pdf.setFont('helvetica', 'normal');
     pdf.setTextColor(30, 41, 59);
     {
-      const wl = pdf.splitTextToSize(numberToWordsINR(roundedGrandTotal), taxBoxWidth);
+      const wl = pdf.splitTextToSize(wordsText, taxBoxWidth);
       pdf.text(wl, taxBoxX, curTaxY);
       curTaxY += wl.length * 3.2;
     }
@@ -1505,7 +1548,7 @@ export async function buildQuotePdf(
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(7.5);
       pdf.setTextColor(colorPalette.cardHeaderText[0], colorPalette.cardHeaderText[1], colorPalette.cardHeaderText[2]);
-      pdf.text('Terms and Conditions', frameX, curTermsBottomY);
+      pdf.text(L.terms, frameX, curTermsBottomY);
       curTermsBottomY += 4.0;
       curTermsBottomY = renderQuoteTermsWithHangingIndent(pdf, activeQuoteTerms, frameX, curTermsBottomY, frameWidth, {
         fontSize: 6.4,
@@ -1690,12 +1733,12 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7.5);
     pdf.setTextColor(colorPalette.cardHeaderText[0], colorPalette.cardHeaderText[1], colorPalette.cardHeaderText[2]);
-    pdf.text('Rupees (in words) :', frameX + 3, midBoxY + 5);
+    pdf.text(isDc ? L.words + ' :' : 'Rupees (in words) :', frameX + 3, midBoxY + 5);
 
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7.5);
     pdf.setTextColor(30, 41, 59);
-    pdf.text(numberToWordsINR(roundedGrandTotal), frameX + 3, midBoxY + 11, { maxWidth: (frameWidth * 0.52) - 6 });
+    pdf.text(wordsText, frameX + 3, midBoxY + 11, { maxWidth: (frameWidth * 0.52) - 6 });
 
     let curBreakdownY = midBoxY + 4.5;
     const breakdownValX = frameEndX - 3;
@@ -1704,8 +1747,8 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(6.8);
     pdf.setTextColor(71, 85, 105);
-    pdf.text('TOTAL AMOUNT BEFORE TAX :', breakdownLblX, curBreakdownY);
-    pdf.text(`Rs. ${formatNumber(subtotalAll)}`, breakdownValX, curBreakdownY, { align: 'right' });
+    pdf.text(L.before, breakdownLblX, curBreakdownY);
+    pdf.text(subText, breakdownValX, curBreakdownY, { align: 'right' });
 
     curBreakdownY += 4.5;
     pdf.setFont('helvetica', 'normal');
@@ -1723,21 +1766,21 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7.8);
     pdf.setTextColor(colorPalette.totalText[0], colorPalette.totalText[1], colorPalette.totalText[2]);
-    pdf.text('TOTAL AMOUNT AFTER TAX :', breakdownLblX, curBreakdownY);
-    pdf.text(`Rs. ${formatNumber(roundedGrandTotal)}`, breakdownValX, curBreakdownY, { align: 'right' });
+    pdf.text(L.after, breakdownLblX, curBreakdownY);
+    pdf.text(grandText, breakdownValX, curBreakdownY, { align: 'right' });
 
     const bankBoxY = midBoxY + midBoxH + 2.5;
     const bankBoxSplitX = frameX + (frameWidth * 0.52);
     const termsColWidth = (frameWidth * 0.52) - 6;
 
-    const t3BankRes = renderCompanyBankDetailsBox(pdf, bankDetails, displayCompanyName, roundedGrandTotal, frameX, bankBoxY, frameWidth * 0.52, colorPalette, { rounded: true });
+    const t3BankRes = renderCompanyBankDetailsBox(pdf, boxDetails, displayCompanyName, roundedGrandTotal, frameX, bankBoxY, frameWidth * 0.52, colorPalette, { rounded: true });
     const bankDetailsH = t3BankRes.bankBoxH;
 
     let curT3TermsY = bankBoxY + bankDetailsH + 2.5;
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7.5);
     pdf.setTextColor(colorPalette.cardHeaderText[0], colorPalette.cardHeaderText[1], colorPalette.cardHeaderText[2]);
-    pdf.text('Terms and Conditions :', frameX, curT3TermsY);
+    pdf.text(L.terms + ' :', frameX, curT3TermsY);
     curT3TermsY += 3.8;
 
     curT3TermsY = renderQuoteTermsWithHangingIndent(pdf, activeQuoteTerms, frameX, curT3TermsY, termsColWidth, {
@@ -1993,7 +2036,7 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8);
     pdf.setTextColor(colorPalette.cardHeaderText[0], colorPalette.cardHeaderText[1], colorPalette.cardHeaderText[2]);
-    pdf.text('Terms and Conditions', frameX, curTermY);
+    pdf.text(L.terms, frameX, curTermY);
     curTermY += 4.5;
 
     curTermY = renderQuoteTermsWithHangingIndent(pdf, activeQuoteTerms, frameX, curTermY, termsW, {
@@ -2022,7 +2065,7 @@ export async function buildQuotePdf(
     }
 
     {
-      const t1BankRes = renderCompanyBankDetailsBox(pdf, bankDetails, displayCompanyName, roundedGrandTotal, frameX, curTermY + 3, termsW - 6, colorPalette, { rounded: true });
+      const t1BankRes = renderCompanyBankDetailsBox(pdf, boxDetails, displayCompanyName, roundedGrandTotal, frameX, curTermY + 3, termsW - 6, colorPalette, { rounded: true });
       curTermY += 3 + t1BankRes.bankBoxH;
     }
 
@@ -2039,8 +2082,8 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(6.8);
     pdf.setTextColor(71, 85, 105);
-    pdf.text('TOTAL AMOUNT BEFORE TAX :', totalBoxX + 3.5, curTotalRowY);
-    pdf.text(`Rs. ${formatNumber(subtotalAll)}`, frameEndX - 3.5, curTotalRowY, { align: 'right' });
+    pdf.text(L.before, totalBoxX + 3.5, curTotalRowY);
+    pdf.text(subText, frameEndX - 3.5, curTotalRowY, { align: 'right' });
 
     curTotalRowY += 4.5;
     pdf.setFont('helvetica', 'normal');
@@ -2059,20 +2102,20 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7.8);
     pdf.setTextColor(colorPalette.totalText[0], colorPalette.totalText[1], colorPalette.totalText[2]);
-    pdf.text('TOTAL AMOUNT AFTER TAX :', totalBoxX + 3.5, curTotalRowY);
-    pdf.text(`Rs. ${formatNumber(roundedGrandTotal)}`, frameEndX - 3.5, curTotalRowY, { align: 'right' });
+    pdf.text(L.after, totalBoxX + 3.5, curTotalRowY);
+    pdf.text(grandText, frameEndX - 3.5, curTotalRowY, { align: 'right' });
 
     let curWordsY = totalBoxY + totalBoxH + 4;
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7.2);
     pdf.setTextColor(15, 23, 42);
-    pdf.text('Invoice Total (in words):', totalBoxX, curWordsY);
+    pdf.text(isDc ? L.words + ':' : 'Invoice Total (in words):', totalBoxX, curWordsY);
 
     curWordsY += 3.6;
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(6.8);
     pdf.setTextColor(71, 85, 105);
-    const wordsLines = pdf.splitTextToSize(`${numberToWordsINR(roundedGrandTotal)}`, totalBoxW);
+    const wordsLines = pdf.splitTextToSize(wordsText, totalBoxW);
     pdf.text(wordsLines, totalBoxX, curWordsY);
     curWordsY += (wordsLines.length * 3.2);
 
@@ -2309,9 +2352,25 @@ export async function buildQuotePdf(
   }
 
   // Footer on all pages
-  const pageCount = pdf.getNumberOfPages();
-  for (let i = 1; i <= pageCount; i++) {
-    pdf.setPage(i);
+  const lastPage = pdf.getNumberOfPages();
+  const pageCount = lastPage - startPage + 1;
+  for (let pg = startPage; pg <= lastPage; pg++) {
+    const i = pg - startPage + 1;
+    pdf.setPage(pg);
+    if (isDc && pg === lastPage) {
+      // receiver's acknowledgement, bottom left
+      pdf.setDrawColor(148, 163, 184);
+      pdf.setLineWidth(0.35);
+      pdf.line(frameX, 266, frameX + 58, 266);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(8);
+      pdf.setTextColor(30, 41, 59);
+      pdf.text("Receiver's Signature", frameX + 29, 270, { align: 'center' });
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(7);
+      pdf.setTextColor(100, 116, 139);
+      pdf.text('Name: ' + (doc.receiverName || '____________________'), frameX + 29, 274, { align: 'center' });
+    }
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8.5);
     pdf.setTextColor(51, 65, 85);
@@ -2320,7 +2379,7 @@ export async function buildQuotePdf(
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(6.5);
       pdf.setTextColor(100, 116, 139);
-      pdf.text('ORIGINAL FOR RECIPIENT', frameEndX, 7.5, { align: 'right' });
+      pdf.text(L.copy, frameEndX, 7.5, { align: 'right' });
     }
 
     pdf.setFont('helvetica', 'normal');

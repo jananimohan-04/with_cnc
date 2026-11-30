@@ -12,7 +12,7 @@ export interface PdfTemplateSelectorModalProps {
   onSelectColor: (colorId: string) => void;
   companyName?: string;
   /** 'invoice' relabels the previews and offers the original classic invoice too. */
-  kind?: 'quotation' | 'invoice';
+  kind?: 'quotation' | 'invoice' | 'dc';
 }
 
 export function PdfTemplateSelectorModal({
@@ -26,8 +26,11 @@ export function PdfTemplateSelectorModal({
   kind = 'quotation',
 }: PdfTemplateSelectorModalProps) {
   const currentColorObj: PdfThemeColor = PDF_THEMES[activeColorId] || PDF_THEMES.orange;
-  const inv = kind === 'invoice';
-  const W = inv
+  const dc = kind === 'dc';
+  const inv = kind === 'invoice' || dc;
+  const W = dc
+    ? { Title: 'Delivery Challan', TITLE: 'DELIVERY CHALLAN', short: 'CHALLAN', by: 'Dispatched by', to: 'Deliver to', no: 'DC No' }
+    : inv
     ? { Title: 'Sales Invoice', TITLE: 'SALES INVOICE', short: 'INVOICE', by: 'Invoice by', to: 'Bill to', no: 'Invoice No' }
     : { Title: 'Quotation', TITLE: 'QUOTATION', short: 'QUOTE', by: 'Quotation by', to: 'Quotation to', no: 'Quote #' };
   // What each layout looks like as an invoice (every one also gets the PO / DC / Place of Supply
@@ -44,10 +47,24 @@ export function PdfTemplateSelectorModal({
     'template-9': 'Modern layout with "Invoice by" / "Bill to" cards, invoice number bar, bank QR block and authorised signature.',
     'template-10': 'Modern layout with "Invoice by" / "Bill to" cards, invoice number bar, bank QR block and digitally-signed notice.',
   };
+  // As a delivery challan every layout gets the PO / E-Way Bill / transport strip, a Dispatch Details
+  // box in place of bank details, quantity totals (or goods value when prices are given) and a receiver's signature.
+  const DC_TAGLINES: Record<string, string> = {
+    'template-1': 'Banner heading with "Dispatched by" and "Deliver to" cards, dispatch strip, quantity totals and authorised signature.',
+    'template-2': 'Banner heading with "Dispatched by" and "Deliver to" cards, dispatch strip, quantity totals and digitally-signed notice.',
+    'template-3': 'Centred company letterhead, deliver-to box with DC number, dispatch details and authorised signatory.',
+    'template-4': 'Centred company letterhead, deliver-to box with DC number, dispatch details and digitally-signed notice.',
+    'template-5': 'Classic challan with logo header, deliver-to section, dispatch details and authorised signature.',
+    'template-6': 'Classic challan with logo header, deliver-to section, dispatch details and digitally-signed notice.',
+    'template-7': 'Industrial layout with bold CHALLAN title on the right, dispatch strip and authorised signature.',
+    'template-8': 'Industrial layout with bold CHALLAN title on the right, dispatch strip and digitally-signed notice.',
+    'template-9': 'Modern layout with "Dispatched by" / "Deliver to" cards, DC number bar, dispatch details and authorised signature.',
+    'template-10': 'Modern layout with "Dispatched by" / "Deliver to" cards, DC number bar, dispatch details and digitally-signed notice.',
+  };
   const templates = inv
     ? [
-        { id: 'classic', name: 'Classic', layoutType: 'classic', tagline: 'The original full-detail invoice: party & DC box, grid item table, declaration, bank and signatures.' },
-        ...PDF_TEMPLATES.map(t => ({ ...t, tagline: INVOICE_TAGLINES[t.id] || t.tagline })),
+        { id: 'classic', name: 'Classic', layoutType: 'classic', tagline: dc ? 'The original delivery challan: customer and DC detail cards, item table and customer / authorised signature boxes.' : 'The original full-detail invoice: party & DC box, grid item table, declaration, bank and signatures.' },
+        ...PDF_TEMPLATES.map(t => ({ ...t, tagline: (dc ? DC_TAGLINES[t.id] : INVOICE_TAGLINES[t.id]) || t.tagline })),
       ]
     : PDF_TEMPLATES;
 
@@ -172,7 +189,7 @@ export function PdfTemplateSelectorModal({
             </div>
           </div>
           <div className="h-2.5 flex items-center justify-between px-1 text-white text-[5px] font-bold rounded-xs" style={{ backgroundColor: hexPrimary }}>
-            <span>{inv ? 'Invoice' : 'Quotation'} No: 001</span>
+            <span>{dc ? 'DC' : inv ? 'Invoice' : 'Quotation'} No: 001</span>
             <span>Date: 17/11/2026</span>
           </div>
           <div className="text-[5.5px]">
@@ -250,11 +267,11 @@ export function PdfTemplateSelectorModal({
     if (templateId === 'classic') {
       return (
         <div className="h-56 w-full rounded-xl bg-white border-2 border-slate-800 p-2 flex flex-col gap-1 select-none overflow-hidden text-[6px] leading-tight font-sans text-slate-900">
-          <div className="bg-slate-200 text-center font-bold text-[8px] py-0.5">Sales Invoice</div>
+          <div className="bg-slate-200 text-center font-bold text-[8px] py-0.5">{dc ? 'Delivery Challan' : 'Sales Invoice'}</div>
           <div className="text-center font-extrabold text-[8px] uppercase truncate">{companyName}</div>
           <div className="text-center text-[4.5px] text-slate-500">Address · GSTIN · Phone</div>
           <div className="grid grid-cols-4 border border-slate-500 text-[4.5px]">
-            {['Company Name', 'Valued Client', 'Invoice No.', '001', 'GSTIN', '29ABCDE', 'DC Number', 'DC-01'].map((x, i) => (
+            {(dc ? ['Customer', 'Valued Client', 'DC Number', 'DC-01', 'GSTIN', '29ABCDE', 'E-Way Bill', '1234'] : ['Company Name', 'Valued Client', 'Invoice No.', '001', 'GSTIN', '29ABCDE', 'DC Number', 'DC-01']).map((x, i) => (
               <span key={i} className={`border border-slate-400 px-0.5 ${i % 2 === 0 ? 'font-bold' : ''}`}>{x}</span>
             ))}
           </div>
@@ -263,8 +280,8 @@ export function PdfTemplateSelectorModal({
             <div className="flex justify-between px-1 text-[4.8px]"><span>Machined Component</span><span>5</span><span>6,000.00</span></div>
           </div>
           <div className="mt-auto grid grid-cols-2 gap-1 text-[4.5px]">
-            <div className="border border-slate-500 p-0.5">Terms & Conditions</div>
-            <div className="border border-slate-500 p-0.5">Bank Details</div>
+            <div className="border border-slate-500 p-0.5">{dc ? 'Received by Customer' : 'Terms & Conditions'}</div>
+            <div className="border border-slate-500 p-0.5">{dc ? 'For Company' : 'Bank Details'}</div>
           </div>
           <div className="text-right text-[4.8px] font-bold">Authorised Signatory</div>
         </div>
@@ -316,8 +333,8 @@ export function PdfTemplateSelectorModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={inv ? 'Select Invoice PDF Template & Theme' : 'Select Quotation PDF Template & Theme'}
-      subtitle={inv ? 'Classic invoice or 10 professional layouts, with 5 executive color schemes' : 'Choose from 10 professional layouts and 5 executive color schemes'}
+      title={dc ? 'Select Delivery Challan PDF Template & Theme' : inv ? 'Select Invoice PDF Template & Theme' : 'Select Quotation PDF Template & Theme'}
+      subtitle={dc ? 'Classic challan or 10 professional layouts, with 5 executive color schemes' : inv ? 'Classic invoice or 10 professional layouts, with 5 executive color schemes' : 'Choose from 10 professional layouts and 5 executive color schemes'}
       size="xl"
       tall={true}
     >
