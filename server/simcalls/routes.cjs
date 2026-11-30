@@ -19,7 +19,7 @@ const crypto = require('crypto');
 const { createClient } = require('@supabase/supabase-js');
 
 // formats the speech-to-text service accepts (the rest, e.g. AMR, cannot be turned into text yet)
-const TEXT_EXT = new Set(['m4a', 'mp3', 'mp4', 'wav', 'ogg', 'webm', 'mpeg', 'mpga', 'flac', 'oga']);
+const TEXT_EXT = new Set(['m4a', 'mp3', 'mp4', 'wav', 'ogg', 'webm', 'mpeg', 'mpga', 'flac', 'oga', 'aac', 'opus']);
 const TEXT_MAX_BYTES = 25 * 1024 * 1024;
 const MIME = { m4a: 'audio/mp4', mp4: 'audio/mp4', mp3: 'audio/mpeg', mpeg: 'audio/mpeg', mpga: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', webm: 'audio/webm', flac: 'audio/flac' };
 
@@ -102,7 +102,79 @@ module.exports = function mountSimCalls(app, SB) {
   // ---------------------------------------------------------------- transcripts (signed-in BI users)
   const SB_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
   const SB_PUB = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
-  const aiKey = () => String(process.env.OPENAI_API_KEY || '').trim();
+  // Speech-to-text: Google Gemini (GEMINI_API_KEY) first, Groq (GROQ_API_KEY) as the backup.
+  const geminiKey = () => String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+  const groqKey = () => String(process.env.GROQ_API_KEY || '').trim();
+  const CALL_HINT = 'A business phone call between company staff and a customer or supplier in India. It may be in English, Tamil, Hindi or a mix.';
+  const SUMMARY_RULES = 'Summarise the call for the sales team in English with 2 to 5 short bullet points ("- "): what the call was about, the customer\'s need, prices or quantities mentioned, and the next step or follow-up promised. Use only what was said.';
+  const GEMINI_MIME = { m4a: 'audio/mp4', mp4: 'audio/mp4', mp3: 'audio/mp3', mpeg: 'audio/mpeg', mpga: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', webm: 'audio/webm', flac: 'audio/flac', aac: 'audio/aac', opus: 'audio/ogg' };
+
+  // why a service refused, in plain words (never naming it)
+  const reason = (status, msg, ext) => {
+    const m = String(msg || '').toLowerCase();
+    return status === 401 || (status === 403 && /key|permission|api/.test(m)) ? 'The transcript service key is not valid. Ask your administrator to check it.'
+      : status === 429 && /quota|billing|credit|exhaust/.test(m) ? 'Transcript credits have run out for today. Try again later, or ask your administrator.'
+      : status === 429 ? 'Too many transcripts at once. Try again in a minute.'
+      : status === 400 && /format|corrupt|unsupported|decode|invalid|audio|mime/.test(m) ? `This recording (.${ext}) could not be read as audio. Recordings saved as .mp3 or .m4a by the phone's own recorder work best.`
+      : status === 413 ? 'This recording is too long to turn into text.'
+      : `The recording could not be turned into text (code ${status || 'unknown'}). Try again in a minute.`;
+  };
+
+  // One request: the transcript and the summary together.
+  async function geminiTranscribe(audio, ext) {
+    const model = String(process.env.GEMINI_TRANSCRIBE_MODEL || 'gemini-2.5-flash').trim();
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey() },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [
+          { inline_data: { mime_type: GEMINI_MIME[ext] || 'audio/mp4', data: Buffer.from(audio).toString('base64') } },
+          { text: `${CALL_HINT}\n1. "transcript": write down everything said, word for word, in the language spoken (Tamil or Hindi in their own script, English as English). Start each turn on a new line with "Speaker 1:" / "Speaker 2:". Write numbers, prices and dates as digits.\n2. "summary": ${SUMMARY_RULES}\nIf nobody speaks, return an empty transcript.` },
+        ] }],
+        generationConfig: {
+          temperature: 0.1,
+          responseMimeType: 'application/json',
+          responseSchema: { type: 'OBJECT', properties: { transcript: { type: 'STRING' }, summary: { type: 'STRING' } }, required: ['transcript', 'summary'] },
+        },
+      }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return { ok: false, status: r.status, msg: String((j && j.error && (j.error.message || j.error.status)) || '') };
+    const text = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map((p) => p.text || '').join('');
+    let out = {};
+    try { out = JSON.parse(text); } catch (_e) { out = { transcript: text, summary: '' }; }
+    return { ok: true, transcript: String(out.transcript || '').trim(), summary: String(out.summary || '').trim() };
+  }
+
+  async function groqTranscribe(audio, ext) {
+    const form = new FormData();
+    form.append('file', new Blob([audio], { type: MIME[ext] || 'audio/mp4' }), `call.${ext}`);
+    form.append('model', String(process.env.GROQ_TRANSCRIBE_MODEL || 'whisper-large-v3').trim());
+    form.append('response_format', 'json');
+    form.append('prompt', CALL_HINT + ' Write numbers, prices and dates as digits.');
+    const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${groqKey()}` }, body: form });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return { ok: false, status: r.status, msg: String((j && j.error && (j.error.message || j.error.code)) || '') };
+    const transcript = String(j.text || '').trim();
+    let summary = '';
+    if (transcript) {
+      try {
+        const sr = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${groqKey()}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: String(process.env.GROQ_MODEL || 'llama-3.3-70b-versatile').trim(),
+            temperature: 0.2,
+            messages: [{ role: 'system', content: 'You summarise business phone calls. ' + SUMMARY_RULES }, { role: 'user', content: transcript.slice(0, 24000) }],
+          }),
+        });
+        const sj = await sr.json().catch(() => ({}));
+        summary = String((sj.choices && sj.choices[0] && sj.choices[0].message && sj.choices[0].message.content) || '').trim();
+      } catch (_e) { /* the transcript alone is still useful */ }
+    }
+    return { ok: true, transcript, summary };
+  }
+
 
   app.post('/api/simcalls/transcribe', async (req, res) => {
     try {
@@ -124,66 +196,30 @@ module.exports = function mountSimCalls(app, SB) {
       if (!call) return fail(res, new Error('You cannot open this call.'), 404);
       if (call.transcript && !(req.body && req.body.again)) return res.json({ ok: true, transcript: call.transcript, summary: call.transcript_summary || '' });
       if (!call.recording_path) return fail(res, new Error('This call has no recording.'), 400);
-      if (!aiKey()) return fail(res, new Error('Transcripts are not switched on yet. Ask your administrator.'), 503);
+      if (!geminiKey() && !groqKey()) return fail(res, new Error('Transcripts are not switched on yet. Ask your administrator.'), 503);
 
       const ext = String(call.recording_path.split('.').pop() || '').toLowerCase();
       if (!TEXT_EXT.has(ext)) return fail(res, new Error(`This phone saves recordings as .${ext}, which cannot be turned into text yet. Phones that record in .m4a or .mp3 work.`), 415);
       const { data: blob, error: dlErr } = await db().storage.from(BUCKET).download(call.recording_path);
       if (dlErr || !blob) throw dlErr || new Error('Recording not found');
-      if (blob.size > TEXT_MAX_BYTES) return fail(res, new Error('This recording is too long to turn into text (over 25 MB).'), 413);
+      // the audio goes inline in one request (about 14 MB, roughly an hour of phone call)
+      if (blob.size > (geminiKey() ? 14 * 1024 * 1024 : TEXT_MAX_BYTES)) return fail(res, new Error('This recording is too long to turn into text.'), 413);
 
       const audio = await blob.arrayBuffer();
-      const speechToText = async (model) => {
-        const form = new FormData();
-        form.append('file', new Blob([audio], { type: MIME[ext] || 'audio/mp4' }), `call.${ext}`);
-        form.append('model', model);
-        form.append('response_format', 'json');
-        form.append('prompt', 'A business phone call between company staff and a customer or supplier in India. It may be in English, Tamil, Hindi or a mix. Write numbers, prices and dates as digits.');
-        const r = await fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${aiKey()}` }, body: form });
-        const j = await r.json().catch(() => ({}));
-        return { ok: r.ok, status: r.status, out: j, msg: String((j && j.error && (j.error.message || j.error.code)) || '') };
-      };
-      const firstModel = String(process.env.OPENAI_TRANSCRIBE_MODEL || 'gpt-4o-transcribe').trim();
-      let up = await speechToText(firstModel);
-      // Phone recorders often write audio the newer model refuses; the older model is more forgiving.
-      if (!up.ok && firstModel !== 'whisper-1' && (up.status === 400 || up.status === 404 || up.status === 403 || up.status >= 500)) {
-        console.error('[simcalls] transcribe failed, retrying with whisper-1', up.status, up.msg);
-        up = await speechToText('whisper-1');
+      let result = null;
+      let firstErr = null;
+      if (geminiKey()) {
+        result = await geminiTranscribe(audio, ext);
+        if (!result.ok) { console.error('[simcalls] gemini transcribe failed', result.status, result.msg); firstErr = result; result = null; }
       }
-      const out = up.out;
-      if (!up.ok) {
-        console.error('[simcalls] transcribe failed', up.status, up.msg);
-        const m = up.msg.toLowerCase();
-        const why =
-          up.status === 401 ? 'The transcript service key is not valid. Ask your administrator to check it.'
-          : up.status === 429 && /quota|billing|credit/.test(m) ? 'Transcript credits have run out. Ask your administrator to top up.'
-          : up.status === 429 ? 'Too many transcripts at once. Try again in a minute.'
-          : up.status === 400 && /format|corrupt|unsupported|decode|invalid file|audio/.test(m) ? `This recording (.${ext}) could not be read as audio. Recordings saved as .mp3 or .m4a by the phone's own recorder work best.`
-          : up.status === 413 ? 'This recording is too long to turn into text.'
-          : `The recording could not be turned into text (code ${up.status}). Try again in a minute.`;
-        return fail(res, new Error(why), 502);
+      if (!result && groqKey()) {
+        result = await groqTranscribe(audio, ext);
+        if (!result.ok) { console.error('[simcalls] groq transcribe failed', result.status, result.msg); firstErr = firstErr || result; result = null; }
       }
-      const transcript = String(out.text || '').trim();
+      if (!result) return fail(res, new Error(reason(firstErr && firstErr.status, firstErr && firstErr.msg, ext)), 502);
+      const transcript = result.transcript;
       if (!transcript) return fail(res, new Error('No speech was found in this recording.'), 422);
-
-      // a short summary: what was discussed and what was promised
-      let summary = '';
-      try {
-        const sr = await fetch('https://api.openai.com/v1/chat/completions', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${aiKey()}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: String(process.env.OPENAI_MODEL || 'gpt-4o').trim(),
-            temperature: 0.2,
-            messages: [
-              { role: 'system', content: 'You summarise business phone calls for the sales team. Reply in English with 2 to 5 short bullet points ("- "): what the call was about, the customer\'s need, prices or quantities mentioned, and the next step or follow-up promised. Use only what is in the transcript.' },
-              { role: 'user', content: transcript.slice(0, 24000) },
-            ],
-          }),
-        });
-        const sj = await sr.json().catch(() => ({}));
-        summary = String((sj.choices && sj.choices[0] && sj.choices[0].message && sj.choices[0].message.content) || '').trim();
-      } catch (_e) { /* the transcript alone is still useful */ }
+      const summary = result.summary;
 
       const { data: me } = await db().from('company_users').select('id').eq('auth_user_id', user.id).eq('status', 'Active').limit(1);
       const { error: saveErr } = await db().from('sim_calls').update({
