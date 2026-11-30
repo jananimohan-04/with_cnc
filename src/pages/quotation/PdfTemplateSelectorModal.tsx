@@ -28,10 +28,27 @@ export function PdfTemplateSelectorModal({
   const currentColorObj: PdfThemeColor = PDF_THEMES[activeColorId] || PDF_THEMES.orange;
   const inv = kind === 'invoice';
   const W = inv
-    ? { Title: 'Tax Invoice', TITLE: 'TAX INVOICE', short: 'INVOICE', by: 'Invoice by', to: 'Bill to', no: 'Invoice #' }
+    ? { Title: 'Sales Invoice', TITLE: 'SALES INVOICE', short: 'INVOICE', by: 'Invoice by', to: 'Bill to', no: 'Invoice No' }
     : { Title: 'Quotation', TITLE: 'QUOTATION', short: 'QUOTE', by: 'Quotation by', to: 'Quotation to', no: 'Quote #' };
+  // What each layout looks like as an invoice (every one also gets the PO / DC / Place of Supply
+  // strip, a total row and the HSN-wise tax summary).
+  const INVOICE_TAGLINES: Record<string, string> = {
+    'template-1': 'Banner heading with "Invoice by" and "Bill to" cards, PO / DC strip, HSN tax summary and authorised signature.',
+    'template-2': 'Banner heading with "Invoice by" and "Bill to" cards, PO / DC strip, HSN tax summary and digitally-signed notice.',
+    'template-3': 'Centred company letterhead, bill-to box with invoice number, amount in words, bank details and authorised signatory.',
+    'template-4': 'Centred company letterhead, bill-to box with invoice number, amount in words, bank details and digitally-signed notice.',
+    'template-5': 'Classic invoice with logo header, bill-to section, bank details with UPI QR and authorised signature.',
+    'template-6': 'Classic invoice with logo header, bill-to section, bank details with UPI QR and digitally-signed notice.',
+    'template-7': 'Industrial layout with bold INVOICE title on the right, PO / DC strip, totals box and authorised signature.',
+    'template-8': 'Industrial layout with bold INVOICE title on the right, PO / DC strip, totals box and digitally-signed notice.',
+    'template-9': 'Modern layout with "Invoice by" / "Bill to" cards, invoice number bar, bank QR block and authorised signature.',
+    'template-10': 'Modern layout with "Invoice by" / "Bill to" cards, invoice number bar, bank QR block and digitally-signed notice.',
+  };
   const templates = inv
-    ? [{ id: 'classic', name: 'Classic', layoutType: 'classic', tagline: 'The original full-detail tax invoice: party & DC box, grid item table, declaration, bank and signatures.' }, ...PDF_TEMPLATES]
+    ? [
+        { id: 'classic', name: 'Classic', layoutType: 'classic', tagline: 'The original full-detail invoice: party & DC box, grid item table, declaration, bank and signatures.' },
+        ...PDF_TEMPLATES.map(t => ({ ...t, tagline: INVOICE_TAGLINES[t.id] || t.tagline })),
+      ]
     : PDF_TEMPLATES;
 
   const renderThumbnail = (templateId: string, color: PdfThemeColor) => {
