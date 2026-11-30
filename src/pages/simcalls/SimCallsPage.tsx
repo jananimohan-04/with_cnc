@@ -10,6 +10,7 @@ import { exportCsv } from '@/lib/reportExport';
 import { missingSimTable, simCallsAvailable, simNative, simTitle, type SimStatus } from '@/lib/simcalls/native';
 import { SIM_SYNCED_EVENT, SimSetup } from './SimSetup';
 import { CallDetail, REC_BADGE, RecordingSteps, type RecState } from './CallDetail';
+import { analyseRecording, RecordingCheck } from './RecordingCheck';
 
 interface SimLine { id: string; user_id: string; device_id: string; device_model: string; sim_slot: number; carrier: string; sim_label: string; phone_number: string; active: boolean; last_sync_at: string | null; created_at: string }
 interface SimCall { id: string; line_id: string; user_id: string | null; number: string; contact_name: string; direction: string; started_at: string; duration_sec: number; recording_path?: string; transcript_at?: string | null }
@@ -132,6 +133,8 @@ export function SimCallsPage() {
     return m;
   }, [calls]);
   const nameOf = (id: string | null) => (id && people.get(id)) || '—';
+  // phones whose answered calls are not coming with recordings, explained per phone
+  const recProblems = useMemo(() => analyseRecording(lines, calls), [lines, calls]);
 
   const rows = calls.filter((c) => {
     if (!isManager && profile?.id && c.user_id && c.user_id !== profile.id) return false;
@@ -227,6 +230,8 @@ export function SimCallsPage() {
           })}
         </div>
       ) : tab === 'calls' || !isManager ? (
+        <div className="space-y-3">
+        {!loading && <RecordingCheck key={recProblems.map((p) => p.line.id).join(',')} problems={recProblems} nameOf={(id) => nameOf(id)} mine={profile?.id} />}
         <div className="rounded-xl bg-white border border-slate-200 shadow-sm overflow-hidden">
           <div className="flex flex-wrap items-center gap-2 p-3 border-b border-slate-100">
             <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[160px]">
@@ -300,6 +305,9 @@ export function SimCallsPage() {
                               <FileText size={13} />{c.transcript_at ? 'Transcript' : 'Make transcript'}
                             </button>
                           )}
+                          {!c.recording_path && c.duration_sec >= 10 && Date.now() - Date.parse(c.started_at) > 15 * 60 * 1000 && (
+                            <span title="This answered call came without a recording. See Recording check above." className="h-8 px-2 rounded-full text-[11px] font-semibold flex items-center gap-1 shrink-0 bg-rose-50 text-rose-600"><Mic size={12} />Not recorded</span>
+                          )}
                           <button onClick={() => setDetail(c)} title="Share with the team" className="p-2 rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0" aria-label="Share"><Share2 size={13} /></button>
                         </div>
                       </td>
@@ -310,6 +318,7 @@ export function SimCallsPage() {
               </tbody>
             </table>
           </div>
+        </div>
         </div>
       ) : (
         <div className="space-y-3">

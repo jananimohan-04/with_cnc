@@ -321,6 +321,11 @@ const BRANDS: { key: string; label: string; match: RegExp; steps: string[] }[] =
   ] },
 ];
 
+/** The phone brand for a model name ("Other phones" when unknown), with its recording steps. */
+export function brandOf(deviceModel?: string | null): { key: string; label: string; steps: string[] } {
+  return BRANDS.find((b) => deviceModel && b.match.test(deviceModel)) ?? BRANDS[BRANDS.length - 1];
+}
+
 /** Steps to switch on call recording; the brand of this phone (if known) opens first. */
 export function RecordingSteps({ deviceModel }: { deviceModel?: string }) {
   const mine = BRANDS.find((b) => deviceModel && b.match.test(deviceModel));
