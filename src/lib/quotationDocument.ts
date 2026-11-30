@@ -1,4 +1,4 @@
-import { calcLine, calcTotals, type QuoteLine, type QuoteTaxInput } from './quotationCalc';
+import { calcLine, calcTotals, type QuoteLine, type QuoteTaxInput, type QuoteTotals } from './quotationCalc';
 import { exportCsv } from './reportExport';
 import type { QuoteSeller } from './companyProfile';
 import { calcWorkings, hasWorkings, rowCost } from './quotationWorkings';
@@ -22,6 +22,14 @@ export interface QuoteDoc {
   tax: QuoteTaxInput;
   terms: string;
   notes: string;
+  /** 'invoice' prints the same layouts as a tax invoice (titles, numbers, notices). */
+  kind?: 'quote' | 'invoice';
+  /** Invoice title, e.g. "Tax Invoice", "Credit Note". */
+  docTitle?: string;
+  /** Exact figures to print instead of recalculating from the lines (invoices). */
+  totalsOverride?: QuoteTotals;
+  /** Extra reference line printed with the client (DC No, PO No…). */
+  extraInfo?: string;
 }
 
 export interface PdfThemeColor {
@@ -472,7 +480,21 @@ export async function buildQuotePdf(
   const activeQuoteNotes = doc.notes || '';
   const dateStr = dmy(doc.date) || new Date().toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' });
   const rawNum = String(doc.quoteNo || '001').trim();
-  const quoteNum = formatQuoteDisplayNumber(rawNum);
+  const isInvoiceDoc = doc.kind === 'invoice';
+  const quoteNum = isInvoiceDoc ? rawNum : formatQuoteDisplayNumber(rawNum);
+  const docTitleText = isInvoiceDoc ? (doc.docTitle || 'Tax Invoice') : 'Quotation';
+  const L = {
+    title: docTitleText,
+    TITLE: docTitleText.toUpperCase(),
+    short: isInvoiceDoc ? (docTitleText.toUpperCase() === 'TAX INVOICE' ? 'INVOICE' : docTitleText.toUpperCase()) : 'QUOTE',
+    by: isInvoiceDoc ? 'Invoice by' : 'Quotation by',
+    to: isInvoiceDoc ? 'Bill to' : 'Quotation to',
+    no: isInvoiceDoc ? `${docTitleText} No` : 'Quotation',
+    date: isInvoiceDoc ? `${docTitleText} Date` : 'Quotation Date',
+    electronic: isInvoiceDoc
+      ? 'This invoice is digitally created and signed. If it carries a handwritten signature, it is not valid.'
+      : L.electronic,
+  };
 
   const primaryClient = targetClient || doc.clients[0] || {
     name: 'Valued Client',
@@ -484,14 +506,14 @@ export async function buildQuotePdf(
 
   const clientPhoneStr = primaryClient.phone || '';
   const clientEmailStr = primaryClient.email || '';
-  const clientContactLine = [clientPhoneStr ? `Ph: ${clientPhoneStr}` : '', clientEmailStr ? `Email: ${clientEmailStr}` : ''].filter(Boolean).join(' | ');
+  const clientContactLine = [clientPhoneStr ? `Ph: ${clientPhoneStr}` : '', clientEmailStr ? `Email: ${clientEmailStr}` : '', doc.extraInfo || ''].filter(Boolean).join(' | ');
 
-  const t = calcTotals(doc.lines, doc.tax);
+  const t = doc.totalsOverride || calcTotals(doc.lines, doc.tax);
   const subtotalAll = t.subtotal;
   const halfTaxAmount = t.cgst || (subtotalAll * (doc.tax.cgst || 9) / 100);
   const taxAmount = (t.cgst + t.sgst + t.igst) || (halfTaxAmount * 2);
   const exactGrandTotal = subtotalAll + taxAmount;
-  const roundedGrandTotal = Math.round(t.total || exactGrandTotal);
+  const roundedGrandTotal = doc.totalsOverride ? t.total : Math.round(t.total || exactGrandTotal);
   const roundOff = t.roundOff !== undefined ? t.roundOff : (roundedGrandTotal - exactGrandTotal);
 
   const hasAnyDiscount = doc.lines.some(l => {
@@ -573,7 +595,7 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(18);
     pdf.setTextColor(colorPalette.primaryColor[0], colorPalette.primaryColor[1], colorPalette.primaryColor[2]);
-    pdf.text('Quotation', 105, topY + 4, { align: 'center' });
+    pdf.text(L.title, 105, topY + 4, { align: 'center' });
 
     let curLogoY = topY + 9;
     let logoOffset = 0;
@@ -636,7 +658,7 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7.8);
     pdf.setTextColor(colorPalette.cardHeaderText[0], colorPalette.cardHeaderText[1], colorPalette.cardHeaderText[2]);
-    pdf.text('Quotation by', frameX + 3.5, curByY);
+    pdf.text(L.by, frameX + 3.5, curByY);
 
     curByY += 4.0;
     pdf.setFont('helvetica', 'bold');
@@ -672,7 +694,7 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7.8);
     pdf.setTextColor(colorPalette.cardHeaderText[0], colorPalette.cardHeaderText[1], colorPalette.cardHeaderText[2]);
-    pdf.text('Quotation to', clientCardX + 3.5, curToY);
+    pdf.text(L.to, clientCardX + 3.5, curToY);
 
     curToY += 4.0;
     pdf.setFont('helvetica', 'bold');
@@ -704,12 +726,12 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8);
     pdf.setTextColor(15, 23, 42);
-    pdf.text(`Quotation # : ${quoteNum}`, frameX, quoteBarY + 3.5);
+    pdf.text(`${isInvoiceDoc ? L.no : 'Quotation #'} : ${quoteNum}`, frameX, quoteBarY + 3.5);
 
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8);
     pdf.setTextColor(71, 85, 105);
-    pdf.text(`Quotation Date : ${dateStr}`, frameEndX, quoteBarY + 3.5, { align: 'right' });
+    pdf.text(`${L.date} : ${dateStr}`, frameEndX, quoteBarY + 3.5, { align: 'right' });
 
     autoTable(pdf, {
       head: tableHeaders,
@@ -791,7 +813,7 @@ export async function buildQuotePdf(
     curTotalsY += 4.5;
 
     pdf.text(`Add: SGST ${doc.tax.sgst || 9}% :`, rightColX, curTotalsY);
-    pdf.text(`Rs. ${formatNumber(halfTaxAmount)}`, frameEndX, curTotalsY, { align: 'right' });
+    pdf.text(`Rs. ${formatNumber(t.sgst || halfTaxAmount)}`, frameEndX, curTotalsY, { align: 'right' });
     curTotalsY += 4.5;
 
     pdf.text(`Add: IGST ${doc.tax.igst || 0}% :`, rightColX, curTotalsY);
@@ -852,7 +874,7 @@ export async function buildQuotePdf(
       pdf.setFont('helvetica', 'italic');
       pdf.setFontSize(7.0);
       pdf.setTextColor(100, 116, 139);
-      const discLines = pdf.splitTextToSize('This quotation was generated electronically through Argus and requires no physical signature.', rightColW);
+      const discLines = pdf.splitTextToSize(L.electronic, rightColW);
       pdf.text(discLines, rightColX, discY);
     }
   } else if (isTemplate7or8) {
@@ -910,19 +932,19 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(22);
     pdf.setTextColor(colorPalette.primaryColor[0], colorPalette.primaryColor[1], colorPalette.primaryColor[2]);
-    pdf.text('QUOTE', frameEndX, curRightY + 6, { align: 'right' });
+    pdf.text(L.short, frameEndX, curRightY + 6, { align: 'right' });
     curRightY += 12;
 
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8.2);
     pdf.setTextColor(15, 23, 42);
-    pdf.text(`Quotation : ${quoteNum}`, frameEndX, curRightY, { align: 'right' });
+    pdf.text(`${L.no} : ${quoteNum}`, frameEndX, curRightY, { align: 'right' });
     curRightY += 4.2;
 
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(7.8);
     pdf.setTextColor(71, 85, 105);
-    pdf.text(`Quotation Date : ${dateStr}`, frameEndX, curRightY, { align: 'right' });
+    pdf.text(`${L.date} : ${dateStr}`, frameEndX, curRightY, { align: 'right' });
     curRightY += 4.5;
 
     const headerDividerY = Math.max(curLeftY, curRightY) + 3;
@@ -934,7 +956,7 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8);
     pdf.setTextColor(colorPalette.cardHeaderText[0], colorPalette.cardHeaderText[1], colorPalette.cardHeaderText[2]);
-    pdf.text('Quotation to:', frameX, billToY + 3);
+    pdf.text(`${L.to}:`, frameX, billToY + 3);
 
     let curCustY = billToY + 7;
     pdf.setFont('helvetica', 'bold');
@@ -1023,7 +1045,7 @@ export async function buildQuotePdf(
     curTotalsY += 4.5;
 
     pdf.text(`Add: SGST ${doc.tax.sgst || 9}% :`, totalsBoxX, curTotalsY);
-    pdf.text(`Rs. ${formatNumber(halfTaxAmount)}`, frameEndX, curTotalsY, { align: 'right' });
+    pdf.text(`Rs. ${formatNumber(t.sgst || halfTaxAmount)}`, frameEndX, curTotalsY, { align: 'right' });
     curTotalsY += 4.5;
 
     pdf.text(`Add: IGST ${doc.tax.igst || 0}% :`, totalsBoxX, curTotalsY);
@@ -1104,7 +1126,7 @@ export async function buildQuotePdf(
       pdf.setFont('helvetica', 'italic');
       pdf.setFontSize(7.0);
       pdf.setTextColor(100, 116, 139);
-      const discLines = pdf.splitTextToSize('This quotation was generated electronically through Argus and requires no physical signature.', totalsBoxW);
+      const discLines = pdf.splitTextToSize(L.electronic, totalsBoxW);
       pdf.text(discLines, totalsBoxX, discY);
     }
   } else if (isTemplate5or6) {
@@ -1114,7 +1136,7 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8);
     pdf.setTextColor(colorPalette.primaryColor[0], colorPalette.primaryColor[1], colorPalette.primaryColor[2]);
-    pdf.text('Quotation', frameX, topY + 2);
+    pdf.text(L.title, frameX, topY + 2);
 
     let curY = topY + 7;
     let logoOffset = 0;
@@ -1165,7 +1187,7 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7.5);
     pdf.setTextColor(colorPalette.cardHeaderText[0], colorPalette.cardHeaderText[1], colorPalette.cardHeaderText[2]);
-    pdf.text('Quotation #', frameEndX, curRightMetaY, { align: 'right' });
+    pdf.text(isInvoiceDoc ? L.no : 'Quotation #', frameEndX, curRightMetaY, { align: 'right' });
     curRightMetaY += 4;
 
     pdf.setFont('helvetica', 'bold');
@@ -1177,7 +1199,7 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7.5);
     pdf.setTextColor(colorPalette.cardHeaderText[0], colorPalette.cardHeaderText[1], colorPalette.cardHeaderText[2]);
-    pdf.text('Quotation Date', frameEndX, curRightMetaY, { align: 'right' });
+    pdf.text(L.date, frameEndX, curRightMetaY, { align: 'right' });
     curRightMetaY += 4;
 
     pdf.setFont('helvetica', 'normal');
@@ -1189,7 +1211,7 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7.5);
     pdf.setTextColor(colorPalette.cardHeaderText[0], colorPalette.cardHeaderText[1], colorPalette.cardHeaderText[2]);
-    pdf.text('Quotation to', frameX, billToY);
+    pdf.text(L.to, frameX, billToY);
 
     let curClientY = billToY + 4.5;
     pdf.setFont('helvetica', 'bold');
@@ -1333,7 +1355,7 @@ export async function buildQuotePdf(
       pdf.setFont('helvetica', 'italic');
       pdf.setFontSize(7.0);
       pdf.setTextColor(100, 116, 139);
-      const discLines = pdf.splitTextToSize('This quotation was generated electronically through Argus and requires no physical signature.', taxBoxWidth);
+      const discLines = pdf.splitTextToSize(L.electronic, taxBoxWidth);
       pdf.text(discLines, taxBoxX, discY);
     }
 
@@ -1358,7 +1380,7 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(14);
     pdf.setTextColor(colorPalette.primaryColor[0], colorPalette.primaryColor[1], colorPalette.primaryColor[2]);
-    pdf.text('QUOTATION', 105, topY + 3.5, { align: 'center' });
+    pdf.text(L.TITLE, 105, topY + 3.5, { align: 'center' });
 
     pdf.setDrawColor(colorPalette.primaryColor[0], colorPalette.primaryColor[1], colorPalette.primaryColor[2]);
     pdf.setLineWidth(0.4);
@@ -1430,7 +1452,7 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7.5);
     pdf.setTextColor(colorPalette.cardHeaderText[0], colorPalette.cardHeaderText[1], colorPalette.cardHeaderText[2]);
-    pdf.text('Quotation to :', frameX + 3, curT3ClientY);
+    pdf.text(`${L.to} :`, frameX + 3, curT3ClientY);
 
     curT3ClientY += 4.0;
     pdf.setFont('helvetica', 'bold');
@@ -1462,7 +1484,7 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7.5);
     pdf.setTextColor(30, 41, 59);
-    pdf.text('Quotation # :', clientBoxSplitX + 3, curQuoteInfoY);
+    pdf.text(`${isInvoiceDoc ? L.no : 'Quotation #'} :`, clientBoxSplitX + 3, curQuoteInfoY);
     pdf.setFont('helvetica', 'bold');
     pdf.setTextColor(15, 23, 42);
     pdf.text(quoteNum, frameEndX - 3, curQuoteInfoY, { align: 'right' });
@@ -1470,7 +1492,7 @@ export async function buildQuotePdf(
     curQuoteInfoY += 5.5;
     pdf.setFont('helvetica', 'bold');
     pdf.setTextColor(30, 41, 59);
-    pdf.text('Quotation Date :', clientBoxSplitX + 3, curQuoteInfoY);
+    pdf.text(`${L.date} :`, clientBoxSplitX + 3, curQuoteInfoY);
     pdf.setFont('helvetica', 'normal');
     pdf.setTextColor(71, 85, 105);
     pdf.text(dateStr, frameEndX - 3, curQuoteInfoY, { align: 'right' });
@@ -1551,7 +1573,7 @@ export async function buildQuotePdf(
 
     curBreakdownY += 4.5;
     pdf.text(`Add: SGST ${doc.tax.sgst || 9}% :`, breakdownLblX, curBreakdownY);
-    pdf.text(`Rs. ${formatNumber(halfTaxAmount)}`, breakdownValX, curBreakdownY, { align: 'right' });
+    pdf.text(`Rs. ${formatNumber(t.sgst || halfTaxAmount)}`, breakdownValX, curBreakdownY, { align: 'right' });
 
     curBreakdownY += 4.5;
     pdf.text(`Add: IGST ${doc.tax.igst || 0}% :`, breakdownLblX, curBreakdownY);
@@ -1635,7 +1657,7 @@ export async function buildQuotePdf(
       pdf.setFont('helvetica', 'italic');
       pdf.setFontSize(6.8);
       pdf.setTextColor(100, 116, 139);
-      const discLines = pdf.splitTextToSize('This quotation was generated electronically through Argus and requires no physical signature.', declBoxW);
+      const discLines = pdf.splitTextToSize(L.electronic, declBoxW);
       pdf.text(discLines, declBoxX, curDeclY);
     }
   } else {
@@ -1645,7 +1667,7 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(16);
     pdf.setTextColor(colorPalette.primaryColor[0], colorPalette.primaryColor[1], colorPalette.primaryColor[2]);
-    pdf.text('QUOTATION', 105, topY + 4, { align: 'center' });
+    pdf.text(L.TITLE, 105, topY + 4, { align: 'center' });
 
     let logoOffset = 0;
     if (orgLogo && orgLogo.startsWith('data:image')) {
@@ -1678,12 +1700,12 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8.5);
     pdf.setTextColor(15, 23, 42);
-    pdf.text(`Quotation : ${quoteNum}`, frameEndX, topY + 9, { align: 'right' });
+    pdf.text(`${L.no} : ${quoteNum}`, frameEndX, topY + 9, { align: 'right' });
 
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(8);
     pdf.setTextColor(71, 85, 105);
-    pdf.text(`Quotation Date : ${dateStr}`, frameEndX, topY + 14, { align: 'right' });
+    pdf.text(`${L.date} : ${dateStr}`, frameEndX, topY + 14, { align: 'right' });
 
     const cardY = topY + 19;
     const cardW = 88;
@@ -1728,7 +1750,7 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8);
     pdf.setTextColor(colorPalette.cardHeaderText[0], colorPalette.cardHeaderText[1], colorPalette.cardHeaderText[2]);
-    pdf.text('Quotation by', frameX + 3.5, curByY);
+    pdf.text(L.by, frameX + 3.5, curByY);
 
     curByY += 4.2;
     pdf.setFont('helvetica', 'bold');
@@ -1764,7 +1786,7 @@ export async function buildQuotePdf(
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8);
     pdf.setTextColor(colorPalette.cardHeaderText[0], colorPalette.cardHeaderText[1], colorPalette.cardHeaderText[2]);
-    pdf.text('Quotation to', clientCardX + 3.5, curToY);
+    pdf.text(L.to, clientCardX + 3.5, curToY);
 
     curToY += 4.2;
     pdf.setFont('helvetica', 'bold');
@@ -1889,7 +1911,7 @@ export async function buildQuotePdf(
 
     curTotalRowY += 4.5;
     pdf.text(`Add: SGST ${doc.tax.sgst || 9}% :`, totalBoxX + 3.5, curTotalRowY);
-    pdf.text(`Rs. ${formatNumber(halfTaxAmount)}`, frameEndX - 3.5, curTotalRowY, { align: 'right' });
+    pdf.text(`Rs. ${formatNumber(t.sgst || halfTaxAmount)}`, frameEndX - 3.5, curTotalRowY, { align: 'right' });
 
     curTotalRowY += 4.5;
     pdf.text(`Add: IGST ${doc.tax.igst || 0}% :`, totalBoxX + 3.5, curTotalRowY);
@@ -1929,7 +1951,7 @@ export async function buildQuotePdf(
       pdf.setFontSize(7.5);
       pdf.setTextColor(100, 116, 139);
       pdf.text(
-        'This quotation was generated electronically through Argus and requires no physical signature.',
+        L.electronic,
         105,
         278,
         { align: 'center', maxWidth: frameWidth }

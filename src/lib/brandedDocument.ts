@@ -917,6 +917,8 @@ export interface SalesInvoiceInput {
   declaration?: string;
   /** The issuing company (logo, address, GSTIN, contacts, bank, signature). Left out = the profile saved in Settings > Invoice Profile. */
   seller?: QuoteSeller | null;
+  /** Layout to print; left out = the choice saved in the invoice template picker (classic by default). */
+  template?: { templateId: string; colorId: string };
 }
 
 /** Company printables already stored on the companies row (read-only). */
@@ -992,7 +994,72 @@ async function fetchPartyDcNos(dcNos: string | undefined): Promise<string> {
   } catch { return ''; }
 }
 
+/** The invoice in one of the quotation layouts (Template 1-10) and colours. */
+async function buildTemplatedSalesInvoice(input: SalesInvoiceInput, templateId: string, colorId: string) {
+  const { buildQuotePdf } = await import('./quotationDocument');
+  const seller = await sellerFor(input, 'invoice');
+  const sellerOut: QuoteSeller = {
+    name: seller?.name || input.companyName || '',
+    gstin: seller?.gstin || input.companyGstin || '',
+    address: seller?.address || '',
+    website: seller?.website || '',
+    phones: seller?.phones || [],
+    emails: seller?.emails || [],
+    bankLines: seller?.bankLines?.length ? seller.bankLines : (input.bankLines || []),
+    logo: seller?.logo || '',
+    signature: seller?.signature || '',
+    qrCode: seller?.qrCode,
+  };
+  const n2 = (v: number | null | undefined) => Math.round((Number(v) || 0) * 100) / 100;
+  const lines = (input.items || []).map((it, i) => {
+    const qty = Number(it.qty) || 0;
+    const amount = Number(it.amount) || 0;
+    const price = Number(it.price) || (qty ? amount / qty : 0);
+    // When the printed amount is not qty x price (rounding, discount), print the unit so the row adds up.
+    const unitPrice = qty && Math.abs(price * qty - amount) > 0.01 ? amount / qty : price;
+    return {
+      id: String(i + 1), hsn: it.hsn || '', description: productOnly(it.description) || it.description || '',
+      qty: String(qty || 1), unit: it.unit || 'Nos', unitPrice: String(n2(unitPrice)), discount: '',
+    };
+  });
+  const tax = Number(input.cgstAmt || 0) + Number(input.sgstAmt || 0) + Number(input.igstAmt || 0);
+  const partyDcNos = await fetchPartyDcNos(input.dcNo);
+  const extra = [
+    input.partyCode ? `Code: ${input.partyCode}` : '',
+    input.poNo ? `PO No: ${input.poNo}` : '',
+    input.dcNo ? `DC No: ${input.dcNo}${input.dcDate ? ` (${challanDate(input.dcDate)})` : ''}` : '',
+    partyDcNos ? `Party DC: ${partyDcNos}` : '',
+  ].filter(Boolean).join(' | ');
+  const title = String(input.docType || input.title || 'Tax Invoice').trim();
+  return buildQuotePdf({
+    kind: 'invoice',
+    docTitle: /^sales invoice$/i.test(title) ? 'Tax Invoice' : title,
+    quoteNo: String(input.docNo || ''),
+    date: String(input.invDate || '').slice(0, 10),
+    sellerName: sellerOut.name,
+    clients: [{ key: 'party', name: input.partyName || '', email: '', phone: '', address: input.partyAddress || '', gstin: input.partyGstin || '' }],
+    lines,
+    tax: {
+      cgst: String(input.cgstRate ?? (input.cgstAmt ? 9 : 0)),
+      sgst: String(input.sgstRate ?? (input.sgstAmt ? 9 : 0)),
+      igst: String(input.igstRate ?? (input.igstAmt ? 18 : 0)),
+    },
+    terms: String(input.terms || input.declaration || ''),
+    notes: '',
+    extraInfo: extra,
+    totalsOverride: {
+      subtotal: n2(input.basicValue),
+      cgst: n2(input.cgstAmt), sgst: n2(input.sgstAmt), igst: n2(input.igstAmt),
+      taxTotal: n2(tax),
+      roundOff: n2(input.roundOff),
+      total: n2(input.grandTotal),
+    },
+  }, false, colorId, sellerOut, templateId);
+}
+
 export async function buildSalesInvoiceDocument(input: SalesInvoiceInput) {
+  const pick = input.template || (await import('./invoiceTemplate')).getInvoiceTemplate();
+  if (pick.templateId && pick.templateId !== 'classic') return buildTemplatedSalesInvoice(input, pick.templateId, pick.colorId);
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([
     import('jspdf'),
     import('jspdf-autotable'),

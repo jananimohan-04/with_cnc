@@ -17,6 +17,7 @@ import { useHeaderKpis } from '@/contexts/HeaderKpiContext';
 import { DocumentProfileButton } from '@/components/DocumentProfileButton';
 import { useSort, SortLabel } from '@/components/ui/SortHeader';
 import { downloadSalesInvoice, fetchCompanyPrintDetails, salesInvoicePreviewUrl } from '@/lib/brandedDocument';
+import { InvoiceTemplateButton } from '@/components/InvoiceTemplateButton';
 import { splitProductAndRef, combineProductAndRef, formatFullReference } from '@/lib/productLabel';
 import { loadTerms } from '@/lib/termsLibrary';
 import { HeaderSelect } from '../../components/ui/HeaderFilter';
@@ -82,6 +83,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewPdfUrl, setPreviewPdfUrl] = useState<string>('');
   const [previewPdfLoading, setPreviewPdfLoading] = useState<boolean>(false);
+  const [templateVer, setTemplateVer] = useState(0);
 
   useEffect(() => {
     if (!selected || !previewOpen) {
@@ -113,7 +115,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
         try { URL.revokeObjectURL(url); } catch { /* ignore */ }
       }
     };
-  }, [selected, previewOpen]);
+  }, [selected, previewOpen, templateVer]);
   const [payOpen, setPayOpen] = useState(false);
   const [editId, setEditId] = useState('');
   const [form, setForm] = useState<any>({ invoice_type: 'Sales Invoice', invoice_date: todayISO(), customer_name: '', customer_id: '', due_days: '', po_no: '', dc_no: '', delivery_id: '', payment_terms: '' });
@@ -1748,6 +1750,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
               >
                 <Printer size={13} /> Print
               </Button>
+              <InvoiceTemplateButton onChanged={() => setTemplateVer((v) => v + 1)} />
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">

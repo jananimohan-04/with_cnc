@@ -19,6 +19,7 @@ import { formatINR, todayISO } from '@/lib/format';
 import { Button } from '@/components/ui/Card';
 import { Modal, inputClass } from '@/components/ui/Modal';
 import { downloadSalesInvoice, fetchCompanyPrintDetails, viewSalesInvoice, type SalesInvoiceInput } from '@/lib/brandedDocument';
+import { InvoiceTemplateButton } from '@/components/InvoiceTemplateButton';
 import { printHtml } from '@/lib/reportExport';
 import { useAuth } from '@/contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
@@ -695,6 +696,7 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
             Download PDF
           </Button>
           <Button variant="secondary" icon={<Printer size={14} />} onClick={handlePrint}>Print</Button>
+          <InvoiceTemplateButton />
           </>
           )}
           <span className="flex-1" />

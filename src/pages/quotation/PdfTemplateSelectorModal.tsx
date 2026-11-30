@@ -11,6 +11,8 @@ export interface PdfTemplateSelectorModalProps {
   activeColorId: string;
   onSelectColor: (colorId: string) => void;
   companyName?: string;
+  /** 'invoice' relabels the previews and offers the original classic invoice too. */
+  kind?: 'quotation' | 'invoice';
 }
 
 export function PdfTemplateSelectorModal({
@@ -21,8 +23,16 @@ export function PdfTemplateSelectorModal({
   activeColorId,
   onSelectColor,
   companyName = 'Argus Technologies',
+  kind = 'quotation',
 }: PdfTemplateSelectorModalProps) {
   const currentColorObj: PdfThemeColor = PDF_THEMES[activeColorId] || PDF_THEMES.orange;
+  const inv = kind === 'invoice';
+  const W = inv
+    ? { Title: 'Tax Invoice', TITLE: 'TAX INVOICE', short: 'INVOICE', by: 'Invoice by', to: 'Bill to', no: 'Invoice #' }
+    : { Title: 'Quotation', TITLE: 'QUOTATION', short: 'QUOTE', by: 'Quotation by', to: 'Quotation to', no: 'Quote #' };
+  const templates = inv
+    ? [{ id: 'classic', name: 'Classic', layoutType: 'classic', tagline: 'The original full-detail tax invoice: party & DC box, grid item table, declaration, bank and signatures.' }, ...PDF_TEMPLATES]
+    : PDF_TEMPLATES;
 
   const renderThumbnail = (templateId: string, color: PdfThemeColor) => {
     const hexPrimary = color.hex;
@@ -40,7 +50,7 @@ export function PdfTemplateSelectorModal({
       return (
         <div className="h-56 w-full rounded-xl bg-white border border-slate-200 shadow-2xs p-2.5 flex flex-col justify-between select-none overflow-hidden text-[7px] leading-tight font-sans">
           <div className="text-center font-black text-[10px] tracking-wide" style={{ color: hexPrimary }}>
-            Quotation
+            {W.Title}
           </div>
           <div className="flex items-center gap-1">
             <div className="w-4 h-4 rounded-xs flex items-center justify-center font-bold text-white text-[7px] bg-slate-900">
@@ -50,18 +60,18 @@ export function PdfTemplateSelectorModal({
           </div>
           <div className="grid grid-cols-2 gap-1 my-0.5">
             <div className="p-1 rounded text-[5px]" style={{ backgroundColor: hexBg, border: `1px solid ${hexBorder}50` }}>
-              <span className="font-bold block" style={{ color: hexAccent }}>Quotation by</span>
+              <span className="font-bold block" style={{ color: hexAccent }}>{W.by}</span>
               <span className="font-semibold text-slate-800 block truncate">{companyName}</span>
               <span className="text-slate-500 block">GSTIN: 33CZEPS8675J1ZN</span>
             </div>
             <div className="p-1 rounded text-[5px]" style={{ backgroundColor: hexBg, border: `1px solid ${hexBorder}50` }}>
-              <span className="font-bold block" style={{ color: hexAccent }}>Quotation to</span>
+              <span className="font-bold block" style={{ color: hexAccent }}>{W.to}</span>
               <span className="font-semibold text-slate-800 block truncate">Valued Client Corp</span>
               <span className="text-slate-500 block">GSTIN: 29ABCDE1234F1Z5</span>
             </div>
           </div>
           <div className="flex justify-between px-1 text-[5.5px] text-slate-600 font-bold border-y border-slate-100 py-0.5">
-            <span>Quote #: <strong>001</strong></span>
+            <span>{W.no}: <strong>001</strong></span>
             <span>Date: <strong>17/11/2026</strong></span>
           </div>
           <div className="rounded overflow-hidden border border-slate-200">
@@ -100,8 +110,8 @@ export function PdfTemplateSelectorModal({
               <div className="text-[5px] text-slate-500 font-mono">GSTIN: 33CZEPS8675J1ZN</div>
             </div>
             <div className="text-right">
-              <div className="font-black text-[12px] uppercase" style={{ color: hexPrimary }}>QUOTE</div>
-              <div className="text-[5px] text-slate-600 font-medium">Quote #: 001</div>
+              <div className="font-black text-[12px] uppercase" style={{ color: hexPrimary }}>{W.short}</div>
+              <div className="text-[5px] text-slate-600 font-medium">{W.no}: 001</div>
             </div>
           </div>
           <div className="text-[5.5px]">
@@ -138,14 +148,14 @@ export function PdfTemplateSelectorModal({
       return (
         <div className="h-56 w-full rounded-xl bg-white border border-slate-200 shadow-2xs p-2.5 flex flex-col justify-between select-none overflow-hidden text-[7px] leading-tight font-sans">
           <div className="pb-1 border-b border-slate-100">
-            <span className="text-[5px] uppercase font-bold tracking-wider" style={{ color: hexPrimary }}>Quotation</span>
+            <span className="text-[5px] uppercase font-bold tracking-wider" style={{ color: hexPrimary }}>{W.Title}</span>
             <div className="flex items-center justify-between">
               <span className="font-extrabold text-[8px]" style={{ color: hexPrimary }}>{companyName}</span>
               <span className="text-[5px] font-mono text-slate-500">GSTIN: 33CZEPS8675J1ZN</span>
             </div>
           </div>
           <div className="h-2.5 flex items-center justify-between px-1 text-white text-[5px] font-bold rounded-xs" style={{ backgroundColor: hexPrimary }}>
-            <span>Quotation No: 001</span>
+            <span>{inv ? 'Invoice' : 'Quotation'} No: 001</span>
             <span>Date: 17/11/2026</span>
           </div>
           <div className="text-[5.5px]">
@@ -180,7 +190,7 @@ export function PdfTemplateSelectorModal({
       return (
         <div className="h-56 w-full rounded-xl bg-white border border-slate-200 shadow-2xs p-2.5 flex flex-col justify-between select-none overflow-hidden text-[7px] leading-tight font-sans">
           <div className="text-center font-bold text-[9px] uppercase tracking-wide border-b border-slate-100 pb-0.5" style={{ color: hexPrimary }}>
-            QUOTATION
+            {W.TITLE}
           </div>
           <div className="text-center">
             <span className="font-extrabold text-[8px] block" style={{ color: hexPrimary }}>{companyName}</span>
@@ -192,7 +202,7 @@ export function PdfTemplateSelectorModal({
               <span className="font-semibold text-slate-800">Valued Client Corp</span>
             </div>
             <div className="text-right">
-              <div>Quote #: <strong>001</strong></div>
+              <div>{W.no}: <strong>001</strong></div>
               <div>Date: <strong>17/11/2026</strong></div>
             </div>
           </div>
@@ -220,15 +230,39 @@ export function PdfTemplateSelectorModal({
       );
     }
 
+    if (templateId === 'classic') {
+      return (
+        <div className="h-56 w-full rounded-xl bg-white border-2 border-slate-800 p-2 flex flex-col gap-1 select-none overflow-hidden text-[6px] leading-tight font-sans text-slate-900">
+          <div className="bg-slate-200 text-center font-bold text-[8px] py-0.5">Sales Invoice</div>
+          <div className="text-center font-extrabold text-[8px] uppercase truncate">{companyName}</div>
+          <div className="text-center text-[4.5px] text-slate-500">Address · GSTIN · Phone</div>
+          <div className="grid grid-cols-4 border border-slate-500 text-[4.5px]">
+            {['Company Name', 'Valued Client', 'Invoice No.', '001', 'GSTIN', '29ABCDE', 'DC Number', 'DC-01'].map((x, i) => (
+              <span key={i} className={`border border-slate-400 px-0.5 ${i % 2 === 0 ? 'font-bold' : ''}`}>{x}</span>
+            ))}
+          </div>
+          <div className="border border-slate-500">
+            <div className="bg-slate-200 flex justify-between px-1 font-bold text-[4.8px]"><span>Description</span><span>Qty</span><span>Amount</span></div>
+            <div className="flex justify-between px-1 text-[4.8px]"><span>Machined Component</span><span>5</span><span>6,000.00</span></div>
+          </div>
+          <div className="mt-auto grid grid-cols-2 gap-1 text-[4.5px]">
+            <div className="border border-slate-500 p-0.5">Terms & Conditions</div>
+            <div className="border border-slate-500 p-0.5">Bank Details</div>
+          </div>
+          <div className="text-right text-[4.8px] font-bold">Authorised Signatory</div>
+        </div>
+      );
+    }
+
     // Default: Template 1 & 2 (Dual Card / Banner Header)
     return (
       <div className="h-56 w-full rounded-xl bg-white border border-slate-200 shadow-2xs p-2.5 flex flex-col justify-between select-none overflow-hidden text-[7px] leading-tight font-sans">
         <div className="h-5 rounded-sm px-1.5 flex items-center justify-between text-white" style={{ backgroundColor: hexPrimary }}>
-          <span className="font-black text-[8px] uppercase tracking-wider">QUOTATION</span>
+          <span className="font-black text-[8px] uppercase tracking-wider">{W.TITLE}</span>
           <span className="text-[5.5px] truncate max-w-[100px]">{companyName}</span>
         </div>
         <div className="flex justify-between text-[5.2px] text-slate-600 px-0.5">
-          <span>Quote: #001</span>
+          <span>{W.no} 001</span>
           <span>Date: 17/11/2026</span>
         </div>
         <div className="border-l-2 pl-1.5 my-0.5 text-[5.2px]" style={{ borderColor: hexPrimary }}>
@@ -265,8 +299,8 @@ export function PdfTemplateSelectorModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Select Quotation PDF Template & Theme"
-      subtitle="Choose from 10 professional layouts and 5 executive color schemes"
+      title={inv ? 'Select Invoice PDF Template & Theme' : 'Select Quotation PDF Template & Theme'}
+      subtitle={inv ? 'Classic invoice or 10 professional layouts, with 5 executive color schemes' : 'Choose from 10 professional layouts and 5 executive color schemes'}
       size="xl"
       tall={true}
     >
@@ -276,7 +310,7 @@ export function PdfTemplateSelectorModal({
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold text-slate-600">Active Format:</span>
             <span className="text-xs font-bold text-slate-900 bg-white border border-slate-200 px-2.5 py-1 rounded-lg shadow-2xs">
-              {PDF_TEMPLATES.find(t => t.id === activeTemplateId)?.name || 'Template 1'}
+              {templates.find(t => t.id === activeTemplateId)?.name || templates[0].name}
             </span>
             <span
               className="text-xs font-bold text-white px-2.5 py-1 rounded-lg shadow-2xs"
@@ -292,7 +326,7 @@ export function PdfTemplateSelectorModal({
 
         {/* 10 Templates Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
-          {PDF_TEMPLATES.map(template => {
+          {templates.map(template => {
             const isSelected = template.id === activeTemplateId;
             return (
               <div
