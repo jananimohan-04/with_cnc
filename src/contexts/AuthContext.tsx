@@ -106,6 +106,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loadedForUser = useRef<string | null>(null);
   const [platforms, setPlatforms] = useState({ bi: true, retail: true, attendance: true, ready: false });
   const platformsRef = useRef({ bi: true, retail: true, attendance: true });
+  // in a demo the menus are the person's own company's (its menu access and platform switches), not the demo company's
+  const menusCompanyRef = useRef<string | null>(null);
 
   // Which platforms (BI / Retail Store / Attendance) the user's company has switched on. Unknown or unreadable = on (nothing is hidden by mistake).
   // A Super Admin who picked one company sees it the way that company's people do (its switches and its menus);
@@ -149,7 +151,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       const payload = data as { role?: ErpRole | null; support_read_only?: boolean; demo?: { read_only?: boolean; modules?: string[] | null } | null; permissions?: { module_key: string; can_view: boolean; can_create: boolean; can_edit: boolean; can_delete: boolean; can_approve: boolean; can_export: boolean }[] };
       // modules switched fully off for the company (Access Management > Full off) are removed for everyone
-      const off = await fetchDisabledModules();
+      const off = await fetchDisabledModules(menusCompanyRef.current);
       // a company with the Retail Store switched off also loses the BI pages linked to it (Digital Store, Retail Orders, Partner & Online Sales)
       if (!platformsRef.current.retail) RETAIL_LINKED_MODULES.forEach((k) => { if (!off.includes(k)) off.push(k); });
       (window as unknown as { __fullOff?: string[] }).__fullOff = off;   // for support: type __fullOff in the browser console
@@ -178,7 +180,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setCompanies(payload.companies ?? []);
     setDemo(payload.demo ?? null);
     setErrorMessage(null);
-    if (payload.status === 'authorized' && payload.user) await loadPlatforms(payload.company?.id, payload.user.role);
+    if (payload.status === 'authorized' && payload.user) { menusCompanyRef.current = payload.demo?.active ? payload.user.company_id ?? null : null; await loadPlatforms(menusCompanyRef.current ?? payload.company?.id, payload.user.role); }
     setStatus(payload.status);
     if (payload.status === 'authorized' && payload.user) {
       void loadPermissions(payload.user.role);
@@ -285,7 +287,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [loadErpSession]);
 
   const refreshPermissions = useCallback(async () => {
-    await loadPlatforms(company?.id, profile?.role);
+    await loadPlatforms(menusCompanyRef.current ?? company?.id, profile?.role);
     await loadPermissions(profile?.role ?? null);
   }, [loadPermissions, loadPlatforms, company?.id, profile?.role]);
 

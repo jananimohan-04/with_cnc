@@ -155,14 +155,14 @@ export function UsersPage({ embeddedCompanyId }: { embeddedCompanyId?: string } 
   const [companyFilter, setCompanyFilter] = useState<string>(() => embeddedCompanyId ?? searchParams.get('company') ?? company?.id ?? '');
   const [form, setForm] = useState(emptyUserForm);
   // demo companies (20261207000000_demo_access.sql); ready = false until that update has run
-  const [demoInfo, setDemoInfo] = useState<{ ready: boolean; list: { id: string; company_name: string }[]; byCompany: Map<string, string> }>({ ready: false, list: [], byCompany: new Map() });
+  const [demoInfo, setDemoInfo] = useState<{ ready: boolean; list: { id: string; company_name: string; is_demo: boolean }[]; byCompany: Map<string, string> }>({ ready: false, list: [], byCompany: new Map() });
   const [demoMenuFind, setDemoMenuFind] = useState('');
   useEffect(() => {
     if (!isSuperAdmin) return;
     void supabase.from('companies').select('id, company_name, is_demo, demo_company_id').order('company_name').then(({ data, error }) => {
       if (error) return;
       const rows = (data ?? []) as { id: string; company_name: string; is_demo: boolean; demo_company_id: string | null }[];
-      setDemoInfo({ ready: true, list: rows.filter((r) => r.is_demo), byCompany: new Map(rows.filter((r) => r.demo_company_id).map((r) => [r.id, r.demo_company_id as string])) });
+      setDemoInfo({ ready: true, list: [...rows.filter((r) => r.is_demo), ...rows.filter((r) => !r.is_demo)], byCompany: new Map(rows.filter((r) => r.demo_company_id).map((r) => [r.id, r.demo_company_id as string])) });
     });
   }, [isSuperAdmin]);
   const [showForm, setShowForm] = useState(false);
@@ -346,6 +346,15 @@ export function UsersPage({ embeddedCompanyId }: { embeddedCompanyId?: string } 
     // demo access (Super Admin only)
     if (isSuperAdmin && demoInfo.ready && (next.role === 'USER' || next.role === 'COMPANY_ADMIN')) {
       const did = next.id || (savedData as any)?.id;
+      const pickedCo = demoInfo.list.find((c) => c.id === next.demo_choice);
+      if (pickedCo && !pickedCo.is_demo) {
+        if (!confirm(`Make "${pickedCo.company_name}" a demo company?\n\nPeople you give demo access can then see its data (view only unless you allow changes). Choose this only for a company made for demos.`)) {
+          setSaving(false); setFormError('The person was saved, but Demo access was not: choose a demo company.'); await loadUsers(); return { error: 'demo', data: savedData };
+        }
+        const { error: mErr } = await supabase.rpc('erp_set_company_demo', { p_company_id: pickedCo.id, p_is_demo: true, p_demo_company_id: null });
+        if (mErr) { setSaving(false); setFormError('The person was saved, but Demo access was not: ' + mErr.message); await loadUsers(); return { error: mErr.message, data: savedData }; }
+        setDemoInfo((d) => ({ ...d, list: d.list.map((c) => (c.id === pickedCo.id ? { ...c, is_demo: true } : c)) }));
+      }
       const { error: dmErr } = did ? await supabase.rpc('erp_set_user_demo', {
         p_user_id: did, p_demo_company_id: next.demo_choice && next.demo_choice !== 'none' ? next.demo_choice : null,
         p_blocked: next.demo_choice === 'none', p_read_only: !next.demo_edit, p_modules: next.demo_menus,
@@ -737,10 +746,11 @@ export function UsersPage({ embeddedCompanyId }: { embeddedCompanyId?: string } 
                 <p className="font-bold flex items-center gap-1.5"><Sparkles size={13} className="text-violet-600" />Demo access (for reference)</p>
                 <select className={inputClass} value={form.demo_choice} onChange={(e) => setForm({ ...form, demo_choice: e.target.value })}>
                   <option value="">Same as their company{companyDemo ? ` (${demoName(companyDemo) ?? 'demo'})` : ' (no demo)'}</option>
-                  {demoInfo.list.map((c) => <option key={c.id} value={c.id}>{c.company_name}</option>)}
+                  {demoInfo.list.some((c) => c.is_demo) && <optgroup label="Demo companies">{demoInfo.list.filter((c) => c.is_demo).map((c) => <option key={c.id} value={c.id}>{c.company_name}</option>)}</optgroup>}
+                  <optgroup label="Other companies (becomes a demo company)">{demoInfo.list.filter((c) => !c.is_demo && c.id !== form.company_id).map((c) => <option key={c.id} value={c.id}>{c.company_name}</option>)}</optgroup>
                   <option value="none">No demo access</option>
                 </select>
-                {!demoInfo.list.length && <p className="text-[11px] text-violet-800">No demo company yet. In Company Management, open the demo company and switch on "Demo company (for reference)".</p>}
+                {!demoInfo.list.some((c) => c.is_demo) && <p className="text-[11px] text-violet-800">Choose the demo company (e.g. "Demo"). When you save, it is marked as a demo company.</p>}
                 {effective && (
                   <>
                     <p className="text-[11px] text-violet-800">They get an <b>Open demo</b> button at the top and see <b>{demoName(effective) ?? 'the demo'}</b>. Never the administration pages.</p>
@@ -1120,14 +1130,15 @@ export function CompaniesPage() {
   // support team may open this company (companies.hidden_from_support = false)
   const [supportOpen, setSupportOpen] = useState(true);
   // demo company for reference (20261207000000_demo_access.sql): this company IS a demo, or its people may open one
-  const [demoCo, setDemoCo] = useState<{ ready: boolean; isDemo: boolean; demoFor: string; list: { id: string; company_name: string }[] }>({ ready: false, isDemo: false, demoFor: '', list: [] });
+  const [demoCo, setDemoCo] = useState<{ ready: boolean; isDemo: boolean; demoFor: string; list: { id: string; company_name: string; is_demo: boolean }[] }>({ ready: false, isDemo: false, demoFor: '', list: [] });
   const loadDemoCo = useCallback((companyId: string | null) => {
     setDemoCo({ ready: false, isDemo: false, demoFor: '', list: [] });
     void supabase.from('companies').select('id, company_name, is_demo, demo_company_id').order('company_name').then(({ data, error }) => {
       if (error) return;   // not set up yet: the demo controls stay hidden
       const rows = (data ?? []) as { id: string; company_name: string; is_demo: boolean; demo_company_id: string | null }[];
       const me = rows.find((r) => r.id === companyId);
-      setDemoCo({ ready: true, isDemo: !!me?.is_demo, demoFor: me?.demo_company_id ?? '', list: rows.filter((r) => r.is_demo && r.id !== companyId) });
+      const others = rows.filter((r) => r.id !== companyId);
+      setDemoCo({ ready: true, isDemo: !!me?.is_demo, demoFor: me?.demo_company_id ?? '', list: [...others.filter((r) => r.is_demo), ...others.filter((r) => !r.is_demo)] });
     });
   }, []);
   const [accessSearch, setAccessSearch] = useState('');
@@ -1609,6 +1620,16 @@ export function CompaniesPage() {
 
       // 4c. Demo company / demo access for this company's people (Super Admin only)
       if (demoCo.ready) {
+        // the chosen company is not a demo yet: mark it as one first (after asking)
+        const pickedCo = demoCo.list.find((c) => c.id === demoCo.demoFor);
+        if (!demoCo.isDemo && pickedCo && !pickedCo.is_demo) {
+          if (!confirm(`Make "${pickedCo.company_name}" a demo company?\n\nPeople you give demo access can then see its data (view only unless you allow changes). Choose this only for a company made for demos.`)) {
+            await failPartial('The company was saved, but Demo access was not: choose a demo company.', targetCompanyId);
+            return;
+          }
+          const { error: mErr } = await supabase.rpc('erp_set_company_demo', { p_company_id: pickedCo.id, p_is_demo: true, p_demo_company_id: null });
+          if (mErr) { await failPartial('The company was saved, but Demo access was not: ' + mErr.message, targetCompanyId); return; }
+        }
         const { error: dErr } = await supabase.rpc('erp_set_company_demo', {
           p_company_id: targetCompanyId, p_is_demo: demoCo.isDemo, p_demo_company_id: demoCo.isDemo ? null : (demoCo.demoFor || null),
         });
@@ -2061,12 +2082,13 @@ export function CompaniesPage() {
                 <span className="font-extrabold text-slate-800">Demo access for this company's users</span>
                 <select value={demoCo.demoFor} onChange={(e) => setDemoCo((d) => ({ ...d, demoFor: e.target.value }))} className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-700">
                   <option value="">No demo</option>
-                  {demoCo.list.map((c) => <option key={c.id} value={c.id}>{c.company_name}</option>)}
+                  {demoCo.list.some((c) => c.is_demo) && <optgroup label="Demo companies">{demoCo.list.filter((c) => c.is_demo).map((c) => <option key={c.id} value={c.id}>{c.company_name}</option>)}</optgroup>}
+                  <optgroup label="Other companies (becomes a demo company)">{demoCo.list.filter((c) => !c.is_demo).map((c) => <option key={c.id} value={c.id}>{c.company_name}</option>)}</optgroup>
                 </select>
                 <span className="basis-full text-[11px] text-slate-500">
-                  {demoCo.list.length
+                  {demoCo.list.some((c) => c.is_demo || c.id === demoCo.demoFor)
                     ? 'Everyone in this company gets an "Open demo" button and sees the demo with the same menus they have here, View only. Change it for one person (or pick other demo menus) in User Management.'
-                    : 'No demo company yet: open the demo company (e.g. "Demo"), switch on "Demo company (for reference)" and save, then choose it here.'}
+                    : 'Choose the demo company (e.g. "Demo"). When you save, it is marked as a demo company.'}
                 </span>
               </div>
             )}
