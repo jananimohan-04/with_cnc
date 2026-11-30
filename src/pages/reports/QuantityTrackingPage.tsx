@@ -21,6 +21,33 @@ import { HeaderSelect } from '../../components/ui/HeaderFilter';
 
 const fmt = (n: number) => Number(n || 0).toLocaleString('en-IN');
 
+// Days between the promised delivery date (sales order) and when the goods went out.
+// Fully delivered: last DC date vs due date. Not yet fully delivered: today vs due date.
+type DeliveryTiming = { text: string; tone: string; due: string };
+const dayNo = (d: string) => Math.floor(Date.parse(String(d).slice(0, 10) + 'T00:00:00Z') / 86400000);
+const plural = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
+function deliveryTiming(q: OrderQtySummary, due: string | null | undefined, today: string): DeliveryTiming {
+  const dueDate = String(due || '').slice(0, 10);
+  if (!dueDate || Number.isNaN(dayNo(dueDate))) return { text: 'No delivery date', tone: 'text-slate-400', due: '' };
+  const full = q.ordered > 0 && q.delivered >= q.ordered;
+  if (full) {
+    const last = q.deliveries[q.deliveries.length - 1];
+    const sent = String(last?.delivery_date || last?.created_at || '').slice(0, 10);
+    if (!sent) return { text: 'Delivered', tone: 'text-slate-600', due: dueDate };
+    const diff = dayNo(sent) - dayNo(dueDate);
+    if (diff === 0) return { text: 'On time', tone: 'text-emerald-700', due: dueDate };
+    return diff < 0
+      ? { text: `${plural(-diff)} early`, tone: 'text-emerald-700', due: dueDate }
+      : { text: `${plural(diff)} late`, tone: 'text-rose-600', due: dueDate };
+  }
+  const diff = dayNo(today) - dayNo(dueDate);
+  const part = q.delivered > 0 ? 'Part sent · ' : '';
+  if (diff > 0) return { text: `${part}${plural(diff)} overdue`, tone: 'text-rose-600', due: dueDate };
+  if (diff === 0) return { text: `${part}Due today`, tone: 'text-amber-600', due: dueDate };
+  return { text: `${part}Due in ${plural(-diff)}`, tone: 'text-slate-600', due: dueDate };
+}
+const ddmmyyyy = (d: string) => (d ? d.split('-').reverse().join('-') : '');
+
 export function QuantityTrackingPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [orders, setOrders] = useState<any[]>([]);
   const [wos, setWos] = useState<any[]>([]);
@@ -42,7 +69,8 @@ export function QuantityTrackingPage({ embedded = false }: { embedded?: boolean 
       setLoading(true); setError('');
       try {
         const soQ = (cols: string) => supabase.from('cnc_sales_orders').select(cols).order('created_at', { ascending: false }).limit(1000);
-        let so = await soQ('id,order_no,lead_no,order_date,customer,part_name,part_no,quantity,status');
+        let so = await soQ('id,order_no,lead_no,order_date,delivery_date,customer,part_name,part_no,quantity,status');
+        if (so.error) so = await soQ('id,order_no,order_date,delivery_date,customer,part_name,part_no,quantity,status');
         if (so.error) so = await soQ('id,order_no,order_date,customer,part_name,part_no,quantity,status');
         const [wo, dc, inv, cu, bq] = await Promise.all([
           supabase.from('cnc_work_orders').select('*').limit(5000),
@@ -129,10 +157,10 @@ export function QuantityTrackingPage({ embedded = false }: { embedded?: boolean 
   }, [batches, batchesAvailable, inDateRange]);
 
   const exportReport = () => exportCsv(`Order_Quantity_Tracking_${todayISO()}`, [
-    ['Company ID', 'Date', 'Company', 'Product', 'Status', 'Ordered Qty', 'Good Qty', 'Rejected Qty', 'Remaining to Produce', 'FG Available', 'Delivered Qty', 'Invoiced Qty', 'Invoiceable Qty', 'Progress %'],
+    ['Company ID', 'Date', 'Company', 'Product', 'Status', 'Ordered Qty', 'Good Qty', 'Rejected Qty', 'Remaining to Produce', 'FG Available', 'Delivered Qty', 'Invoiced Qty', 'Invoiceable Qty', 'Delivery Date', 'Delivery vs Due', 'Progress %'],
     ...filtered.map((q) => {
       const o = orders.find((x) => String(x.order_no) === q.soNo);
-      return [uniqueOf(q.soNo), o?.order_date || '', q.customer, q.product, o?.status || '', q.ordered, q.good, q.rejected, q.remaining, q.fgAvailable, q.delivered, q.invoiced, q.invoiceable, q.ordered > 0 ? Math.round((q.good / q.ordered) * 100) : 0];
+      return [uniqueOf(q.soNo), o?.order_date || '', q.customer, q.product, o?.status || '', q.ordered, q.good, q.rejected, q.remaining, q.fgAvailable, q.delivered, q.invoiced, q.invoiceable, o?.delivery_date || '', deliveryTiming(q, o?.delivery_date, todayISO()).text, q.ordered > 0 ? Math.round((q.good / q.ordered) * 100) : 0];
     }),
     [],
     ['Rejection: Batch', 'Date', 'Company ID', 'Product', 'Rejected Qty', 'Rejection Type', 'Rejection Reason', 'Machine', 'Operator'],
@@ -391,7 +419,7 @@ export function QuantityTrackingPage({ embedded = false }: { embedded?: boolean 
           </div>
           <Card className="p-0 overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-xs min-w-[1100px]">
+              <table className="w-full text-xs min-w-[1240px]">
                 <thead>
                   <tr className="text-left text-slate-500 uppercase text-[10px] border-b border-slate-200 bg-slate-50">
                     <th className="px-3 py-2">
@@ -426,6 +454,7 @@ export function QuantityTrackingPage({ embedded = false }: { embedded?: boolean 
                     <th className="px-3 py-2 text-right">Rejected</th><th className="px-3 py-2 text-right">Remaining</th>
                     <th className="px-3 py-2 text-right">FG Avail</th><th className="px-3 py-2 text-right">Delivered</th>
                     <th className="px-3 py-2 text-right">Invoiced</th><th className="px-3 py-2 text-right">Invoiceable</th>
+                    <th className="px-3 py-2" title="Days before or after the delivery date set on the sales order">Delivery vs Due</th>
                     <th className="px-3 py-2">
                       <span className="flex items-center gap-1.5">
                         <span>Progress</span>
@@ -443,8 +472,8 @@ export function QuantityTrackingPage({ embedded = false }: { embedded?: boolean 
                   </tr>
                 </thead>
                 <tbody>
-                  {loading && <tr><td colSpan={11} className="px-3 py-6 text-center text-slate-500"><PackageSearch className="inline mr-2" size={16} />Loading live quantities…</td></tr>}
-                  {!loading && filtered.length === 0 && <tr><td colSpan={11} className="px-3 py-6 text-center text-slate-500">No orders match the filters.</td></tr>}
+                  {loading && <tr><td colSpan={12} className="px-3 py-6 text-center text-slate-500"><PackageSearch className="inline mr-2" size={16} />Loading live quantities…</td></tr>}
+                  {!loading && filtered.length === 0 && <tr><td colSpan={12} className="px-3 py-6 text-center text-slate-500">No orders match the filters.</td></tr>}
                   {filtered.map((q) => (
                     <tr key={`${q.soId ?? ''}-${q.soNo}`} className="border-t border-slate-100 hover:bg-slate-50/60">
                       <td className="px-3 py-2">{q.customer || '—'}</td>
@@ -457,6 +486,15 @@ export function QuantityTrackingPage({ embedded = false }: { embedded?: boolean 
                       <td className="px-3 py-2 text-right tabular-nums">{fmt(q.delivered)}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{fmt(q.invoiced)}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{fmt(q.invoiceable)}</td>
+                      {(() => {
+                        const t = deliveryTiming(q, orders.find((x) => String(x.order_no) === q.soNo)?.delivery_date, todayISO());
+                        return (
+                          <td className="px-3 py-2 whitespace-nowrap">
+                            <div className={`font-semibold ${t.tone}`}>{t.text}</div>
+                            {t.due && <div className="text-[10px] text-slate-500 tabular-nums">Due {ddmmyyyy(t.due)}</div>}
+                          </td>
+                        );
+                      })()}
                       <td className="px-3 py-2 min-w-[110px]">
                         <div className="h-1.5 rounded-full bg-slate-200/70 overflow-hidden"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.round(q.progress * 100)}%` }} /></div>
                         <span className="text-[10px] text-slate-500 tabular-nums">{Math.round(q.progress * 100)}%</span>
