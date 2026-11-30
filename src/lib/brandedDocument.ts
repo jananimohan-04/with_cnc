@@ -529,6 +529,8 @@ export interface DeliveryChallanInput {
   template?: { templateId: string; colorId: string };
   /** Printed copies: the label in the top-right corner ("DUPLICATE FOR TRANSPORTER"…). */
   copyLabel?: string;
+  /** Internal: rows the item table is padded to (set by buildDeliveryChallanDocument so the challan stays on one page). */
+  minRows?: number;
 }
 
 function challanDate(iso: string | null | undefined): string {
@@ -595,11 +597,31 @@ async function buildTemplatedDeliveryChallan(input: DeliveryChallanInput, templa
     receiverName: String(input.receiverName || ''),
     appendTo: docInstance,
     copyLabel: input.copyLabel,
+    minRows: input.minRows ?? 10,
     totalsOverride: { subtotal: value, cgst: 0, sgst: 0, igst: 0, taxTotal: 0, roundOff: 0, total: value },
   }, false, colorId, sellerOut, templateId);
 }
 
+const realDcItems = (items: DeliveryChallanItem[]) => (items || []).filter((it) => String(it.partName || '').trim() || String(it.qty || '').trim());
+
+/**
+ * The Delivery Challan PDF. The item table is padded to 10 numbered rows; when that would push the
+ * challan onto a second page, blank rows are dropped one at a time until it fits on one page.
+ */
 export async function buildDeliveryChallanDocument(input: DeliveryChallanInput, docInstance?: any) {
+  const pick = input.template || (await import('./invoiceTemplate')).getDcTemplate();
+  const base: DeliveryChallanInput = { ...input, template: pick, seller: await sellerFor(input, 'dc') };
+  const items = realDcItems(input.items).length;
+  if (input.minRows != null || items >= 10) return buildDeliveryChallanOnce({ ...base, minRows: input.minRows ?? 0 }, docInstance);
+  for (let rows = 10; ; rows--) {
+    const trial = await buildDeliveryChallanOnce({ ...base, minRows: rows });
+    if (trial.getNumberOfPages() <= 1 || rows <= items) {
+      return docInstance ? buildDeliveryChallanOnce({ ...base, minRows: rows }, docInstance) : trial;
+    }
+  }
+}
+
+async function buildDeliveryChallanOnce(input: DeliveryChallanInput, docInstance?: any) {
   const pick = input.template || (await import('./invoiceTemplate')).getDcTemplate();
   if (pick.templateId && pick.templateId !== 'classic') return buildTemplatedDeliveryChallan(input, pick.templateId, pick.colorId, docInstance);
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([
@@ -805,12 +827,19 @@ export async function buildDeliveryChallanDocument(input: DeliveryChallanInput, 
   autoTable(doc, {
     startY: y,
     head: [['S.No', 'Part Name / Description', 'HSN', 'Quantity', 'Unit', 'Price', 'Amount']],
-    body: (input.items.length ? input.items : [{ partName: '', hsn: '', qty: '', unit: '', price: '', amount: '' }])
-      .map((it, i) => [String(i + 1).padStart(2, '0'), productOnly(it.partName || ''), it.hsn || '', it.qty || '', it.unit || '', it.price || '', it.amount || '']),
+    // At least 10 numbered rows (fewer only when 10 would not fit on one page)
+    body: [
+      ...realDcItems(input.items).map((it, i) => [String(i + 1).padStart(2, '0'), productOnly(it.partName || ''), it.hsn || '', it.qty || '', it.unit || '', it.price || '', it.amount || '']),
+      ...Array.from({ length: Math.max(0, (input.minRows ?? 10) - realDcItems(input.items).length) }, (_, k) => [String(realDcItems(input.items).length + k + 1).padStart(2, '0'), '', '', '', '', '', '']),
+    ],
     theme: 'grid',
     headStyles: { fillColor: NAVY, textColor: 255, fontSize: 9, fontStyle: 'bold', halign: 'center' },
     alternateRowStyles: { fillColor: TINT },
     styles: { fontSize: 9, cellPadding: 2.6, textColor: INK, lineColor: LINE, lineWidth: 0.25 },
+    // the blank filler rows are a little shorter than item rows, so all 10 fit on the page
+    didParseCell: (d: any) => {
+      if (d.section === 'body' && d.row.index >= realDcItems(input.items).length) d.cell.styles.cellPadding = { top: 1.2, bottom: 1.2, left: 2.6, right: 2.6 };
+    },
     columnStyles: {
       0: { cellWidth: 13, halign: 'center' },
       2: { cellWidth: 20, halign: 'center' },
