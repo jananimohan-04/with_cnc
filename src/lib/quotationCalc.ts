@@ -16,6 +16,8 @@ export interface QuoteLine {
   discount: string;
   /** Cost build-up behind the unit price (see WorkingsModal). */
   workings?: Workings;
+  /** Amount to print as-is (invoices: the saved figure, not qty x rounded price). */
+  printAmount?: number;
 }
 
 export interface QuoteTaxInput { cgst: string; sgst: string; igst: string }

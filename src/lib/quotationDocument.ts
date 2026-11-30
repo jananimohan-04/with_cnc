@@ -30,6 +30,23 @@ export interface QuoteDoc {
   totalsOverride?: QuoteTotals;
   /** Extra reference line printed with the client (DC No, PO No…). */
   extraInfo?: string;
+  /** Invoice references shown as a labelled strip above the items (PO No, DC No, …). */
+  refs?: { label: string; value: string }[];
+}
+
+/** GST state codes (first two digits of a GSTIN) for "Place of Supply". */
+const GST_STATES: Record<string, string> = {
+  '01': 'Jammu & Kashmir', '02': 'Himachal Pradesh', '03': 'Punjab', '04': 'Chandigarh', '05': 'Uttarakhand',
+  '06': 'Haryana', '07': 'Delhi', '08': 'Rajasthan', '09': 'Uttar Pradesh', '10': 'Bihar', '11': 'Sikkim',
+  '12': 'Arunachal Pradesh', '13': 'Nagaland', '14': 'Manipur', '15': 'Mizoram', '16': 'Tripura', '17': 'Meghalaya',
+  '18': 'Assam', '19': 'West Bengal', '20': 'Jharkhand', '21': 'Odisha', '22': 'Chhattisgarh', '23': 'Madhya Pradesh',
+  '24': 'Gujarat', '26': 'Dadra & Nagar Haveli and Daman & Diu', '27': 'Maharashtra', '29': 'Karnataka', '30': 'Goa',
+  '31': 'Lakshadweep', '32': 'Kerala', '33': 'Tamil Nadu', '34': 'Puducherry', '35': 'Andaman & Nicobar Islands',
+  '36': 'Telangana', '37': 'Andhra Pradesh', '38': 'Ladakh',
+};
+export function placeOfSupplyFromGstin(gstin: string | null | undefined): string {
+  const code = String(gstin || '').trim().slice(0, 2);
+  return GST_STATES[code] ? `${GST_STATES[code]} (${code})` : '';
 }
 
 export interface PdfThemeColor {
@@ -467,14 +484,19 @@ export async function buildQuotePdf(
   const topY = 12;
 
   const displayCompanyName = (seller?.name || doc.sellerName || 'ARGUS TECHNOLOGIES').trim().toUpperCase();
-  const orgGstin = seller?.gstin || '33CZEPS8675J1ZN';
-  const orgPhones = seller?.phones && seller.phones.length > 0 ? seller.phones : ['9092992995', '99444 84944'];
-  const orgAddress = seller?.address || 'SF NO.515, Bharathiyar Road, Maniyakaranpalayam, Ganapathy (PO), Coimbatore - 641 006.';
-  const orgEmail = (seller?.emails && seller.emails.length > 0 ? seller.emails[0] : '') || 'info@arguscnc.com';
-  const orgWebsite = seller?.website || 'https://www.arguscnc.com';
+  // Invoices print only the issuing company's own details, never sample defaults.
+  const noDefaults = doc.kind === 'invoice';
+  const orgGstin = seller?.gstin || (noDefaults ? '-' : '33CZEPS8675J1ZN');
+  const orgPhones = seller?.phones && seller.phones.filter(Boolean).length > 0 ? seller.phones.filter(Boolean) : (noDefaults ? [] : ['9092992995', '99444 84944']);
+  const orgAddress = seller?.address || (noDefaults ? '' : 'SF NO.515, Bharathiyar Road, Maniyakaranpalayam, Ganapathy (PO), Coimbatore - 641 006.');
+  const orgEmail = (seller?.emails && seller.emails.length > 0 ? seller.emails[0] : '') || (noDefaults ? '' : 'info@arguscnc.com');
+  const orgWebsite = seller?.website || (noDefaults ? '' : 'https://www.arguscnc.com');
   const orgLogo = seller?.logo || '';
   const orgSignature = seller?.signature || '';
   const bankDetails = parseBankDetailsFromSeller(seller, displayCompanyName);
+  if (noDefaults && !(seller?.bankLines?.length)) {
+    bankDetails.bankName = ''; bankDetails.accountNumber = ''; bankDetails.branch = ''; bankDetails.ifscCode = '';
+  }
 
   const activeQuoteTerms = doc.terms || '';
   const activeQuoteNotes = doc.notes || '';
@@ -493,7 +515,7 @@ export async function buildQuotePdf(
     date: isInvoiceDoc ? `${docTitleText} Date` : 'Quotation Date',
     electronic: isInvoiceDoc
       ? 'This invoice is digitally created and signed. If it carries a handwritten signature, it is not valid.'
-      : L.electronic,
+      : 'This quotation was generated electronically through Argus and requires no physical signature.',
   };
 
   const primaryClient = targetClient || doc.clients[0] || {
@@ -515,6 +537,13 @@ export async function buildQuotePdf(
   const exactGrandTotal = subtotalAll + taxAmount;
   const roundedGrandTotal = doc.totalsOverride ? t.total : Math.round(t.total || exactGrandTotal);
   const roundOff = t.roundOff !== undefined ? t.roundOff : (roundedGrandTotal - exactGrandTotal);
+  const taxLines: [string, string][] = [];
+  if (!(t.igst > 0) || t.cgst > 0 || t.sgst > 0) {
+    taxLines.push([`Add: CGST ${doc.tax.cgst || 9}% :`, `Rs. ${formatNumber(halfTaxAmount)}`]);
+    taxLines.push([`Add: SGST ${doc.tax.sgst || 9}% :`, `Rs. ${formatNumber(t.sgst || halfTaxAmount)}`]);
+  }
+  if (t.igst > 0) taxLines.push([`Add: IGST ${doc.tax.igst || 0}% :`, `Rs. ${formatNumber(t.igst)}`]);
+  taxLines.push(['Round Off :', `Rs. ${roundOff >= 0 ? '+' : ''}${formatNumber(roundOff)}`]);
 
   const hasAnyDiscount = doc.lines.some(l => {
     const d = Number((l.discount || '').replace(/,/g, ''));
@@ -526,7 +555,7 @@ export async function buildQuotePdf(
   let columnStyles: Record<number, any>;
 
   if (hasAnyDiscount) {
-    tableHeaders = [['SL.NO', 'HSN/SAC CODE', 'DESCRIPTION', 'QTY', 'UNIT', 'UNIT PRICE', 'DISCOUNT %', 'DISC. PRICE', 'AMOUNT']];
+    tableHeaders = [['SL.NO', 'HSN/SAC', 'DESCRIPTION', 'QTY', 'UNIT', 'UNIT PRICE', 'DISCOUNT %', 'DISC. PRICE', 'AMOUNT']];
     columnStyles = {
       0: { halign: 'center', cellWidth: 12 },
       1: { halign: 'center', cellWidth: 18 },
@@ -551,11 +580,11 @@ export async function buildQuotePdf(
         inr(unitP),
         disc > 0 ? `${disc}%` : '0%',
         inr(r.discountedUnit),
-        inr(r.amount),
+        inr(l.printAmount ?? r.amount),
       ];
     });
   } else {
-    tableHeaders = [['SL.NO', 'HSN/SAC CODE', 'DESCRIPTION', 'QTY', 'UNIT', 'UNIT PRICE', 'AMOUNT']];
+    tableHeaders = [['SL.NO', 'HSN/SAC', 'DESCRIPTION', 'QTY', 'UNIT', 'UNIT PRICE', 'AMOUNT']];
     columnStyles = {
       0: { halign: 'center', cellWidth: 12 },
       1: { halign: 'center', cellWidth: 20 },
@@ -575,10 +604,100 @@ export async function buildQuotePdf(
         l.qty || '1',
         l.unit || 'Nos',
         inr(unitP),
-        inr(r.amount),
+        inr(l.printAmount ?? r.amount),
       ];
     });
   }
+
+  // ---- Invoice extras, shared by every layout ----
+  // A labelled reference strip above the items, a total row on the items, and an
+  // HSN-wise tax summary below them. Quotations are untouched.
+  const lineAmount = (l: QuoteLine) => (l.printAmount ?? calcLine(l).amount);
+  const activeLines = doc.lines.filter(l => calcLine(l).active || l.printAmount != null);
+  const drawInvoiceRefs = (y: number): number => {
+    const pos = placeOfSupplyFromGstin(primaryClient.gstin);
+    const refs = [...(doc.refs || []), ...(pos ? [{ label: 'Place of Supply', value: pos }] : [])].filter(r => String(r.value || '').trim());
+    if (!refs.length) return y;
+    autoTable(pdf, {
+      head: [refs.map(r => r.label.toUpperCase())],
+      body: [refs.map(r => r.value)],
+      startY: y,
+      margin: { left: frameX, right: frameX },
+      tableWidth: frameWidth,
+      theme: 'grid',
+      styles: { lineColor: colorPalette.cardBorder, lineWidth: 0.2, halign: 'center', valign: 'middle' },
+      headStyles: { fillColor: colorPalette.cardBg, textColor: colorPalette.cardHeaderText, fontStyle: 'bold', fontSize: 6.2, cellPadding: 1.2 },
+      bodyStyles: { textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 7, cellPadding: 1.4 },
+    });
+    // @ts-expect-error lastAutoTable is injected by plugin
+    return pdf.lastAutoTable.finalY + 2;
+  };
+  const drawHsnSummary = (y: number) => {
+    const base = Number(t.subtotal) || 0;
+    if (!(base > 0)) return;
+    const groups = new Map<string, number>();
+    activeLines.forEach(l => {
+      const k = (l.hsn || '').trim() || '-';
+      groups.set(k, (groups.get(k) || 0) + lineAmount(l));
+    });
+    const lineSum = Array.from(groups.values()).reduce((a, b) => a + b, 0) || base;
+    const useIgst = (Number(t.igst) || 0) > 0;
+    const keys = Array.from(groups.keys());
+    // Share each tax over the HSN groups by value; the last row takes the rounding so the rows add up to the invoice.
+    const share = (total: number) => {
+      let left = Number(total) || 0;
+      return keys.map((k, i) => {
+        if (i === keys.length - 1) return Math.round(left * 100) / 100;
+        const v = Math.round((total * (groups.get(k)! / lineSum)) * 100) / 100;
+        left -= v;
+        return v;
+      });
+    };
+    const taxable = share(base);
+    const cg = share(t.cgst || 0), sg = share(t.sgst || 0), ig = share(t.igst || 0);
+    const pct = (v: string) => `${Number(v) || 0}%`;
+    const head = useIgst
+      ? [['HSN/SAC', 'TAXABLE VALUE', 'IGST RATE', 'IGST AMOUNT', 'TOTAL TAX']]
+      : [['HSN/SAC', 'TAXABLE VALUE', 'CGST RATE', 'CGST AMOUNT', 'SGST RATE', 'SGST AMOUNT', 'TOTAL TAX']];
+    const body = keys.map((k, i) => useIgst
+      ? [k, formatNumber(taxable[i]), pct(doc.tax.igst), formatNumber(ig[i]), formatNumber(ig[i])]
+      : [k, formatNumber(taxable[i]), pct(doc.tax.cgst), formatNumber(cg[i]), pct(doc.tax.sgst), formatNumber(sg[i]), formatNumber(cg[i] + sg[i])]);
+    const foot = useIgst
+      ? [['Total', formatNumber(base), '', formatNumber(t.igst || 0), formatNumber(t.igst || 0)]]
+      : [['Total', formatNumber(base), '', formatNumber(t.cgst || 0), '', formatNumber(t.sgst || 0), formatNumber((t.cgst || 0) + (t.sgst || 0))]];
+    autoTable(pdf, {
+      head, body, foot,
+      startY: y,
+      showFoot: 'lastPage',
+      margin: { left: frameX, right: frameX, bottom: 25 },
+      tableWidth: frameWidth,
+      theme: 'grid',
+      styles: { lineColor: [226, 232, 240], lineWidth: 0.2, fontSize: 6.4, cellPadding: 1.1, halign: 'right', valign: 'middle' },
+      headStyles: { fillColor: colorPalette.cardBg, textColor: colorPalette.cardHeaderText, fontStyle: 'bold', fontSize: 6, halign: 'center' },
+      bodyStyles: { textColor: [51, 65, 85] },
+      footStyles: { fillColor: colorPalette.cardBg, textColor: [15, 23, 42], fontStyle: 'bold' },
+      columnStyles: useIgst ? { 0: { halign: 'center' }, 2: { halign: 'center' } } : { 0: { halign: 'center' }, 2: { halign: 'center' }, 4: { halign: 'center' } },
+    });
+  };
+  const itemsTable = (opts: any) => {
+    if (!isInvoiceDoc) { autoTable(pdf, opts); return; }
+    const startY = drawInvoiceRefs(opts.startY);
+    const cols = (tableHeaders[0] || []).length;
+    const totalQty = activeLines.reduce((a, l) => a + (Number(String(l.qty).replace(/,/g, '')) || 0), 0);
+    const footRow: any[] = Array.from({ length: cols }, () => '');
+    footRow[2] = { content: 'Total', styles: { halign: 'right' } };
+    footRow[3] = { content: totalQty.toLocaleString('en-IN'), styles: { halign: 'center' } };
+    footRow[cols - 1] = { content: inr(activeLines.reduce((a, l) => a + lineAmount(l), 0)), styles: { halign: 'right' } };
+    autoTable(pdf, {
+      ...opts,
+      startY,
+      foot: [footRow],
+      showFoot: 'lastPage',
+      footStyles: { fillColor: colorPalette.cardBg, textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 7, cellPadding: 1.8 },
+    });
+    // @ts-expect-error lastAutoTable is injected by plugin
+    drawHsnSummary(pdf.lastAutoTable.finalY + 2);
+  };
 
   // =========================================================================
   // --- PAGE 1: COMMERCIAL QUOTATION LAYOUT ---
@@ -733,7 +852,7 @@ export async function buildQuotePdf(
     pdf.setTextColor(71, 85, 105);
     pdf.text(`${L.date} : ${dateStr}`, frameEndX, quoteBarY + 3.5, { align: 'right' });
 
-    autoTable(pdf, {
+    itemsTable({
       head: tableHeaders,
       body: tableRows,
       startY: quoteBarY + 6.5,
@@ -808,20 +927,12 @@ export async function buildQuotePdf(
     curTotalsY += 4.5;
 
     pdf.setFont('helvetica', 'normal');
-    pdf.text(`Add: CGST ${doc.tax.cgst || 9}% :`, rightColX, curTotalsY);
-    pdf.text(`Rs. ${formatNumber(halfTaxAmount)}`, frameEndX, curTotalsY, { align: 'right' });
-    curTotalsY += 4.5;
-
-    pdf.text(`Add: SGST ${doc.tax.sgst || 9}% :`, rightColX, curTotalsY);
-    pdf.text(`Rs. ${formatNumber(t.sgst || halfTaxAmount)}`, frameEndX, curTotalsY, { align: 'right' });
-    curTotalsY += 4.5;
-
-    pdf.text(`Add: IGST ${doc.tax.igst || 0}% :`, rightColX, curTotalsY);
-    pdf.text(`Rs. ${formatNumber(t.igst || 0)}`, frameEndX, curTotalsY, { align: 'right' });
-    curTotalsY += 4.5;
-
-    pdf.text('Round Off :', rightColX, curTotalsY);
-    pdf.text(`Rs. ${roundOff >= 0 ? '+' : ''}${formatNumber(roundOff)}`, frameEndX, curTotalsY, { align: 'right' });
+    taxLines.forEach(([lbl, amt], i) => {
+      if (i) curTotalsY += 4.5;
+      pdf.setFont('helvetica', 'normal');
+      pdf.text(lbl, rightColX, curTotalsY);
+      pdf.text(amt, frameEndX, curTotalsY, { align: 'right' });
+    });
     curTotalsY += 4.5;
 
     pdf.setDrawColor(226, 232, 240);
@@ -854,7 +965,11 @@ export async function buildQuotePdf(
     curTotalsY += 3;
 
     if (selectedThemeId === 'template-9') {
-      const sigLineY = Math.max(curTotalsY + 16, bankBoxY + bankBoxH - 5);
+      const sigLineY = Math.max(curTotalsY + 22, bankBoxY + bankBoxH - 5);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(7.5);
+      pdf.setTextColor(30, 41, 59);
+      pdf.text(`For ${displayCompanyName}`, frameEndX - 24, sigLineY - 17, { align: 'center', maxWidth: 60 });
       if (orgSignature && orgSignature.startsWith('data:image')) {
         try {
           const sigFormat = orgSignature.includes('image/png') ? 'PNG' : 'JPEG';
@@ -986,7 +1101,7 @@ export async function buildQuotePdf(
       curCustY += 3.0;
     }
 
-    autoTable(pdf, {
+    itemsTable({
       head: tableHeaders,
       body: tableRows,
       startY: curCustY + 2,
@@ -1040,20 +1155,12 @@ export async function buildQuotePdf(
     curTotalsY += 4.5;
 
     pdf.setFont('helvetica', 'normal');
-    pdf.text(`Add: CGST ${doc.tax.cgst || 9}% :`, totalsBoxX, curTotalsY);
-    pdf.text(`Rs. ${formatNumber(halfTaxAmount)}`, frameEndX, curTotalsY, { align: 'right' });
-    curTotalsY += 4.5;
-
-    pdf.text(`Add: SGST ${doc.tax.sgst || 9}% :`, totalsBoxX, curTotalsY);
-    pdf.text(`Rs. ${formatNumber(t.sgst || halfTaxAmount)}`, frameEndX, curTotalsY, { align: 'right' });
-    curTotalsY += 4.5;
-
-    pdf.text(`Add: IGST ${doc.tax.igst || 0}% :`, totalsBoxX, curTotalsY);
-    pdf.text(`Rs. ${formatNumber(t.igst || 0)}`, frameEndX, curTotalsY, { align: 'right' });
-    curTotalsY += 4.5;
-
-    pdf.text('Round Off :', totalsBoxX, curTotalsY);
-    pdf.text(`Rs. ${roundOff >= 0 ? '+' : ''}${formatNumber(roundOff)}`, frameEndX, curTotalsY, { align: 'right' });
+    taxLines.forEach(([lbl, amt], i) => {
+      if (i) curTotalsY += 4.5;
+      pdf.setFont('helvetica', 'normal');
+      pdf.text(lbl, totalsBoxX, curTotalsY);
+      pdf.text(amt, frameEndX, curTotalsY, { align: 'right' });
+    });
     curTotalsY += 4.5;
 
     const totalBarH = 7.5;
@@ -1067,6 +1174,19 @@ export async function buildQuotePdf(
     pdf.setTextColor(colorPalette.totalText[0], colorPalette.totalText[1], colorPalette.totalText[2]);
     pdf.text('TOTAL AMOUNT AFTER TAX :', totalsBoxX + 1, curTotalsY + 5);
     pdf.text(`Rs. ${formatNumber(roundedGrandTotal)}`, frameEndX - 1, curTotalsY + 5, { align: 'right' });
+    let t7WordsY = curTotalsY + totalBarH + 4.5;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(6.8);
+    pdf.setTextColor(100, 116, 139);
+    pdf.text('Amount (in words)', totalsBoxX, t7WordsY);
+    t7WordsY += 3.6;
+    pdf.setFont('helvetica', 'normal');
+    pdf.setTextColor(30, 41, 59);
+    {
+      const wl = pdf.splitTextToSize(numberToWordsINR(roundedGrandTotal), totalsBoxW);
+      pdf.text(wl, totalsBoxX, t7WordsY);
+      t7WordsY += wl.length * 3.2;
+    }
 
     let curTermsY = afterTableY + 2;
     pdf.setFont('helvetica', 'bold');
@@ -1106,8 +1226,14 @@ export async function buildQuotePdf(
     const t7BankBoxH = t7BankRes.bankBoxH;
 
     if (selectedThemeId === 'template-7') {
-      const custSigY = Math.max(curTotalsY + totalBarH + 22, t7BankY + t7BankBoxH - 6);
-      if (orgSignature && orgSignature.startsWith('data:image')) {
+      const custSigY = Math.max(t7WordsY + 22, t7BankY + t7BankBoxH - 6);
+      if (isInvoiceDoc) {
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(7.5);
+        pdf.setTextColor(30, 41, 59);
+        pdf.text(`For ${displayCompanyName}`, frameEndX - 24, custSigY - 17, { align: 'center', maxWidth: 60 });
+      }
+      if (isInvoiceDoc && orgSignature && orgSignature.startsWith('data:image')) {
         try {
           const sigFormat = orgSignature.includes('image/png') ? 'PNG' : 'JPEG';
           pdf.addImage(orgSignature, sigFormat, frameEndX - 42, custSigY - 14, 36, 12, undefined, 'FAST');
@@ -1120,9 +1246,9 @@ export async function buildQuotePdf(
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(7.5);
       pdf.setTextColor(30, 41, 59);
-      pdf.text('Customer Signature', frameEndX - 24, custSigY + 4.2, { align: 'center' });
+      pdf.text(isInvoiceDoc ? 'Authorized Signature' : 'Customer Signature', frameEndX - 24, custSigY + 4.2, { align: 'center' });
     } else {
-      const discY = Math.max(curTotalsY + totalBarH + 12, t7BankY + t7BankBoxH - 8);
+      const discY = Math.max(t7WordsY + 6, t7BankY + t7BankBoxH - 8);
       pdf.setFont('helvetica', 'italic');
       pdf.setFontSize(7.0);
       pdf.setTextColor(100, 116, 139);
@@ -1207,7 +1333,10 @@ export async function buildQuotePdf(
     pdf.setTextColor(71, 85, 105);
     pdf.text(dateStr, frameEndX, curRightMetaY, { align: 'right' });
 
-    const billToY = Math.max(curCompY + 4, curRightMetaY + 6);
+    const billToY = Math.max(curCompY + 9, curRightMetaY + 9);
+    pdf.setDrawColor(226, 232, 240);
+    pdf.setLineWidth(0.2);
+    pdf.line(frameX, billToY - 5, frameEndX, billToY - 5);
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7.5);
     pdf.setTextColor(colorPalette.cardHeaderText[0], colorPalette.cardHeaderText[1], colorPalette.cardHeaderText[2]);
@@ -1241,7 +1370,7 @@ export async function buildQuotePdf(
       curClientY += 3.0;
     }
 
-    autoTable(pdf, {
+    itemsTable({
       head: tableHeaders,
       body: tableRows,
       startY: curClientY + 2,
@@ -1300,27 +1429,13 @@ export async function buildQuotePdf(
 
     curTaxY += 5;
     pdf.setFont('helvetica', 'normal');
-    pdf.text(`Add: CGST ${doc.tax.cgst || 9}% :`, taxBoxX, curTaxY);
-    pdf.setFont('helvetica', 'bold');
-    pdf.text(`Rs. ${formatNumber(halfTaxAmount)}`, taxBoxX + taxBoxWidth - 2, curTaxY, { align: 'right' });
-
-    curTaxY += 5;
-    pdf.setFont('helvetica', 'normal');
-    pdf.text(`Add: SGST ${doc.tax.sgst || 9}% :`, taxBoxX, curTaxY);
-    pdf.setFont('helvetica', 'bold');
-    pdf.text(`Rs. ${formatNumber(halfTaxAmount)}`, taxBoxX + taxBoxWidth - 2, curTaxY, { align: 'right' });
-
-    curTaxY += 5;
-    pdf.setFont('helvetica', 'normal');
-    pdf.text(`Add: IGST ${doc.tax.igst || 0}% :`, taxBoxX, curTaxY);
-    pdf.setFont('helvetica', 'bold');
-    pdf.text(`Rs. ${formatNumber(t.igst || 0)}`, taxBoxX + taxBoxWidth - 2, curTaxY, { align: 'right' });
-
-    curTaxY += 5;
-    pdf.setFont('helvetica', 'normal');
-    pdf.text('Round Off :', taxBoxX, curTaxY);
-    pdf.setFont('helvetica', 'bold');
-    pdf.text(`Rs. ${roundOff >= 0 ? '+' : ''}${formatNumber(roundOff)}`, taxBoxX + taxBoxWidth - 2, curTaxY, { align: 'right' });
+    taxLines.forEach(([lbl, amt], i) => {
+      if (i) curTaxY += 5;
+      pdf.setFont('helvetica', 'normal');
+      pdf.text(lbl, taxBoxX, curTaxY);
+      pdf.setFont('helvetica', 'bold');
+      pdf.text(amt, taxBoxX + taxBoxWidth - 2, curTaxY, { align: 'right' });
+    });
 
     curTaxY += 4;
     pdf.setDrawColor(226, 232, 240);
@@ -1333,9 +1448,22 @@ export async function buildQuotePdf(
     pdf.setTextColor(colorPalette.totalText[0], colorPalette.totalText[1], colorPalette.totalText[2]);
     pdf.text('TOTAL AMOUNT AFTER TAX :', taxBoxX, curTaxY);
     pdf.text(`Rs. ${formatNumber(roundedGrandTotal)}`, taxBoxX + taxBoxWidth - 2, curTaxY, { align: 'right' });
+    curTaxY += 5.5;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(6.8);
+    pdf.setTextColor(100, 116, 139);
+    pdf.text('Amount (in words)', taxBoxX, curTaxY);
+    curTaxY += 3.6;
+    pdf.setFont('helvetica', 'normal');
+    pdf.setTextColor(30, 41, 59);
+    {
+      const wl = pdf.splitTextToSize(numberToWordsINR(roundedGrandTotal), taxBoxWidth);
+      pdf.text(wl, taxBoxX, curTaxY);
+      curTaxY += wl.length * 3.2;
+    }
 
     if (selectedThemeId === 'template-5') {
-      const sigLineY = Math.max(curTaxY + 16, bottomSplitY + bankBoxH - 6);
+      const sigLineY = Math.max(curTaxY + 20, bottomSplitY + bankBoxH - 6);
       if (orgSignature && orgSignature.startsWith('data:image')) {
         try {
           const sigFormat = orgSignature.includes('image/png') ? 'PNG' : 'JPEG';
@@ -1350,8 +1478,13 @@ export async function buildQuotePdf(
       pdf.setFontSize(7.2);
       pdf.setTextColor(30, 41, 59);
       pdf.text('Authorized Signature', frameEndX - 22, sigLineY + 3.8, { align: 'center' });
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(7.5);
+      pdf.setTextColor(30, 41, 59);
+      pdf.text(`For ${displayCompanyName}`, frameEndX - 22, sigLineY - 16, { align: 'center', maxWidth: 60 });
+
     } else {
-      const discY = Math.max(curTaxY + 8, bottomSplitY + bankBoxH - 8);
+      const discY = Math.max(curTaxY + 6, bottomSplitY + bankBoxH - 8);
       pdf.setFont('helvetica', 'italic');
       pdf.setFontSize(7.0);
       pdf.setTextColor(100, 116, 139);
@@ -1497,7 +1630,7 @@ export async function buildQuotePdf(
     pdf.setTextColor(71, 85, 105);
     pdf.text(dateStr, frameEndX - 3, curQuoteInfoY, { align: 'right' });
 
-    autoTable(pdf, {
+    itemsTable({
       head: tableHeaders,
       body: tableRows,
       startY: clientBoxY + clientBoxH + 2,
@@ -1568,20 +1701,12 @@ export async function buildQuotePdf(
 
     curBreakdownY += 4.5;
     pdf.setFont('helvetica', 'normal');
-    pdf.text(`Add: CGST ${doc.tax.cgst || 9}% :`, breakdownLblX, curBreakdownY);
-    pdf.text(`Rs. ${formatNumber(halfTaxAmount)}`, breakdownValX, curBreakdownY, { align: 'right' });
-
-    curBreakdownY += 4.5;
-    pdf.text(`Add: SGST ${doc.tax.sgst || 9}% :`, breakdownLblX, curBreakdownY);
-    pdf.text(`Rs. ${formatNumber(t.sgst || halfTaxAmount)}`, breakdownValX, curBreakdownY, { align: 'right' });
-
-    curBreakdownY += 4.5;
-    pdf.text(`Add: IGST ${doc.tax.igst || 0}% :`, breakdownLblX, curBreakdownY);
-    pdf.text(`Rs. ${formatNumber(t.igst || 0)}`, breakdownValX, curBreakdownY, { align: 'right' });
-
-    curBreakdownY += 4.5;
-    pdf.text('Round Off :', breakdownLblX, curBreakdownY);
-    pdf.text(`Rs. ${roundOff >= 0 ? '+' : ''}${formatNumber(roundOff)}`, breakdownValX, curBreakdownY, { align: 'right' });
+    taxLines.forEach(([lbl, amt], i) => {
+      if (i) curBreakdownY += 4.5;
+      pdf.setFont('helvetica', 'normal');
+      pdf.text(lbl, breakdownLblX, curBreakdownY);
+      pdf.text(amt, breakdownValX, curBreakdownY, { align: 'right' });
+    });
 
     curBreakdownY += 3;
     pdf.line(midBoxSplitX, curBreakdownY, frameEndX, curBreakdownY);
@@ -1622,7 +1747,7 @@ export async function buildQuotePdf(
       pdf.setFont('helvetica', 'normal');
       pdf.setFontSize(7.0);
       pdf.setTextColor(71, 85, 105);
-      pdf.text('Thank you for choosing Argus Technologies!', declBoxX, curDeclY);
+      pdf.text(isInvoiceDoc ? 'Certified that the particulars given above are true and correct.' : `Thank you for choosing ${displayCompanyName}!`, declBoxX, curDeclY, { maxWidth: frameEndX - declBoxX - 3 });
       curDeclY += 12;
 
       pdf.setFont('helvetica', 'bold');
@@ -1814,7 +1939,7 @@ export async function buildQuotePdf(
       pdf.text(toContactLines, clientCardX + 3.5, curToY);
     }
 
-    autoTable(pdf, {
+    itemsTable({
       head: tableHeaders,
       body: tableRows,
       startY: cardY + cardH + 3,
@@ -1848,7 +1973,7 @@ export async function buildQuotePdf(
 
     // @ts-expect-error lastAutoTable is injected by plugin
     let afterTableY = pdf.lastAutoTable.finalY + 4;
-    const requiredBottomH1_2 = (selectedThemeId === 'template-1') ? 66 : 56;
+    const requiredBottomH1_2 = (selectedThemeId === 'template-1') ? 96 : 86;
     if (afterTableY + requiredBottomH1_2 > 270) {
       pdf.addPage();
       afterTableY = topY + 6;
@@ -1888,10 +2013,15 @@ export async function buildQuotePdf(
       curTermY += (noteLines.length * 3.1);
     }
 
+    {
+      const t1BankRes = renderCompanyBankDetailsBox(pdf, bankDetails, displayCompanyName, roundedGrandTotal, frameX, curTermY + 3, termsW - 6, colorPalette, { rounded: true });
+      curTermY += 3 + t1BankRes.bankBoxH;
+    }
+
     const totalBoxW = 78;
     const totalBoxX = frameEndX - totalBoxW;
     const totalBoxY = afterTableY;
-    const totalBoxH = 43;
+    const totalBoxH = 37 - 4.5 * (4 - taxLines.length);
 
     pdf.setFillColor(colorPalette.totalBg[0], colorPalette.totalBg[1], colorPalette.totalBg[2]);
     pdf.setDrawColor(colorPalette.cardBorder[0], colorPalette.cardBorder[1], colorPalette.cardBorder[2]);
@@ -1906,20 +2036,12 @@ export async function buildQuotePdf(
 
     curTotalRowY += 4.5;
     pdf.setFont('helvetica', 'normal');
-    pdf.text(`Add: CGST ${doc.tax.cgst || 9}% :`, totalBoxX + 3.5, curTotalRowY);
-    pdf.text(`Rs. ${formatNumber(halfTaxAmount)}`, frameEndX - 3.5, curTotalRowY, { align: 'right' });
-
-    curTotalRowY += 4.5;
-    pdf.text(`Add: SGST ${doc.tax.sgst || 9}% :`, totalBoxX + 3.5, curTotalRowY);
-    pdf.text(`Rs. ${formatNumber(t.sgst || halfTaxAmount)}`, frameEndX - 3.5, curTotalRowY, { align: 'right' });
-
-    curTotalRowY += 4.5;
-    pdf.text(`Add: IGST ${doc.tax.igst || 0}% :`, totalBoxX + 3.5, curTotalRowY);
-    pdf.text(`Rs. ${formatNumber(t.igst || 0)}`, frameEndX - 3.5, curTotalRowY, { align: 'right' });
-
-    curTotalRowY += 4.5;
-    pdf.text('Round Off :', totalBoxX + 3.5, curTotalRowY);
-    pdf.text(`Rs. ${roundOff >= 0 ? '+' : ''}${formatNumber(roundOff)}`, frameEndX - 3.5, curTotalRowY, { align: 'right' });
+    taxLines.forEach(([lbl, amt], i) => {
+      if (i) curTotalRowY += 4.5;
+      pdf.setFont('helvetica', 'normal');
+      pdf.text(lbl, totalBoxX + 3.5, curTotalRowY);
+      pdf.text(amt, frameEndX - 3.5, curTotalRowY, { align: 'right' });
+    });
 
     curTotalRowY += 3;
     pdf.setDrawColor(colorPalette.cardBorder[0], colorPalette.cardBorder[1], colorPalette.cardBorder[2]);
@@ -1957,7 +2079,11 @@ export async function buildQuotePdf(
         { align: 'center', maxWidth: frameWidth }
       );
     } else {
-      const sigLineY = Math.min(270, Math.max(curWordsY + 15, curTermY + 10));
+      const sigLineY = Math.min(270, Math.max(curWordsY + 22, curTermY + 12));
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(7.5);
+      pdf.setTextColor(30, 41, 59);
+      pdf.text(`For ${displayCompanyName}`, frameEndX - 25, sigLineY - 17, { align: 'center', maxWidth: 60 });
       if (orgSignature && orgSignature.startsWith('data:image')) {
         try {
           const sigFormat = orgSignature.includes('image/png') ? 'PNG' : 'JPEG';
@@ -2182,6 +2308,12 @@ export async function buildQuotePdf(
     pdf.setFontSize(8.5);
     pdf.setTextColor(51, 65, 85);
     pdf.text('Thank you for your business!', 105, 283.5, { align: 'center' });
+    if (isInvoiceDoc && i === 1) {
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(6.5);
+      pdf.setTextColor(100, 116, 139);
+      pdf.text('ORIGINAL FOR RECIPIENT', frameEndX, 7.5, { align: 'right' });
+    }
 
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(7.5);

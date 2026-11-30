@@ -1015,21 +1015,21 @@ async function buildTemplatedSalesInvoice(input: SalesInvoiceInput, templateId: 
     const qty = Number(it.qty) || 0;
     const amount = Number(it.amount) || 0;
     const price = Number(it.price) || (qty ? amount / qty : 0);
-    // When the printed amount is not qty x price (rounding, discount), print the unit so the row adds up.
-    const unitPrice = qty && Math.abs(price * qty - amount) > 0.01 ? amount / qty : price;
     return {
       id: String(i + 1), hsn: it.hsn || '', description: productOnly(it.description) || it.description || '',
-      qty: String(qty || 1), unit: it.unit || 'Nos', unitPrice: String(n2(unitPrice)), discount: '',
+      qty: String(qty || 1), unit: it.unit || 'Nos', unitPrice: String(price), discount: '', printAmount: amount,
     };
   });
   const tax = Number(input.cgstAmt || 0) + Number(input.sgstAmt || 0) + Number(input.igstAmt || 0);
   const partyDcNos = await fetchPartyDcNos(input.dcNo);
-  const extra = [
-    input.partyCode ? `Code: ${input.partyCode}` : '',
-    input.poNo ? `PO No: ${input.poNo}` : '',
-    input.dcNo ? `DC No: ${input.dcNo}${input.dcDate ? ` (${challanDate(input.dcDate)})` : ''}` : '',
-    partyDcNos ? `Party DC: ${partyDcNos}` : '',
-  ].filter(Boolean).join(' | ');
+  // the internal record id is not a customer code
+  const extra = input.partyCode && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(input.partyCode) ? `Customer Code: ${input.partyCode}` : '';
+  const refs = [
+    { label: 'PO No', value: String(input.poNo || '') },
+    { label: 'DC No', value: String(input.dcNo || '') },
+    { label: 'DC Date', value: input.dcDate ? challanDate(input.dcDate) : '' },
+    { label: 'Party DC No', value: partyDcNos },
+  ];
   const title = String(input.docType || input.title || 'Tax Invoice').trim();
   return buildQuotePdf({
     kind: 'invoice',
@@ -1047,6 +1047,7 @@ async function buildTemplatedSalesInvoice(input: SalesInvoiceInput, templateId: 
     terms: String(input.terms || input.declaration || ''),
     notes: '',
     extraInfo: extra,
+    refs,
     totalsOverride: {
       subtotal: n2(input.basicValue),
       cgst: n2(input.cgstAmt), sgst: n2(input.sgstAmt), igst: n2(input.igstAmt),
