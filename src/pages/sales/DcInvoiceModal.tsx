@@ -18,9 +18,9 @@ import { loadCustomerDue, type PartyDue } from '@/lib/partyDue';
 import { formatINR, todayISO } from '@/lib/format';
 import { Button } from '@/components/ui/Card';
 import { Modal, inputClass } from '@/components/ui/Modal';
-import { downloadSalesInvoice, fetchCompanyPrintDetails, viewSalesInvoice, type SalesInvoiceInput } from '@/lib/brandedDocument';
+import { buildSalesInvoiceDocument, downloadSalesInvoice, fetchCompanyPrintDetails, viewSalesInvoice, type SalesInvoiceInput } from '@/lib/brandedDocument';
+import { printBuilt } from '@/lib/printCopies';
 import { InvoiceTemplateButton } from '@/components/InvoiceTemplateButton';
-import { printHtml } from '@/lib/reportExport';
 import { useAuth } from '@/contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { CheckCheck, Download, Eye, Pencil, Printer, X, ExternalLink, RefreshCw } from 'lucide-react';
@@ -667,16 +667,6 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
     };
   };
 
-  const handlePrint = () => {
-    const row = (cells: string[]) => `<tr>${cells.map((x) => `<td>${x}</td>`).join('')}</tr>`;
-    printHtml(`Invoice - ${dcNo}`, `
-      <h2>${companyName} — ${docTitle} (DRAFT)</h2>
-      <p>Company: ${customer} | DC: ${dcNo} | SO: ${soOrderNo || soNo} | Date: ${invDate}</p>
-      <table><thead><tr><th>Product</th><th>Qty</th><th>Unit Price</th><th>Amount</th></tr></thead>
-      <tbody>${lines.map((l) => row([l.itemName, String(l.qty), formatINR(effUnit(l)), formatINR(num(l.qty) * effUnit(l))])).join('')}</tbody></table>
-      <h3>Basic ${formatINR(basic)} | Tax ${formatINR(tax)} | Total ${formatINR(grand)}</h3>`);
-  };
-
   return (
     <Modal
       open
@@ -695,7 +685,7 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
           <Button variant="secondary" icon={<Download size={14} />} onClick={() => { void (async () => { try { await downloadSalesInvoice(await buildInvoicePdfInput()); } catch (e: any) { alert(e?.message ?? e); } })(); }}>
             Download PDF
           </Button>
-          <Button variant="secondary" icon={<Printer size={14} />} onClick={handlePrint}>Print</Button>
+          <Button variant="secondary" icon={<Printer size={14} />} onClick={() => { void (async () => { try { const input = await buildInvoicePdfInput(); await printBuilt('invoice', (copyLabel, into) => buildSalesInvoiceDocument({ ...input, copyLabel: copyLabel || undefined }, into), 'Invoice'); } catch (e: any) { alert(e?.message ?? e); } })(); }}>Print</Button>
           <InvoiceTemplateButton />
           </>
           )}

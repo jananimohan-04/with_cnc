@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Radio, Clock, Search, MapPin, Trash2 } from 'lucide-react';
 import { attendanceService } from '../services/attendanceService';
 import type { AttendanceRecord } from '../types/attendance.types';
+import { printPageCopies } from '@/lib/printCopies';
 
 interface Props {
   companyId: string;
@@ -364,14 +365,14 @@ export const LiveReportPage: React.FC<Props> = ({ companyId }) => {
               </button>
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => void printPageCopies()}
                 className="btn-export text-rose-700"
               >
                 PDF
               </button>
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => void printPageCopies()}
                 className="btn-export"
               >
                 Print

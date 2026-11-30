@@ -16,7 +16,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useHeaderKpis } from '@/contexts/HeaderKpiContext';
 import { DocumentProfileButton } from '@/components/DocumentProfileButton';
 import { useSort, SortLabel } from '@/components/ui/SortHeader';
-import { downloadSalesInvoice, fetchCompanyPrintDetails, salesInvoicePreviewUrl } from '@/lib/brandedDocument';
+import { buildSalesInvoiceDocument, downloadSalesInvoice, fetchCompanyPrintDetails, salesInvoicePreviewUrl } from '@/lib/brandedDocument';
+import { printBuilt } from '@/lib/printCopies';
 import { InvoiceTemplateButton } from '@/components/InvoiceTemplateButton';
 import { splitProductAndRef, combineProductAndRef, formatFullReference } from '@/lib/productLabel';
 import { loadTerms } from '@/lib/termsLibrary';
@@ -950,16 +951,8 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
       if (inv.id && (inv.basic_value == null || inv.total == null || !(inv.items || []).length)) {
         try { inv = await financeApi.invoice(inv.id); } catch { /* print what we have */ }
       }
-      const url = await salesInvoicePreviewUrl(await buildInvoicePdfInput(inv));
-      const frame = document.createElement('iframe');
-      frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
-      frame.src = url;
-      frame.onload = () => {
-        try { frame.contentWindow?.focus(); frame.contentWindow?.print(); }
-        catch { window.open(url, '_blank'); }
-      };
-      document.body.appendChild(frame);
-      window.setTimeout(() => { frame.remove(); URL.revokeObjectURL(url); }, 120_000);
+      const input = await buildInvoicePdfInput(inv);
+      await printBuilt('invoice', (copyLabel, into) => buildSalesInvoiceDocument({ ...input, copyLabel: copyLabel || undefined }, into), String(inv.invoice_no || 'Invoice'));
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to print the invoice.'); }
   };
   const downloadInvoice = async () => {

@@ -12,6 +12,7 @@ import { useGlobalDateFilter } from '@/contexts/DateRangeContext';
 import { intersectRange, recordDateOf } from '@/lib/globalDate';
 import { downloadBrandedDocument } from '@/lib/brandedDocument';
 import { DocumentProfileButton } from '@/components/DocumentProfileButton';
+import { printPageCopies } from '@/lib/printCopies';
 
 type Delivery = Record<string, any> & { id: string; delivery_no: string; delivery_date: string | null; customer_name: string | null; part_name: string | null; quantity: number | null; dispatch_qty: number | null; status: string | null; sales_order_id: string | null; sales_order_no: string | null };
 type SalesOrder = { id: string; order_no: string; lead_no?: string | null; customer: string; customer_id: string | null; part_name: string; part_no: string | null; quantity: number; delivered: number | null; delivery_date: string | null; order_date?: string | null; created_at?: string | null };
@@ -199,7 +200,7 @@ export function DeliveriesPage() {
     ...filtered.map(r => { const so = orders.find(x => x.id === r.sales_order_id); const delivered = orderDelivered(records, r.sales_order_id);
       return [uniqueForDelivery(r, so), r.delivery_date || '', r.customer_name || '', uniqueForOrder(so), r.part_name || '', so?.quantity ?? '', delivered, Math.max(0, Number(so?.quantity || 0) - delivered), statusFor(r, records, so), invoiceLinks[r.id] || invoiceLinks[`dc:${r.delivery_no}`] || '']; }),
   ]);
-  const printSelected = (r: Delivery) => printHtml(`Delivery Challan ${r.delivery_no}`, `<h1>ARGUS CNC</h1><h2>Delivery Challan</h2><p><b>DC:</b> ${escapeHtml(r.delivery_no)} &nbsp; <b>Date:</b> ${escapeHtml(formatDate(r.delivery_date))}</p><p><b>Company:</b> ${escapeHtml(r.customer_name || '')}<br/><b>Sales Order:</b> ${escapeHtml(r.sales_order_no || '')}<br/><b>Part:</b> ${escapeHtml(r.part_name || '')}<br/><b>Quantity:</b> ${quantity(r)}<br/><b>Vehicle:</b> ${escapeHtml(r.vehicle_no || '')}</p>`);
+  const printSelected = (r: Delivery) => printHtml(`Delivery Challan ${r.delivery_no}`, `<h1>ARGUS CNC</h1><h2>Delivery Challan</h2><p><b>DC:</b> ${escapeHtml(r.delivery_no)} &nbsp; <b>Date:</b> ${escapeHtml(formatDate(r.delivery_date))}</p><p><b>Company:</b> ${escapeHtml(r.customer_name || '')}<br/><b>Sales Order:</b> ${escapeHtml(r.sales_order_no || '')}<br/><b>Part:</b> ${escapeHtml(r.part_name || '')}<br/><b>Quantity:</b> ${quantity(r)}<br/><b>Vehicle:</b> ${escapeHtml(r.vehicle_no || '')}</p>`, 'dc');
   const downloadChallan = async (r: Delivery) => {
     const so = orders.find(x => x.id === r.sales_order_id);
     const qty = quantity(r);
@@ -224,7 +225,7 @@ export function DeliveriesPage() {
   };
 
   return <div className="p-4 lg:p-6 bg-grid min-h-full space-y-4">
-    <PageHeader title="Delivery" description="Create and manage delivery challans, track partial deliveries and pending quantities." actions={<><DocumentProfileButton kind="dc" /><Button variant="secondary" size="sm" icon={<Upload size={14}/>} onClick={exportRows}>Export</Button><Button variant="secondary" size="sm" icon={<Printer size={14}/>} onClick={() => selected ? printSelected(selected) : window.print()}>Print</Button><Button size="sm" icon={<Plus size={14}/>} onClick={startNew}>New Delivery Challan</Button></>}/>
+    <PageHeader title="Delivery" description="Create and manage delivery challans, track partial deliveries and pending quantities." actions={<><DocumentProfileButton kind="dc" /><Button variant="secondary" size="sm" icon={<Upload size={14}/>} onClick={exportRows}>Export</Button><Button variant="secondary" size="sm" icon={<Printer size={14}/>} onClick={() => selected ? printSelected(selected) : void printPageCopies()}>Print</Button><Button size="sm" icon={<Plus size={14}/>} onClick={startNew}>New Delivery Challan</Button></>}/>
     {error && <div className="rounded border border-rose-200 bg-rose-50 p-2 text-sm text-rose-700">{error}</div>}
     <div className="grid grid-cols-2 xl:grid-cols-5 gap-3">{[
       ['Total DCs', summary.total], ['Total Qty Dispatched', summary.dispatched], ['Pending Delivery', summary.pending], ['Partially Delivered', summary.partial], ['Fully Delivered', summary.delivered],

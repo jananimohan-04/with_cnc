@@ -38,6 +38,8 @@ export interface QuoteDoc {
   receiverName?: string;
   /** Append the pages to this PDF (e.g. the DC after an invoice) instead of starting a new one. */
   appendTo?: any;
+  /** Printed copies: the label in the top-right corner ("DUPLICATE FOR TRANSPORTER"…). */
+  copyLabel?: string;
 }
 
 /** GST state codes (first two digits of a GSTIN) for "Place of Supply". */
@@ -550,7 +552,7 @@ export async function buildQuotePdf(
       ? 'This invoice is digitally created and signed. If it carries a handwritten signature, it is not valid.'
       : 'This quotation was generated electronically through Argus and requires no physical signature.',
     terms: isDc ? 'Declaration' : 'Terms and ' + 'Conditions',
-    copy: isDc ? 'ORIGINAL FOR CONSIGNEE' : 'ORIGINAL FOR RECIPIENT',
+    copy: doc.copyLabel || (isDc ? 'ORIGINAL FOR CONSIGNEE' : 'ORIGINAL FOR RECIPIENT'),
     before: isDc ? (showMoney ? 'GOODS VALUE :' : 'TOTAL ITEMS :') : 'TOTAL AMOUNT BEFORE TAX' + ' :',
     after: isDc ? (showMoney ? 'TOTAL VALUE :' : 'TOTAL QUANTITY :') : 'TOTAL AMOUNT AFTER TAX' + ' :',
     words: showMoney ? 'Value (in words)' : 'Quantity (in words)',
@@ -2375,7 +2377,7 @@ export async function buildQuotePdf(
     pdf.setFontSize(8.5);
     pdf.setTextColor(51, 65, 85);
     pdf.text('Thank you for your business!', 105, 283.5, { align: 'center' });
-    if (isInvoiceDoc && i === 1) {
+    if ((isInvoiceDoc || doc.copyLabel) && i === 1) {
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(6.5);
       pdf.setTextColor(100, 116, 139);

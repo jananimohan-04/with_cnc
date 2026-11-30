@@ -19,6 +19,7 @@ import { attendanceService } from '../services/attendanceService';
 import { employeeService } from '../services/employeeService';
 import type { AttendanceStats, AttendanceRecord } from '../types/attendance.types';
 import type { AttendanceEmployee } from '../types/employee.types';
+import { printPageCopies } from '@/lib/printCopies';
 
 interface DashboardProps {
   companyId: string;
@@ -767,7 +768,7 @@ export const DashboardPage: React.FC<DashboardProps> = ({ companyId }) => {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() => void printPageCopies()}
                   className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200"
                 >
                   <Printer className="w-3.5 h-3.5" />

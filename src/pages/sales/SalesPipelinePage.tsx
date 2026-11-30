@@ -50,6 +50,8 @@ import { DcInvoiceModal } from './DcInvoiceModal';
 import { SignaturePad } from '@/components/ui/SignaturePad';
 import { SalesOrderSection } from './SalesOrderSection';
 import { InvoiceTemplateButton } from '@/components/InvoiceTemplateButton';
+import { copyLabels, printBuilt, printPdfSource } from '@/lib/printCopies';
+import { buildDeliveryChallanDocument, buildSalesInvoiceDocument } from '@/lib/brandedDocument';
 import { downloadBrandedDocument, viewBrandedDocument, downloadDeliveryChallan, viewDeliveryChallan, downloadSalesInvoice, fetchCompanyPrintDetails, viewSalesInvoice, deliveryChallanPreviewUrl, salesInvoicePreviewUrl, combinedInvoiceAndDcPreviewUrl, downloadCombinedInvoiceAndDc, viewCombinedInvoiceAndDc } from '@/lib/brandedDocument';
 import { buildQuotePdf, downloadQuotePdf, type PdfThemeId, type QuoteDoc } from '@/lib/quotationDocument';
 import { quoteFromDb, loadQuotes } from '@/lib/quotationStore';
@@ -4034,6 +4036,44 @@ export function SalesPipelinePage() {
     }
     catch (error) { alert(error instanceof Error ? error.message : 'Unable to generate the document PDF.'); }
   };
+  // Print with copies (Original / Duplicate / Triplicate), straight to the printer.
+  const printPipelineDocument = async (kind: 'dc' | 'invoice' | 'combined') => {
+    try {
+      if (kind === 'dc') {
+        const dcInput: any = await pipelineDocumentInput('dc');
+        if (!dcInput) return;
+        await printBuilt('dc', (copyLabel, into) => buildDeliveryChallanDocument({ ...dcInput, copyLabel: copyLabel || undefined }, into), 'Delivery Challan');
+        return;
+      }
+      const invInput: any = await pipelineDocumentInput('invoice');
+      if (!invInput) return;
+      const dcInput: any = kind === 'combined' ? await pipelineDocumentInput('dc') : null;
+      await printBuilt('invoice', async (copyLabel, into) => {
+        const doc = await buildSalesInvoiceDocument({ ...invInput, copyLabel: copyLabel || undefined }, into);
+        if (dcInput) {
+          const k = copyLabels('invoice', 10).indexOf(copyLabel);
+          await buildDeliveryChallanDocument({ ...dcInput, copyLabel: k >= 0 ? copyLabels('dc', 10)[k] : undefined }, doc);
+        }
+        return doc;
+      }, dcInput ? 'Invoice + DC' : 'Invoice');
+    } catch (error) { alert(error instanceof Error ? error.message : 'Unable to print the document.'); }
+  };
+  const printPreviewDocument = async () => {
+    if (docKind === 'quotation') { if (docPreviewUrl) await printPdfSource(docPreviewUrl, 'document', 'Quotation'); return; }
+    if (docKind === 'dc') { await printPipelineDocument('dc'); return; }
+    const tab = viewModalData?.dc ? invoiceDocTab : 'invoice';
+    await printPipelineDocument(tab === 'combined' ? 'combined' : tab);
+  };
+  const previewPrintButton = (
+    <button
+      type="button"
+      onClick={() => { void printPreviewDocument(); }}
+      title="Print, choosing how many copies"
+      className="inline-flex items-center gap-1.5 rounded-md bg-orange-600 px-2.5 py-1 text-xs font-bold text-white shadow-sm hover:bg-orange-700"
+    >
+      <Printer size={13} /> Print
+    </button>
+  );
   const viewPipelineDocument = async (kind: 'dc' | 'invoice' | 'combined') => {
     try {
       if (kind === 'combined') {
@@ -7559,7 +7599,7 @@ export function SalesPipelinePage() {
             customerSignature: f.custSignature || null,
             authorizedSignature: f.authSignature || null,
           };
-          await viewDeliveryChallan(docInput as any);
+          await printBuilt('dc', (copyLabel, into) => buildDeliveryChallanDocument({ ...(docInput as any), copyLabel: copyLabel || undefined }, into), 'Delivery Challan');
         } catch (printErr: any) {
           console.error('Error opening DC print preview:', printErr);
           alert(printErr?.message || 'Unable to open DC preview.');
@@ -10666,19 +10706,26 @@ export function SalesPipelinePage() {
                     With Workings
                   </button>
                 </div>
-                <div className="text-[11px] font-medium text-slate-500">
+                <div className="flex items-center gap-2 text-[11px] font-medium text-slate-500">
                   {quotationDocTab === 'with_workings' ? 'Showing quotation with detailed workings' : 'Showing commercial quotation'}
+                  {previewPrintButton}
                 </div>
               </div>
             )}
             {docKind === 'dc' && (
               <div className="flex items-center justify-end border-b border-slate-200 bg-white px-3 py-1.5 shrink-0">
-                <InvoiceTemplateButton kind="dc" onChanged={() => setInvoiceTplVer((v) => v + 1)} />
+                <div className="flex items-center gap-2">
+                  <InvoiceTemplateButton kind="dc" onChanged={() => setInvoiceTplVer((v) => v + 1)} />
+                  {previewPrintButton}
+                </div>
               </div>
             )}
             {docKind === 'invoice' && !viewModalData?.dc && (
               <div className="flex items-center justify-end border-b border-slate-200 bg-white px-3 py-1.5 shrink-0">
-                <InvoiceTemplateButton onChanged={() => setInvoiceTplVer((v) => v + 1)} />
+                <div className="flex items-center gap-2">
+                  <InvoiceTemplateButton onChanged={() => setInvoiceTplVer((v) => v + 1)} />
+                  {previewPrintButton}
+                </div>
               </div>
             )}
             {docKind === 'invoice' && viewModalData?.dc && (
@@ -10723,6 +10770,7 @@ export function SalesPipelinePage() {
                   {invoiceDocTab === 'combined' ? 'Showing Invoice & DC together' : invoiceDocTab === 'dc' ? 'Showing Delivery Challan' : 'Showing Sales Invoice'}
                   {invoiceDocTab !== 'dc' && <InvoiceTemplateButton onChanged={() => setInvoiceTplVer((v) => v + 1)} />}
                   {invoiceDocTab !== 'invoice' && <InvoiceTemplateButton kind="dc" onChanged={() => setInvoiceTplVer((v) => v + 1)} />}
+                  {previewPrintButton}
                 </div>
               </div>
             )}

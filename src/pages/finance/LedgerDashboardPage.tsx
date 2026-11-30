@@ -19,6 +19,7 @@ import {
   type LedgerLine, type LedgerSource, type SortKey,
 } from '@/lib/ledgerDashboard';
 import { HeaderSelect, HeaderInput } from '../../components/ui/HeaderFilter';
+import { printPdfSource } from '@/lib/printCopies';
 
 // Ledger Dashboard: every bank entry, invoice and inward in one party ledger, with filters, a party statement
 // and a party-wise ledger book. Read-only: it reads the same records the rest of the BI writes.
@@ -285,11 +286,7 @@ export function LedgerDashboardPage({ embedded = false }: { embedded?: boolean }
     if (!sorted.length) { setNote('Nothing to preview.'); return; }
     try { setPreview(URL.createObjectURL((await buildPdf()).output('blob'))); } catch (e) { setNote(`Could not create the preview: ${(e as Error).message}`); }
   };
-  const printPreview = () => {
-    const w = previewFrame.current?.contentWindow;
-    if (w) { try { w.focus(); w.print(); return; } catch { /* fall through */ } }
-    if (preview) window.open(preview, '_blank');
-  };
+  const printPreview = () => { if (preview) void printPdfSource(preview, 'document', 'Ledger'); };
   const printReport = () => {
     if (!sorted.length) { setNote('Nothing to print.'); return; }
     const cell = (v: string, num = false) => `<td${num ? ' class="num"' : ''}>${escapeHtml(v)}</td>`;

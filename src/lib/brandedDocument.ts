@@ -527,6 +527,8 @@ export interface DeliveryChallanInput {
   seller?: QuoteSeller | null;
   /** Layout to print; left out = the choice saved in the DC template picker (classic by default). */
   template?: { templateId: string; colorId: string };
+  /** Printed copies: the label in the top-right corner ("DUPLICATE FOR TRANSPORTER"…). */
+  copyLabel?: string;
 }
 
 function challanDate(iso: string | null | undefined): string {
@@ -592,6 +594,7 @@ async function buildTemplatedDeliveryChallan(input: DeliveryChallanInput, templa
     ],
     receiverName: String(input.receiverName || ''),
     appendTo: docInstance,
+    copyLabel: input.copyLabel,
     totalsOverride: { subtotal: value, cgst: 0, sgst: 0, igst: 0, taxTotal: 0, roundOff: 0, total: value },
   }, false, colorId, sellerOut, templateId);
 }
@@ -890,6 +893,12 @@ export async function buildDeliveryChallanDocument(input: DeliveryChallanInput, 
   const endPage = doc.getNumberOfPages();
   for (let i = startPage; i <= endPage; i++) {
     doc.setPage(i);
+    if (input.copyLabel && i === startPage) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7);
+      doc.setTextColor(...GREY);
+      doc.text(input.copyLabel, pageWidth - MR, 5.5, { align: 'right' });
+    }
     doc.setDrawColor(...LINE);
     doc.setLineWidth(0.25);
     doc.line(ML, 284, pageWidth - MR, 284);
@@ -983,6 +992,8 @@ export interface SalesInvoiceInput {
   seller?: QuoteSeller | null;
   /** Layout to print; left out = the choice saved in the invoice template picker (classic by default). */
   template?: { templateId: string; colorId: string };
+  /** Printed copies: the label in the top-right corner ("DUPLICATE FOR TRANSPORTER"…). */
+  copyLabel?: string;
 }
 
 /** Company printables already stored on the companies row (read-only). */
@@ -1059,7 +1070,7 @@ async function fetchPartyDcNos(dcNos: string | undefined): Promise<string> {
 }
 
 /** The invoice in one of the quotation layouts (Template 1-10) and colours. */
-async function buildTemplatedSalesInvoice(input: SalesInvoiceInput, templateId: string, colorId: string) {
+async function buildTemplatedSalesInvoice(input: SalesInvoiceInput, templateId: string, colorId: string, docInstance?: any) {
   const { buildQuotePdf } = await import('./quotationDocument');
   const seller = await sellerFor(input, 'invoice');
   const sellerOut: QuoteSeller = {
@@ -1112,6 +1123,8 @@ async function buildTemplatedSalesInvoice(input: SalesInvoiceInput, templateId: 
     notes: '',
     extraInfo: extra,
     refs,
+    appendTo: docInstance,
+    copyLabel: input.copyLabel,
     totalsOverride: {
       subtotal: n2(input.basicValue),
       cgst: n2(input.cgstAmt), sgst: n2(input.sgstAmt), igst: n2(input.igstAmt),
@@ -1122,14 +1135,16 @@ async function buildTemplatedSalesInvoice(input: SalesInvoiceInput, templateId: 
   }, false, colorId, sellerOut, templateId);
 }
 
-export async function buildSalesInvoiceDocument(input: SalesInvoiceInput) {
+export async function buildSalesInvoiceDocument(input: SalesInvoiceInput, docInstance?: any) {
   const pick = input.template || (await import('./invoiceTemplate')).getInvoiceTemplate();
-  if (pick.templateId && pick.templateId !== 'classic') return buildTemplatedSalesInvoice(input, pick.templateId, pick.colorId);
+  if (pick.templateId && pick.templateId !== 'classic') return buildTemplatedSalesInvoice(input, pick.templateId, pick.colorId, docInstance);
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([
     import('jspdf'),
     import('jspdf-autotable'),
   ]);
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const doc = docInstance || new jsPDF({ unit: 'mm', format: 'a4' });
+  const startPage = docInstance ? doc.getNumberOfPages() + 1 : 1;
+  if (docInstance) doc.addPage();
   const seller = await sellerFor(input, 'invoice');
   const pageWidth = doc.internal.pageSize.getWidth();
   const INK: [number, number, number] = [0, 0, 0];
@@ -1411,12 +1426,20 @@ export async function buildSalesInvoiceDocument(input: SalesInvoiceInput) {
   y += 8;
 
   // Outer border + page numbers (only numbered past one page)
-  const pages = doc.getNumberOfPages();
-  for (let i = 1; i <= pages; i++) {
-    doc.setPage(i);
+  const lastPage = doc.getNumberOfPages();
+  const pages = lastPage - startPage + 1;
+  for (let pg = startPage; pg <= lastPage; pg++) {
+    const i = pg - startPage + 1;
+    doc.setPage(pg);
     doc.setDrawColor(...INK);
     doc.setLineWidth(0.5);
     doc.rect(OB, OB, pageWidth - OB * 2, 281);
+    if (input.copyLabel && i === 1) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7);
+      doc.setTextColor(...GREY);
+      doc.text(input.copyLabel, pageWidth - OB, 6, { align: 'right' });
+    }
     if (pages > 1) {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);

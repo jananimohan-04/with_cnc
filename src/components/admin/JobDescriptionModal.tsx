@@ -7,6 +7,7 @@ import {
   createJobDescription, updateJobDescription, fromLines, toLines, jdToHtml, jdToText,
   type JobDescription, type JobDescriptionInput,
 } from '@/lib/jdBuild';
+import { printHtmlCopies } from '@/lib/printCopies';
 
 export interface JdDraft {
   title: string;
@@ -349,24 +350,7 @@ export function JobDescriptionViewModal({
 
   if (!jd) return null;
 
-  const handlePrint = () => {
-    const frame = document.createElement('iframe');
-    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
-    document.body.appendChild(frame);
-    const doc = frame.contentWindow?.document;
-    if (!doc || !frame.contentWindow) {
-      frame.remove();
-      return;
-    }
-    doc.open();
-    doc.write(jdToHtml(jd, companyName));
-    doc.close();
-    setTimeout(() => {
-      frame.contentWindow?.focus();
-      frame.contentWindow?.print();
-      setTimeout(() => frame.remove(), 1500);
-    }, 250);
-  };
+  const handlePrint = () => { void printHtmlCopies(jdToHtml(jd, companyName), 'document', 'Job Description'); };
 
   const handleCopy = async () => {
     try {

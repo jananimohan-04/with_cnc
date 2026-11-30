@@ -13,6 +13,7 @@ import { exportCsv } from '@/lib/reportExport';
 import { todayISO } from '@/lib/format';
 import { fetchPartyOpenings, openingKey, sideLabel, loadPartyOpening, savePartyOpening, type ExistingOpening, type OpeningInput } from '@/lib/openingBalances';
 import { OpeningBalanceFields, emptyOpening } from '@/components/OpeningBalanceFields';
+import { printPageCopies } from '@/lib/printCopies';
 
 export function SuppliersPage() {
   const [suppliers, setSuppliers] = useState<any[]>([]);
@@ -1261,7 +1262,7 @@ export function PurchaseOrdersPage() {
                )}
             </div>
             <div className="flex gap-2">
-               <Button variant="secondary" onClick={() => window.print()} icon={<Printer size={16}/>}>Print / PDF</Button>
+               <Button variant="secondary" onClick={() => void printPageCopies()} icon={<Printer size={16}/>}>Print / PDF</Button>
                {viewTarget?.status === 'Draft' && <Button onClick={() => loadPOForEdit(viewTarget)} icon={<Edit size={16}/>}>Edit PO</Button>}
                {viewTarget?.status === 'Draft' && <Button variant="brand" onClick={() => handleIssueAction(viewTarget)} icon={<Send size={16}/>}>Issue Purchase Order</Button>}
                <Button variant="secondary" onClick={() => setViewTarget(null)}>Close</Button>
@@ -1726,7 +1727,7 @@ export function GoodsReceiptPage() {
                )}
             </div>
             <div className="flex gap-2">
-               <Button variant="secondary" onClick={() => window.print()} icon={<Printer size={16}/>}>Print / PDF</Button>
+               <Button variant="secondary" onClick={() => void printPageCopies()} icon={<Printer size={16}/>}>Print / PDF</Button>
                {viewTarget?.status === 'Draft' && <Button variant="brand" disabled={posting} onClick={() => handlePost(viewTarget)} icon={<CheckCircle size={16}/>}>Post to Inventory</Button>}
                <Button variant="secondary" onClick={() => setViewTarget(null)}>Close</Button>
             </div>

@@ -9,6 +9,7 @@ import {
   createJobDescription, deleteJobDescription, fetchJobDescriptions, fromLines, jdToHtml, jdToText, toLines, updateJobDescription,
   type JobDescription, type JobDescriptionInput,
 } from '@/lib/jdBuild';
+import { printHtmlCopies } from '@/lib/printCopies';
 
 /** The form works on text boxes (one point per line); they become lists when saved. */
 interface Draft {
@@ -88,15 +89,7 @@ export function JdBuildPage() {
     catch (e) { window.alert(e instanceof Error ? e.message : String(e)); }
   };
 
-  const print = (j: JobDescription) => {
-    const frame = document.createElement('iframe');
-    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
-    document.body.appendChild(frame);
-    const doc = frame.contentWindow?.document;
-    if (!doc || !frame.contentWindow) { frame.remove(); return; }
-    doc.open(); doc.write(jdToHtml(j, company?.company_name ?? '')); doc.close();
-    setTimeout(() => { frame.contentWindow?.focus(); frame.contentWindow?.print(); setTimeout(() => frame.remove(), 1500); }, 250);
-  };
+  const print = (j: JobDescription) => { void printHtmlCopies(jdToHtml(j, company?.company_name ?? ''), 'document', 'Job Description'); };
   const copy = async (j: JobDescription) => {
     try { await navigator.clipboard.writeText(jdToText(j)); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* clipboard blocked */ }
   };

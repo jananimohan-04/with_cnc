@@ -4,6 +4,7 @@ import { payslipService } from '../services/payslipService';
 import { employeeService } from '../services/employeeService';
 import type { PayslipData } from '../types/payment.types';
 import type { AttendanceEmployee } from '../types/employee.types';
+import { printPageCopies } from '@/lib/printCopies';
 
 interface Props {
   companyId: string;
@@ -48,7 +49,7 @@ export const MonthlyPayslipPage: React.FC<Props> = ({ companyId }) => {
   }, [selectedEmployeeId, selectedMonth, selectedYear]);
 
   const handlePrint = () => {
-    window.print();
+    void printPageCopies();
   };
 
   return (

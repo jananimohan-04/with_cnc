@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
+import { PrintCopiesHost } from './components/PrintCopiesHost';
 import { DateRangeProvider } from './contexts/DateRangeContext';
 import { isTauri } from './lib/desktop/isTauri';
 import { installDesktopShims } from './lib/desktop/shims';
@@ -39,6 +40,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <DateRangeProvider>
       <App />
+      <PrintCopiesHost />
     </DateRangeProvider>
   </StrictMode>
 );

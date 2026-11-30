@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { useState, useEffect } from 'react';
 import { DonutChart, BarChart } from '@/components/ui/Charts';
 import { getMockImage } from '@/lib/mockStorage';
+import { printPageCopies } from '@/lib/printCopies';
 
 export function ProductionOrderDetails({ order, refresh }: { order: any, onClose: () => void, refresh: () => void }) {
   const [routing, setRouting] = useState<any[]>([]);
@@ -111,7 +112,7 @@ export function ProductionOrderDetails({ order, refresh }: { order: any, onClose
   };
 
   const handlePrint = () => {
-    window.print();
+    void printPageCopies();
   };
 
   return (

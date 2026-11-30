@@ -1,3 +1,4 @@
+import { printHtmlCopies, type CopyKind } from './printCopies';
 // Shared report export helpers (CSV download + printable HTML window).
 
 function download(filename: string, content: BlobPart, type: string) {
@@ -27,14 +28,9 @@ export function exportCsv(filename: string, rows: unknown[][]) {
 export const escapeHtml = (s: unknown) =>
   String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
-/** Opens a clean print window with the given report body (already-escaped HTML). */
-export function printHtml(title: string, bodyHtml: string) {
-  const w = window.open('', '_blank', 'width=1000,height=800');
-  if (!w) {
-    alert('Allow pop-ups for this site to print the report.');
-    return;
-  }
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
+/** Prints the given report body (already-escaped HTML), asking how many copies first. */
+export function printHtml(title: string, bodyHtml: string, kind: CopyKind = 'document') {
+  void printHtmlCopies(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: 'Segoe UI', Roboto, Arial, sans-serif; color: #0f172a; margin: 28px; font-size: 12px; }
@@ -53,10 +49,7 @@ export function printHtml(title: string, bodyHtml: string) {
   .warn { color: #b91c1c; font-weight: 700; }
   .ok { color: #15803d; font-weight: 700; }
   @page { size: A4 landscape; margin: 12mm; }
-</style></head><body>${bodyHtml}
-<script>window.onload = function () { setTimeout(function () { window.print(); }, 300); };</script>
-</body></html>`);
-  w.document.close();
+</style></head><body>${bodyHtml}</body></html>`, kind, title);
 }
 
 /** Prints rows as a clean table (first row = column headings). Numbers are right-aligned. */

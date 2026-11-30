@@ -4,6 +4,7 @@ import { employeeService } from '../services/employeeService';
 import type { AttendanceEmployee } from '../types/employee.types';
 import { EmployeeModal } from '../components/modals/EmployeeModal';
 import { FaceEnrollModal } from '../components/modals/FaceEnrollModal';
+import { printPageCopies } from '@/lib/printCopies';
 
 interface Props {
   companyId: string;
@@ -99,7 +100,7 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({ companyId }) => {
       a.download = `Employees_${companyId}.csv`;
       a.click();
     } else if (type === 'print') {
-      window.print();
+      void printPageCopies();
     }
   };
 

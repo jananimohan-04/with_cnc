@@ -6,6 +6,7 @@ import { formatDate } from '@/lib/format';
 import { Badge, Button, ProgressBar, statusToVariant, priorityToVariant } from '@/components/ui/Card';
 import { Modal, ConfirmDialog } from '@/components/ui/Modal';
 import { Pencil, Play, Pause, RotateCcw, Ban, CheckCheck, Printer } from 'lucide-react';
+import { printHtmlCopies } from '@/lib/printCopies';
 
 const OP_STATUSES = ['Pending', 'In Progress', 'Completed', 'On Hold', 'Cancelled'];
 const EDITABLE_WO = ['Draft', 'Planned', 'Planning'];
@@ -69,14 +70,8 @@ function printWorkOrder(wo: any, ops: any[]) {
     <th style="text-align:right">Planned Qty</th><th>Cycle</th><th>Setup</th><th>Status</th></tr></thead>
     <tbody>${rows || '<tr><td colspan="8">No operations defined.</td></tr>'}</tbody></table>
     <div class="foot"><div>Planned by / Sign</div><div>Production In-charge / Sign</div><div>Quality / Sign</div></div>
-    <script>window.print();</script></body></html>`;
-  const w = window.open('', '_blank', 'width=900,height=700');
-  if (!w) {
-    alert('Popup blocked — allow popups to print the Work Order.');
-    return;
-  }
-  w.document.write(html);
-  w.document.close();
+    </body></html>`;
+  void printHtmlCopies(html, 'document', 'Work Order');
 }
 
 export function WorkOrderDetail({

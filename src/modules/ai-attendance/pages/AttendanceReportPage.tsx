@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { FileText, Search, MapPin, Trash2, FileSpreadsheet, Printer } from 'lucide-react';
 import { attendanceService } from '../services/attendanceService';
 import type { AttendanceRecord } from '../types/attendance.types';
+import { printPageCopies } from '@/lib/printCopies';
 
 interface Props {
   companyId: string;
@@ -459,7 +460,7 @@ export const AttendanceReportPage: React.FC<Props> = ({ companyId }) => {
               </button>
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => void printPageCopies()}
                 className="btn-simple-pdf"
                 id="btnSimplePdf"
                 title="Export to PDF"
@@ -469,7 +470,7 @@ export const AttendanceReportPage: React.FC<Props> = ({ companyId }) => {
               </button>
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => void printPageCopies()}
                 className="btn-simple-print"
                 id="btnSimplePrint"
                 title="Print Table"
@@ -689,14 +690,14 @@ export const AttendanceReportPage: React.FC<Props> = ({ companyId }) => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() => void printPageCopies()}
                   className="btn-export text-rose-700"
                 >
                   PDF
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() => void printPageCopies()}
                   className="btn-export"
                 >
                   Print
