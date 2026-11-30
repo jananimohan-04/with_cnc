@@ -146,11 +146,12 @@ module.exports = function mountSimCalls(app, SB) {
     return { ok: true, transcript: String(out.transcript || '').trim(), summary: String(out.summary || '').trim() };
   }
 
-  async function groqTranscribe(audio, ext) {
+  async function groqTranscribe(audio, ext, lang) {
     const form = new FormData();
     form.append('file', new Blob([audio], { type: MIME[ext] || 'audio/mp4' }), `call.${ext}`);
     form.append('model', String(process.env.GROQ_TRANSCRIBE_MODEL || 'whisper-large-v3').trim());
     form.append('response_format', 'json');
+    if (lang === 'ta' || lang === 'hi') form.append('language', lang);
     form.append('prompt', CALL_HINT + ' Write numbers, prices and dates as digits.');
     const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${groqKey()}` }, body: form });
     const j = await r.json().catch(() => ({}));
@@ -176,6 +177,115 @@ module.exports = function mountSimCalls(app, SB) {
   }
 
 
+  // ---- Sarvam (Indian languages: Tamil / Hindi calls), SARVAM_API_KEY ----
+  // Calls are longer than the 30-second quick endpoint, so this uses Sarvam's batch job:
+  // create -> upload -> start -> poll -> download. A job that outlasts one request is
+  // handed back to the app ("pending") and the app asks again until it is done.
+  const sarvamKey = () => String(process.env.SARVAM_API_KEY || '').trim();
+  const SARVAM = 'https://api.sarvam.ai/speech-to-text/job/v1';
+  const SARVAM_LANG = { ta: 'ta-IN', hi: 'hi-IN' };
+  const jobSecret = () => String(process.env.SIM_JOB_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_KEY || process.env.CRON_SECRET || 'sim-calls');
+  const jobSig = (callId, jobId) => crypto.createHmac('sha256', jobSecret()).update(`${callId}:${jobId}`).digest('hex');
+
+  async function sarvamCall(path, init) {
+    const r = await fetch(SARVAM + path, { ...init, headers: { 'api-subscription-key': sarvamKey(), ...(init && init.body ? { 'Content-Type': 'application/json' } : {}), ...((init && init.headers) || {}) } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(String((j && j.error && (j.error.message || j.error.code)) || `Sarvam ${r.status}`)); e.status = r.status; throw e; }
+    return j;
+  }
+
+  /** Creates the job, uploads the recording and starts it. Returns the job id. */
+  async function sarvamStart(audio, ext, lang) {
+    const init = await sarvamCall('', {
+      method: 'POST',
+      body: JSON.stringify({ job_parameters: {
+        model: String(process.env.SARVAM_MODEL || 'saaras:v4').trim(),
+        mode: String(process.env.SARVAM_MODE || 'codemix').trim(),   // Tamil with English words kept as spoken
+        language_code: SARVAM_LANG[lang] || 'unknown',
+        with_diarization: true,
+        num_speakers: 2,
+      } }),
+    });
+    const jobId = init.job_id;
+    if (!jobId) throw new Error('The Tamil transcript service did not start the job.');
+    const name = `call.${ext}`;
+    const up = await sarvamCall('/upload-files', { method: 'POST', body: JSON.stringify({ job_id: jobId, files: [name] }) });
+    const target = up.upload_urls && up.upload_urls[name] && up.upload_urls[name].file_url;
+    if (!target) throw new Error('The Tamil transcript service gave no upload address.');
+    const azure = /^Azure/i.test(String(up.storage_container_type || '')) || /blob\.core\.windows\.net/.test(target);
+    const put = await fetch(target, { method: 'PUT', headers: { 'Content-Type': MIME[ext] || 'audio/mp4', ...(azure ? { 'x-ms-blob-type': 'BlockBlob' } : {}) }, body: Buffer.from(audio) });
+    if (!put.ok) throw new Error(`Uploading the recording failed (${put.status}).`);
+    await sarvamCall(`/${encodeURIComponent(jobId)}/start`, { method: 'POST' });
+    return jobId;
+  }
+
+  /** { done: false } while running; { done: true, transcript } when finished; throws if the job failed. */
+  async function sarvamCheck(jobId) {
+    const st = await sarvamCall(`/${encodeURIComponent(jobId)}/status`, { method: 'GET' });
+    const state = String(st.job_state || '');
+    const details = Array.isArray(st.job_details) ? st.job_details : [];
+    if (state === 'Failed') {
+      const why = details.map((d) => d && (d.error_message || d.error)).filter(Boolean).join('; ');
+      throw new Error(why ? `The Tamil transcript failed: ${why}` : 'The Tamil transcript failed.');
+    }
+    if (state !== 'Completed' && state !== 'PartiallyCompleted') return { done: false };
+    const files = details.flatMap((d) => (d && Array.isArray(d.outputs) ? d.outputs : [])).map((o) => o && o.file_name).filter(Boolean);
+    if (!files.length) {
+      const why = details.map((d) => d && (d.error_message || d.error)).filter(Boolean).join('; ');
+      throw new Error(why ? `The Tamil transcript failed: ${why}` : 'No speech was found in this recording.');
+    }
+    const dl = await sarvamCall('/download-files', { method: 'POST', body: JSON.stringify({ job_id: jobId, files: [files[0]] }) });
+    const link = dl.download_urls && dl.download_urls[files[0]] && dl.download_urls[files[0]].file_url;
+    if (!link) throw new Error('The Tamil transcript could not be downloaded.');
+    const out = await (await fetch(link)).json().catch(() => ({}));
+    const d = out.diarized_transcript;
+    const entries = Array.isArray(d) ? d : (d && Array.isArray(d.entries) ? d.entries : []);
+    let transcript = '';
+    if (entries.length) {
+      const lines = [];
+      for (const e of entries) {
+        const who = `Speaker ${Number(e.speaker_id ?? 0) + 1 || 1}`;
+        const text = String(e.transcript || '').trim();
+        if (!text) continue;
+        const last = lines[lines.length - 1];
+        if (last && last.who === who) last.text += ' ' + text; else lines.push({ who, text });
+      }
+      transcript = lines.map((l) => `${l.who}: ${l.text}`).join('\n');
+    }
+    if (!transcript) transcript = String(out.transcript || '').trim();
+    return { done: true, transcript };
+  }
+
+  /** The short English summary for a transcript made elsewhere (Groq, else Gemini). */
+  async function summarize(transcript) {
+    try {
+      if (groqKey()) {
+        const sr = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${groqKey()}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: String(process.env.GROQ_MODEL || 'llama-3.3-70b-versatile').trim(),
+            temperature: 0.2,
+            messages: [{ role: 'system', content: 'You summarise business phone calls (the transcript may be in Tamil, Hindi or English). ' + SUMMARY_RULES }, { role: 'user', content: transcript.slice(0, 24000) }],
+          }),
+        });
+        const sj = await sr.json().catch(() => ({}));
+        return String((sj.choices && sj.choices[0] && sj.choices[0].message && sj.choices[0].message.content) || '').trim();
+      }
+      if (geminiKey()) {
+        const model = String(process.env.GEMINI_TRANSCRIBE_MODEL || 'gemini-2.5-flash').trim();
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey() },
+          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: SUMMARY_RULES + '\n\nTranscript:\n' + transcript.slice(0, 24000) }] }], generationConfig: { temperature: 0.2 } }),
+        });
+        const j = await r.json().catch(() => ({}));
+        return ((((j.candidates || [])[0] || {}).content || {}).parts || []).map((p) => p.text || '').join('').trim();
+      }
+    } catch (_e) { /* the transcript alone is still useful */ }
+    return '';
+  }
+
   app.post('/api/simcalls/transcribe', async (req, res) => {
     try {
       if (!db() || !SB_URL || !SB_PUB) return fail(res, new Error('Not available'), 503);
@@ -196,37 +306,71 @@ module.exports = function mountSimCalls(app, SB) {
       if (!call) return fail(res, new Error('You cannot open this call.'), 404);
       if (call.transcript && !(req.body && req.body.again)) return res.json({ ok: true, transcript: call.transcript, summary: call.transcript_summary || '' });
       if (!call.recording_path) return fail(res, new Error('This call has no recording.'), 400);
-      if (!geminiKey() && !groqKey()) return fail(res, new Error('Transcripts are not switched on yet. Ask your administrator.'), 503);
+      if (!geminiKey() && !groqKey() && !sarvamKey()) return fail(res, new Error('Transcripts are not switched on yet. Ask your administrator.'), 503);
+      const started = Date.now();
+      const lang = ['ta', 'hi'].includes(String(req.body && req.body.lang)) ? String(req.body.lang) : 'auto';
+      const useSarvam = !!sarvamKey() && lang !== 'auto';
+      const save = async (transcript, summary) => {
+        const { data: me } = await db().from('company_users').select('id').eq('auth_user_id', user.id).eq('status', 'Active').limit(1);
+        const { error: saveErr } = await db().from('sim_calls').update({
+          transcript, transcript_summary: summary, transcript_at: new Date().toISOString(), transcript_by: (me && me[0] && me[0].id) || null,
+        }).eq('id', call.id);
+        if (saveErr && !/transcript/.test(saveErr.message)) throw saveErr;
+        res.json({ ok: true, transcript, summary, saved: !saveErr });
+      };
+      // waits on a Sarvam job while this request still has time; otherwise hands it back to the app
+      const followJob = async (jobId) => {
+        while (Date.now() - started < 40000) {
+          const r = await sarvamCheck(jobId);
+          if (r.done) {
+            if (!r.transcript) return fail(res, new Error('No speech was found in this recording.'), 422);
+            return save(r.transcript, await summarize(r.transcript));
+          }
+          await new Promise((ok) => setTimeout(ok, 4000));
+        }
+        return res.json({ ok: true, pending: true, job: jobId, sig: jobSig(call.id, jobId) });
+      };
+
+      // the app asking again about a Sarvam job it was handed
+      const askedJob = String((req.body && req.body.job) || '');
+      if (askedJob) {
+        const sig = String((req.body && req.body.sig) || '');
+        const good = jobSig(call.id, askedJob);
+        if (sig.length !== good.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(good))) return fail(res, new Error('Call not found'), 400);
+        try { return await followJob(askedJob); }
+        catch (e) { console.error('[simcalls] sarvam job failed', e.status, e.message); return fail(res, new Error(e.status ? reason(e.status, e.message, '') : e.message), 502); }
+      }
 
       const ext = String(call.recording_path.split('.').pop() || '').toLowerCase();
       if (!TEXT_EXT.has(ext)) return fail(res, new Error(`This phone saves recordings as .${ext}, which cannot be turned into text yet. Phones that record in .m4a or .mp3 work.`), 415);
       const { data: blob, error: dlErr } = await db().storage.from(BUCKET).download(call.recording_path);
       if (dlErr || !blob) throw dlErr || new Error('Recording not found');
+      const audio = await blob.arrayBuffer();
+
+      let firstErr = null;
+      if (useSarvam) {
+        try { return await followJob(await sarvamStart(audio, ext, lang)); }
+        catch (e) {
+          console.error('[simcalls] sarvam transcribe failed, using the other service', e.status, e.message);
+          firstErr = { status: e.status, msg: e.message };
+          if (!geminiKey() && !groqKey()) return fail(res, new Error(e.status ? reason(e.status, e.message, ext) : e.message), 502);
+        }
+      }
+
       // the audio goes inline in one request (about 14 MB, roughly an hour of phone call)
       if (blob.size > (geminiKey() ? 14 * 1024 * 1024 : TEXT_MAX_BYTES)) return fail(res, new Error('This recording is too long to turn into text.'), 413);
-
-      const audio = await blob.arrayBuffer();
       let result = null;
-      let firstErr = null;
       if (geminiKey()) {
         result = await geminiTranscribe(audio, ext);
-        if (!result.ok) { console.error('[simcalls] gemini transcribe failed', result.status, result.msg); firstErr = result; result = null; }
+        if (!result.ok) { console.error('[simcalls] gemini transcribe failed', result.status, result.msg); firstErr = firstErr || result; result = null; }
       }
       if (!result && groqKey()) {
-        result = await groqTranscribe(audio, ext);
+        result = await groqTranscribe(audio, ext, lang);
         if (!result.ok) { console.error('[simcalls] groq transcribe failed', result.status, result.msg); firstErr = firstErr || result; result = null; }
       }
       if (!result) return fail(res, new Error(reason(firstErr && firstErr.status, firstErr && firstErr.msg, ext)), 502);
-      const transcript = result.transcript;
-      if (!transcript) return fail(res, new Error('No speech was found in this recording.'), 422);
-      const summary = result.summary;
-
-      const { data: me } = await db().from('company_users').select('id').eq('auth_user_id', user.id).eq('status', 'Active').limit(1);
-      const { error: saveErr } = await db().from('sim_calls').update({
-        transcript, transcript_summary: summary, transcript_at: new Date().toISOString(), transcript_by: (me && me[0] && me[0].id) || null,
-      }).eq('id', call.id);
-      if (saveErr && !/transcript/.test(saveErr.message)) throw saveErr;
-      res.json({ ok: true, transcript, summary, saved: !saveErr });
+      if (!result.transcript) return fail(res, new Error('No speech was found in this recording.'), 422);
+      return save(result.transcript, result.summary);
     } catch (e) { fail(res, e); }
   });
 

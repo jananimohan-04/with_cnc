@@ -28,6 +28,12 @@ export function CallDetail({ call, title, who, myId, onClose }: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [copied, setCopied] = useState('');
+  // Language of the call: Tamil / Hindi go to the Indian-language service, Auto to the general one.
+  const [lang, setLang] = useState<'auto' | 'ta' | 'hi'>(() => {
+    try { const v = localStorage.getItem('sim-transcript-lang'); return v === 'ta' || v === 'hi' ? v : 'auto'; } catch { return 'auto'; }
+  });
+  const [waitMsg, setWaitMsg] = useState('');
+  const pickLang = (v: 'auto' | 'ta' | 'hi') => { setLang(v); try { localStorage.setItem('sim-transcript-lang', v); } catch { /* not kept */ } };
 
   // recording link (5 minutes) + saved transcript
   useEffect(() => {
@@ -45,19 +51,32 @@ export function CallDetail({ call, title, who, myId, onClose }: {
   }, [call.id, call.recording_path]);
 
   const makeTranscript = async (again = false) => {
-    setBusy(true); setErr('');
+    setBusy(true); setErr(''); setWaitMsg('');
     try {
       const { data: s } = await supabase.auth.getSession();
-      const r = await fetch(`${SIM_API}/api/simcalls/transcribe`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.session?.access_token ?? ''}` },
-        body: JSON.stringify({ callId: call.id, again }),
-      });
-      const j = await r.json().catch(() => ({})) as { ok?: boolean; error?: string; transcript?: string; summary?: string };
-      if (!r.ok || !j.ok) throw new Error(j.error || `Could not make the transcript (${r.status}).`);
+      type Reply = { ok?: boolean; error?: string; transcript?: string; summary?: string; pending?: boolean; job?: string; sig?: string };
+      const ask = async (extra: Record<string, string> = {}) => {
+        const r = await fetch(`${SIM_API}/api/simcalls/transcribe`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.session?.access_token ?? ''}` },
+          body: JSON.stringify({ callId: call.id, again, lang, ...extra }),
+        });
+        const j = await r.json().catch(() => ({})) as Reply;
+        if (!r.ok || !j.ok) throw new Error(j.error || `Could not make the transcript (${r.status}).`);
+        return j;
+      };
+      let j = await ask();
+      // a long call: the service is still working, so keep asking (up to about 10 minutes)
+      const until = Date.now() + 10 * 60 * 1000;
+      while (j.pending && j.job && j.sig) {
+        if (Date.now() > until) throw new Error('The transcript is taking too long. Try again in a few minutes.');
+        setWaitMsg('Still writing out this call… long calls can take a few minutes. You can leave this open.');
+        await new Promise((ok) => setTimeout(ok, 5000));
+        j = await ask({ job: j.job, sig: j.sig });
+      }
       setTranscript(j.transcript ?? ''); setSummary(j.summary ?? '');
     } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setWaitMsg(''); }
   };
 
   const copy = async (what: string, text: string) => {
@@ -87,13 +106,33 @@ export function CallDetail({ call, title, who, myId, onClose }: {
               <span className="text-sm font-bold text-slate-800">Transcript</span>
               <span className="flex-1" />
               {transcript && <button onClick={() => void copy('t', (summary ? `Summary\n${summary}\n\n` : '') + `Transcript\n${transcript}`)} className="h-7 px-2 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 flex items-center gap-1">{copied === 't' ? <Check size={12} /> : <Copy size={12} />}Copy</button>}
+              {transcript && (
+                <select value={lang} disabled={busy} onChange={(e) => pickLang(e.target.value as 'auto' | 'ta' | 'hi')} title="Language for Make again" className="h-7 rounded-lg border border-slate-200 bg-white px-1 text-[11px] font-semibold text-slate-600">
+                  <option value="auto">Auto</option>
+                  <option value="ta">Tamil</option>
+                  <option value="hi">Hindi</option>
+                </select>
+              )}
               {transcript && <button disabled={busy} onClick={() => void makeTranscript(true)} className="h-7 px-2 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 disabled:opacity-60">Make again</button>}
             </div>
             <div className="p-3">
-              {busy && <p className="text-xs text-slate-500"><Loader2 size={14} className="inline animate-spin mr-1" />Listening to the recording and writing it out… (up to a minute for long calls)</p>}
+              {busy && <p className="text-xs text-slate-500"><Loader2 size={14} className="inline animate-spin mr-1" />{waitMsg || 'Listening to the recording and writing it out… (up to a minute for long calls)'}</p>}
               {!busy && !transcript && (
                 call.recording_path
-                  ? <button onClick={() => void makeTranscript()} className="h-9 px-4 rounded-lg bg-indigo-600 text-white text-sm font-semibold flex items-center gap-2"><FileText size={15} />Make transcript</button>
+                  ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button onClick={() => void makeTranscript()} className="h-9 px-4 rounded-lg bg-indigo-600 text-white text-sm font-semibold flex items-center gap-2"><FileText size={15} />Make transcript</button>
+                      <label className="flex items-center gap-1.5 text-xs text-slate-600">
+                        Language
+                        <select value={lang} onChange={(e) => pickLang(e.target.value as 'auto' | 'ta' | 'hi')} className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700">
+                          <option value="auto">Auto (English)</option>
+                          <option value="ta">Tamil / Tamil + English</option>
+                          <option value="hi">Hindi / Hindi + English</option>
+                        </select>
+                      </label>
+                    </div>
+                  )
+
                   : <p className="text-xs text-slate-400">A transcript can be made once the call has a recording.</p>
               )}
               {!busy && transcript && (
