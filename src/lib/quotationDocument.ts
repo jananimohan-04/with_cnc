@@ -40,6 +40,8 @@ export interface QuoteDoc {
   appendTo?: any;
   /** Printed copies: the label in the top-right corner ("DUPLICATE FOR TRANSPORTER"…). */
   copyLabel?: string;
+  /** Invoices: pad the item table with numbered blank rows up to this many. */
+  minRows?: number;
 }
 
 /** GST state codes (first two digits of a GSTIN) for "Place of Supply". */
@@ -662,6 +664,17 @@ export async function buildQuotePdf(
     });
   }
 
+  // numbered blank rows so a short invoice fills its table (the caller keeps the page count to one)
+  const realRowCount = tableRows.length;
+  if (doc.minRows && tableRows.length < doc.minRows) {
+    const cols = (tableHeaders[0] || []).length;
+    for (let r = tableRows.length; r < doc.minRows; r++) {
+      const row = Array.from({ length: cols }, () => '');
+      row[0] = String(r + 1);
+      tableRows.push(row);
+    }
+  }
+
   // ---- Invoice extras, shared by every layout ----
   // A labelled reference strip above the items, a total row on the items, and an
   // HSN-wise tax summary below them. Quotations are untouched.
@@ -747,6 +760,10 @@ export async function buildQuotePdf(
       foot: [footRow],
       showFoot: 'lastPage',
       footStyles: { fillColor: colorPalette.cardBg, textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 7, cellPadding: 1.8 },
+      // blank filler rows are a little shorter than item rows
+      didParseCell: (d: any) => {
+        if (d.section === 'body' && d.row.index >= realRowCount) d.cell.styles.cellPadding = { top: 0.9, bottom: 0.9, left: 1, right: 1 };
+      },
     });
     // @ts-expect-error lastAutoTable is injected by plugin
     if (!isDc) drawHsnSummary(pdf.lastAutoTable.finalY + 2);

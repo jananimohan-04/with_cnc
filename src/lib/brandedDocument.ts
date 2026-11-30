@@ -994,6 +994,10 @@ export interface SalesInvoiceInput {
   template?: { templateId: string; colorId: string };
   /** Printed copies: the label in the top-right corner ("DUPLICATE FOR TRANSPORTER"…). */
   copyLabel?: string;
+  /** Internal: rows the item table is padded to (set by buildSalesInvoiceDocument so the invoice stays on one page). */
+  minRows?: number;
+  /** Internal: the party DC numbers, looked up once per print. */
+  partyDcNos?: string;
 }
 
 /** Company printables already stored on the companies row (read-only). */
@@ -1096,7 +1100,7 @@ async function buildTemplatedSalesInvoice(input: SalesInvoiceInput, templateId: 
     };
   });
   const tax = Number(input.cgstAmt || 0) + Number(input.sgstAmt || 0) + Number(input.igstAmt || 0);
-  const partyDcNos = await fetchPartyDcNos(input.dcNo);
+  const partyDcNos = input.partyDcNos ?? await fetchPartyDcNos(input.dcNo);
   // the internal record id is not a customer code
   const extra = input.partyCode && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(input.partyCode) ? `Customer Code: ${input.partyCode}` : '';
   const refs = [
@@ -1125,6 +1129,7 @@ async function buildTemplatedSalesInvoice(input: SalesInvoiceInput, templateId: 
     refs,
     appendTo: docInstance,
     copyLabel: input.copyLabel,
+    minRows: input.minRows ?? 10,
     totalsOverride: {
       subtotal: n2(input.basicValue),
       cgst: n2(input.cgstAmt), sgst: n2(input.sgstAmt), igst: n2(input.igstAmt),
@@ -1135,7 +1140,30 @@ async function buildTemplatedSalesInvoice(input: SalesInvoiceInput, templateId: 
   }, false, colorId, sellerOut, templateId);
 }
 
+/**
+ * The Sales Invoice PDF. The item table is padded to 10 numbered rows; when that would push the
+ * invoice onto a second page, blank rows are dropped one at a time until it fits on one page.
+ */
 export async function buildSalesInvoiceDocument(input: SalesInvoiceInput, docInstance?: any) {
+  const pick = input.template || (await import('./invoiceTemplate')).getInvoiceTemplate();
+  // look the company and party DC numbers up once, not on every try
+  const base: SalesInvoiceInput = {
+    ...input,
+    template: pick,
+    seller: await sellerFor(input, 'invoice'),
+    partyDcNos: input.partyDcNos ?? await fetchPartyDcNos(input.dcNo),
+  };
+  const items = (input.items || []).length;
+  if (input.minRows != null || items >= 10) return buildSalesInvoiceOnce({ ...base, minRows: input.minRows ?? 0 }, docInstance);
+  for (let rows = 10; ; rows--) {
+    const trial = await buildSalesInvoiceOnce({ ...base, minRows: rows });
+    if (trial.getNumberOfPages() <= 1 || rows <= items) {
+      return docInstance ? buildSalesInvoiceOnce({ ...base, minRows: rows }, docInstance) : trial;
+    }
+  }
+}
+
+async function buildSalesInvoiceOnce(input: SalesInvoiceInput, docInstance?: any) {
   const pick = input.template || (await import('./invoiceTemplate')).getInvoiceTemplate();
   if (pick.templateId && pick.templateId !== 'classic') return buildTemplatedSalesInvoice(input, pick.templateId, pick.colorId, docInstance);
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([
@@ -1234,7 +1262,7 @@ export async function buildSalesInvoiceDocument(input: SalesInvoiceInput, docIns
     ? 'Proforma Inv No.'
     : 'Invoice No.';
 
-  const partyDcNos = await fetchPartyDcNos(input.dcNo);
+  const partyDcNos = input.partyDcNos ?? await fetchPartyDcNos(input.dcNo);
   autoTable(doc, {
     startY: y,
     body: [
@@ -1258,11 +1286,15 @@ export async function buildSalesInvoiceDocument(input: SalesInvoiceInput, docIns
     // At least 10 numbered rows, so a short invoice fills the table instead of leaving a gap below it.
     body: [
       ...input.items.map((it, i) => [String(i + 1), it.hsn || '', productOnly(it.description || ''), it.qty ? fmt(it.qty) : '', it.unit || '', it.price ? fmt(it.price) : '', it.amount ? fmt(it.amount) : '']),
-      ...Array.from({ length: Math.max(0, 10 - input.items.length) }, (_, k) => [String(input.items.length + k + 1), '', '', '', '', '', '']),
+      ...Array.from({ length: Math.max(0, (input.minRows ?? 10) - input.items.length) }, (_, k) => [String(input.items.length + k + 1), '', '', '', '', '', '']),
     ],
     theme: 'grid',
     headStyles: { fillColor: SHADING, textColor: 0, fontSize: 8.5, fontStyle: 'bold', halign: 'center', lineColor: GRID, lineWidth: 0.3 },
     styles: { fontSize: 8.5, cellPadding: 2.0, textColor: INK, lineColor: GRID, lineWidth: 0.3 },
+    // the blank filler rows are a little shorter than item rows, so all 10 fit on the page
+    didParseCell: (d: any) => {
+      if (d.section === 'body' && d.row.index >= input.items.length) d.cell.styles.cellPadding = { top: 1.1, bottom: 1.1, left: 2, right: 2 };
+    },
     columnStyles: {
       0: { cellWidth: 12, halign: 'center' },
       1: { cellWidth: 22, halign: 'center' },
