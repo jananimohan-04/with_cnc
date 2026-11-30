@@ -132,16 +132,36 @@ module.exports = function mountSimCalls(app, SB) {
       if (dlErr || !blob) throw dlErr || new Error('Recording not found');
       if (blob.size > TEXT_MAX_BYTES) return fail(res, new Error('This recording is too long to turn into text (over 25 MB).'), 413);
 
-      const form = new FormData();
-      form.append('file', new Blob([await blob.arrayBuffer()], { type: MIME[ext] || 'audio/mp4' }), `call.${ext}`);
-      form.append('model', String(process.env.OPENAI_TRANSCRIBE_MODEL || 'gpt-4o-transcribe').trim());
-      form.append('response_format', 'json');
-      form.append('prompt', 'A business phone call between company staff and a customer or supplier in India. It may be in English, Tamil, Hindi or a mix. Write numbers, prices and dates as digits.');
-      const up = await fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${aiKey()}` }, body: form });
-      const out = await up.json().catch(() => ({}));
+      const audio = await blob.arrayBuffer();
+      const speechToText = async (model) => {
+        const form = new FormData();
+        form.append('file', new Blob([audio], { type: MIME[ext] || 'audio/mp4' }), `call.${ext}`);
+        form.append('model', model);
+        form.append('response_format', 'json');
+        form.append('prompt', 'A business phone call between company staff and a customer or supplier in India. It may be in English, Tamil, Hindi or a mix. Write numbers, prices and dates as digits.');
+        const r = await fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${aiKey()}` }, body: form });
+        const j = await r.json().catch(() => ({}));
+        return { ok: r.ok, status: r.status, out: j, msg: String((j && j.error && (j.error.message || j.error.code)) || '') };
+      };
+      const firstModel = String(process.env.OPENAI_TRANSCRIBE_MODEL || 'gpt-4o-transcribe').trim();
+      let up = await speechToText(firstModel);
+      // Phone recorders often write audio the newer model refuses; the older model is more forgiving.
+      if (!up.ok && firstModel !== 'whisper-1' && (up.status === 400 || up.status === 404 || up.status === 403 || up.status >= 500)) {
+        console.error('[simcalls] transcribe failed, retrying with whisper-1', up.status, up.msg);
+        up = await speechToText('whisper-1');
+      }
+      const out = up.out;
       if (!up.ok) {
-        console.error('[simcalls] transcribe failed', up.status, out && out.error && out.error.message);
-        return fail(res, new Error('The recording could not be turned into text. Try again in a minute.'), 502);
+        console.error('[simcalls] transcribe failed', up.status, up.msg);
+        const m = up.msg.toLowerCase();
+        const why =
+          up.status === 401 ? 'The transcript service key is not valid. Ask your administrator to check it.'
+          : up.status === 429 && /quota|billing|credit/.test(m) ? 'Transcript credits have run out. Ask your administrator to top up.'
+          : up.status === 429 ? 'Too many transcripts at once. Try again in a minute.'
+          : up.status === 400 && /format|corrupt|unsupported|decode|invalid file|audio/.test(m) ? `This recording (.${ext}) could not be read as audio. Recordings saved as .mp3 or .m4a by the phone's own recorder work best.`
+          : up.status === 413 ? 'This recording is too long to turn into text.'
+          : `The recording could not be turned into text (code ${up.status}). Try again in a minute.`;
+        return fail(res, new Error(why), 502);
       }
       const transcript = String(out.text || '').trim();
       if (!transcript) return fail(res, new Error('No speech was found in this recording.'), 422);
