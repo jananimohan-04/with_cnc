@@ -1033,7 +1033,7 @@ async function buildTemplatedSalesInvoice(input: SalesInvoiceInput, templateId: 
   const title = String(input.docType || input.title || 'Tax Invoice').trim();
   return buildQuotePdf({
     kind: 'invoice',
-    docTitle: /^sales invoice$/i.test(title) ? 'Tax Invoice' : title,
+    docTitle: title, // same heading as the classic invoice
     quoteNo: String(input.docNo || ''),
     date: String(input.invDate || '').slice(0, 10),
     sellerName: sellerOut.name,

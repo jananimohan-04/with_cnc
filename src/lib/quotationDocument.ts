@@ -346,21 +346,27 @@ export function parseBankDetailsFromSeller(seller?: QuoteSeller, defaultName = '
     qrCode: seller?.qrCode || '',
   };
 
-  if (seller?.bankLines && seller.bankLines.length > 0) {
-    seller.bankLines.forEach(l => {
-      const line = l.trim();
-      const mBank = line.match(/^Bank\s*:\s*(.+)$/i);
-      if (mBank) result.bankName = mBank[1].trim();
-      const mAcc = line.match(/^(?:Account\s*(?:number|no)|A\/c\s*No)\s*:\s*(.+)$/i);
-      if (mAcc) result.accountNumber = mAcc[1].trim();
-      const mBranch = line.match(/^Branch\s*:\s*(.+)$/i);
-      if (mBranch) result.branch = mBranch[1].trim();
-      const mIfsc = line.match(/^IFSC(?:\s*code)?\s*:\s*(.+)$/i);
-      if (mIfsc) result.ifscCode = mIfsc[1].trim();
-      const mUpi = line.match(/^UPI(?:\s*ID)?\s*:\s*(.+)$/i);
-      if (mUpi) result.upiId = mUpi[1].trim();
-      const mHolder = line.match(/^Account\s*holder\s*:\s*(.+)$/i);
-      if (mHolder) result.accountHolder = mHolder[1].trim();
+  if (seller?.bankLines && seller.bankLines.some(l => l.trim())) {
+    // The company saved its own bank details: never mix in the sample ones.
+    result.bankName = ''; result.accountNumber = ''; result.branch = ''; result.ifscCode = ''; result.upiId = '';
+    // One line can hold several parts: "Bank: SBI, Kurichi Branch · A/c 3912 · IFSC SBIN0011823".
+    const parts = seller.bankLines.flatMap(l => l.split(/\s*[·|•;]\s*/)).map(p => p.trim()).filter(Boolean);
+    const val = (line: string, label: RegExp) => {
+      const m = line.match(new RegExp('^(?:' + label.source + ')\\s*[:.\\-]?\\s*(.+)$', 'i'));
+      return m ? m[1].trim() : '';
+    };
+    parts.forEach(line => {
+      let v: string;
+      if ((v = val(line, /Account\s*holder(?:\s*name)?/))) result.accountHolder = v;
+      else if ((v = val(line, /IFSC(?:\s*code)?/))) result.ifscCode = v;
+      else if ((v = val(line, /UPI(?:\s*ID)?/))) result.upiId = v;
+      else if ((v = val(line, /Branch/))) result.branch = v;
+      else if ((v = val(line, /Account\s*(?:number|no\.?)|A\/c\s*(?:No\.?|Number)?|Acc\s*No\.?/))) result.accountNumber = v;
+      else if ((v = val(line, /Bank(?:\s*name)?/))) {
+        const withBranch = v.match(/^(.*?),\s*(.+?)\s+Branch$/i);
+        if (withBranch) { result.bankName = withBranch[1].trim(); if (!result.branch) result.branch = withBranch[2].trim(); }
+        else result.bankName = v;
+      }
     });
   }
 
@@ -505,14 +511,16 @@ export async function buildQuotePdf(
   const isInvoiceDoc = doc.kind === 'invoice';
   const quoteNum = isInvoiceDoc ? rawNum : formatQuoteDisplayNumber(rawNum);
   const docTitleText = isInvoiceDoc ? (doc.docTitle || 'Tax Invoice') : 'Quotation';
+  // "Credit Note No" / "Proforma Invoice No"; any other invoice title is numbered as "Invoice No".
+  const invKind = /credit note|proforma/i.test(docTitleText) ? docTitleText : 'Invoice';
   const L = {
     title: docTitleText,
     TITLE: docTitleText.toUpperCase(),
-    short: isInvoiceDoc ? (docTitleText.toUpperCase() === 'TAX INVOICE' ? 'INVOICE' : docTitleText.toUpperCase()) : 'QUOTE',
+    short: isInvoiceDoc ? (/invoice$/i.test(docTitleText) && !/proforma/i.test(docTitleText) ? 'INVOICE' : docTitleText.toUpperCase()) : 'QUOTE',
     by: isInvoiceDoc ? 'Invoice by' : 'Quotation by',
     to: isInvoiceDoc ? 'Bill to' : 'Quotation to',
-    no: isInvoiceDoc ? `${docTitleText} No` : 'Quotation',
-    date: isInvoiceDoc ? `${docTitleText} Date` : 'Quotation Date',
+    no: isInvoiceDoc ? `${invKind} No` : 'Quotation',
+    date: isInvoiceDoc ? `${invKind} Date` : 'Quotation Date',
     electronic: isInvoiceDoc
       ? 'This invoice is digitally created and signed. If it carries a handwritten signature, it is not valid.'
       : 'This quotation was generated electronically through Argus and requires no physical signature.',
