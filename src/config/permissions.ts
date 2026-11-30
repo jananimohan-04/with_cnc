@@ -171,7 +171,22 @@ export function rowsToMatrix(rows: { module_key: string; can_view: boolean; can_
 }
 
 /** Effective matrix: admins get everything (authority comes from the role, as before). */
-export function effectiveMatrix(role: ErpRole | null | undefined, rows: Parameters<typeof rowsToMatrix>[0], opts?: { readOnly?: boolean }): PermMatrix {
+export function effectiveMatrix(role: ErpRole | null | undefined, rows: Parameters<typeof rowsToMatrix>[0], opts?: { readOnly?: boolean; demo?: { readOnly: boolean; modules: string[] | null } | null }): PermMatrix {
+  if (opts?.demo && (role === 'COMPANY_ADMIN' || role === 'USER')) {
+    // looking at a demo company (same rules as erp_has_perm): their own menus, or the demo menus the Super Admin picked;
+    // never the administration pages; View only unless "Can make changes"
+    const own = effectiveMatrix(role, rows);
+    const pick = opts.demo.modules ? new Set(opts.demo.modules) : null;
+    const m: PermMatrix = {};
+    for (const k of Object.keys(own)) {
+      let f = own[k];
+      if (SUPPORT_BLOCKED_MODULES.includes(k)) f = emptyFlags();
+      else if (pick) f = pick.has(k) ? (f.view ? f : { ...emptyFlags(), view: true, export: true }) : emptyFlags();
+      if (opts.demo.readOnly) f = { ...emptyFlags(), view: f.view, export: f.export };
+      m[k] = f;
+    }
+    return m;
+  }
   if (role === 'SUPER_ADMIN' || role === 'COMPANY_ADMIN') return fullMatrix();
   if (role === 'SUPPORT') {
     // support: everything except the administration pages; View only = look and export, nothing else

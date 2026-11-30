@@ -128,7 +128,6 @@ import { UpdatesSettingsPage } from './components/desktop/UpdatesSettingsPage';
 import { DesktopToasts } from './lib/desktop/toast';
 // @ts-ignore
 import { RetailApp } from './retail/app';
-import { ClarityStrip } from './components/ClarityStrip';
 // Leads CRM (/crm): its own screens, loaded only when opened
 const CrmApp = React.lazy(() => import('./crm/CrmApp').then((m) => ({ default: m.CrmApp })));
 import { AttendanceApp } from './modules/ai-attendance';
@@ -188,7 +187,7 @@ function MainLayout() {
     navigate(page.startsWith('/') ? page : `/${page}`);
   };
 
-  const { signOut, company, refreshPermissions, isSuperAdmin, isSupport, profile, setActiveCompany, biEnabled, retailEnabled, attendanceEnabled } = useAuth();
+  const { signOut, company, refreshPermissions, isSuperAdmin, isSupport, profile, setActiveCompany, biEnabled, retailEnabled, attendanceEnabled, demo, setDemoMode } = useAuth();
   const offPlatforms = [!biEnabled && 'Argus BI', !retailEnabled && 'Retail Store', !attendanceEnabled && 'AI Attendance'].filter(Boolean) as string[];
   const ai = useAiAccess();
   // every page fills the screen at every display size (re-attached when <main> is rebuilt for another company)
@@ -236,8 +235,6 @@ function MainLayout() {
           onMenuClick={() => setMobileMenuOpen(true)}
           hideMobileMenu={position === 'top' || position === 'bottom'}
         />
-        {/* Mission, Vision and Goals (Clarity) always in view */}
-        <ClarityStrip />
         {/* Excel-style funnel + column menu on every table heading */}
         <TableAutoFilter />
         {/* Super Admin with one company picked: the menus are that company's (its switches and its menu access) */}
@@ -246,6 +243,12 @@ function MainLayout() {
           <div className="flex-shrink-0 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 text-[11px] bg-amber-50 border-b border-amber-200 text-amber-900 print:hidden">
             <span>Support access: <b>{company ? company.company_name : 'all companies open to support'}</b>{profile?.support_read_only ? ' · View only (you cannot change anything)' : ''}. Pick the company in your profile menu at the top right.</span>
             {company && <button type="button" onClick={() => void setActiveCompany(null)} className="ml-auto font-bold text-amber-800 hover:underline">Back to all companies</button>}
+          </div>
+        )}
+        {demo?.active && (
+          <div className="flex-shrink-0 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 text-[11px] bg-violet-50 border-b border-violet-200 text-violet-900 print:hidden">
+            <span>You are in the demo company <b>{demo.company_name}</b>, for reference, with your own menus.{demo.read_only ? ' View only: nothing can be changed here.' : ''}</span>
+            <button type="button" onClick={() => void setDemoMode(false)} className="ml-auto font-bold text-violet-700 hover:underline">Back to my company</button>
           </div>
         )}
         {isSuperAdmin && company && (

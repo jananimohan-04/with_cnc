@@ -3,15 +3,17 @@
 // Everyone sees their own calls; people with Approve on SIM Calls (and admins) see the whole company.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, Mic, Phone, PhoneIncoming, PhoneMissed, PhoneOff, PhoneOutgoing, Play, RefreshCw, Search, Smartphone, Square } from 'lucide-react';
+import { ChevronDown, ChevronUp, FileText, Loader2, Mic, Phone, PhoneIncoming, PhoneMissed, PhoneOff, PhoneOutgoing, Play, RefreshCw, Search, Share2, Smartphone, Square } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { exportCsv } from '@/lib/reportExport';
 import { missingSimTable, simCallsAvailable, simNative, simTitle, type SimStatus } from '@/lib/simcalls/native';
 import { SIM_SYNCED_EVENT, SimSetup } from './SimSetup';
+import { CallDetail, REC_BADGE, RecordingSteps, type RecState } from './CallDetail';
 
 interface SimLine { id: string; user_id: string; device_id: string; device_model: string; sim_slot: number; carrier: string; sim_label: string; phone_number: string; active: boolean; last_sync_at: string | null; created_at: string }
-interface SimCall { id: string; line_id: string; user_id: string | null; number: string; contact_name: string; direction: string; started_at: string; duration_sec: number; recording_path?: string }
+interface SimCall { id: string; line_id: string; user_id: string | null; number: string; contact_name: string; direction: string; started_at: string; duration_sec: number; recording_path?: string; transcript_at?: string | null }
+interface SharedRow { call_id: string; shared_by: string | null; note: string; created_at: string }
 interface SimSettings { save_recordings: boolean; recording_days: number }
 const CALL_COLS = 'id, line_id, user_id, number, contact_name, direction, started_at, duration_sec';
 
@@ -61,7 +63,11 @@ export function SimCallsPage() {
   const [q, setQ] = useState('');
   const [dir, setDir] = useState('');
   const [person, setPerson] = useState('');
-  const [tab, setTab] = useState<'calls' | 'phones'>('calls');
+  const [tab, setTab] = useState<'calls' | 'shared' | 'phones'>('calls');
+  const [detail, setDetail] = useState<SimCall | null>(null);
+  const [shared, setShared] = useState<SharedRow[]>([]);
+  const [sharedCalls, setSharedCalls] = useState<Map<string, SimCall>>(new Map());
+  const [recHelp, setRecHelp] = useState(false);
   const [play, setPlay] = useState<{ id: string; url: string } | null>(null);
   const [settings, setSettings] = useState<SimSettings | null>(null);   // null = recordings not set up yet
   const [savingSet, setSavingSet] = useState(false);
@@ -71,8 +77,10 @@ export function SimCallsPage() {
     const [c, l, p, m] = await Promise.all([
       (async () => {
         const q = (cols: string) => supabase.from('sim_calls').select(cols).gte('started_at', fromOf(range)).order('started_at', { ascending: false }).limit(3000);
+        const full = await q(CALL_COLS + ', recording_path, transcript_at');
+        if (!full.error || !/transcript_at/.test(full.error.message)) return full;
+        // before the transcripts update (20261206000000) / recordings update (20261130000000) the columns do not exist yet
         const withRec = await q(CALL_COLS + ', recording_path');
-        // before the recordings update (20261130000000) the column does not exist yet
         return withRec.error && /recording_path/.test(withRec.error.message) ? q(CALL_COLS) : withRec;
       })(),
       supabase.from('sim_lines').select('id, user_id, device_id, device_model, sim_slot, carrier, sim_label, phone_number, active, last_sync_at, created_at').order('created_at', { ascending: false }).limit(500),
@@ -87,16 +95,46 @@ export function SimCallsPage() {
     setLines((l.data ?? []) as SimLine[]);
     setPeople(new Map(((p.data ?? []) as { id: string; full_name: string | null; email: string }[]).map((u) => [u.id, u.full_name || u.email])));
     setIsManager(m.data === true);
+    // calls teammates shared with me
+    if (profile?.id) {
+      const sh = await supabase.from('sim_call_shares').select('call_id, shared_by, note, created_at').eq('shared_with', profile.id).order('created_at', { ascending: false }).limit(500);
+      const list = sh.error ? [] : ((sh.data ?? []) as SharedRow[]);
+      setShared(list);
+      if (list.length) {
+        const sc = await supabase.from('sim_calls').select(CALL_COLS + ', recording_path, transcript_at').in('id', list.map((x) => x.call_id));
+        setSharedCalls(new Map(((sc.data ?? []) as unknown as SimCall[]).map((x) => [x.id, x])));
+      } else setSharedCalls(new Map());
+    }
     setLoading(false);
-  }, [range]);
+  }, [range, profile?.id]);
 
   useEffect(() => { setLoading(true); void load(); }, [load]);
   useEffect(() => { const f = () => void load(); window.addEventListener(SIM_SYNCED_EVENT, f); return () => window.removeEventListener(SIM_SYNCED_EVENT, f); }, [load]);
 
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('call');
+    if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return;
+    void supabase.from('sim_calls').select(CALL_COLS + ', recording_path').eq('id', id).maybeSingle().then(({ data }) => {
+      if (data) setDetail(data as unknown as SimCall); else alert('This call was not shared with you, or it no longer exists.');
+    });
+  }, []);
+
   const lineOf = useMemo(() => new Map(lines.map((l) => [l.id, l])), [lines]);
+  // per company SIM: answered calls in this period and how many have a recording
+  const recOfLine = useMemo(() => {
+    const m = new Map<string, { talked: number; rec: number }>();
+    for (const c of calls) {
+      if (!(c.duration_sec > 0)) continue;
+      const x = m.get(c.line_id) ?? { talked: 0, rec: 0 };
+      x.talked += 1; if (c.recording_path) x.rec += 1;
+      m.set(c.line_id, x);
+    }
+    return m;
+  }, [calls]);
   const nameOf = (id: string | null) => (id && people.get(id)) || '—';
 
   const rows = calls.filter((c) => {
+    if (!isManager && profile?.id && c.user_id && c.user_id !== profile.id) return false;
     if (dir && c.direction !== dir) return false;
     if (person && c.user_id !== person) return false;
     const s = q.trim().toLowerCase();
@@ -158,15 +196,37 @@ export function SimCallsPage() {
         ))}
       </div>
 
-      {isManager && (
-        <div className="flex gap-1">
-          {(['calls', 'phones'] as const).map((t) => (
-            <button key={t} onClick={() => setTab(t)} className={`h-8 px-3 rounded-lg text-xs font-semibold ${tab === t ? 'bg-slate-800 text-white' : 'bg-white border border-slate-200 text-slate-600'}`}>{t === 'calls' ? 'Calls' : `Connected phones (${lines.filter((l) => l.active).length})`}</button>
+      {(isManager || shared.length > 0) && (
+        <div className="flex gap-1 overflow-x-auto">
+          {(['calls', 'shared', 'phones'] as const).filter((t) => t !== 'phones' || isManager).map((t) => (
+            <button key={t} onClick={() => setTab(t)} className={`h-8 px-3 rounded-lg text-xs font-semibold whitespace-nowrap ${tab === t ? 'bg-slate-800 text-white' : 'bg-white border border-slate-200 text-slate-600'}`}>{t === 'calls' ? 'Calls' : t === 'shared' ? `Shared with me (${shared.length})` : `Connected phones (${lines.filter((l) => l.active).length})`}</button>
           ))}
         </div>
       )}
 
-      {tab === 'calls' || !isManager ? (
+      {tab === 'shared' ? (
+        <div className="rounded-xl bg-white border border-slate-200 shadow-sm divide-y divide-slate-100">
+          {!shared.length && <div className="px-3 py-10 text-center text-xs text-slate-400">Nothing shared with you yet. When a teammate shares a call with you, it shows here.</div>}
+          {shared.map((x) => {
+            const c = sharedCalls.get(x.call_id);
+            if (!c) return null;
+            const d = DIR[c.direction] ?? DIR.unknown;
+            return (
+              <button key={x.call_id} onClick={() => setDetail(c)} className="w-full text-left px-3 py-2.5 flex items-center gap-3 hover:bg-slate-50">
+                <div className={`w-9 h-9 shrink-0 rounded-full flex items-center justify-center ${d.cls}`}><d.Icon size={16} /></div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold text-slate-800 truncate">{c.contact_name || c.number || 'Private number'}</div>
+                  <div className="text-[11px] text-slate-500 truncate">{[fmtTime(c.started_at), fmtDur(c.duration_sec), `shared by ${nameOf(x.shared_by)}`].join(' · ')}</div>
+                  {x.note && <div className="text-[11px] text-indigo-700 truncate">“{x.note}”</div>}
+                </div>
+                {c.recording_path && <Mic size={14} className="text-indigo-500 shrink-0" />}
+                {c.transcript_at && <FileText size={14} className="text-emerald-600 shrink-0" />}
+                <span className="h-8 px-3 rounded-lg bg-indigo-600 text-white text-xs font-semibold flex items-center shrink-0">Open</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : tab === 'calls' || !isManager ? (
         <div className="rounded-xl bg-white border border-slate-200 shadow-sm overflow-hidden">
           <div className="flex flex-wrap items-center gap-2 p-3 border-b border-slate-100">
             <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[160px]">
@@ -188,12 +248,13 @@ export function SimCallsPage() {
                 <div key={c.id} className="px-3 py-2.5">
                   <div className="flex items-center gap-2.5">
                     <div className={`w-9 h-9 shrink-0 rounded-full flex items-center justify-center ${d.cls}`}><d.Icon size={16} /></div>
-                    <div className="min-w-0 flex-1">
+                    <button type="button" onClick={() => setDetail(c)} className="min-w-0 flex-1 text-left">
                       <div className="text-sm font-semibold text-slate-800 truncate">{c.contact_name || c.number || 'Private number'}</div>
                       <div className="text-[11px] text-slate-500 truncate">{[c.contact_name ? c.number : '', d.label, fmtDur(c.duration_sec), isManager ? nameOf(c.user_id) : ''].filter(Boolean).join(' · ')}</div>
-                    </div>
+                    </button>
                     <div className="text-[11px] text-slate-400 text-right whitespace-nowrap">{fmtTime(c.started_at)}</div>
                     {c.recording_path && <PlayRecording path={c.recording_path} playing={play?.id === c.id} onPlay={(url) => setPlay(url ? { id: c.id, url } : null)} />}
+                    {c.recording_path && <button onClick={() => setDetail(c)} className={`p-2 rounded-full shrink-0 ${c.transcript_at ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`} aria-label="Transcript and share"><FileText size={14} /></button>}
                     {simCallsAvailable() && c.number && <button onClick={() => void simNative.dial(c.number).catch((e) => alert(e.message))} className="p-2 rounded-full bg-emerald-600 text-white shrink-0" aria-label="Call back"><Phone size={14} /></button>}
                   </div>
                   {play?.id === c.id && <audio src={play.url} controls autoPlay className="mt-2 w-full h-10" />}
@@ -231,12 +292,16 @@ export function SimCallsPage() {
                       {isManager && <td className="px-3 py-2 text-slate-700 whitespace-nowrap">{nameOf(c.user_id)}</td>}
                       <td className="px-3 py-2 text-slate-500 whitespace-nowrap">{l ? (l.phone_number || `SIM ${l.sim_slot} ${l.carrier}`) : '—'}</td>
                       <td className="px-3 py-2">
-                        {c.recording_path ? (
-                          <div className="flex items-center gap-2">
-                            <PlayRecording path={c.recording_path} playing={play?.id === c.id} onPlay={(url) => setPlay(url ? { id: c.id, url } : null)} />
-                            {play?.id === c.id && <audio src={play.url} controls autoPlay className="h-8 w-56" />}
-                          </div>
-                        ) : <span className="text-slate-300">—</span>}
+                        <div className="flex items-center gap-1.5">
+                          {c.recording_path && <PlayRecording path={c.recording_path} playing={play?.id === c.id} onPlay={(url) => setPlay(url ? { id: c.id, url } : null)} />}
+                          {c.recording_path && play?.id === c.id && <audio src={play.url} controls autoPlay className="h-8 w-56" />}
+                          {c.recording_path && (
+                            <button onClick={() => setDetail(c)} title={c.transcript_at ? 'View transcript' : 'Make transcript'} className={`h-8 px-2 rounded-full text-[11px] font-semibold flex items-center gap-1 shrink-0 ${c.transcript_at ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
+                              <FileText size={13} />{c.transcript_at ? 'Transcript' : 'Make transcript'}
+                            </button>
+                          )}
+                          <button onClick={() => setDetail(c)} title="Share with the team" className="p-2 rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0" aria-label="Share"><Share2 size={13} /></button>
+                        </div>
                       </td>
                       {simCallsAvailable() && <td className="px-2 py-2">{c.number && <button onClick={() => void simNative.dial(c.number).catch((e) => alert(e.message))} className="p-1.5 rounded-lg bg-emerald-600 text-white" aria-label="Call back"><Phone size={13} /></button>}</td>}
                     </tr>
@@ -260,16 +325,21 @@ export function SimCallsPage() {
               days, then delete
             </label>
             <button disabled={savingSet} onClick={() => void saveSettings()} className="ml-auto h-8 px-3 rounded-lg bg-slate-800 text-white text-xs font-semibold disabled:opacity-60">{savingSet ? 'Saving…' : 'Save'}</button>
-            <p className="basis-full text-[11px] text-slate-500">Recordings come from each phone's own dialer: switch on <b>Record calls</b> in the phone's Phone app settings. Let staff and customers know calls are recorded.</p>
+            <div className="basis-full">
+              <button type="button" onClick={() => setRecHelp((v) => !v)} className="text-[11px] font-semibold text-indigo-700 flex items-center gap-1">
+                How staff switch on call recording on their phone {recHelp ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+              </button>
+              {recHelp && <div className="mt-2"><RecordingSteps /></div>}
+            </div>
           </div>
         )}
         <div className="rounded-xl bg-white border border-slate-200 shadow-sm overflow-x-auto">
           <table className="w-full text-xs no-stripe">
             <thead className="bg-slate-50 text-slate-500">
-              <tr><th className="text-left font-semibold px-3 py-2">Person</th><th className="text-left font-semibold px-3 py-2">Company SIM</th><th className="text-left font-semibold px-3 py-2">Phone</th><th className="text-left font-semibold px-3 py-2">Last sent</th><th className="text-left font-semibold px-3 py-2">Status</th><th className="px-3 py-2" /></tr>
+              <tr><th className="text-left font-semibold px-3 py-2">Person</th><th className="text-left font-semibold px-3 py-2">Company SIM</th><th className="text-left font-semibold px-3 py-2">Phone</th><th className="text-left font-semibold px-3 py-2">Last sent</th><th className="text-left font-semibold px-3 py-2">Status</th><th className="text-left font-semibold px-3 py-2">Recordings ({RANGES.find((r) => r.k === range)?.label})</th><th className="px-3 py-2" /></tr>
             </thead>
             <tbody>
-              {!lines.length && <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-400">No phones yet. Staff connect their company SIM in the mobile app (Sales → SIM Calls).</td></tr>}
+              {!lines.length && <tr><td colSpan={7} className="px-3 py-8 text-center text-slate-400">No phones yet. Staff connect their company SIM in the mobile app (Sales → SIM Calls).</td></tr>}
               {lines.map((l) => (
                 <tr key={l.id} className="border-t border-slate-100">
                   <td className="px-3 py-2 font-medium text-slate-800">{nameOf(l.user_id)}</td>
@@ -277,6 +347,12 @@ export function SimCallsPage() {
                   <td className="px-3 py-2 text-slate-500">{l.device_model || '—'}</td>
                   <td className="px-3 py-2 text-slate-500">{l.last_sync_at ? ago(Date.parse(l.last_sync_at)) : 'not yet'}</td>
                   <td className="px-3 py-2">{l.active ? <span className="rounded-full px-2 py-0.5 bg-emerald-50 text-emerald-700 font-semibold">Saving calls</span> : <span className="rounded-full px-2 py-0.5 bg-slate-100 text-slate-500 font-semibold">Stopped</span>}</td>
+                  <td className="px-3 py-2">{(() => {
+                    const r = recOfLine.get(l.id);
+                    if (!r) return <span className="text-slate-400">No answered calls</span>;
+                    if (r.rec > 0) return <span className="rounded-full px-2 py-0.5 bg-emerald-50 text-emerald-700 font-semibold">Connected · {r.rec} of {r.talked}</span>;
+                    return <button onClick={() => setRecHelp(true)} title="Show how to switch on recording" className="rounded-full px-2 py-0.5 bg-rose-50 text-rose-700 font-semibold">Not connected · 0 of {r.talked}</button>;
+                  })()}</td>
                   <td className="px-3 py-2 text-right">{l.active && (isManager || l.user_id === profile?.id) && <button onClick={() => void disconnectLine(l)} className="text-rose-600 font-semibold hover:underline">Stop</button>}</td>
                 </tr>
               ))}
@@ -284,6 +360,15 @@ export function SimCallsPage() {
           </table>
         </div>
         </div>
+      )}
+      {detail && (
+        <CallDetail
+          call={detail}
+          title={detail.contact_name || detail.number || 'Private number'}
+          who={isManager || detail.user_id !== profile?.id ? nameOf(detail.user_id) : ''}
+          myId={profile?.id ?? null}
+          onClose={() => { setDetail(null); void load(); }}
+        />
       )}
     </div>
   );
@@ -296,6 +381,7 @@ function ThisPhone({ onChange }: { onChange: () => void }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [num, setNum] = useState('');
+  const [help, setHelp] = useState<boolean | null>(null);   // null = open by itself while recording is not connected
 
   const refresh = useCallback(async () => { try { setSt(await simNative.status()); } catch { setSt(null); } }, []);
   useEffect(() => { void refresh(); }, [refresh]);
@@ -345,17 +431,27 @@ function ThisPhone({ onChange }: { onChange: () => void }) {
         <input value={num} onChange={(e) => setNum(e.target.value)} inputMode="tel" placeholder="Number to call" className="flex-1 min-w-0 h-10 rounded-lg border border-slate-300 px-3 text-sm" />
         <button onClick={call} className="h-10 px-4 shrink-0 rounded-lg bg-sky-600 text-white text-sm font-semibold flex items-center gap-1.5"><Phone size={15} />Call</button>
       </div>
-      <div className="flex items-center gap-2 text-xs text-slate-600">
-        <Mic size={14} className="text-indigo-600 shrink-0" />
-        {st.recordingsAllowed === false ? (
-          <>
-            <span className="flex-1">Recordings: allow access so your dialer's call recordings are saved.</span>
-            <button onClick={() => void simNative.requestRecordings().then((r) => { if (!r.granted) setMsg('Allow "Music and audio" for Argus in the phone Settings → Apps → Permissions.'); void refresh(); })} className="h-8 px-3 rounded-lg bg-indigo-600 text-white font-semibold shrink-0">Allow</button>
-          </>
-        ) : (
-          <span className="flex-1">Recordings on{st.lastRecordingAt ? ` · last saved ${ago(st.lastRecordingAt)}` : ''}{st.recordingsWaiting ? ` · ${st.recordingsWaiting} call${st.recordingsWaiting === 1 ? '' : 's'} waiting for a recording` : ''}.</span>
-        )}
-      </div>
+      {(() => {
+        const rec: RecState = st.recordingsAllowed === false ? 'off' : (st.lastRecordingAt && !st.recordingsWaiting) ? 'on' : 'waiting';
+        const b = REC_BADGE[rec];
+        return (
+          <div className={`rounded-lg border px-3 py-2 space-y-2 ${b.cls}`}>
+            <div className="flex items-center gap-2 text-xs">
+              <Mic size={14} className="shrink-0" />
+              <span className={`w-2 h-2 rounded-full shrink-0 ${b.dot}`} />
+              <span className="flex-1 min-w-0">
+                <b>{b.label}</b>
+                {rec === 'on' && st.lastRecordingAt ? ` · last saved ${ago(st.lastRecordingAt)}` : ''}
+                {rec === 'waiting' && st.recordingsWaiting ? ` · ${st.recordingsWaiting} call${st.recordingsWaiting === 1 ? '' : 's'} without a recording` : ''}
+                {rec === 'waiting' && !st.recordingsWaiting && !st.lastRecordingAt ? ' · no recording found yet' : ''}
+              </span>
+              {rec === 'off' && <button onClick={() => void simNative.requestRecordings().then((r) => { if (!r.granted) setMsg('Allow "Music and audio" for Argus in the phone Settings → Apps → Permissions.'); void refresh(); })} className="h-8 px-3 rounded-lg bg-indigo-600 text-white font-semibold shrink-0">Allow</button>}
+              <button onClick={() => setHelp(!(help ?? rec !== 'on'))} className="h-8 px-2 rounded-lg bg-white/70 border border-slate-200 font-semibold shrink-0 flex items-center gap-1">{rec === 'on' ? 'Steps' : 'How to switch on'}{(help ?? rec !== 'on') ? <ChevronUp size={12} /> : <ChevronDown size={12} />}</button>
+            </div>
+            {(help ?? rec !== 'on') && <div className="bg-white rounded-lg p-2"><RecordingSteps deviceModel={st.deviceModel} /></div>}
+          </div>
+        );
+      })()}
       {st.recordingsAllowed !== false && !!st.recordingsWaiting && st.recordingInfo && (
         <p className="text-[11px] leading-snug rounded-lg bg-amber-50 border border-amber-200 text-amber-800 px-2.5 py-1.5">{st.recordingInfo}</p>
       )}

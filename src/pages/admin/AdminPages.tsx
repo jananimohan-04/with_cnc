@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Eye, Edit, Edit2, Trash2, Users as UsersIcon, Building2, ShieldCheck, Settings as SettingsIcon, FileText, ChevronDown, ChevronRight, Search, Lock, KeyRound, Plus, Download, Upload, Power, Briefcase, Store, Camera, Smartphone, Contact, CheckSquare, Square, Check, X, Layers, SlidersHorizontal, CheckCircle2, AlertCircle, Handshake } from 'lucide-react';
+import { Eye, Edit, Edit2, Trash2, Users as UsersIcon, Building2, ShieldCheck, Settings as SettingsIcon, FileText, ChevronDown, ChevronRight, Search, Lock, KeyRound, Plus, Download, Upload, Power, Briefcase, Store, Camera, Smartphone, Contact, CheckSquare, Square, Check, X, Layers, SlidersHorizontal, CheckCircle2, AlertCircle, Handshake, Sparkles } from 'lucide-react';
 import { fetchJobDescriptions, createJobDescription, EMPTY_JD, type JobDescription } from '@/lib/jdBuild';
 import { fetchUserJdMap, saveUserJd, getUserJdId } from '@/lib/userJd';
 import { JobDescriptionModal, JobDescriptionViewModal, JobDescriptionFormFields, toDraft, fromDraft, type JdDraft } from '@/components/admin/JobDescriptionModal';
@@ -21,7 +21,7 @@ import { DocumentProfilePage } from '@/pages/quotation/CompanyProfilePage';
 import { ProfilesCreatedPanel } from '@/pages/admin/ProfilesCreatedPanel';
 import { RetailRolesPanel } from '@/pages/admin/RetailRolesPanel';
 import {
-  ADMIN_RESERVED_MODULES, MODULE_CATALOG, PERM_CATEGORIES, VISIBLE_MODULES,
+  ADMIN_RESERVED_MODULES, MODULE_CATALOG, PERM_CATEGORIES, SUPPORT_BLOCKED_MODULES, VISIBLE_MODULES,
   emptyMatrix, fullMatrix, matrixToPayload, rowsToMatrix,
   type PermAction, type PermMatrix,
 } from '@/config/permissions';
@@ -141,7 +141,9 @@ function PartnerTree({ mainId, links, companies, onOpen }: { mainId: string; lin
 // User Management
 // ======================================================================================
 
-const emptyUserForm = { id: null as string | null, full_name: '', email: '', role: 'USER' as ErpRole, status: 'Active' as 'Active' | 'Inactive', company_id: '', mobile: '', retail_role: '', terms: false, support_read_only: false };
+const emptyUserForm = { id: null as string | null, full_name: '', email: '', role: 'USER' as ErpRole, status: 'Active' as 'Active' | 'Inactive', company_id: '', mobile: '', retail_role: '', terms: false, support_read_only: false,
+  // demo access ('' = follow the company setting, 'none' = no demo, or a demo company id), changes allowed, demo menus (null = same as their account)
+  demo_choice: '', demo_edit: false, demo_menus: null as string[] | null };
 
 export function UsersPage({ embeddedCompanyId }: { embeddedCompanyId?: string } = {}) {
   const navigate = useNavigate();
@@ -152,6 +154,17 @@ export function UsersPage({ embeddedCompanyId }: { embeddedCompanyId?: string } 
   const [loading, setLoading] = useState(true);
   const [companyFilter, setCompanyFilter] = useState<string>(() => embeddedCompanyId ?? searchParams.get('company') ?? company?.id ?? '');
   const [form, setForm] = useState(emptyUserForm);
+  // demo companies (20261207000000_demo_access.sql); ready = false until that update has run
+  const [demoInfo, setDemoInfo] = useState<{ ready: boolean; list: { id: string; company_name: string }[]; byCompany: Map<string, string> }>({ ready: false, list: [], byCompany: new Map() });
+  const [demoMenuFind, setDemoMenuFind] = useState('');
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    void supabase.from('companies').select('id, company_name, is_demo, demo_company_id').order('company_name').then(({ data, error }) => {
+      if (error) return;
+      const rows = (data ?? []) as { id: string; company_name: string; is_demo: boolean; demo_company_id: string | null }[];
+      setDemoInfo({ ready: true, list: rows.filter((r) => r.is_demo), byCompany: new Map(rows.filter((r) => r.demo_company_id).map((r) => [r.id, r.demo_company_id as string])) });
+    });
+  }, [isSuperAdmin]);
   const [showForm, setShowForm] = useState(false);
   const [viewing, setViewing] = useState<UserRow | null>(null);
   const [toDelete, setToDelete] = useState<UserRow | null>(null);
@@ -252,7 +265,13 @@ export function UsersPage({ embeddedCompanyId }: { embeddedCompanyId?: string } 
   };
 
   const openEdit = (u: UserRow) => {
-    setForm({ id: u.id, full_name: u.full_name, email: u.email, role: u.role, status: u.status, company_id: u.company_id ?? '', mobile: u.mobile ?? '', retail_role: u.retail_role ?? '', terms: false, support_read_only: !!u.support_read_only });
+    setForm({ ...emptyUserForm, id: u.id, full_name: u.full_name, email: u.email, role: u.role, status: u.status, company_id: u.company_id ?? '', mobile: u.mobile ?? '', retail_role: u.retail_role ?? '', terms: false, support_read_only: !!u.support_read_only });
+    if (isSuperAdmin && demoInfo.ready) {
+      void supabase.from('company_users').select('demo_company_id, demo_blocked, demo_read_only, demo_modules').eq('id', u.id).maybeSingle().then(({ data }) => {
+        const d = data as { demo_company_id: string | null; demo_blocked: boolean; demo_read_only: boolean; demo_modules: string[] | null } | null;
+        if (d) setForm((f) => (f.id === u.id ? { ...f, demo_choice: d.demo_blocked ? 'none' : (d.demo_company_id ?? ''), demo_edit: d.demo_read_only === false, demo_menus: d.demo_modules } : f));
+      });
+    }
     const currentJdId = getUserJdId(userJdMap, u);
     setSelectedJdId(currentJdId);
     setShowJdFormInline(false);
@@ -323,6 +342,15 @@ export function UsersPage({ embeddedCompanyId }: { embeddedCompanyId?: string } 
       const sid = next.id || (savedData as any)?.id;
       const { error: roErr } = sid ? await supabase.rpc('erp_set_support_read_only', { p_user_id: sid, p_read_only: !!next.support_read_only }) : { error: null };
       if (roErr) { setSaving(false); setFormError('The person was saved, but View only was not: ' + roErr.message); await loadUsers(); return { error: roErr.message, data: savedData }; }
+    }
+    // demo access (Super Admin only)
+    if (isSuperAdmin && demoInfo.ready && (next.role === 'USER' || next.role === 'COMPANY_ADMIN')) {
+      const did = next.id || (savedData as any)?.id;
+      const { error: dmErr } = did ? await supabase.rpc('erp_set_user_demo', {
+        p_user_id: did, p_demo_company_id: next.demo_choice && next.demo_choice !== 'none' ? next.demo_choice : null,
+        p_blocked: next.demo_choice === 'none', p_read_only: !next.demo_edit, p_modules: next.demo_menus,
+      }) : { error: null };
+      if (dmErr) { setSaving(false); setFormError('The person was saved, but Demo access was not: ' + dmErr.message); await loadUsers(); return { error: dmErr.message, data: savedData }; }
     }
     // Retail Store details (mobile, Retail Store role): saved with the user; a failure here never undoes the user itself
     const savedId = next.id || (savedData as any)?.id;
@@ -697,6 +725,67 @@ export function UsersPage({ embeddedCompanyId }: { embeddedCompanyId?: string } 
               </label>
             </div>
           )}
+          {isSuperAdmin && demoInfo.ready && (form.role === 'USER' || form.role === 'COMPANY_ADMIN') && (() => {
+            const companyDemo = form.company_id ? demoInfo.byCompany.get(form.company_id) : undefined;
+            const demoName = (id?: string) => demoInfo.list.find((c) => c.id === id)?.company_name;
+            const effective = form.demo_choice === 'none' ? undefined : (form.demo_choice || companyDemo);
+            const mods = VISIBLE_MODULES.filter((m) => m.key !== 'dashboard' && !SUPPORT_BLOCKED_MODULES.includes(m.key)
+              && (!demoMenuFind.trim() || m.label.toLowerCase().includes(demoMenuFind.trim().toLowerCase())));
+            const picked = new Set(form.demo_menus ?? []);
+            return (
+              <div className="sm:col-span-2 rounded-lg border border-violet-200 bg-violet-50/60 px-3 py-2.5 text-xs text-violet-950 space-y-2">
+                <p className="font-bold flex items-center gap-1.5"><Sparkles size={13} className="text-violet-600" />Demo access (for reference)</p>
+                <select className={inputClass} value={form.demo_choice} onChange={(e) => setForm({ ...form, demo_choice: e.target.value })}>
+                  <option value="">Same as their company{companyDemo ? ` (${demoName(companyDemo) ?? 'demo'})` : ' (no demo)'}</option>
+                  {demoInfo.list.map((c) => <option key={c.id} value={c.id}>{c.company_name}</option>)}
+                  <option value="none">No demo access</option>
+                </select>
+                {!demoInfo.list.length && <p className="text-[11px] text-violet-800">No demo company yet. In Company Management, open the demo company and switch on "Demo company (for reference)".</p>}
+                {effective && (
+                  <>
+                    <p className="text-[11px] text-violet-800">They get an <b>Open demo</b> button at the top and see <b>{demoName(effective) ?? 'the demo'}</b>. Never the administration pages.</p>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1">
+                      <label className="flex items-center gap-1.5 font-semibold cursor-pointer"><input type="radio" checked={form.demo_menus === null} onChange={() => setForm({ ...form, demo_menus: null })} />Same menus as their account</label>
+                      <label className="flex items-center gap-1.5 font-semibold cursor-pointer"><input type="radio" checked={form.demo_menus !== null} onChange={() => setForm({ ...form, demo_menus: form.demo_menus ?? [] })} />Choose the demo menus</label>
+                    </div>
+                    {form.demo_menus !== null && (
+                      <div className="rounded-md border border-violet-200 bg-white p-2 space-y-1.5">
+                        <div className="flex items-center gap-2">
+                          <input value={demoMenuFind} onChange={(e) => setDemoMenuFind(e.target.value)} placeholder="Find a menu" className="h-7 flex-1 rounded border border-slate-200 px-2 text-xs" />
+                          <span className="text-[11px] text-slate-500 whitespace-nowrap">{picked.size} chosen</span>
+                          <button type="button" onClick={() => setForm({ ...form, demo_menus: [] })} className="text-[11px] font-semibold text-slate-500 hover:text-rose-600">Clear</button>
+                        </div>
+                        <div className="max-h-48 overflow-y-auto space-y-1.5">
+                          {PERM_CATEGORIES.map((cat) => {
+                            const list = mods.filter((m) => m.category === cat);
+                            if (!list.length) return null;
+                            return (
+                              <div key={cat}>
+                                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{cat}</p>
+                                <div className="grid sm:grid-cols-2 gap-x-3">
+                                  {list.map((m) => (
+                                    <label key={m.key} className="flex items-center gap-1.5 py-0.5 text-[11px] text-slate-700 cursor-pointer">
+                                      <input type="checkbox" checked={picked.has(m.key)} onChange={() => { const n = new Set(picked); if (n.has(m.key)) n.delete(m.key); else n.add(m.key); setForm({ ...form, demo_menus: [...n] }); }} />
+                                      {m.label}
+                                    </label>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <p className="text-[10px] text-slate-400">Menus they also have in their own account keep the same rights; the others are view only.</p>
+                      </div>
+                    )}
+                    <label className="flex items-center gap-2 font-semibold cursor-pointer">
+                      <input type="checkbox" checked={form.demo_edit} onChange={(e) => setForm({ ...form, demo_edit: e.target.checked })} />
+                      Can make changes in the demo (otherwise View only)
+                    </label>
+                  </>
+                )}
+              </div>
+            );
+          })()}
           <FormField label="Mobile Number">
             <input className={inputClass} value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value })} placeholder="Optional" />
           </FormField>
@@ -1030,6 +1119,17 @@ export function CompaniesPage() {
   const [attendanceOn, setAttendanceOn] = useState(true);
   // support team may open this company (companies.hidden_from_support = false)
   const [supportOpen, setSupportOpen] = useState(true);
+  // demo company for reference (20261207000000_demo_access.sql): this company IS a demo, or its people may open one
+  const [demoCo, setDemoCo] = useState<{ ready: boolean; isDemo: boolean; demoFor: string; list: { id: string; company_name: string }[] }>({ ready: false, isDemo: false, demoFor: '', list: [] });
+  const loadDemoCo = useCallback((companyId: string | null) => {
+    setDemoCo({ ready: false, isDemo: false, demoFor: '', list: [] });
+    void supabase.from('companies').select('id, company_name, is_demo, demo_company_id').order('company_name').then(({ data, error }) => {
+      if (error) return;   // not set up yet: the demo controls stay hidden
+      const rows = (data ?? []) as { id: string; company_name: string; is_demo: boolean; demo_company_id: string | null }[];
+      const me = rows.find((r) => r.id === companyId);
+      setDemoCo({ ready: true, isDemo: !!me?.is_demo, demoFor: me?.demo_company_id ?? '', list: rows.filter((r) => r.is_demo && r.id !== companyId) });
+    });
+  }, []);
   const [accessSearch, setAccessSearch] = useState('');
   const [loadingAccess, setLoadingAccess] = useState(false);
   const [globalDisabledBi, setGlobalDisabledBi] = useState<Set<string>>(new Set());
@@ -1206,6 +1306,7 @@ export function CompaniesPage() {
 
   const openCreate = async () => {
     setBiOn(true); setRetailOn(true); setAttendanceOn(true); setSupportOpen(true);
+    loadDemoCo(null);
     setPartnerForm(emptyPartner);
     setForm(emptyCompanyForm);
     setFormError(null);
@@ -1256,6 +1357,7 @@ export function CompaniesPage() {
 
   const openEdit = async (r: CompanyRow) => {
     setBiOn(true); setRetailOn(true); setAttendanceOn(true); setSupportOpen(true);
+    loadDemoCo(r.id);
     supabase.from('companies').select('hidden_from_support').eq('id', r.id).maybeSingle().then(({ data, error }) => {
       if (!error && data) setSupportOpen(!(data as any).hidden_from_support);
     });
@@ -1503,6 +1605,17 @@ export function CompaniesPage() {
       if (sErr && (!supportOpen || !isMissingRpc(sErr.message))) {
         await failPartial('The company was saved, but Support team access was not: ' + sErr.message, targetCompanyId);
         return;
+      }
+
+      // 4c. Demo company / demo access for this company's people (Super Admin only)
+      if (demoCo.ready) {
+        const { error: dErr } = await supabase.rpc('erp_set_company_demo', {
+          p_company_id: targetCompanyId, p_is_demo: demoCo.isDemo, p_demo_company_id: demoCo.isDemo ? null : (demoCo.demoFor || null),
+        });
+        if (dErr && (demoCo.isDemo || demoCo.demoFor || !isMissingRpc(dErr.message))) {
+          await failPartial('The company was saved, but Demo access was not: ' + dErr.message, targetCompanyId);
+          return;
+        }
       }
 
       // 5. Retail sales partner: which main company it sells for, its type and the partner it comes under
@@ -1910,6 +2023,8 @@ export function CompaniesPage() {
                   hint: attendanceOn ? 'On: AI biometric facial recognition attendance kiosk and roster are active for this company.' : 'Off: the AI Attendance module and tablet kiosk are disabled for this company.' },
                 { key: 'support', title: 'Support team access', on: supportOpen, set: setSupportOpen, other: true, icon: ShieldCheck, tone: 'brand',
                   hint: supportOpen ? 'On: the support team can open this company to help with technical problems.' : 'Off: Hidden from support. The support team can never see this company or its data.' },
+                ...(demoCo.ready ? [{ key: 'demo', title: 'Demo company (for reference)', on: demoCo.isDemo, set: (v: boolean) => setDemoCo((d) => ({ ...d, isDemo: v, demoFor: v ? '' : d.demoFor })), other: true, icon: Sparkles, tone: 'orange' as const,
+                  hint: demoCo.isDemo ? 'On: this is a demo company. Other companies and users can be given access to open it for reference (View only by default).' : 'Off: a normal company. Switch on to let others open it as a demo.' }] : []),
                 // module switches shown as cards too (saved with the menu list below)
                 ...([
                   { key: 'sim-calls', title: 'SIM Calls', icon: Smartphone, tone: 'brand' as const,
@@ -1939,6 +2054,22 @@ export function CompaniesPage() {
                 </label>
               ))}
             </div>
+
+            {demoCo.ready && !demoCo.isDemo && (
+              <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 bg-violet-50/50 text-xs">
+                <Sparkles size={13} className="text-violet-600 shrink-0" />
+                <span className="font-extrabold text-slate-800">Demo access for this company's users</span>
+                <select value={demoCo.demoFor} onChange={(e) => setDemoCo((d) => ({ ...d, demoFor: e.target.value }))} className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-700">
+                  <option value="">No demo</option>
+                  {demoCo.list.map((c) => <option key={c.id} value={c.id}>{c.company_name}</option>)}
+                </select>
+                <span className="basis-full text-[11px] text-slate-500">
+                  {demoCo.list.length
+                    ? 'Everyone in this company gets an "Open demo" button and sees the demo with the same menus they have here, View only. Change it for one person (or pick other demo menus) in User Management.'
+                    : 'No demo company yet: open the demo company (e.g. "Demo"), switch on "Demo company (for reference)" and save, then choose it here.'}
+                </span>
+              </div>
+            )}
 
             {/* Note banner: project-wide disabled excluded */}
             <div className="flex items-center justify-between px-3 py-1 bg-amber-50/60 border-b border-amber-100 text-[11px] text-amber-800">

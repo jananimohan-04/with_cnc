@@ -47,7 +47,7 @@ export function Topbar({
   const [showMenuPosition, setShowMenuPosition] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
   const dateFilterRef = useRef<HTMLDivElement>(null);
-  const { profile, company, companies, isSupport, canSwitchCompany, setActiveCompany, canView } = useAuth();
+  const { profile, company, companies, isSupport, canSwitchCompany, setActiveCompany, canView, demo, setDemoMode } = useAuth();
   const { from: globalFrom, to: globalTo, isAllTime: globalAllTime } = useDateRange();
 
   const displayName = profile?.full_name || profile?.email || '';
@@ -165,10 +165,20 @@ export function Topbar({
 
         {/* Company: shown read-only for normal users */}
         {company && !canSwitchCompany && (
-          <div className="hidden md:flex items-center gap-1.5 px-2 py-1 bg-slate-50 border border-slate-200 rounded-md text-xs font-bold text-slate-700">
-            <Building2 size={14} className="text-slate-400" />
-            {company.company_name}
+          <div className={`hidden md:flex items-center gap-1.5 px-2 py-1 border rounded-md text-xs font-bold ${demo?.active ? 'bg-violet-50 border-violet-200 text-violet-800' : 'bg-slate-50 border-slate-200 text-slate-700'}`}>
+            <Building2 size={14} className={demo?.active ? 'text-violet-500' : 'text-slate-400'} />
+            {demo?.active ? `Demo · ${company.company_name}` : company.company_name}
           </div>
+        )}
+        {/* Demo company for reference (given in Company / User Management) */}
+        {demo && !canSwitchCompany && (
+          <button
+            onClick={() => void setDemoMode(!demo.active)}
+            title={demo.active ? 'Go back to your own company' : `Open the demo company "${demo.company_name}" to see how things work`}
+            className={`hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold shrink-0 ${demo.active ? 'bg-white border border-violet-300 text-violet-700 hover:bg-violet-50' : 'bg-violet-600 text-white hover:bg-violet-700'}`}
+          >
+            {demo.active ? 'Back to my company' : 'Open demo'}
+          </button>
         )}
 
         {/* Display size (50% – 145%) for every page; the Sales Pipeline shows the same control in its own toolbar */}
@@ -250,7 +260,14 @@ export function Topbar({
                   </select>
                 </div>
               ) : (
-                <p className="text-xs font-bold text-slate-700">{company?.company_name ?? '—'}</p>
+                <>
+                  <p className="text-xs font-bold text-slate-700">{demo?.active ? `Demo · ${company?.company_name ?? ''}` : company?.company_name ?? '—'}</p>
+                  {demo && (
+                    <button onClick={() => { setShowProfile(false); void setDemoMode(!demo.active); }} className={`mt-2 w-full h-8 rounded-md text-xs font-bold ${demo.active ? 'border border-violet-300 text-violet-700 bg-white' : 'bg-violet-600 text-white'}`}>
+                      {demo.active ? 'Back to my company' : `Open demo (${demo.company_name})`}
+                    </button>
+                  )}
+                </>
               )}
             </div>
             <div className="p-2">

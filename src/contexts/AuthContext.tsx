@@ -54,6 +54,9 @@ interface AuthContextValue {
   isSupport: boolean;
   /** Super Admin or support team: may pick the company in the top bar. */
   canSwitchCompany: boolean;
+  /** Demo company this person may open for reference (Company / User Management), and whether it is open now. */
+  demo: ErpDemo | null;
+  setDemoMode: (on: boolean) => Promise<void>;
   errorMessage: string | null;
   /** Effective module/action matrix (single permission system). Empty until loaded. */
   permissions: PermMatrix | null;
@@ -79,7 +82,10 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+export interface ErpDemo { id: string; company_name: string; active: boolean; read_only: boolean }
+
 interface SessionPayload {
+  demo?: ErpDemo | null;
   status: AuthStatus;
   email?: string | null;
   user?: ErpProfile | null;
@@ -93,6 +99,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<ErpProfile | null>(null);
   const [company, setCompany] = useState<ErpCompany | null>(null);
   const [companies, setCompanies] = useState<ErpCompany[]>([]);
+  const [demo, setDemo] = useState<ErpDemo | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [permissions, setPermissions] = useState<PermMatrix | null>(null);
   const [permsLoading, setPermsLoading] = useState(false);
@@ -121,6 +128,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setProfile(null);
     setCompany(null);
     setCompanies([]);
+    setDemo(null);
     setPermissions(null);
     setPermsLoading(false);
     setErrorMessage(null);
@@ -139,13 +147,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setPermissions(null);
         return;
       }
-      const payload = data as { role?: ErpRole | null; support_read_only?: boolean; permissions?: { module_key: string; can_view: boolean; can_create: boolean; can_edit: boolean; can_delete: boolean; can_approve: boolean; can_export: boolean }[] };
+      const payload = data as { role?: ErpRole | null; support_read_only?: boolean; demo?: { read_only?: boolean; modules?: string[] | null } | null; permissions?: { module_key: string; can_view: boolean; can_create: boolean; can_edit: boolean; can_delete: boolean; can_approve: boolean; can_export: boolean }[] };
       // modules switched fully off for the company (Access Management > Full off) are removed for everyone
       const off = await fetchDisabledModules();
       // a company with the Retail Store switched off also loses the BI pages linked to it (Digital Store, Retail Orders, Partner & Online Sales)
       if (!platformsRef.current.retail) RETAIL_LINKED_MODULES.forEach((k) => { if (!off.includes(k)) off.push(k); });
       (window as unknown as { __fullOff?: string[] }).__fullOff = off;   // for support: type __fullOff in the browser console
-      setPermissions(applyDisabledModules(effectiveMatrix(payload.role ?? role ?? null, payload.permissions, { readOnly: !!payload.support_read_only }), off));
+      setPermissions(applyDisabledModules(effectiveMatrix(payload.role ?? role ?? null, payload.permissions, { readOnly: !!payload.support_read_only, demo: payload.demo ? { readOnly: payload.demo.read_only !== false, modules: payload.demo.modules ?? null } : null }), off));
     } catch (e) {
       console.error('erp_get_permissions failed:', e);
       setPermissions(null);
@@ -168,6 +176,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setProfile(payload.user ?? null);
     setCompany(payload.company ?? null);
     setCompanies(payload.companies ?? []);
+    setDemo(payload.demo ?? null);
     setErrorMessage(null);
     if (payload.status === 'authorized' && payload.user) await loadPlatforms(payload.company?.id, payload.user.role);
     setStatus(payload.status);
@@ -298,6 +307,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await loadErpSession();
   }, [loadErpSession]);
 
+  const setDemoMode = useCallback(async (on: boolean) => {
+    const { error } = await supabase.rpc('erp_set_demo_mode', { p_on: on });
+    if (error) { alert((on ? 'Could not open the demo: ' : 'Could not go back: ') + error.message); return; }
+    await loadErpSession();
+  }, [loadErpSession]);
+
   const value: AuthContextValue = {
     status,
     email,
@@ -308,6 +323,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     isCompanyAdmin: status === 'authorized' && profile?.role === 'COMPANY_ADMIN',
     isSupport: status === 'authorized' && profile?.role === 'SUPPORT',
     canSwitchCompany: status === 'authorized' && (profile?.role === 'SUPER_ADMIN' || profile?.role === 'SUPPORT'),
+    demo,
+    setDemoMode,
     errorMessage,
     permissions,
     permsLoading,
