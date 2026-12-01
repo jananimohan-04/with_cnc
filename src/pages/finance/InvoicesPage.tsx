@@ -19,6 +19,7 @@ import { useSort, SortLabel } from '@/components/ui/SortHeader';
 import { buildSalesInvoiceDocument, downloadSalesInvoice, fetchCompanyPrintDetails, salesInvoicePreviewUrl } from '@/lib/brandedDocument';
 import { printBuilt } from '@/lib/printCopies';
 import { InvoiceTemplateButton } from '@/components/InvoiceTemplateButton';
+import { WhatsAppSendButton } from '@/components/WhatsAppSendButton';
 import { splitProductAndRef, combineProductAndRef, formatFullReference } from '@/lib/productLabel';
 import { loadTerms } from '@/lib/termsLibrary';
 import { HeaderSelect } from '../../components/ui/HeaderFilter';
@@ -1744,6 +1745,11 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
                 <Printer size={13} /> Print
               </Button>
               <InvoiceTemplateButton onChanged={() => setTemplateVer((v) => v + 1)} />
+              <WhatsAppSendButton
+                defaultCaption={`Please find invoice ${selected.invoice_no || ''} attached.`}
+                getPdf={async () => { const input = await buildInvoicePdfInput(selected); return { blob: (await buildSalesInvoiceDocument(input)).output('blob'), filename: `Invoice_${String(selected.invoice_no || '').replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf` }; }}
+                getPhone={async () => { const name = String((selected as any).customer_name || (selected as any).party_name || '').trim(); if (!name) return ''; const { data } = await supabase.from('cnc_customers').select('phone').ilike('name', name).limit(1); return String((data && data[0] && (data[0] as { phone?: string }).phone) || ''); }}
+              />
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">

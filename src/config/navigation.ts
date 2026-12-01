@@ -37,6 +37,7 @@ import {
   PhoneCall,
   type LucideIcon,
   Smartphone,
+  MessageCircle,
   Contact,
 } from 'lucide-react';
 import type { ErpRole } from '@/contexts/AuthContext';
@@ -80,6 +81,7 @@ export const navSections: NavSection[] = [
       { label: 'All Company Library', icon: Building2, page: 'sales/leads', iconClass: 'text-teal-300', module: 'companies' },
       { label: 'Tele CRM', icon: PhoneCall, page: 'telecrm', iconClass: 'text-emerald-400', module: 'tele-crm' },
       { label: 'SIM Calls', icon: Smartphone, page: 'sim-calls', iconClass: 'text-lime-400', module: 'sim-calls' },
+      { label: 'WhatsApp', icon: MessageCircle, page: 'whatsapp', iconClass: 'text-emerald-400', module: 'whatsapp' },
       { label: 'Leads CRM', icon: Contact, page: 'crm', iconClass: 'text-indigo-300', module: 'leads-crm' },
     ],
   },
@@ -160,6 +162,7 @@ export const pageTitles: Record<string, string> = {
   'bi-chat': 'BI Chat',
   'telecrm': 'Tele CRM',
   'sim-calls': 'SIM Calls',
+  'whatsapp': 'WhatsApp',
   'crm': 'Leads CRM',
   'mind-map': 'Project Mind Map',
   'mind-map/workspace': 'Create Mind Map',

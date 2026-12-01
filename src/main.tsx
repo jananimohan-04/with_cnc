@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import { PrintCopiesHost } from './components/PrintCopiesHost';
+import { AppCrashScreen } from './components/AppCrashScreen';
 import { DateRangeProvider } from './contexts/DateRangeContext';
 import { isTauri } from './lib/desktop/isTauri';
 import { installDesktopShims } from './lib/desktop/shims';
@@ -39,7 +40,9 @@ window.addEventListener('load', () => { try { setTimeout(() => sessionStorage.re
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <DateRangeProvider>
-      <App />
+      <AppCrashScreen>
+        <App />
+      </AppCrashScreen>
       <PrintCopiesHost />
     </DateRangeProvider>
   </StrictMode>

@@ -113,6 +113,7 @@ import { ClarityPage } from './pages/clarity/ClarityPage';
 import { TeleCrmPage } from './pages/telecrm/TeleCrmPage';
 import { TelePhoneProvider } from './lib/telecrm/phone';
 import { SimCallsPage } from './pages/simcalls/SimCallsPage';
+import { WhatsAppPage } from './pages/whatsapp/WhatsAppPage';
 import { SimCallsGate } from './pages/simcalls/SimSetup';
 import { MindMapWorkspacePage } from './pages/mindmap/MindMapWorkspacePage';
 import { MindMapEditorPage } from './pages/mindmap/MindMapEditorPage';
@@ -270,6 +271,7 @@ function MainLayout() {
             <Route path="/clarity" element={<ClarityPage />} />
             <Route path="/telecrm" element={<TeleCrmPage />} />
             <Route path="/sim-calls" element={<SimCallsPage />} />
+            <Route path="/whatsapp" element={<WhatsAppPage />} />
             <Route path="/mind-map" element={<MindMapPage />} />
             <Route path="/mind-map/workspace" element={<MindMapWorkspacePage />} />
             <Route path="/mind-map/create" element={<Navigate to="/mind-map/workspace" replace />} />

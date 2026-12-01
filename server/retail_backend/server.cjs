@@ -721,7 +721,7 @@ const biOffFor = (companyId) => { const c = companyId ? (db.companies || []).fin
 app.use((req, res, next) => {
   if (req.ctx && req.ctx.role !== 'super_admin' && req.path.startsWith('/api/') && !['/api/health', '/api/config', '/api/me'].includes(req.path)
       && !req.path.startsWith('/api/integrations/erp/') && !req.path.startsWith('/api/retail-sync/') && !req.path.startsWith('/api/quote-confirm/') && !req.path.startsWith('/api/bi-chat/') && !req.path.startsWith('/api/adviser/') && !req.path.startsWith('/api/mail-integration/') && !req.path.startsWith('/api/attendance/v1/')
-      && !req.path.startsWith('/api/telecrm/') && !req.path.startsWith('/api/simcalls/') && !req.path.startsWith('/api/crm/')
+      && !req.path.startsWith('/api/telecrm/') && !req.path.startsWith('/api/simcalls/') && !req.path.startsWith('/api/crm/') && !req.path.startsWith('/api/whatsapp/')
       && retailOffFor(req.ctx.companyId)) {
     return res.status(403).json({ error: 'The Retail Store is turned off for your company.', code: 'RETAIL_OFF' });
   }
@@ -732,7 +732,7 @@ app.use((req, res, next) => {
   /* the ERP server-to-server calls carry x-erp-api-key (checked by verifyErpServerAuth), not a user sign-in */
   if (req.path.startsWith('/api/integrations/erp/') || req.path === '/api/digital-order-mail' || req.path.startsWith('/api/digital-mail/') || req.path.startsWith('/api/digital-pay/') || req.path.startsWith('/api/adviser/') || req.path.startsWith('/api/quote-confirm/') || req.path.startsWith('/api/bi-chat/') || req.path.startsWith('/api/mail-integration/') || req.path.startsWith('/api/attendance/v1/')
       /* Tele CRM (provider webhooks + its own sign-in check) and SIM Calls (the phone's SIM key) check access themselves */
-      || req.path.startsWith('/api/telecrm/') || req.path.startsWith('/api/simcalls/')
+      || req.path.startsWith('/api/telecrm/') || req.path.startsWith('/api/simcalls/') || req.path.startsWith('/api/whatsapp/')   /* WhatsApp: checks the BI sign-in and the whatsapp permission itself */
       /* Leads CRM lead capture: signed-in routes check the Leads CRM role themselves; webhooks / OAuth callback verify signatures and state */
       || req.path.startsWith('/api/crm/')) return next();   // the mail route checks the sign-in token itself
   if ((req.ctx.role === 'pending' || req.ctx.role === 'disabled') && req.path.startsWith('/api/') && !['/api/health', '/api/config', '/api/me'].includes(req.path)) {
@@ -1805,6 +1805,7 @@ app.get('/api/quote-confirm/:id', async (req, res) => {
 require('../adviserRoutes.cjs')(app, SB);   // the Adviser's ChatGPT connection (key on the server)
 require('../telecrm/routes.cjs')(app, SB);
 require('../simcalls/routes.cjs')(app, SB);
+require('../whatsapp/routes.cjs')(app, SB);       // WhatsApp menu: self-hosted OpenWA gateway (OPENWA_URL, OPENWA_API_KEY)
 require('../crm/routes.cjs')(app, SB);        // Leads CRM: Facebook / Instagram / LinkedIn / website-form lead capture  // SIM Calls: call recordings uploaded by the Android app  // Tele CRM: cloud phone calling, webhooks, private recordings
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, time: new Date().toISOString(), storage: { enabled: persist.enabled, saved: persist.ok, error: persist.error, at: persist.at } }));

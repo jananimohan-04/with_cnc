@@ -50,6 +50,7 @@ import { DcInvoiceModal } from './DcInvoiceModal';
 import { SignaturePad } from '@/components/ui/SignaturePad';
 import { SalesOrderSection } from './SalesOrderSection';
 import { InvoiceTemplateButton } from '@/components/InvoiceTemplateButton';
+import { WhatsAppSendButton } from '@/components/WhatsAppSendButton';
 import { copyLabels, printBuilt, printPdfSource } from '@/lib/printCopies';
 import { buildDeliveryChallanDocument, buildSalesInvoiceDocument } from '@/lib/brandedDocument';
 import { downloadBrandedDocument, viewBrandedDocument, downloadDeliveryChallan, viewDeliveryChallan, downloadSalesInvoice, fetchCompanyPrintDetails, viewSalesInvoice, deliveryChallanPreviewUrl, salesInvoicePreviewUrl, combinedInvoiceAndDcPreviewUrl, downloadCombinedInvoiceAndDc, viewCombinedInvoiceAndDc } from '@/lib/brandedDocument';
@@ -4064,6 +4065,38 @@ export function SalesPipelinePage() {
     const tab = viewModalData?.dc ? invoiceDocTab : 'invoice';
     await printPipelineDocument(tab === 'combined' ? 'combined' : tab);
   };
+  // Send the previewed document on WhatsApp (same PDF as Print / Download).
+  const previewWhatsAppPdf = async (): Promise<{ blob: Blob; filename: string } | null> => {
+    const safe = (v: unknown) => String(v || '').replace(/[^a-zA-Z0-9_-]+/g, '_');
+    if (docKind === 'quotation') {
+      if (!docPreviewUrl) return null;
+      return { blob: await (await fetch(docPreviewUrl)).blob(), filename: 'Quotation.pdf' };
+    }
+    const tab = docKind === 'dc' ? 'dc' : (viewModalData?.dc ? invoiceDocTab : 'invoice');
+    const dcInput: any = tab !== 'invoice' ? await pipelineDocumentInput('dc') : null;
+    if (tab === 'dc') {
+      if (!dcInput) return null;
+      return { blob: (await buildDeliveryChallanDocument(dcInput)).output('blob'), filename: `DC_${safe(dcInput.dcNo)}.pdf` };
+    }
+    const invInput: any = await pipelineDocumentInput('invoice');
+    if (!invInput) return null;
+    const doc = await buildSalesInvoiceDocument(invInput);
+    if (tab === 'combined' && dcInput) await buildDeliveryChallanDocument(dcInput, doc);
+    return { blob: doc.output('blob'), filename: `Invoice_${safe(invInput.docNo)}.pdf` };
+  };
+  // the customer's mobile from the company library, matched by name
+  const previewWhatsAppPhone = async (): Promise<string> => {
+    const input: any = await pipelineDocumentInput(docKind === 'dc' ? 'dc' : 'invoice').catch(() => null);
+    if (input?.phoneNo && String(input.phoneNo).replace(/\D/g, '').length >= 10) return String(input.phoneNo);
+    const name = String(input?.partyName || input?.customerName || '').trim();
+    if (!name) return '';
+    const { data } = await supabase.from('cnc_customers').select('phone').ilike('name', name).limit(1);
+    return String((data && data[0] && (data[0] as { phone?: string }).phone) || '');
+  };
+  // built when the page draws (docKind is worked out further down)
+  const previewWhatsAppButton = () => (
+    <WhatsAppSendButton getPdf={previewWhatsAppPdf} getPhone={previewWhatsAppPhone} defaultCaption={docKind === 'dc' ? 'Please find the delivery challan attached.' : docKind === 'quotation' ? 'Please find our quotation attached.' : 'Please find the invoice attached.'} />
+  );
   const previewPrintButton = (
     <button
       type="button"
@@ -10709,6 +10742,7 @@ export function SalesPipelinePage() {
                 <div className="flex items-center gap-2 text-[11px] font-medium text-slate-500">
                   {quotationDocTab === 'with_workings' ? 'Showing quotation with detailed workings' : 'Showing commercial quotation'}
                   {previewPrintButton}
+                  {previewWhatsAppButton()}
                 </div>
               </div>
             )}
@@ -10717,6 +10751,7 @@ export function SalesPipelinePage() {
                 <div className="flex items-center gap-2">
                   <InvoiceTemplateButton kind="dc" onChanged={() => setInvoiceTplVer((v) => v + 1)} />
                   {previewPrintButton}
+                  {previewWhatsAppButton()}
                 </div>
               </div>
             )}
@@ -10725,6 +10760,7 @@ export function SalesPipelinePage() {
                 <div className="flex items-center gap-2">
                   <InvoiceTemplateButton onChanged={() => setInvoiceTplVer((v) => v + 1)} />
                   {previewPrintButton}
+                  {previewWhatsAppButton()}
                 </div>
               </div>
             )}
@@ -10771,6 +10807,7 @@ export function SalesPipelinePage() {
                   {invoiceDocTab !== 'dc' && <InvoiceTemplateButton onChanged={() => setInvoiceTplVer((v) => v + 1)} />}
                   {invoiceDocTab !== 'invoice' && <InvoiceTemplateButton kind="dc" onChanged={() => setInvoiceTplVer((v) => v + 1)} />}
                   {previewPrintButton}
+                  {previewWhatsAppButton()}
                 </div>
               </div>
             )}
