@@ -6,7 +6,7 @@ import { AlertTriangle, ChevronDown, ChevronUp, X } from 'lucide-react';
 import { brandOf } from './CallDetail';
 
 export interface CheckLine { id: string; user_id: string; device_model: string; active: boolean; last_sync_at: string | null }
-export interface CheckCall { line_id: string; started_at: string; duration_sec: number; recording_path?: string }
+export interface CheckCall { line_id: string; started_at: string; duration_sec: number; recording_path?: string; direction?: string }
 
 /** A call this recent may still be uploading its recording, so it is not counted yet. */
 const GRACE_MS = 15 * 60 * 1000;
@@ -28,7 +28,7 @@ export function analyseRecording(lines: CheckLine[], calls: CheckCall[], now = D
       continue;
     }
     const talked = calls
-      .filter((c) => c.line_id === line.id && c.duration_sec >= MIN_TALK_SEC && now - Date.parse(c.started_at) > GRACE_MS)
+      .filter((c) => c.line_id === line.id && (c.direction === 'incoming' || c.direction === 'outgoing') && c.duration_sec >= MIN_TALK_SEC && now - Date.parse(c.started_at) > GRACE_MS)   // missed / rejected calls are never recorded
       .sort((a, b) => b.started_at.localeCompare(a.started_at));
     if (!talked.length) continue;
     const recorded = talked.filter((c) => c.recording_path);

@@ -154,6 +154,12 @@ const isCustomerMaterialCategory = (cat: string | null | undefined) => {
   );
 };
 
+/** NEW PART / NEW PROJECT inwards: a new part the customer supplies (shown on the card, never a cost). */
+const isNewPartCategory = (cat: string | null | undefined) => {
+  const s = String(cat || '').trim().toUpperCase().replace(/[\s_-]+/g, ' ');
+  return s === 'NEW PART' || s === 'NEWPART' || s === 'NEW PROJECT' || s === 'NEWPROJECT';
+};
+
 const isGoodsPurchaseCategory = (cat: string | null | undefined) => {
   if (!cat) return false;
   if (isCustomerMaterialCategory(cat)) return false;
@@ -317,10 +323,10 @@ function computeProjectDetail(
   });
 
   // 3. Inwards matching (Goods Purchase, Service Purchase, Expenses)
-  const matchesInward = (inv: any) => {
+  const matchesInward = (inv: any, includeCustomerMaterial = false) => {
     if (!inv || inv.status === 'Deleted') return false;
     const cat = String(inv.category || '').trim().toUpperCase();
-    if (isCustomerMaterialCategory(cat)) return false;
+    if (!includeCustomerMaterial && isCustomerMaterialCategory(cat)) return false;
 
     const soRef = lc(inv.sales_order_ref);
     const projRef = lc(inv.project_name);
@@ -367,7 +373,18 @@ function computeProjectDetail(
     return false;
   };
 
-  const matchedInwards = (shared.inwardRows || []).filter(matchesInward);
+  const matchedInwards = (shared.inwardRows || []).filter((inv: any) => matchesInward(inv));
+  // NEW PART inwards of this work order: the customer's material, listed for reference (no cost)
+  const newParts = (shared.inwardRows || [])
+    .filter((inv: any) => isNewPartCategory(inv?.category) && matchesInward(inv, true))
+    .map((inv: any) => ({
+      id: String(inv.id ?? inv.inward_no ?? Math.random()),
+      name: String(inv.part_name || inv.product_name || 'New part'),
+      qty: Number(inv.quantity) || 0,
+      unit: String(inv.unit || 'Nos'),
+      ref: String(inv.inward_no || inv.reference_no || ''),
+      party: String(inv.party_name || ''),
+    }));
 
   const toCostRow = (inv: any, type: string) => {
     const qty = Number(inv.quantity) || 1;
@@ -924,6 +941,7 @@ function computeProjectDetail(
     processOps: valuedOps,
     processOpsTotal: totalMachineCost,
     expenses: projectExpenses,
+    newParts,
   };
 }
 
@@ -1053,6 +1071,7 @@ function ProjectCostingBox({
                   sub: `${sv.qty} @ ${money(sv.rate)}${sv.sub ? ` · ${sv.sub}` : ''}`,
                   amount: sv.amount,
                 }))} />
+              <NewPartSection rows={detail?.newParts || []} />
             </div>
           )}
 
@@ -1088,6 +1107,30 @@ const COST_TONES = {
   service: { box: 'from-amber-100 to-orange-100 border-amber-300',    edge: 'border-l-amber-500',  title: 'text-amber-800',  total: 'text-amber-900',  row: 'border-amber-100',  empty: 'bg-amber-100 border-amber-200 text-amber-800' },
   expense: { box: 'from-rose-100 to-pink-100 border-rose-300',        edge: 'border-l-rose-500',   title: 'text-rose-800',   total: 'text-rose-900',   row: 'border-rose-100',   empty: 'bg-rose-100 border-rose-200 text-rose-800' },
 } as const;
+
+/** NEW PART inwards of the work order: the customer's own material, so it never adds to the cost. */
+function NewPartSection({ rows }: { rows: { id: string; name: string; qty: number; unit: string; ref: string; party: string }[] }) {
+  if (!rows.length) return null;
+  return (
+    <div className="rounded-xl border border-l-4 border-emerald-300 border-l-emerald-500 bg-gradient-to-br from-emerald-50 to-teal-50 p-2.5 shadow-sm">
+      <div className="flex items-center justify-between mb-1.5">
+        <span className="text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1 text-emerald-800">🧩 New Part (customer material)</span>
+        <span className="text-[10px] font-bold text-emerald-700">no cost</span>
+      </div>
+      <div className="space-y-1 max-h-[110px] overflow-y-auto pr-0.5">
+        {rows.map((r) => (
+          <div key={r.id} className="no-glass flex items-center justify-between py-1 px-1.5 rounded-lg bg-white border border-emerald-100 text-xs">
+            <div className="min-w-0 pr-2">
+              <div className="font-bold text-slate-800 truncate text-[11px]">{r.name}</div>
+              <div className="text-[10px] text-slate-500 truncate">{r.qty} {r.unit}{r.ref ? ` · ${r.ref}` : ''}{r.party ? ` · from ${r.party}` : ''}</div>
+            </div>
+            <span className="text-[10px] font-semibold text-emerald-700 shrink-0">supplied</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function CostSection({ tone, icon, title, total, rows, money }: {
   tone: keyof typeof COST_TONES;

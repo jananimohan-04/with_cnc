@@ -267,7 +267,8 @@ export function SimCallsPage() {
               );
             })}
           </div>
-          <div className="hidden sm:block overflow-x-auto max-h-[calc(100dvh-330px)]">
+          {/* at least ~10 rows tall; taller screens show more */}
+          <div className="hidden sm:block overflow-x-auto min-h-[560px] max-h-[max(560px,calc(100dvh-330px))]">
             <table className="w-full text-xs no-stripe">
               <thead className="bg-slate-50 text-slate-500 sticky top-0">
                 <tr>
@@ -305,7 +306,7 @@ export function SimCallsPage() {
                               <FileText size={13} />{c.transcript_at ? 'Transcript' : 'Make transcript'}
                             </button>
                           )}
-                          {!c.recording_path && c.duration_sec >= 10 && Date.now() - Date.parse(c.started_at) > 15 * 60 * 1000 && (
+                          {!c.recording_path && (c.direction === 'incoming' || c.direction === 'outgoing') && c.duration_sec >= 10 && Date.now() - Date.parse(c.started_at) > 15 * 60 * 1000 && (
                             <span title="This answered call came without a recording. See Recording check above." className="h-8 px-2 rounded-full text-[11px] font-semibold flex items-center gap-1 shrink-0 bg-rose-50 text-rose-600"><Mic size={12} />Not recorded</span>
                           )}
                           <button onClick={() => setDetail(c)} title="Share with the team" className="p-2 rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0" aria-label="Share"><Share2 size={13} /></button>

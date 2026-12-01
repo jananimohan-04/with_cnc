@@ -289,13 +289,15 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
   const partsOfProducts = useMemo(() => {
     const base = (v: unknown) => getProductBaseName(String(v ?? '')).trim().toLowerCase();
     return prodRows.map((pr) => {
-      const map = new Map<string, { part: string; category: string; company: string; qty: number; amount: number }>();
+      const map = new Map<string, { part: string; category: string; company: string; qty: number; amount: number; customer: boolean }>();
       for (const x of partInwards) {
         if (base(x.product_name) !== base(pr.name) || !String(x.part_name ?? '').trim()) continue;
         const k = `${String(x.part_name).trim().toLowerCase()}|${String(x.category ?? '').toUpperCase()}`;
         const q = Number(x.quantity) || 0;
-        const amt = Number(x.total_amount) || q * (Number(x.price) || 0) * (1 - (Number(x.discount_percent) || 0) / 100) * (1 + (Number(x.gst_percent) || 0) / 100);
-        const g = map.get(k) ?? { part: String(x.part_name).trim(), category: String(x.category ?? '').toUpperCase(), company: String(x.party_name ?? '').trim(), qty: 0, amount: 0 };
+        // NEW PART / NEW PROJECT: the customer's own material, never a cost (same as Product Costing and the ledger)
+        const customer = /^NEW ?(PART|PROJECT)$/.test(String(x.category ?? '').toUpperCase().replace(/\s+/g, ' ').trim());
+        const amt = customer ? 0 : Number(x.total_amount) || q * (Number(x.price) || 0) * (1 - (Number(x.discount_percent) || 0) / 100) * (1 + (Number(x.gst_percent) || 0) / 100);
+        const g = map.get(k) ?? { part: String(x.part_name).trim(), category: String(x.category ?? '').toUpperCase(), company: String(x.party_name ?? '').trim(), qty: 0, amount: 0, customer };
         g.qty += q; g.amount += amt;
         if (!g.company && x.party_name) g.company = String(x.party_name).trim();
         map.set(k, g);
@@ -1327,12 +1329,12 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
                             <td className="py-1 pr-2 text-slate-600">{l.category}</td>
                             <td className="py-1 pr-2 text-slate-600">{l.company || '—'}</td>
                             <td className="py-1 pr-2 text-right tabular-nums">{l.qty}</td>
-                            <td className="py-1 text-right tabular-nums">{inr(Math.round(l.amount * 100) / 100)}</td>
+                            <td className="py-1 text-right tabular-nums">{l.customer ? <span className="text-[10px] font-semibold text-emerald-700">Customer material</span> : inr(Math.round(l.amount * 100) / 100)}</td>
                           </tr>
                         ))}
                       </tbody>
                       <tfoot><tr className="border-t border-slate-200 font-bold">
-                        <td className="py-1 pr-2" colSpan={4}>Total of parts</td>
+                        <td className="py-1 pr-2" colSpan={4}>Total of parts{x.lines.some((l) => l.customer) ? ' (customer material not counted)' : ''}</td>
                         <td className="py-1 text-right tabular-nums">{inr(Math.round(x.total * 100) / 100)}</td>
                       </tr></tfoot>
                     </table>
