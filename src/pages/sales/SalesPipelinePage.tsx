@@ -4992,6 +4992,7 @@ export function SalesPipelinePage() {
       const hasActiveInvoice = (invoicesData || []).some((inv: any) => !isNonSalesDoc(inv.invoice_type)
         && ((inv.delivery_id != null && list.some(x => String(x.id) === String(inv.delivery_id))) || matchDcNumber(inv.dc_no, first.delivery_no, ref)));
       if (hasActiveInvoice) return;
+      if (list.every((x: any) => x.pipeline_completed_at)) return;
       if (first.status === 'Billed') {
         first.status = 'Delivered';
         const idsToHeal = list.map(x => x.id).filter(Boolean);
@@ -5398,6 +5399,44 @@ export function SalesPipelinePage() {
         fetchPipeline();
       } catch (err: any) {
         alert("Error completing invoice: " + err.message);
+      }
+      setLoading(false);
+    };
+
+    // DC tick: same as the Invoice tick. The challan is saved to the company's deal history and leaves the board
+    // (it stays in List View history). Delivery quantities, status and invoicing are not changed.
+    const handleCompleteDc = async (card: KanbanCard) => {
+      if (!canDo(STAGE_MODULE['DC'] ?? 'delivery', 'edit')) { alert('Not authorized: your account cannot edit delivery challans.'); return; }
+      if (!window.confirm(`Mark challan "${card.refNo}" as complete? This will save it to the deal history under the company record and remove it from the board.`)) return;
+      setLoading(true);
+      try {
+        const raw: any = card.raw ?? {};
+        const ids: string[] = (Array.isArray(raw._groupIds) && raw._groupIds.length ? raw._groupIds : [raw.id]).filter(Boolean).map(String);
+        const now = new Date().toISOString();
+        const { error } = await supabase.from('cnc_deliveries').update({ pipeline_completed_at: now }).in('id', ids);
+        if (error) {
+          if (/pipeline_completed_at/i.test(String(error.message))) throw new Error('Run the SQL file supabase/migrations/20261211000000_dc_pipeline_complete.sql in Supabase first.');
+          throw error;
+        }
+        // deal history (same table as the Invoice tick); the board change above already happened
+        const { error: histErr } = await supabase.from('cnc_purchase_history').insert([{
+          id: crypto.randomUUID(),
+          customer: card.customer,
+          lead_id: null,
+          lead_no: String(card.refNo || ''),
+          invoice_no: `DC ${raw.delivery_no || card.refNo || ''}`.trim(),
+          invoice_date: raw.delivery_date || raw.created_at || now,
+          part_name: card.part || raw.part_name || '',
+          quantity: Number(card.qty) || 0,
+          total_value: Number(raw.total_value ?? raw.amount) || 0,
+          parts: null,
+          sales_order_ref: raw.sales_order_no || raw.sales_order_ref || '',
+          completed_at: now,
+        }]);
+        if (histErr) console.warn('DC history not saved:', histErr.message);
+        await fetchPipeline();
+      } catch (err: any) {
+        alert('Error completing challan: ' + (err?.message ?? err));
       }
       setLoading(false);
     };
@@ -10109,6 +10148,11 @@ export function SalesPipelinePage() {
                           })()}
                         </div>
                         <div className="flex items-center gap-2">
+                          {card.type === 'dc' && (
+                            <button onClick={(e) => { e.stopPropagation(); void handleCompleteDc(card); }} className="p-1 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 rounded border border-emerald-200 transition-colors" title="Mark Complete & Save to History">
+                              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                            </button>
+                          )}
                           {card.type === 'invoice' && (
                             <button onClick={(e) => { e.stopPropagation(); handleCompleteInvoice(card); }} className="p-1 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 rounded border border-emerald-200 transition-colors" title="Mark Complete & Save to History">
                               <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
