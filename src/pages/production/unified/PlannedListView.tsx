@@ -10,6 +10,7 @@ import { fmtTime24, parseYmd, toMinutes, ymd } from '@/lib/operationPlans';
 import { Modal, FormField, inputClass } from '@/components/ui/Modal';
 import { AddRunsModal, daySlots, defaultPlanSlot, readRemarkList, rememberRemarks } from './AddRunsModal';
 import { Time24 } from '@/components/ui/Time24';
+import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/Card';
 import { HeaderSelect } from '../../../components/ui/HeaderFilter';
 import { ListTodo } from 'lucide-react';
@@ -33,6 +34,7 @@ interface PlanRow {
 const hh = (t: unknown) => String(t ?? '').slice(0, 5);
 
 export function PlannedListView() {
+  const { company } = useAuth();
   const [plans, setPlans] = useState<PlanRow[]>([]);
   const [wos, setWos] = useState<any[]>([]);
   const [operations, setOperations] = useState<any[]>([]);
@@ -469,7 +471,7 @@ export function PlannedListView() {
         const ins = await supabase.from('cnc_operation_plans').insert(extra);
         if (ins.error) throw ins.error;
       }
-      rememberRemarks([remarks]);
+      rememberRemarks([remarks], company?.id);
 
       setPicked(null);
       await load();
@@ -1048,7 +1050,7 @@ export function PlannedListView() {
                   placeholder="Remarks (optional)"
                   onChange={(e) => setEditForm((f) => ({ ...f, remarks: e.target.value }))}
                 />
-                <datalist id="edit-plan-remarks">{readRemarkList().map((t) => <option key={t} value={t} />)}</datalist>
+                <datalist id="edit-plan-remarks">{readRemarkList(company?.id).map((t) => <option key={t} value={t} />)}</datalist>
               </FormField>
             </div>
 

@@ -10,6 +10,7 @@ import { fmtTime24, parseYmd, ymd } from '@/lib/operationPlans';
 import { Modal, FormField, inputClass } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Card';
 import { Time24 } from '@/components/ui/Time24';
+import { useAuth } from '@/contexts/AuthContext';
 import { OperatorSelect } from '@/components/ui/OperatorSelect';
 import { buildRunPartChoices, ensureRunWorkOrder, workOrdersForPart } from '@/lib/partOrders';
 import { processKey, runExceeds, syncWorkOrderCompleted } from '@/lib/workOrderProgress';
@@ -68,6 +69,7 @@ export function ActualListView() {
   const [showAdd, setShowAdd] = useState(false);
   const [slot, setSlot] = useState(defaultActualSlot());
 
+  const { company } = useAuth();
   // Edit Run modal state (identical row format to AddRunsModal)
   const [picked, setPicked] = useState<JobCard | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -417,7 +419,7 @@ export function ActualListView() {
         res = await supabase.from('cnc_job_cards').update(payload).eq('id', picked.id);
       }
       if (res.error) throw res.error;
-      rememberRemarks([editForm.remarks]);
+      rememberRemarks([editForm.remarks], company?.id);
 
       // the finished quantity follows the runs (the busiest process); a run moved to another order leaves the old one too
       if (targetWo?.id) await syncWorkOrderCompleted(targetWo);
@@ -902,7 +904,7 @@ export function ActualListView() {
               <span>Remarks</span>
               <span />
             </div>
-            <datalist id="edit-run-remarks">{readRemarkList().map((t) => <option key={t} value={t} />)}</datalist>
+            <datalist id="edit-run-remarks">{readRemarkList(company?.id).map((t) => <option key={t} value={t} />)}</datalist>
 
             <div className={runCols}>
               <select

@@ -3,6 +3,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Card';
 import { Time24 } from '@/components/ui/Time24';
+import { useAuth } from '@/contexts/AuthContext';
 import { OperatorSelect, addOperatorName } from '@/components/ui/OperatorSelect';
 import { supabase } from '@/lib/supabase';
 import { insertTolerant } from '@/lib/partRouting';
@@ -60,18 +61,20 @@ export function daySlots(r: { date: string; endDate?: string; start: string; end
 }
 
 // remarks: the last one saved comes first on every new line; earlier ones are offered in the dropdown
-const REMARKS_LAST = 'run-remarks-last';
-const REMARKS_LIST = 'run-remarks-list';
-const readLast = () => { try { return localStorage.getItem(REMARKS_LAST) || ''; } catch { return ''; } };
-export const readRemarkList = (): string[] => readList();
-const readList = (): string[] => { try { const v = JSON.parse(localStorage.getItem(REMARKS_LIST) || '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; } };
-export function rememberRemarks(used: string[]) {
+// Kept per company, so one company's remarks are never offered in another.
+type Cid = string | null | undefined;
+const REMARKS_LAST = (cid: Cid) => `run-remarks-last.${cid || 'all'}`;
+const REMARKS_LIST = (cid: Cid) => `run-remarks-list.${cid || 'all'}`;
+const readLast = (cid: Cid) => { try { return localStorage.getItem(REMARKS_LAST(cid)) || ''; } catch { return ''; } };
+export const readRemarkList = (cid: Cid): string[] => readList(cid);
+const readList = (cid: Cid): string[] => { try { const v = JSON.parse(localStorage.getItem(REMARKS_LIST(cid)) || '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; } };
+export function rememberRemarks(used: string[], cid: Cid) {
   const clean = used.map((x) => x.trim()).filter(Boolean);
   if (!clean.length) return;
   try {
-    localStorage.setItem(REMARKS_LAST, clean[clean.length - 1]);
-    const list = [...[...clean].reverse(), ...readList()];
-    localStorage.setItem(REMARKS_LIST, JSON.stringify(list.filter((x, i) => list.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i).slice(0, 200)));
+    localStorage.setItem(REMARKS_LAST(cid), clean[clean.length - 1]);
+    const list = [...[...clean].reverse(), ...readList(cid)];
+    localStorage.setItem(REMARKS_LIST(cid), JSON.stringify(list.filter((x, i) => list.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i).slice(0, 200)));
   } catch { /* not kept */ }
 }
 
@@ -90,9 +93,11 @@ export function AddRunsModal({ open, onClose, initial, mode = 'actual', onSaved 
   onSaved: (firstDate: string) => void;
 }) {
   const plan = mode === 'plan';
-  const [lastRemark, setLastRemark] = useState(readLast);
-  const [remarkList, setRemarkList] = useState<string[]>(readList);
-  const blank = (): RunRow => ({ key: newKey(), partKey: '', qty: '', process: '', operator: '', date: initial.date, endDate: initial.date, start: initial.start, end: initial.end, remarks: readLast() });
+  const { company } = useAuth();
+  const cid = company?.id ?? null;
+  const [lastRemark, setLastRemark] = useState(() => readLast(cid));
+  const [remarkList, setRemarkList] = useState<string[]>(() => readList(cid));
+  const blank = (): RunRow => ({ key: newKey(), partKey: '', qty: '', process: '', operator: '', date: initial.date, endDate: initial.date, start: initial.start, end: initial.end, remarks: readLast(cid) });
   const [rows, setRows] = useState<RunRow[]>([blank()]);
   const [saving, setSaving] = useState(false);
   const [newOp, setNewOp] = useState<string | null>(null); // the one "add operator" box, shared by all lines
@@ -101,21 +106,23 @@ export function AddRunsModal({ open, onClose, initial, mode = 'actual', onSaved 
   // Everything the lines choose from is read fresh each time the window opens.
   useEffect(() => {
     if (!open) return;
-    setLastRemark(readLast());
+    setLastRemark(readLast(cid));
     setRows([blank()]);
     let off = false;
     void (async () => {
+      // earlier remarks of this company only
+      const scoped = (q: any) => (cid ? q.eq('company_id', cid) : q);
       const [rp, rj] = await Promise.all([
-        supabase.from('cnc_operation_plans').select('notes,created_at').not('notes', 'is', null).order('created_at', { ascending: false }).limit(300),
-        supabase.from('cnc_job_cards').select('remarks,created_at').not('remarks', 'is', null).order('created_at', { ascending: false }).limit(300),
+        scoped(supabase.from('cnc_operation_plans').select('notes,created_at').not('notes', 'is', null)).order('created_at', { ascending: false }).limit(300),
+        scoped(supabase.from('cnc_job_cards').select('remarks,created_at').not('remarks', 'is', null)).order('created_at', { ascending: false }).limit(300),
       ]);
       if (off) return;
       const fromDb = [...(rp.error ? [] : (rp.data ?? [])).map((x: any) => ({ t: String(x.notes ?? ''), at: String(x.created_at ?? '') })),
                       ...(rj.error ? [] : (rj.data ?? [])).map((x: any) => ({ t: String(x.remarks ?? ''), at: String(x.created_at ?? '') }))]
         .filter((x) => x.t.trim()).sort((a, b) => b.at.localeCompare(a.at)).map((x) => x.t.trim());
-      const merged = [...readList(), ...fromDb];
+      const merged = [...readList(cid), ...fromDb];
       setRemarkList(merged.filter((x, i) => merged.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i).slice(0, 200));
-      if (!readLast() && fromDb[0]) { setLastRemark(fromDb[0]); setRows((rs) => rs.map((r) => (r.remarks ? r : { ...r, remarks: fromDb[0] }))); }
+      if (!readLast(cid) && fromDb[0]) { setLastRemark(fromDb[0]); setRows((rs) => rs.map((r) => (r.remarks ? r : { ...r, remarks: fromDb[0] }))); }
     })();
     void (async () => {
       const [so, inw, w, p, jc, pl] = await Promise.all([
@@ -252,7 +259,7 @@ export function AddRunsModal({ open, onClose, initial, mode = 'actual', onSaved 
           if (synced) { wo.completed = synced.completed; wo.status = synced.status; }
         }
       }
-      rememberRemarks(rows.map((r) => r.remarks));
+      rememberRemarks(rows.map((r) => r.remarks), cid);
       onSaved(rows[0].date);
       onClose();
     } catch (err: any) {
