@@ -19,7 +19,8 @@ import { Modal, FormField, inputClass } from '@/components/ui/Modal';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { CustomerAutocomplete } from '@/components/ui/CustomerAutocomplete';
 import { CompanyFilterInput } from '@/components/ui/CompanyFilterInput';
-import { Plus, Trash2, Eye, UploadCloud, Edit2, Download, FileText, RefreshCcw, Copy, Calculator, Package as PackageIcon, ScrollText, FolderOpen, Building2, ArrowLeft, ChevronDown, Printer } from 'lucide-react';
+import { Plus, Trash2, Eye, UploadCloud, Edit2, Download, FileText, RefreshCcw, Copy, Calculator, Package as PackageIcon, ScrollText, FolderOpen, Building2, ArrowLeft, ChevronDown, Printer, Archive } from 'lucide-react';
+import { archiveRecord } from '@/lib/pipelineArchive';
 import { uploadOrderFile } from '@/lib/orderFiles';
 import { CameraCaptureButton } from '@/components/ui/CameraModal';
 import { MetalCalculatorPage, ClientLibraryPage, ProductLibraryPage, TermsLibraryPage, QuotationLibraryPage, CompanyProfilePage } from '../quotation/QuotationToolPages';
@@ -4810,6 +4811,7 @@ export function SalesPipelinePage() {
     // If any lead is marked Quoted/Quotation but does not have a quotation row in cnc_quotations yet,
     // display it in Quotation as a Draft Quotation card so it is never lost from the board!
     const quotedLeadsWithoutQuoteRow = allLeads?.filter(l =>
+      l.status !== 'Archived' &&
       (l.status === 'Quoted' || l.pipeline_stage === 'Quotation') &&
       !resolvedQuotes.some(q => q.lead_id === l.id || q.enquiry_no === (l.lead_no || l.enquiry_no) || (q.quote_no && (l.lead_no || l.enquiry_no) && q.quote_no === (l.lead_no || l.enquiry_no)))
     ) || [];
@@ -5474,6 +5476,26 @@ export function SalesPipelinePage() {
       }
       return null;
     };
+
+    // Archive: the client was not interested. The card leaves the board and is kept under
+    // profile menu → Archived, where it can be restored.
+    const handleArchiveCard = async (e: React.MouseEvent, card: KanbanCard) => {
+    e.stopPropagation();
+    const raw: any = card.raw ?? {};
+    const isVirtualQuote = card.type === 'quotation' && (String(card.id).startsWith('lead_quote_') || raw?._isDraftQuote);
+    const isLead = card.type === 'lead' || isVirtualQuote;
+    const what = card.stage === 'Quotation' ? 'quotation' : 'enquiry';
+    if (!window.confirm(`Archive this ${what} (${card.customer || ''})?\n\nIt leaves the pipeline and is kept under your profile menu → Archived, where you can restore it.`)) return;
+    setLoading(true);
+    try {
+      await archiveRecord(isLead ? 'cnc_enquiries' : 'cnc_quotations', String(raw.id), isLead ? raw.status : (raw.status || card.status));
+      await fetchPipeline();
+    } catch (err: any) {
+      alert(`Could not archive: ${err?.message ?? err}`);
+    } finally {
+      setLoading(false);
+    }
+  };
 
     const handleDeleteCard = async (e: React.MouseEvent, card: KanbanCard) => {
     e.stopPropagation();
@@ -10241,6 +10263,11 @@ export function SalesPipelinePage() {
                             >
                               <Copy size={14} className={duplicatingEnquiryId === card.id ? "animate-pulse" : ""} />
                             </button>
+                          )}
+                          {(card.stage === 'Enquiry' || card.stage === 'Quotation') && canDo(STAGE_MODULE[card.stage] ?? 'sales-pipeline', 'edit') && (
+                          <button onClick={(e) => void handleArchiveCard(e, card)} className="text-slate-700 hover:text-amber-600 transition-colors" title="Archive (client not interested)">
+                            <Archive size={14} />
+                          </button>
                           )}
                           {canDo(STAGE_MODULE[card.stage] ?? 'sales-pipeline', 'delete') && (
                           <button onClick={(e) => handleDeleteCard(e, card)} className="text-slate-700 hover:text-red-600 transition-colors" title="Delete">

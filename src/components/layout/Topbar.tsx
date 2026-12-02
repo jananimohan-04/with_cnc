@@ -11,6 +11,7 @@ import {
   PanelsTopLeft,
   Sparkles,
   MessageSquare,
+  Archive,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useHeaderKpis } from '@/contexts/HeaderKpiContext';
@@ -272,6 +273,7 @@ export function Topbar({
             </div>
             <div className="p-2">
               {canView('bi-chat') && <button onClick={() => { setShowProfile(false); onNavigate('/bi-chat'); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg transition-colors text-left cursor-pointer"><MessageSquare size={15} className="text-amber-500" /> BI Chat</button>}
+              {(canView('enquiries') || canView('quotations')) && <button onClick={() => { setShowProfile(false); onNavigate('/sales/archived'); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg transition-colors text-left cursor-pointer"><Archive size={15} className="text-slate-500" /> Archived</button>}
               <button onClick={() => { setShowProfile(false); onNavigate('/updates'); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg transition-colors text-left cursor-pointer"><Sparkles size={15} className="text-orange-500" /> App Updates & Versions</button>
               {!isSupport && <button onClick={() => { setShowProfile(false); onNavigate('/admin/settings'); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg transition-colors text-left cursor-pointer"><Settings size={15} className="text-slate-400" /> Settings</button>}
               <button onClick={() => { setShowProfile(false); setShowDateFilter(false); setShowMenuPosition(true); }} className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg transition-colors text-left cursor-pointer"><PanelsTopLeft size={15} className="text-slate-400" /> Menu Position</button>

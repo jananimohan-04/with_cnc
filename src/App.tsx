@@ -21,6 +21,7 @@ import { NavPositionProvider, useNavPosition } from './contexts/NavPositionConte
 import { HeaderKpiProvider } from './contexts/HeaderKpiContext';
 import { Dashboard } from './pages/Dashboard';
 import BiChatPage from './pages/chat/BiChatPage';
+import { ArchivedPage } from './pages/sales/ArchivedPage';
 
 import {
   PartsPage,
@@ -268,6 +269,7 @@ function MainLayout() {
             <Route path="/" element={<HomeRedirect />} />
             <Route path="/dashboard" element={<Dashboard onNavigate={handleNavigate} />} />
             <Route path="/bi-chat" element={<BiChatPage />} />
+            <Route path="/sales/archived" element={<ArchivedPage />} />
             <Route path="/clarity" element={<ClarityPage />} />
             <Route path="/telecrm" element={<TeleCrmPage />} />
             <Route path="/sim-calls" element={<SimCallsPage />} />

@@ -160,6 +160,7 @@ export const navSections: NavSection[] = [
 export const pageTitles: Record<string, string> = {
   'dashboard': 'Report',
   'bi-chat': 'BI Chat',
+  'sales/archived': 'Archived',
   'telecrm': 'Tele CRM',
   'sim-calls': 'SIM Calls',
   'whatsapp': 'WhatsApp',
