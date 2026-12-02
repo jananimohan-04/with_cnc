@@ -8,7 +8,8 @@ import { todayISO } from '@/lib/format';
 import { formatWorkOrderOption } from '@/lib/workOrderFormat';
 import { fmtTime24, parseYmd, toMinutes, ymd } from '@/lib/operationPlans';
 import { Modal, FormField, inputClass } from '@/components/ui/Modal';
-import { AddRunsModal, defaultPlanSlot } from './AddRunsModal';
+import { AddRunsModal, daySlots, defaultPlanSlot, readRemarkList, rememberRemarks } from './AddRunsModal';
+import { Time24 } from '@/components/ui/Time24';
 import { Button } from '@/components/ui/Card';
 import { HeaderSelect } from '../../../components/ui/HeaderFilter';
 import { ListTodo } from 'lucide-react';
@@ -57,7 +58,9 @@ export function PlannedListView() {
   const [editForm, setEditForm] = useState({
     date: '',
     startTime: '',
+    endDate: '',
     endTime: '',
+    remarks: '',
     machine: '',
     operator: '',
     qty: '',
@@ -388,7 +391,9 @@ export function PlannedListView() {
     setEditForm({
       date: String(p.plan_date).slice(0, 10),
       startTime: hh(p.start_time),
+      endDate: String(p.plan_date).slice(0, 10),
       endTime: hh(p.end_time),
+      remarks: String((p as any).notes ?? ''),
       machine: p.machine || '',
       operator: p.operator || '',
       qty: p.quantity != null ? String(p.quantity) : '',
@@ -421,13 +426,22 @@ export function PlannedListView() {
         }
       }
 
+      // A slot running past midnight / over several days is kept as one slot per day (as when adding);
+      // this slot becomes the first day and the later days are added as new slots.
+      const lastDay = editForm.endDate && editForm.endDate > editForm.date ? editForm.endDate : editForm.date;
+      if (lastDay === editForm.date && editForm.endTime <= editForm.startTime) { alert('The end time must be after the start time.'); return; }
+      const days = daySlots({ date: editForm.date, endDate: lastDay, start: editForm.startTime, end: editForm.endTime }, qtyNum ?? 0);
+      if (!days.length) { alert('The end (date and time) must be after the start.'); return; }
+      const first = days[0];
+      const remarks = editForm.remarks.trim();
       const payload: any = {
         machine: editForm.machine.trim(),
         operator: editForm.operator.trim(),
-        plan_date: editForm.date,
-        start_time: editForm.startTime,
-        end_time: editForm.endTime,
-        quantity: qtyNum,
+        plan_date: first.date,
+        start_time: first.start,
+        end_time: first.end,
+        quantity: qtyNum == null ? null : (days.length > 1 ? first.qty : qtyNum),
+        notes: remarks || null,
       };
 
       let r = await supabase.from('cnc_operation_plans').update(payload).eq('id', picked.id);
@@ -439,7 +453,23 @@ export function PlannedListView() {
         delete payload.operator;
         r = await supabase.from('cnc_operation_plans').update(payload).eq('id', picked.id);
       }
+      if (r.error && /'notes' column/.test(String(r.error.message))) {
+        delete payload.notes;
+        r = await supabase.from('cnc_operation_plans').update(payload).eq('id', picked.id);
+      }
       if (r.error) throw r.error;
+
+      if (days.length > 1) {
+        const base: any = { ...(picked as any) };
+        for (const k of ['id', 'created_at', 'updated_at', 'plan_date', 'start_time', 'end_time', 'quantity']) delete base[k];
+        const extra = days.slice(1).map((d) => ({
+          ...base, ...payload, id: crypto.randomUUID(),
+          plan_date: d.date, start_time: d.start, end_time: d.end, quantity: qtyNum == null ? null : d.qty,
+        }));
+        const ins = await supabase.from('cnc_operation_plans').insert(extra);
+        if (ins.error) throw ins.error;
+      }
+      rememberRemarks([remarks]);
 
       setPicked(null);
       await load();
@@ -940,7 +970,7 @@ export function PlannedListView() {
         open={!!picked}
         onClose={() => setPicked(null)}
         title="Edit Planned Slot"
-        size="md"
+        size="lg"
         footer={
           <div className="flex items-center justify-between w-full">
             <button
@@ -966,16 +996,40 @@ export function PlannedListView() {
               <div className="text-slate-600 font-medium">{picked.process_name}</div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <FormField label="Plan Date" required>
+            <div className="grid grid-cols-4 gap-3">
+              <FormField label="Start Date" required>
                 <input
                   type="date"
                   className={inputClass}
                   value={editForm.date}
-                  onChange={(e) => setEditForm((f) => ({ ...f, date: e.target.value }))}
+                  onChange={(e) => { const v = e.target.value; setEditForm((f) => ({ ...f, date: v, ...(!f.endDate || f.endDate < v ? { endDate: v } : {}) })); }}
                 />
               </FormField>
+              <FormField label="Start Time" required>
+                <div className="inline-flex h-[38px] w-full items-center justify-center rounded-lg border border-slate-300 bg-white text-sm">
+                  <Time24 label="Start" value={editForm.startTime} onChange={(v) => setEditForm((f) => ({ ...f, startTime: v }))} />
+                </div>
+              </FormField>
+              <FormField label="End Date" required>
+                <input
+                  type="date"
+                  className={inputClass}
+                  value={editForm.endDate || editForm.date}
+                  min={editForm.date}
+                  onChange={(e) => setEditForm((f) => ({ ...f, endDate: e.target.value }))}
+                />
+              </FormField>
+              <FormField label="End Time" required>
+                <div className="inline-flex h-[38px] w-full items-center justify-center rounded-lg border border-slate-300 bg-white text-sm">
+                  <Time24 label="End" value={editForm.endTime} onChange={(v) => setEditForm((f) => ({ ...f, endTime: v }))} />
+                </div>
+              </FormField>
+            </div>
+            {editForm.endDate > editForm.date && (
+              <p className="-mt-1.5 text-[11px] text-slate-500">Runs over several days: saved as one slot per day, with the quantity shared by time.</p>
+            )}
 
+            <div className="grid grid-cols-2 gap-3">
               <FormField label="Planned Qty">
                 <input
                   type="number"
@@ -986,25 +1040,15 @@ export function PlannedListView() {
                   onChange={(e) => setEditForm((f) => ({ ...f, qty: e.target.value }))}
                 />
               </FormField>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <FormField label="Start Time (24h)" required>
+              <FormField label="Remarks">
                 <input
-                  type="time"
                   className={inputClass}
-                  value={editForm.startTime}
-                  onChange={(e) => setEditForm((f) => ({ ...f, startTime: e.target.value }))}
+                  list="edit-plan-remarks"
+                  value={editForm.remarks}
+                  placeholder="Remarks (optional)"
+                  onChange={(e) => setEditForm((f) => ({ ...f, remarks: e.target.value }))}
                 />
-              </FormField>
-
-              <FormField label="End Time (24h)" required>
-                <input
-                  type="time"
-                  className={inputClass}
-                  value={editForm.endTime}
-                  onChange={(e) => setEditForm((f) => ({ ...f, endTime: e.target.value }))}
-                />
+                <datalist id="edit-plan-remarks">{readRemarkList().map((t) => <option key={t} value={t} />)}</datalist>
               </FormField>
             </div>
 

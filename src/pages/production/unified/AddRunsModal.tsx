@@ -39,7 +39,7 @@ function nextRow(r: RunRow): RunRow {
 }
 
 /** A plan from one date to a later one, as one slot per day (the timelines show one day per slot); quantity shared by time. */
-function daySlots(r: RunRow, qty: number): { date: string; start: string; end: string; qty: number }[] {
+export function daySlots(r: { date: string; endDate?: string; start: string; end: string }, qty: number): { date: string; start: string; end: string; qty: number }[] {
   const out: { date: string; start: string; end: string; mins: number }[] = [];
   const last = r.endDate || r.date;
   for (let d = parseYmd(r.date); ymd(d) <= last; d.setDate(d.getDate() + 1)) {
@@ -63,8 +63,9 @@ function daySlots(r: RunRow, qty: number): { date: string; start: string; end: s
 const REMARKS_LAST = 'run-remarks-last';
 const REMARKS_LIST = 'run-remarks-list';
 const readLast = () => { try { return localStorage.getItem(REMARKS_LAST) || ''; } catch { return ''; } };
+export const readRemarkList = (): string[] => readList();
 const readList = (): string[] => { try { const v = JSON.parse(localStorage.getItem(REMARKS_LIST) || '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; } };
-function rememberRemarks(used: string[]) {
+export function rememberRemarks(used: string[]) {
   const clean = used.map((x) => x.trim()).filter(Boolean);
   if (!clean.length) return;
   try {
@@ -267,18 +268,20 @@ export function AddRunsModal({ open, onClose, initial, mode = 'actual', onSaved 
   };
 
   const qtyHead = plan ? 'Planned qty' : 'Finished qty';
-  const cols = 'grid grid-cols-[minmax(200px,2fr)_84px_minmax(110px,1fr)_minmax(100px,1fr)_128px_128px_112px_112px_minmax(150px,1.3fr)_36px] items-center gap-2';
+  const cols = 'grid grid-cols-[minmax(200px,2fr)_84px_minmax(110px,1fr)_minmax(100px,1fr)_128px_112px_128px_112px_minmax(150px,1.3fr)_36px] items-center gap-2';
   const noun = plan ? 'plan' : 'run';
   return (
     <Modal open={open} onClose={onClose} title={plan ? 'Add planned operations' : 'Add actual runs'} size="3xl" width={1500} maxWidth={1800}
-      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : `Save ${rows.length} ${noun}${rows.length > 1 ? 's' : ''}`}</Button></>}>
-      <div className="space-y-2">
+      headerExtra={
         <button type="button" onClick={() => addAfter(rows[rows.length - 1].key)} title="Add the next line (starts when the last one ends)"
-          className="flex w-full items-center justify-center gap-1.5 rounded-lg border-2 border-dashed border-brand-300 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50">
+          className="inline-flex items-center gap-1.5 rounded-lg border-2 border-dashed border-brand-300 px-3 py-1 text-xs font-semibold normal-case tracking-normal text-brand-700 hover:bg-brand-50">
           <Plus size={14} /> Add another line
         </button>
+      }
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : `Save ${rows.length} ${noun}${rows.length > 1 ? 's' : ''}`}</Button></>}>
+      <div className="space-y-2">
         <div className={`${cols} px-1 text-[10px] font-bold uppercase tracking-wider text-slate-500`}>
-          <span>Part name</span><span title={plan ? 'Pieces planned for this slot' : 'Pieces finished in this run'}>{qtyHead}</span><span>Process</span><span className="flex items-center gap-1">Operator<button type="button" onClick={() => setNewOp((v) => (v === null ? '' : null))} title="Add a new operator" aria-label="Add a new operator" className="inline-flex h-4 w-4 items-center justify-center rounded border border-slate-300 bg-white text-slate-500 hover:border-indigo-300 hover:text-indigo-600"><Plus size={11} /></button></span><span>Start date</span><span title="The day it ends (later than the start date for a job running over days)">End date</span><span>Start</span><span>End</span><span title="Defaults to the last remark saved; earlier ones are in the dropdown">Remarks</span><span />
+          <span>Part name</span><span title={plan ? 'Pieces planned for this slot' : 'Pieces finished in this run'}>{qtyHead}</span><span>Process</span><span className="flex items-center gap-1">Operator<button type="button" onClick={() => setNewOp((v) => (v === null ? '' : null))} title="Add a new operator" aria-label="Add a new operator" className="inline-flex h-4 w-4 items-center justify-center rounded border border-slate-300 bg-white text-slate-500 hover:border-indigo-300 hover:text-indigo-600"><Plus size={11} /></button></span><span>Start date</span><span>Start time</span><span title="The day it ends (later than the start date for a job running over days)">End date</span><span>End time</span><span title="Defaults to the last remark saved; earlier ones are in the dropdown">Remarks</span><span />
         </div>
         {newOp !== null && (() => {
           const addOp = () => {
@@ -317,9 +320,9 @@ export function AddRunsModal({ open, onClose, initial, mode = 'actual', onSaved 
               <OperatorSelect hideAdd className={cell} options={ref.operators} value={r.operator} onChange={(v) => upd(r.key, { operator: v })} />
               <input type="date" aria-label="Start date" className={cell} value={r.date}
                 onChange={(e) => { const v = e.target.value; upd(r.key, { date: v, ...(!r.endDate || r.endDate < v ? { endDate: v } : {}) }); }} />
+              <div className="inline-flex h-9 w-full min-w-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-sm"><Time24 label="Start" value={r.start} onChange={(v) => upd(r.key, { start: v })} /></div>
               <input type="date" aria-label="End date" className={cell} value={r.endDate || r.date} min={r.date}
                 onChange={(e) => upd(r.key, { endDate: e.target.value })} />
-              <div className="inline-flex h-9 w-full min-w-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-sm"><Time24 label="Start" value={r.start} onChange={(v) => upd(r.key, { start: v })} /></div>
               <div className="inline-flex h-9 w-full min-w-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-sm"><Time24 label="End" value={r.end} onChange={(v) => upd(r.key, { end: v })} /></div>
               <input className={cell} list="run-remarks-options" value={r.remarks} onChange={(e) => upd(r.key, { remarks: e.target.value })}
                 placeholder={lastRemark ? 'Remarks' : 'Remarks (optional)'} aria-label="Remarks" title={r.remarks || 'Pick an earlier remark or type a new one'} />

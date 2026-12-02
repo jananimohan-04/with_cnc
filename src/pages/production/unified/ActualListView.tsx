@@ -5,7 +5,7 @@ import { exportCsv } from '@/lib/reportExport';
 import { useGlobalDateFilter } from '@/contexts/DateRangeContext';
 import { intersectRange } from '@/lib/globalDate';
 import { todayISO } from '@/lib/format';
-import { AddRunsModal, defaultActualSlot } from './AddRunsModal';
+import { AddRunsModal, defaultActualSlot, readRemarkList, rememberRemarks } from './AddRunsModal';
 import { fmtTime24, parseYmd, ymd } from '@/lib/operationPlans';
 import { Modal, FormField, inputClass } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Card';
@@ -24,7 +24,7 @@ import { TaskNameCell, filterTasks, taskMinutes } from './taskRows';
 const norm = (s: unknown) => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 const baseKey = (s: unknown) => norm(getProductBaseName(String(s ?? '')));
 const runCell = 'h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm focus:border-brand-500 focus:outline-none';
-const runCols = 'grid grid-cols-[minmax(210px,2.2fr)_92px_minmax(120px,1fr)_minmax(100px,1fr)_128px_124px_124px_64px] items-center gap-2';
+const runCols = 'grid grid-cols-[minmax(200px,2fr)_84px_minmax(110px,1fr)_minmax(100px,1fr)_128px_112px_128px_112px_minmax(150px,1.3fr)_40px] items-center gap-2';
 
 interface JobCard {
   id: string;
@@ -78,7 +78,9 @@ export function ActualListView() {
     operator: '',
     date: todayISO(),
     start: '08:00',
+    endDate: todayISO(),
     end: '09:00',
+    remarks: '',
   });
 
   const today = todayISO();
@@ -351,7 +353,9 @@ export function ActualListView() {
       operator: j.operator || '',
       date: dateStr,
       start: startHhmm,
+      endDate: !isNaN(endDate.getTime()) ? ymd(endDate) : dateStr,
       end: endHhmm,
+      remarks: String((j as any).remarks ?? ''),
     });
   };
 
@@ -360,9 +364,9 @@ export function ActualListView() {
     const part = displayParts.find((p) => p.key === editForm.partKey);
     const qty = Math.max(0, Number(editForm.qty) || 0);
     const s = new Date(`${editForm.date}T${editForm.start}:00`);
-    const e = new Date(`${editForm.date}T${editForm.end}:00`);
+    const e = new Date(`${editForm.endDate || editForm.date}T${editForm.end}:00`);
     if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return alert('Please set a valid date and times.');
-    if (e.getTime() <= s.getTime()) return alert('The end time must be after the start time.');
+    if (e.getTime() <= s.getTime()) return alert('The end (date and time) must be after the start.');
     if (e.getTime() > Date.now() + 60000) return alert('A run cannot end in the future. Use the Planned Timeline to plan ahead.');
 
     if (qty > 0 && part && part.ordered > 0) {
@@ -405,8 +409,15 @@ export function ActualListView() {
         payload.part_name = targetWo.part_name;
       }
 
-      const res = await supabase.from('cnc_job_cards').update(payload).eq('id', picked.id);
+      payload.remarks = editForm.remarks.trim() || null;
+      let res = await supabase.from('cnc_job_cards').update(payload).eq('id', picked.id);
+      if (res.error && /remarks/i.test(String(res.error.message))) {
+        // the remarks column is not added yet (migration 20261208000000_job_card_remarks.sql)
+        delete payload.remarks;
+        res = await supabase.from('cnc_job_cards').update(payload).eq('id', picked.id);
+      }
       if (res.error) throw res.error;
+      rememberRemarks([editForm.remarks]);
 
       // the finished quantity follows the runs (the busiest process); a run moved to another order leaves the old one too
       if (targetWo?.id) await syncWorkOrderCompleted(targetWo);
@@ -858,7 +869,7 @@ export function ActualListView() {
         open={!!picked}
         onClose={() => setPicked(null)}
         title="Edit actual run"
-        size="3xl"
+        size="3xl" width={1500} maxWidth={1800}
         footer={
           <div className="flex items-center justify-between w-full">
             <button
@@ -884,11 +895,14 @@ export function ActualListView() {
               <span title="Pieces finished in this run">Finished qty</span>
               <span>Process</span>
               <span>Operator</span>
-              <span>Date</span>
-              <span>Start</span>
-              <span>End</span>
+              <span>Start date</span>
+              <span>Start time</span>
+              <span title="The day it ends (later than the start date for a run over midnight)">End date</span>
+              <span>End time</span>
+              <span>Remarks</span>
               <span />
             </div>
+            <datalist id="edit-run-remarks">{readRemarkList().map((t) => <option key={t} value={t} />)}</datalist>
 
             <div className={runCols}>
               <select
@@ -939,19 +953,38 @@ export function ActualListView() {
 
               <input
                 type="date"
-                aria-label="Date"
+                aria-label="Start date"
                 className={runCell}
                 value={editForm.date}
-                onChange={(e) => setEditForm((f) => ({ ...f, date: e.target.value }))}
+                onChange={(e) => { const v = e.target.value; setEditForm((f) => ({ ...f, date: v, ...(!f.endDate || f.endDate < v ? { endDate: v } : {}) })); }}
               />
 
               <div className="inline-flex h-9 w-full min-w-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-sm">
                 <Time24 label="Start" value={editForm.start} onChange={(v) => setEditForm((f) => ({ ...f, start: v }))} />
               </div>
 
+              <input
+                type="date"
+                aria-label="End date"
+                className={runCell}
+                value={editForm.endDate || editForm.date}
+                min={editForm.date}
+                onChange={(e) => setEditForm((f) => ({ ...f, endDate: e.target.value }))}
+              />
+
               <div className="inline-flex h-9 w-full min-w-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-sm">
                 <Time24 label="End" value={editForm.end} onChange={(v) => setEditForm((f) => ({ ...f, end: v }))} />
               </div>
+
+              <input
+                className={runCell}
+                list="edit-run-remarks"
+                value={editForm.remarks}
+                onChange={(e) => setEditForm((f) => ({ ...f, remarks: e.target.value }))}
+                placeholder="Remarks (optional)"
+                aria-label="Remarks"
+                title={editForm.remarks || 'Pick an earlier remark or type a new one'}
+              />
 
               <div className="flex items-center justify-center">
                 <button

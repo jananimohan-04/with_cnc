@@ -51,7 +51,10 @@ export function Modal({
   maxWidth = MAX_W,
   tall = false,
   zIndex = 50,
+  headerExtra,
 }: {
+  /** Controls shown in the title bar, right after the title. */
+  headerExtra?: ReactNode;
   /** Explicit z-index for layered/nested dialogs (defaults to 50). */
   zIndex?: number;
   /** Lets the popup use almost the whole screen height (for dense, no-scroll layouts). */
@@ -328,6 +331,7 @@ export function Modal({
                 <h2 className={`text-sm font-bold uppercase tracking-wider truncate ${accent ? accent.title : 'text-slate-800'}`}>{title}</h2>
                 {subtitle && <p className={`text-xs font-medium mt-0.5 truncate ${accent ? accent.note : 'text-slate-500'}`}>{subtitle}</p>}
               </div>
+              {headerExtra && <div className="ml-3 shrink-0">{headerExtra}</div>}
             </div>
             <div className="flex items-center gap-1 shrink-0">
               {windowControls && (
