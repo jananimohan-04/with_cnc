@@ -137,54 +137,54 @@ export function MachineHoursCalendar() {
   return (
     <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex min-h-[600px]">
       <div className="flex-1 min-w-0 flex flex-col border-r border-slate-200">
-        {/* header: month, the month's hours and the filters in one row */}
-        <div className="p-4 border-b border-slate-200 flex flex-wrap xl:flex-nowrap items-center justify-between gap-3 bg-slate-50">
-          <div className="flex items-center gap-4">
-            <h2 className="text-xl font-bold text-slate-800">{month.toLocaleString('default', { month: 'long', year: 'numeric' })}</h2>
-            <div className="flex items-center gap-1 bg-white rounded-lg border border-slate-200 p-1">
+        {/* header: month, the month's hours and the filters on one line (whole groups wrap on narrow screens) */}
+        <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center gap-x-3 gap-y-2 bg-slate-50">
+          <div className="flex shrink-0 items-center gap-2">
+            <h2 className="whitespace-nowrap text-lg font-bold text-slate-800 min-w-[150px]">{month.toLocaleString('default', { month: 'long', year: 'numeric' })}</h2>
+            <div className="flex h-9 items-center gap-0.5 rounded-lg border border-slate-200 bg-white px-1">
               <button onClick={() => step(-1)} className="p-1 hover:bg-slate-100 rounded-md text-slate-600" aria-label="Previous month"><ChevronLeft className="w-4 h-4" /></button>
-              <button onClick={() => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); setDay(null); }} className="px-3 py-1 text-sm font-medium hover:bg-slate-100 rounded-md text-slate-700">Today</button>
+              <button onClick={() => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); setDay(null); }} className="px-2.5 py-1 text-sm font-medium hover:bg-slate-100 rounded-md text-slate-700">Today</button>
               <button onClick={() => step(1)} className="p-1 hover:bg-slate-100 rounded-md text-slate-600" aria-label="Next month"><ChevronRight className="w-4 h-4" /></button>
             </div>
-            <button onClick={() => setReload((v) => v + 1)} className="p-1.5 rounded-md text-slate-500 hover:bg-white" title="Refresh"><RefreshCw className="w-4 h-4" /></button>
+            <button onClick={() => setReload((v) => v + 1)} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-white" title="Refresh"><RefreshCw className="w-4 h-4" /></button>
           </div>
           {!loading && (
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               {[
                 { k: 'Actual', v: hrs(totals.actual), dot: COLOR.actual },
                 { k: 'Planned', v: hrs(totals.planned), dot: COLOR.planned },
                 { k: 'Busiest', v: busiest && busiest[mainKind] > 0 ? `${busiest.name} · ${hrs(busiest[mainKind])}` : '—' },
               ].map((t) => (
-                <div key={t.k} className="flex min-w-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5" title={t.k === 'Busiest' ? 'Busiest machine this month' : `${t.k} hours this month`}>
+                <div key={t.k} className="flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5" title={t.k === 'Busiest' ? 'Busiest machine this month' : `${t.k} hours this month`}>
                   {t.dot && <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: t.dot }} />}
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{t.k}</span>
-                  <span className="truncate text-sm font-bold tabular-nums text-slate-800">{t.v}</span>
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{t.k}</span>
+                  <span className="text-sm font-bold tabular-nums text-slate-800">{t.v}</span>
                 </div>
               ))}
             </div>
           )}
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-500"><Cpu size={14} />
-              <select className={selectCls} value={machine} onChange={(e) => setMachine(e.target.value)} aria-label="Machine">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <label className="flex items-center gap-1 text-slate-500" title="Machine"><Cpu size={14} />
+              <select className={`${selectCls} w-36`} value={machine} onChange={(e) => setMachine(e.target.value)} aria-label="Machine">
                 <option value="">All machines</option>
                 {machines.map((m) => <option key={m} value={m}>{m}</option>)}
               </select>
             </label>
-            <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-500"><User size={14} />
-              <select className={selectCls} value={man} onChange={(e) => setMan(e.target.value)} aria-label="Man (operator)">
+            <label className="flex items-center gap-1 text-slate-500" title="Man (operator)"><User size={14} />
+              <select className={`${selectCls} w-36`} value={man} onChange={(e) => setMan(e.target.value)} aria-label="Man (operator)">
                 <option value="">All men</option>
                 {men.map((m) => <option key={m} value={m}>{m}</option>)}
               </select>
             </label>
-            <div className="flex bg-white rounded-lg border border-slate-200 p-1">
+            <div className="flex h-9 items-center rounded-lg border border-slate-200 bg-white px-1">
               {(['both', 'actual', 'planned'] as const).map((k) => (
-                <button key={k} onClick={() => setShow(k)} className={`px-3 py-1 text-sm font-semibold rounded-md transition-all ${show === k ? 'bg-brand-50 text-brand-700 shadow-sm' : 'text-slate-600 hover:bg-slate-50'}`}>
+                <button key={k} onClick={() => setShow(k)} className={`px-2.5 py-1 text-sm font-semibold rounded-md transition-all ${show === k ? 'bg-brand-50 text-brand-700 shadow-sm' : 'text-slate-600 hover:bg-slate-50'}`}>
                   {k === 'both' ? 'Both' : k === 'actual' ? 'Actual' : 'Planned'}
                 </button>
               ))}
             </div>
             {(machine || man) && (
-              <button onClick={() => { setMachine(''); setMan(''); }} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-slate-500 hover:bg-white"><X size={12} /> Clear</button>
+              <button onClick={() => { setMachine(''); setMan(''); }} className="inline-flex h-9 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-slate-500 hover:bg-white"><X size={12} /> Clear</button>
             )}
           </div>
         </div>
