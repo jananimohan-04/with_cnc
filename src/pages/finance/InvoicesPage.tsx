@@ -1293,11 +1293,13 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
                 value={line.reference ?? (splitProductAndRef(line.description || '', allCompanies, form.customer_name, line.quantity).reference || '')}
                 onChange={e => {
                   const val = e.target.value;
-                  const split = splitProductAndRef(val, allCompanies, form.customer_name, line.quantity);
+                  // read the reference on its own: the Company already on the form (from an earlier pick)
+                  // must not be taken as the company of this reference
+                  const split = splitProductAndRef(val, allCompanies, '', line.quantity);
                   const orig = split.original;
                   const key = orig.trim().toLowerCase();
-                  // the company written in the reference: the parsed one, else any known customer name found in the text
-                  const textCust = split.company || customerNamedIn(val);
+                  // the company written in the reference: a known customer named in the text, else the parsed one
+                  const textCust = customerNamedIn(val) || split.company || '';
                   const compKey = (textCust || form.customer_name || '').trim().toLowerCase();
 
                   // Look up matching delivery
@@ -1356,7 +1358,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
                   // The product name alone: a company name left on the end of it (the customer is known now) is dropped.
                   const tail = ` - ${targetCust.trim()}`.toLowerCase();
                   const prodName = targetCust.trim() && orig.toLowerCase().endsWith(tail) ? orig.slice(0, orig.length - tail.length).trim() : orig;
-                  const fullRef = split.reference || formatFullReference(prodName, targetCust, dtRef, split.qty || dMatch?.dispatch_qty || dMatch?.quantity || soMatch?.quantity);
+                  const fullRef = (split.company && split.reference) || formatFullReference(prodName, targetCust, dtRef, split.qty || dMatch?.dispatch_qty || dMatch?.quantity || soMatch?.quantity);
                   const combined = combineProductAndRef(prodName, fullRef);
 
                   // Resolve quantity
