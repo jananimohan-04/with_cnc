@@ -10382,6 +10382,7 @@ export function SalesPipelinePage() {
         size="full"
         width={1040}
         windowControls
+        defaultMaximized
       >
         {quotationModalTarget && (
           <ErrorBoundary title="Quotation form failed to load" onClose={closeQuotationPopup}>

@@ -480,6 +480,7 @@ export function QuotationLibraryPage({ onChanged }: { onChanged?: () => void } =
         size="full"
         width={1040}
         windowControls
+        defaultMaximized
       >
         {editingQuote && editEmbed && (
           <CreateQuotationPage key={`lib-edit-${editingQuote.id}`} embed={editEmbed} />

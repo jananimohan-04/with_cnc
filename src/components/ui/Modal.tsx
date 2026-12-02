@@ -47,6 +47,7 @@ export function Modal({
   inline = false,
   accent,
   windowControls = false,
+  defaultMaximized = false,
   maxWidth = MAX_W,
   tall = false,
   zIndex = 50,
@@ -59,6 +60,8 @@ export function Modal({
   maxWidth?: number;
   /** Adds minimize / maximize buttons to the header (popup mode only). */
   windowControls?: boolean;
+  /** Open already maximized to fill the viewport (users can restore to normal size). */
+  defaultMaximized?: boolean;
   open: boolean;
   onClose: () => void;
   title: string;
@@ -94,7 +97,7 @@ export function Modal({
   const [resizing, setResizing] = useState(false);
   const [touched, setTouched] = useState(false);
   const [minimized, setMinimized] = useState(false);
-  const [maximized, setMaximized] = useState(false);
+  const [maximized, setMaximized] = useState(defaultMaximized);
   const [confirming, setConfirming] = useState(false);
   const dragRef = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null);
   const resizeRef = useRef<{ sx: number; sy: number; w: number; h: number; dir: 'se' | 'e' | 's' } | null>(null);
@@ -114,7 +117,7 @@ export function Modal({
       setDim({ w: modalW, h: null });
       setTouched(false);
       setMinimized(false);
-      setMaximized(false);
+      setMaximized(defaultMaximized);
       setConfirming(false);
       setDragging(false);
       setResizing(false);
