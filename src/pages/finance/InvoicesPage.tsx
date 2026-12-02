@@ -780,10 +780,8 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
 
     if (chosen.length > 0) {
       const primaryCust = chosen[0]?.customerName || form.customer_name || '';
-      const matchedCust = customers.find(c =>
-        String(c.name || '').trim().toLowerCase() === primaryCust.toLowerCase() ||
-        String(c.id || '') === String(chosen[0]?.customerId || '')
-      );
+      const matchedCust = customers.find(c => String(c.id || '') === String(chosen[0]?.customerId || ''))
+        || findCustomerByName(primaryCust);
       const primaryCustId = matchedCust?.id || chosen[0]?.customerId || form.customer_id || '';
       const allPos = Array.from(new Set(chosen.map(g => g.poNo).filter(Boolean))).join(', ');
       const bestAddress = chosen.find(g => g.billingAddress)?.billingAddress || (matchedCust as any)?.address || form.billing_address || '';
@@ -980,6 +978,23 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
   const [tableStatusFilter, setTableStatusFilter] = useState('All');
+
+  // Customer master lookups by name, tolerant of case, dots and spacing ("TRU AXIS PRECISION." = "Tru Axis Precision").
+  const normCo = (v: unknown) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const findCustomerByName = (name: unknown) => {
+    const n = normCo(name);
+    if (!n) return undefined;
+    return customers.find(c => normCo(c.name) === n)
+      || (n.length >= 6 ? customers.find(c => { const cn = normCo(c.name); return cn.length >= 6 && (cn.startsWith(n) || n.startsWith(cn)); }) : undefined);
+  };
+  /** A customer whose full name appears in the text (longest name wins). */
+  const customerNamedIn = (text: unknown): string => {
+    const t = ` ${normCo(text)} `;
+    const hit = [...customers].filter(c => normCo(c.name).length >= 4)
+      .sort((a, b) => normCo(b.name).length - normCo(a.name).length)
+      .find(c => t.includes(` ${normCo(c.name)} `));
+    return hit ? String(hit.name) : '';
+  };
 
   const allCompanies = useMemo(() => {
     const set = new Set<string>();
@@ -1281,7 +1296,9 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
                   const split = splitProductAndRef(val, allCompanies, form.customer_name, line.quantity);
                   const orig = split.original;
                   const key = orig.trim().toLowerCase();
-                  const compKey = (split.company || form.customer_name || '').trim().toLowerCase();
+                  // the company written in the reference: the parsed one, else any known customer name found in the text
+                  const textCust = split.company || customerNamedIn(val);
+                  const compKey = (textCust || form.customer_name || '').trim().toLowerCase();
 
                   // Look up matching delivery
                   const dMatch = deliveries.find(d => {
@@ -1329,8 +1346,11 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
                     String(p.part_code || '').trim().toLowerCase() === key
                   );
 
-                  const targetCust = split.company || dMatch?.customer_name || soMatch?.customer || soMatch?.customer_name || qMatch?.customer || form.customer_name || '';
-                  const custMatch = customers.find(c => String(c.name || '').trim().toLowerCase() === targetCust.trim().toLowerCase());
+                  const targetCustRaw = textCust || dMatch?.customer_name || soMatch?.customer || soMatch?.customer_name || qMatch?.customer || form.customer_name || '';
+                  // match the customer master loosely (case, dots, extra spaces) so the Company dropdown fills in
+                  const custMatch = findCustomerByName(targetCustRaw)
+                    || (dMatch?.customer_id ? customers.find(c => String(c.id) === String(dMatch.customer_id)) : undefined);
+                  const targetCust = String(custMatch?.name || targetCustRaw);
 
                   const dtRef = split.dateTime || (dMatch?.delivery_date ? formatDate(dMatch.delivery_date) : '');
                   // The product name alone: a company name left on the end of it (the customer is known now) is dropped.
@@ -1381,7 +1401,8 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
                   setForm((prev: any) => ({
                     ...prev,
                     customer_name: targetCust || prev.customer_name,
-                    customer_id: custMatch?.id || dMatch?.customer_id || prev.customer_id,
+                    customer_id: custMatch?.id || prev.customer_id,
+                    customer_gstin: custMatch ? ((custMatch as any).gst || (custMatch as any).gstin || (custMatch as any).gst_number || prev.customer_gstin) : prev.customer_gstin,
                     delivery_id: dMatch ? String(dMatch.id) : prev.delivery_id,
                     dc_no: dMatch?.delivery_no || prev.dc_no,
                     sales_order_id: dMatch?.sales_order_id || soMatch?.id || prev.sales_order_id,
