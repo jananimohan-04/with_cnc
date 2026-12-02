@@ -3561,6 +3561,7 @@ export function SalesPipelinePage() {
                     >
                       <option value="Sales Invoice">Sales Invoice</option>
                       <option value="Proforma Invoice">Proforma Invoice</option>
+                      <option value="Quotation">Quotation</option>
                       <option value="Credit Note">Credit Note</option>
                     </select>
                   ) : (

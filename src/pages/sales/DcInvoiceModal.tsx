@@ -106,7 +106,7 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
   const [, setQuoteNo] = useState('');
   // Types the finance module supports. Only a Sales Invoice bills the DC and counts as the invoice for it:
   // a Proforma never blocks the real invoice, and a Credit Note is a negative document.
-  const [docType, setDocType] = useState<'Sales Invoice' | 'Proforma Invoice' | 'Credit Note'>('Sales Invoice');
+  const [docType, setDocType] = useState<'Sales Invoice' | 'Proforma Invoice' | 'Quotation' | 'Credit Note'>('Sales Invoice');
   const docTitle = docType === 'Sales Invoice' ? 'Tax Invoice' : docType;
   const [soNo, setSoNo] = useState('');
   const [soOrderNo, setSoOrderNo] = useState('');
@@ -793,9 +793,11 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
                 <select aria-label="Document type" value={docType} onChange={(e) => setDocType(e.target.value as typeof docType)} className={`${inputClass} font-semibold`}>
                   <option value="Sales Invoice">Sales Invoice</option>
                   <option value="Proforma Invoice">Proforma Invoice</option>
+                  <option value="Quotation">Quotation</option>
                   <option value="Credit Note">Credit Note</option>
                 </select>
                 {docType === 'Proforma Invoice' && <p className="text-[10px] text-amber-600 mt-1">Proforma: not counted as sales and does not bill the DC.</p>}
+                {docType === 'Quotation' && <p className="text-[10px] text-amber-600 mt-1">Quotation: not counted as sales and does not bill the DC.</p>}
                 {docType === 'Credit Note' && <p className="text-[10px] text-amber-600 mt-1">Credit note: reduces sales; does not bill the DC.</p>}
               </div>
               <div>
