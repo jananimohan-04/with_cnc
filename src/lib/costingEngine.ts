@@ -467,7 +467,7 @@ export function computeWarnings(args: {
   if (woOps.length === 0 && jobCards.length === 0 && !manualOps) w.push('No work order operations or job cards found — add operation lines manually.');
   for (const o of opLines) {
     if (o.warn_machine) w.push(`Machine rate is missing for Operation ${o.seq} (${o.process_name || o.process_code}).`);
-    if (o.warn_labour && costNum(o.labour_rate) <= 0) w.push(`Labour rate is missing for Operation ${o.seq} (${o.process_name || o.process_code}).`);
+    if (o.warn_labour && costNum(o.labour_rate) <= 0) w.push(`Man rate is missing for Operation ${o.seq} (${o.process_name || o.process_code}).`);
   }
   return w;
 }

@@ -12,33 +12,66 @@ import { buildRunPartChoices, ensureRunWorkOrder, workOrdersForPart } from '@/li
 import { processKey, runExceeds, syncWorkOrderCompleted } from '@/lib/workOrderProgress';
 
 // One entry window for the four add popups (Actual / Planned, timeline and list). Line by line: Part, Qty, Process,
-// Operator, Date, Start, End. The "+" on a line adds the next line straight after it: same part / qty / process /
+// Operator, Start date, End date, Start, End, Remarks. A line can end on a later date (a plan over several days is
+// saved as one slot per day). Remarks default to the last one saved and offer every earlier one in a dropdown. The "+" on a line adds the next line straight after it: same part / qty / process /
 // operator, starting when this one ends and running for the same time (09:00-10:00 gives 10:00-11:00).
 //   mode "actual": records runs that really happened (finished qty, job cards, the part's finished total).
 //   mode "plan":   plans future slots (planned qty, operation plans).
 
-interface RunRow { key: string; partKey: string; qty: string; process: string; operator: string; date: string; start: string; end: string }
+interface RunRow { key: string; partKey: string; qty: string; process: string; operator: string; date: string; endDate: string; start: string; end: string; remarks: string }
 const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `r-${Date.now()}-${Math.random()}`);
 const toMin = (hhmm: string) => { const [h, m] = (hhmm || '0:0').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
 const toHhmm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 const cell = 'h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm focus:border-brand-500 focus:outline-none';
 const same = (a: unknown, b: unknown) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
 
-/** The line that follows `r`: same work, next slot of the same length (rolls to the next day at midnight). */
+const at = (date: string, hhmm: string) => new Date(`${date}T${hhmm || '00:00'}:00`);
+const hhmmOf = (d: Date) => toHhmm(d.getHours() * 60 + d.getMinutes());
+
+/** The line that follows `r`: same work, starting when it ends and running for the same length (any number of days). */
 function nextRow(r: RunRow): RunRow {
-  const startMin = toMin(r.start);
-  const endMin = toMin(r.end);
-  const len = endMin > startMin ? endMin - startMin : 60;
-  let date = r.date;
-  let s = endMin;
-  if (s >= 24 * 60 - 1) {
-    const d = parseYmd(r.date || ymd(new Date()));
-    d.setDate(d.getDate() + 1);
-    date = ymd(d);
-    s = 0;
+  const s = at(r.date, r.start);
+  const e = at(r.endDate || r.date, r.end);
+  const len = e.getTime() > s.getTime() ? e.getTime() - s.getTime() : 60 * 60000;
+  const ns = e.getTime() > s.getTime() ? e : new Date(s.getTime() + 60 * 60000);
+  const ne = new Date(ns.getTime() + len);
+  return { ...r, key: newKey(), date: ymd(ns), start: hhmmOf(ns), endDate: ymd(ne), end: hhmmOf(ne) };
+}
+
+/** A plan from one date to a later one, as one slot per day (the timelines show one day per slot); quantity shared by time. */
+function daySlots(r: RunRow, qty: number): { date: string; start: string; end: string; qty: number }[] {
+  const out: { date: string; start: string; end: string; mins: number }[] = [];
+  const last = r.endDate || r.date;
+  for (let d = parseYmd(r.date); ymd(d) <= last; d.setDate(d.getDate() + 1)) {
+    const day = ymd(d);
+    const start = day === r.date ? r.start : '00:00';
+    const end = day === last ? r.end : '23:59';
+    const mins = toMin(end) - toMin(start);
+    if (mins > 0) out.push({ date: day, start, end, mins });
+    if (out.length > 62) break;   // safety: two months at most
   }
-  const e = Math.min(24 * 60 - 1, s + len);
-  return { ...r, key: newKey(), date, start: toHhmm(s), end: toHhmm(e) };
+  const total = out.reduce((t, x) => t + x.mins, 0) || 1;
+  let left = qty;
+  return out.map((x, i) => {
+    const q = i === out.length - 1 ? left : Math.round((qty * x.mins / total) * 100) / 100;
+    left = Math.round((left - q) * 100) / 100;
+    return { date: x.date, start: x.start, end: x.end, qty: q };
+  });
+}
+
+// remarks: the last one saved comes first on every new line; earlier ones are offered in the dropdown
+const REMARKS_LAST = 'run-remarks-last';
+const REMARKS_LIST = 'run-remarks-list';
+const readLast = () => { try { return localStorage.getItem(REMARKS_LAST) || ''; } catch { return ''; } };
+const readList = (): string[] => { try { const v = JSON.parse(localStorage.getItem(REMARKS_LIST) || '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; } };
+function rememberRemarks(used: string[]) {
+  const clean = used.map((x) => x.trim()).filter(Boolean);
+  if (!clean.length) return;
+  try {
+    localStorage.setItem(REMARKS_LAST, clean[clean.length - 1]);
+    const list = [...[...clean].reverse(), ...readList()];
+    localStorage.setItem(REMARKS_LIST, JSON.stringify(list.filter((x, i) => list.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i).slice(0, 200)));
+  } catch { /* not kept */ }
 }
 
 interface RefData {
@@ -56,7 +89,9 @@ export function AddRunsModal({ open, onClose, initial, mode = 'actual', onSaved 
   onSaved: (firstDate: string) => void;
 }) {
   const plan = mode === 'plan';
-  const blank = (): RunRow => ({ key: newKey(), partKey: '', qty: '', process: '', operator: '', date: initial.date, start: initial.start, end: initial.end });
+  const [lastRemark, setLastRemark] = useState(readLast);
+  const [remarkList, setRemarkList] = useState<string[]>(readList);
+  const blank = (): RunRow => ({ key: newKey(), partKey: '', qty: '', process: '', operator: '', date: initial.date, endDate: initial.date, start: initial.start, end: initial.end, remarks: readLast() });
   const [rows, setRows] = useState<RunRow[]>([blank()]);
   const [saving, setSaving] = useState(false);
   const [newOp, setNewOp] = useState<string | null>(null); // the one "add operator" box, shared by all lines
@@ -65,8 +100,22 @@ export function AddRunsModal({ open, onClose, initial, mode = 'actual', onSaved 
   // Everything the lines choose from is read fresh each time the window opens.
   useEffect(() => {
     if (!open) return;
+    setLastRemark(readLast());
     setRows([blank()]);
     let off = false;
+    void (async () => {
+      const [rp, rj] = await Promise.all([
+        supabase.from('cnc_operation_plans').select('notes,created_at').not('notes', 'is', null).order('created_at', { ascending: false }).limit(300),
+        supabase.from('cnc_job_cards').select('remarks,created_at').not('remarks', 'is', null).order('created_at', { ascending: false }).limit(300),
+      ]);
+      if (off) return;
+      const fromDb = [...(rp.error ? [] : (rp.data ?? [])).map((x: any) => ({ t: String(x.notes ?? ''), at: String(x.created_at ?? '') })),
+                      ...(rj.error ? [] : (rj.data ?? [])).map((x: any) => ({ t: String(x.remarks ?? ''), at: String(x.created_at ?? '') }))]
+        .filter((x) => x.t.trim()).sort((a, b) => b.at.localeCompare(a.at)).map((x) => x.t.trim());
+      const merged = [...readList(), ...fromDb];
+      setRemarkList(merged.filter((x, i) => merged.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === i).slice(0, 200));
+      if (!readLast() && fromDb[0]) { setLastRemark(fromDb[0]); setRows((rs) => rs.map((r) => (r.remarks ? r : { ...r, remarks: fromDb[0] }))); }
+    })();
     void (async () => {
       const [so, inw, w, p, jc, pl] = await Promise.all([
         supabase.from('cnc_sales_orders').select('id,order_no,customer,part_name,part_no,part_number,quantity,items,status,created_at,order_date'),
@@ -112,10 +161,11 @@ export function AddRunsModal({ open, onClose, initial, mode = 'actual', onSaved 
       if (!parts.find((p) => p.key === r.partKey)) return alert(`Line ${n}: select the part.`);
       if (r.qty !== '' && !Number.isFinite(Number(r.qty))) return alert(`Line ${n}: enter a valid quantity.`);
       if (Number(r.qty) < 0) return alert(`Line ${n}: quantity cannot be negative.`);
-      const s = new Date(`${r.date}T${r.start}:00`);
-      const e = new Date(`${r.date}T${r.end}:00`);
+      const s = at(r.date, r.start);
+      const e = at(r.endDate || r.date, r.end);
       if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return alert(`Line ${n}: set a valid date and times.`);
-      if (e.getTime() <= s.getTime()) return alert(`Line ${n}: the end must be after the start.`);
+      if (e.getTime() <= s.getTime()) return alert(`Line ${n}: the end (end date and time) must be after the start.`);
+      if (plan && (e.getTime() - s.getTime()) > 62 * 86400000) return alert(`Line ${n}: a plan can run for two months at most.`);
       if (!plan && e.getTime() > Date.now() + 60000) return alert(`Line ${n}: a run cannot end in the future. Use the Planned Timeline to plan ahead.`);
     }
     if (!plan) {
@@ -156,8 +206,9 @@ export function AddRunsModal({ open, onClose, initial, mode = 'actual', onSaved 
           opByWo.set(wo.wo_no, Math.max(0, ...ref.jobs.filter((j) => String(j.work_order) === String(wo.wo_no)).map((j) => Number(j.op_no) || 0)));
         }
         const qty = Math.max(0, Number(r.qty) || 0);
-        const s = new Date(`${r.date}T${r.start}:00`);
-        const e = new Date(`${r.date}T${r.end}:00`);
+        const s = at(r.date, r.start);
+        const e = at(r.endDate || r.date, r.end);
+        const remarks = r.remarks.trim();
         const proc = ref.processes.find((p) => p.name === r.process);
 
         if (plan) {
@@ -178,12 +229,13 @@ export function AddRunsModal({ open, onClose, initial, mode = 'actual', onSaved 
           const key = r.process.toLowerCase();
           let seq = r.process ? st.bySeq.get(key) : 0;
           if (seq === undefined) { st.maxSeq += 1; seq = st.maxSeq; st.bySeq.set(key, seq); }
-          await insertTolerant('cnc_operation_plans', [{
-            id: crypto.randomUUID(), work_order_id: wo.id,
-            operation_id: st.ops.find((o: any) => Number(o.operation_sequence) === seq)?.id ?? null,
+          const opId = st.ops.find((o: any) => Number(o.operation_sequence) === seq)?.id ?? null;
+          // one slot per day when the plan runs over several dates
+          await insertTolerant('cnc_operation_plans', daySlots(r, qty).map((d) => ({
+            id: crypto.randomUUID(), work_order_id: wo.id, operation_id: opId,
             operation_sequence: seq || 0, process_name: r.process, machine: proc?.machine || '', operator: r.operator.trim(),
-            plan_date: r.date, start_time: r.start, end_time: r.end, quantity: qty,
-          }]);
+            plan_date: d.date, start_time: d.start, end_time: d.end, quantity: d.qty, notes: remarks || null,
+          })));
         } else {
           const opNo = (opByWo.get(wo.wo_no) ?? 0) + 10;
           opByWo.set(wo.wo_no, opNo);
@@ -192,12 +244,14 @@ export function AddRunsModal({ open, onClose, initial, mode = 'actual', onSaved 
             op_no: opNo, operation: r.process || 'Machining', machine: proc?.machine || '', operator: r.operator.trim() || null,
             qty_planned: part.ordered, qty_completed: qty, qty_rejected: 0, cycle_time: 0, setup_time: 0,
             status: 'Completed', actual_start: s.toISOString(), actual_end: e.toISOString(), completed_at: e.toISOString(), created_at: s.toISOString(),
+            remarks: remarks || null,
           }]);
           // the finished quantity follows the runs (the busiest process), so the same pieces through two processes are not counted twice
           const synced = await syncWorkOrderCompleted(wo);
           if (synced) { wo.completed = synced.completed; wo.status = synced.status; }
         }
       }
+      rememberRemarks(rows.map((r) => r.remarks));
       onSaved(rows[0].date);
       onClose();
     } catch (err: any) {
@@ -213,10 +267,10 @@ export function AddRunsModal({ open, onClose, initial, mode = 'actual', onSaved 
   };
 
   const qtyHead = plan ? 'Planned qty' : 'Finished qty';
-  const cols = 'grid grid-cols-[minmax(210px,2.2fr)_92px_minmax(120px,1fr)_minmax(100px,1fr)_128px_124px_124px_36px] items-center gap-2';
+  const cols = 'grid grid-cols-[minmax(200px,2fr)_84px_minmax(110px,1fr)_minmax(100px,1fr)_128px_128px_112px_112px_minmax(150px,1.3fr)_36px] items-center gap-2';
   const noun = plan ? 'plan' : 'run';
   return (
-    <Modal open={open} onClose={onClose} title={plan ? 'Add planned operations' : 'Add actual runs'} size="3xl"
+    <Modal open={open} onClose={onClose} title={plan ? 'Add planned operations' : 'Add actual runs'} size="3xl" width={1500} maxWidth={1800}
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : `Save ${rows.length} ${noun}${rows.length > 1 ? 's' : ''}`}</Button></>}>
       <div className="space-y-2">
         <button type="button" onClick={() => addAfter(rows[rows.length - 1].key)} title="Add the next line (starts when the last one ends)"
@@ -224,7 +278,7 @@ export function AddRunsModal({ open, onClose, initial, mode = 'actual', onSaved 
           <Plus size={14} /> Add another line
         </button>
         <div className={`${cols} px-1 text-[10px] font-bold uppercase tracking-wider text-slate-500`}>
-          <span>Part name</span><span title={plan ? 'Pieces planned for this slot' : 'Pieces finished in this run'}>{qtyHead}</span><span>Process</span><span className="flex items-center gap-1">Operator<button type="button" onClick={() => setNewOp((v) => (v === null ? '' : null))} title="Add a new operator" aria-label="Add a new operator" className="inline-flex h-4 w-4 items-center justify-center rounded border border-slate-300 bg-white text-slate-500 hover:border-indigo-300 hover:text-indigo-600"><Plus size={11} /></button></span><span>Date</span><span>Start</span><span>End</span><span />
+          <span>Part name</span><span title={plan ? 'Pieces planned for this slot' : 'Pieces finished in this run'}>{qtyHead}</span><span>Process</span><span className="flex items-center gap-1">Operator<button type="button" onClick={() => setNewOp((v) => (v === null ? '' : null))} title="Add a new operator" aria-label="Add a new operator" className="inline-flex h-4 w-4 items-center justify-center rounded border border-slate-300 bg-white text-slate-500 hover:border-indigo-300 hover:text-indigo-600"><Plus size={11} /></button></span><span>Start date</span><span title="The day it ends (later than the start date for a job running over days)">End date</span><span>Start</span><span>End</span><span title="Defaults to the last remark saved; earlier ones are in the dropdown">Remarks</span><span />
         </div>
         {newOp !== null && (() => {
           const addOp = () => {
@@ -244,6 +298,7 @@ export function AddRunsModal({ open, onClose, initial, mode = 'actual', onSaved 
             </div>
           );
         })()}
+        <datalist id="run-remarks-options">{remarkList.map((t) => <option key={t} value={t} />)}</datalist>
         {rows.map((r) => {
           const part = parts.find((p) => p.key === r.partKey);
           return (
@@ -260,9 +315,14 @@ export function AddRunsModal({ open, onClose, initial, mode = 'actual', onSaved 
                 {ref.processes.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
               </select>
               <OperatorSelect hideAdd className={cell} options={ref.operators} value={r.operator} onChange={(v) => upd(r.key, { operator: v })} />
-              <input type="date" aria-label="Date" className={cell} value={r.date} onChange={(e) => upd(r.key, { date: e.target.value })} />
+              <input type="date" aria-label="Start date" className={cell} value={r.date}
+                onChange={(e) => { const v = e.target.value; upd(r.key, { date: v, ...(!r.endDate || r.endDate < v ? { endDate: v } : {}) }); }} />
+              <input type="date" aria-label="End date" className={cell} value={r.endDate || r.date} min={r.date}
+                onChange={(e) => upd(r.key, { endDate: e.target.value })} />
               <div className="inline-flex h-9 w-full min-w-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-sm"><Time24 label="Start" value={r.start} onChange={(v) => upd(r.key, { start: v })} /></div>
               <div className="inline-flex h-9 w-full min-w-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-sm"><Time24 label="End" value={r.end} onChange={(v) => upd(r.key, { end: v })} /></div>
+              <input className={cell} list="run-remarks-options" value={r.remarks} onChange={(e) => upd(r.key, { remarks: e.target.value })}
+                placeholder={lastRemark ? 'Remarks' : 'Remarks (optional)'} aria-label="Remarks" title={r.remarks || 'Pick an earlier remark or type a new one'} />
               <div className="flex items-center">
                 {rows.length > 1 && (
                   <button type="button" onClick={() => remove(r.key)} title="Remove this line" aria-label="Remove line"

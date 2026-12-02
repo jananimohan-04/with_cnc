@@ -1500,14 +1500,14 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
             {/* 1b — machine hours and labour (part of Machine Cost) */}
             <div className="border-t border-dashed border-slate-200 pt-3">
               <div className="flex items-center justify-between mb-2">
-                <h4 className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">Machine hours &amp; labour (part of Machine Cost)</h4>
+                <h4 className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">Machine hours &amp; man (part of Machine Cost)</h4>
                 <button type="button" onClick={() => setEditOps((v) => !v)} className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-600 hover:text-brand-800 border border-brand-200 hover:border-brand-400 rounded px-2 py-0.5 bg-brand-50/50">
                   <Pencil size={11} />{editOps ? 'Done' : 'Edit'}
                 </button>
               </div>
               <div className="overflow-x-auto border border-slate-200 rounded-lg">
                 <table className="w-full text-xs">
-                  <thead className="bg-slate-50"><tr><th className={cellTh}>Machine</th><th className={cellTh}>Mc Hrs</th><th className={cellTh}>Mc Rate</th><th className={cellTh}>Mc Cost</th><th className={cellTh}>Operator</th><th className={cellTh}>Lab Hrs</th><th className={cellTh}>Lab Rate</th><th className={`${cellTh} text-right`}>Lab Cost</th></tr></thead>
+                  <thead className="bg-slate-50"><tr><th className={cellTh}>Machine</th><th className={cellTh}>Mc Hrs</th><th className={cellTh}>Mc Rate</th><th className={cellTh}>Mc Cost</th><th className={cellTh}>Operator</th><th className={cellTh}>Man Hrs</th><th className={cellTh}>Man Rate</th><th className={`${cellTh} text-right`}>Man Cost</th></tr></thead>
                   <tbody>
                     {effOpLines.length === 0 && (<tr><td colSpan={8} className="py-3 text-center text-slate-400">No operations yet — add one below.</td></tr>)}
                     {effOpLines.map((o) => (
@@ -1517,8 +1517,8 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
                         <td className={cellTd}>{editOps ? <EditNum aria="Machine rate" value={o.machine_rate} onChange={(v) => patchOp(o.key, { machine_rate: v, cost_per_hour: v })} /> : inr(o.machine_rate)}</td>
                         <td className={`${cellTd} font-semibold`}>{inr(o.machine_cost)}</td>
                         <td className={cellText}>{o.operator || '—'}</td>
-                        <td className={cellTd}>{editOps ? <EditNum aria="Labour hours" value={o.labour_hours} onChange={(v) => patchOp(o.key, { labour_hours: v })} /> : Math.round(o.labour_hours * 100) / 100}</td>
-                        <td className={cellTd}>{editOps ? <EditNum aria="Labour rate" value={o.labour_rate} onChange={(v) => patchOp(o.key, { labour_rate: v })} /> : inr(o.labour_rate)}</td>
+                        <td className={cellTd}>{editOps ? <EditNum aria="Man hours" value={o.labour_hours} onChange={(v) => patchOp(o.key, { labour_hours: v })} /> : Math.round(o.labour_hours * 100) / 100}</td>
+                        <td className={cellTd}>{editOps ? <EditNum aria="Man rate" value={o.labour_rate} onChange={(v) => patchOp(o.key, { labour_rate: v })} /> : inr(o.labour_rate)}</td>
                         <td className={`${cellTd} text-right font-semibold`}>{inr(o.labour_cost)}</td>
                       </tr>
                     ))}
@@ -1527,8 +1527,8 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
               </div>
               <div className="mt-1.5 space-y-0.5 text-sm">
                 <div className="flex items-center justify-between"><span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Machine Cost</span><span className="font-bold tabular-nums">{inr(totals.machine)}</span></div>
-                <div className="flex items-center justify-between"><span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Labour Cost</span><span className="font-bold tabular-nums">{inr(totals.labour)}</span></div>
-                <div className="flex items-center justify-between border-t border-slate-200 pt-1"><span className="text-[11px] font-bold uppercase tracking-wider text-slate-700">Total Machine &amp; Labour Cost</span><span className="font-bold tabular-nums">{inr(totals.machineLabour)}</span></div>
+                <div className="flex items-center justify-between"><span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Man Cost</span><span className="font-bold tabular-nums">{inr(totals.labour)}</span></div>
+                <div className="flex items-center justify-between border-t border-slate-200 pt-1"><span className="text-[11px] font-bold uppercase tracking-wider text-slate-700">Total Machine &amp; Man Cost</span><span className="font-bold tabular-nums">{inr(totals.machineLabour)}</span></div>
               </div>
               <div className="border border-dashed border-slate-300 rounded-lg p-2.5 mt-2">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">Add operation line</p>
@@ -1555,8 +1555,8 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
                   <input value={newOp.machine} onChange={(e) => setNewOp({ ...newOp, machine: e.target.value })} placeholder="Machine" className={`${inputClass} text-xs`} />
                   <input type="number" min="0" step="0.01" value={newOp.hours} onChange={(e) => setNewOp({ ...newOp, hours: e.target.value })} placeholder="Mc hours *" className={`${inputClass} text-xs`} />
                   <input type="number" min="0" value={newOp.mRate} onChange={(e) => setNewOp({ ...newOp, mRate: e.target.value })} placeholder="Mc rate ₹/h" className={`${inputClass} text-xs`} />
-                  <input type="number" min="0" step="0.01" value={newOp.lHours} onChange={(e) => setNewOp({ ...newOp, lHours: e.target.value })} placeholder="Lab hours" className={`${inputClass} text-xs`} />
-                  <input type="number" min="0" value={newOp.lRate} onChange={(e) => setNewOp({ ...newOp, lRate: e.target.value })} placeholder="Lab rate ₹/h" className={`${inputClass} text-xs`} />
+                  <input type="number" min="0" step="0.01" value={newOp.lHours} onChange={(e) => setNewOp({ ...newOp, lHours: e.target.value })} placeholder="Man hours" className={`${inputClass} text-xs`} />
+                  <input type="number" min="0" value={newOp.lRate} onChange={(e) => setNewOp({ ...newOp, lRate: e.target.value })} placeholder="Man rate ₹/h" className={`${inputClass} text-xs`} />
                 </div>
                 <Button size="sm" variant="secondary" icon={<Plus size={13} />} onClick={addManualOp} className="mt-2">Add operation to costing</Button>
               </div>
