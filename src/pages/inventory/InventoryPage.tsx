@@ -210,13 +210,18 @@ function HeaderFilterMenuPopover({
 
   const estW = 340;
   const left = Math.min(Math.max(12, target.left), window.innerWidth - estW - 16);
-  const top = target.bottom + 4;
+  // open where there is more room and never run off the screen (the menu scrolls inside), so Sort stays reachable
+  const spaceBelow = window.innerHeight - target.bottom - 12;
+  const spaceAbove = target.top - 12;
+  const openUp = spaceBelow < 420 && spaceAbove > spaceBelow;
+  const pos = openUp ? { bottom: `${window.innerHeight - target.top + 4}px` } : { top: `${target.bottom + 4}px` };
+  const maxHeight = Math.max(220, (openUp ? spaceAbove : spaceBelow) - 4);
 
   return createPortal(
     <div
       ref={popoverRef}
-      style={{ top: `${top}px`, left: `${left}px` }}
-      className="col-menu-big fixed z-50 bg-white border border-slate-200 rounded-2xl shadow-2xl p-3 w-[340px] text-sm animate-in fade-in zoom-in-95 duration-100"
+      style={{ ...pos, left: `${left}px`, maxHeight }}
+      className="col-menu-big fixed z-50 overflow-y-auto bg-white border border-slate-200 rounded-2xl shadow-2xl p-3 w-[340px] text-sm animate-in fade-in zoom-in-95 duration-100"
     >
       {children}
     </div>,

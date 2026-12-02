@@ -111,8 +111,13 @@ export function ColumnFilterMenu({
   const numeric = isNumericList(values);
   const width = 340;
   const left = Math.min(Math.max(12, anchor.left), window.innerWidth - width - 16);
-  const below = window.innerHeight - anchor.bottom;
-  const pos = below < 460 && anchor.top > below ? { bottom: window.innerHeight - anchor.top + 4 } : { top: anchor.bottom + 4 };
+  // Open where there is more room and never run off the screen: only the value list scrolls,
+  // so the title, search and Sort stay in view however low the column header sits.
+  const spaceBelow = window.innerHeight - anchor.bottom - 12;
+  const spaceAbove = anchor.top - 12;
+  const openUp = spaceBelow < 460 && spaceAbove > spaceBelow;
+  const pos = openUp ? { bottom: window.innerHeight - anchor.top + 4 } : { top: anchor.bottom + 4 };
+  const maxHeight = Math.max(220, (openUp ? spaceAbove : spaceBelow) - 4);
 
   const isAll = selected == null;
   const pick = (v: string) => {
@@ -127,18 +132,31 @@ export function ColumnFilterMenu({
   return createPortal(
     <div
       ref={box}
-      style={{ left, width, ...pos }}
-      className="no-glass fixed z-[9999] bg-white border border-slate-200 rounded-2xl shadow-2xl p-3 text-sm"
+      style={{ left, width, maxHeight, ...pos }}
+      className="no-glass fixed z-[9999] flex flex-col bg-white border border-slate-200 rounded-2xl shadow-2xl p-3 text-sm"
       onMouseDown={(e) => e.stopPropagation()}
     >
-      <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 text-sm font-bold text-slate-700 uppercase tracking-wider">
+      <div className="shrink-0 flex items-center justify-between pb-2 mb-2 border-b border-slate-100 text-sm font-bold text-slate-700 uppercase tracking-wider">
         <span className="truncate">{title}</span>
         <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600 p-0.5 rounded" title="Close">
           <X size={16} />
         </button>
       </div>
 
-      <div className="mb-1.5 px-0.5">
+      {onSort && (
+        <div className="shrink-0 mb-2 grid grid-cols-2 gap-1.5">
+          {(['asc', 'desc'] as const).map((d) => (
+            <button key={d} type="button" onClick={() => { onSort(d); onClose(); }} title={`Sort ${d === 'asc' ? 'ascending' : 'descending'}`}
+              className={`flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors ${sortDir === d ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-700 hover:bg-slate-50'}`}>
+              {d === 'asc' ? <ArrowUp size={14} className="shrink-0" /> : <ArrowDown size={14} className="shrink-0" />}
+              <span className="truncate">{numeric ? (d === 'asc' ? 'Low → High' : 'High → Low') : d === 'asc' ? 'A → Z' : 'Z → A'}</span>
+              {sortDir === d && <Check size={13} className="shrink-0" />}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="shrink-0 mb-1.5 px-0.5">
         <input
           type="text"
           autoFocus
@@ -150,7 +168,7 @@ export function ColumnFilterMenu({
         />
       </div>
 
-      <div className="max-h-80 overflow-y-auto space-y-0.5">
+      <div className="min-h-0 max-h-80 overflow-y-auto space-y-0.5">
         <button type="button" onClick={() => { onChange(null); if (onSearch) onSearch(''); if (!multi) onClose(); }} className={`${row} justify-between ${isAll && !(onSearch && query) ? on : 'text-slate-700'}`}>
           <span>{allLabel}</span>
           {isAll && !(onSearch && query) && <Check size={15} className="text-blue-600 shrink-0" />}
@@ -167,20 +185,8 @@ export function ColumnFilterMenu({
         {!shown.length && <div className="px-3 py-2 text-slate-400 italic">No matching values</div>}
       </div>
 
-      {extra}
+      {extra && <div className="shrink-0">{extra}</div>}
 
-      {onSort && (
-        <div className="pt-1 mt-1 border-t border-slate-100 space-y-0.5">
-          <div className="px-2 py-1 font-bold text-xs text-slate-500 uppercase tracking-wider">Sort</div>
-          {(['asc', 'desc'] as const).map((d) => (
-            <button key={d} type="button" onClick={() => { onSort(d); onClose(); }} className={`${row} ${sortDir === d ? on : 'text-slate-700'}`}>
-              {d === 'asc' ? <ArrowUp size={15} className="text-slate-400 shrink-0" /> : <ArrowDown size={15} className="text-slate-400 shrink-0" />}
-              <span>{numeric ? (d === 'asc' ? 'Low → High' : 'High → Low') : d === 'asc' ? 'A → Z (Ascending)' : 'Z → A (Descending)'}</span>
-              {sortDir === d && <Check size={15} className="text-blue-600 ml-auto shrink-0" />}
-            </button>
-          ))}
-        </div>
-      )}
     </div>,
     document.body,
   );
