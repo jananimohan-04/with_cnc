@@ -31,6 +31,7 @@ type ViewState =
   | { kind: 'ready'; version: string }
   | { kind: 'installing' }
   | { kind: 'error'; message: string }
+  | { kind: 'checking' }
   | { kind: 'uptodate' };
 
 function formatBytes(n: number): string {
@@ -47,7 +48,10 @@ export function UpdateCenter() {
     const onState = (event: Event) => {
       const detail = (event as CustomEvent<UpdateEventDetail>).detail;
       if (!detail) return;
-      if (detail.kind === 'available' && detail.summary) {
+      if (detail.kind === 'checking') {
+        // only a check the user asked for shows "Checking…"
+        if (detail.origin === 'manual') setView((v) => (v.kind === 'hidden' || v.kind === 'uptodate' || v.kind === 'error' ? { kind: 'checking' } : v));
+      } else if (detail.kind === 'available' && detail.summary) {
         const summary = detail.summary;
         if (dismissing.current) return;
         // Automatic checks honour "Remind Me Later"; manual checks always show.
@@ -105,7 +109,7 @@ export function UpdateCenter() {
     void runUpdateCheck('manual');
   }, []);
 
-  if (view.kind === 'hidden' || view.kind === 'uptodate') return null;
+  if (view.kind === 'hidden') return null;
 
   const cardBase =
     'fixed bottom-4 right-4 z-[2147483500] w-96 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white shadow-2xl shadow-slate-900/25 overflow-hidden animate-fade-in';
@@ -116,6 +120,26 @@ export function UpdateCenter() {
     'px-3.5 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold transition-colors disabled:opacity-60 cursor-pointer shadow-sm';
   const btnGhost =
     'px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-100 transition-colors cursor-pointer';
+
+  if (view.kind === 'checking' || view.kind === 'uptodate') {
+    const checking = view.kind === 'checking';
+    return (
+      <div className={cardBase} role="status" aria-label={checking ? 'Checking for updates' : 'Up to date'}>
+        <div className={`${titleBar} ${checking ? '' : '!bg-emerald-900'}`}>
+          {checking
+            ? <span className="inline-block w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+            : <span className="text-base text-emerald-400">✓</span>}
+          <p className="text-sm font-semibold flex-1">{checking ? 'Checking for updates…' : 'You are on the latest version'}</p>
+          {!checking && <button type="button" onClick={dismiss} className="text-xs text-emerald-200 hover:text-white" aria-label="Close">✕</button>}
+        </div>
+        <div className="px-4 py-3">
+          <p className="text-xs text-slate-600">
+            {checking ? 'If a newer version is found it downloads and installs straight away, then the app restarts.' : 'No update is needed. Updates are also checked automatically.'}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   if (view.kind === 'available') {
     const { summary } = view;

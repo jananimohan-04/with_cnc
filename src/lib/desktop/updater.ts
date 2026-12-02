@@ -253,6 +253,41 @@ export async function installPendingUpdateAndRestart(): Promise<void> {
   }
 }
 
+let quickRunning = false;
+
+/**
+ * Profile menu → "App Updates & Versions" in the desktop app: check right away and, when a newer
+ * version exists, download, install and restart straight away (no extra clicks). Progress, "up to date"
+ * and errors show in the UpdateCenter card.
+ */
+export async function checkAndUpdateNow(): Promise<void> {
+  if (!isTauri()) return;
+  // an update is already downloading (automatic check); its progress card is on screen
+  if (quickRunning || isCurrentlyDownloading) return;
+  quickRunning = true;
+  try {
+    dispatchUpdateState({ kind: 'checking', origin: 'manual' });
+    let update: Update | null = null;
+    try {
+      update = await check();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      dispatchUpdateState({ kind: 'error', origin: 'manual', message });
+      return;
+    }
+    if (!update) { dispatchUpdateState({ kind: 'none', origin: 'manual' }); return; }
+    if (pendingUpdate && pendingUpdate !== update) void pendingUpdate.close().catch(() => { /* ignore */ });
+    pendingUpdate = update;
+    isCurrentlyDownloading = true;
+    try {
+      await installPendingUpdateAndRestart();   // reports its own progress / errors
+    } catch { /* already shown */ }
+  } finally {
+    isCurrentlyDownloading = false;
+    quickRunning = false;
+  }
+}
+
 let started = false;
 
 /** Called once from main.tsx in the desktop shell. */
