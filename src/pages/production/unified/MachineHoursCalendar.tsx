@@ -1,5 +1,5 @@
 // Scheduling → Machine Hours: how many hours each machine ran (actual runs) and was planned to run,
-// per day of the month: a daily bar chart, a month calendar with each machine's hours, and a per-machine total.
+// per day of the month: a month calendar with each machine's hours, and a per-machine total.
 // Filters: machine, man (operator), and planned / actual.
 
 import { useEffect, useMemo, useState } from 'react';
@@ -36,13 +36,6 @@ function splitByDay(s: Date, e: Date): { date: string; hours: number }[] {
   return out;
 }
 
-/** Round axis maximum up to a tidy number of hours. */
-function niceMax(v: number) {
-  if (v <= 4) return 4;
-  for (const s of [8, 12, 16, 24, 36, 48, 72, 96, 120, 160, 200, 300, 400, 500, 800, 1000]) if (v <= s) return s;
-  return Math.ceil(v / 500) * 500;
-}
-
 export function MachineHoursCalendar() {
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -51,7 +44,6 @@ export function MachineHoursCalendar() {
   const [machine, setMachine] = useState('');
   const [man, setMan] = useState('');
   const [show, setShow] = useState<'both' | Kind>('both');
-  const [hover, setHover] = useState<string | null>(null);
   const [day, setDay] = useState<string | null>(null);
 
   useEffect(() => {
@@ -131,11 +123,8 @@ export function MachineHoursCalendar() {
   }, [inMonth]);
 
   const dayKeys = Array.from({ length: daysIn }, (_, i) => `${monthKey}-${pad(i + 1)}`);
-  const chartMax = niceMax(Math.max(0, ...dayKeys.map((k) => Math.max(...kinds.map((kd) => byDay.get(k)?.[kd] ?? 0)))));
-  const ticks = [0, chartMax / 4, chartMax / 2, (chartMax * 3) / 4, chartMax];
   const mainKind: Kind = show === 'planned' ? 'planned' : 'actual';
   const busiest = totals.rows.filter((r) => r.name !== NO_MACHINE).sort((a, b) => b[mainKind] - a[mainKind])[0];
-  const machinesUsed = totals.rows.filter((r) => r[mainKind] > 0 && r.name !== NO_MACHINE).length;
   const sel = day ? byDay.get(day) : null;
   const panelRows = sel
     ? [...sel.machines.entries()].map(([name, v]) => ({ name, ...v })).sort((a, b) => (b.actual + b.planned) - (a.actual + a.planned))
@@ -148,8 +137,8 @@ export function MachineHoursCalendar() {
   return (
     <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex min-h-[600px]">
       <div className="flex-1 min-w-0 flex flex-col border-r border-slate-200">
-        {/* header: month + filters in one row */}
-        <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50">
+        {/* header: month, the month's hours and the filters in one row */}
+        <div className="p-4 border-b border-slate-200 flex flex-wrap xl:flex-nowrap items-center justify-between gap-3 bg-slate-50">
           <div className="flex items-center gap-4">
             <h2 className="text-xl font-bold text-slate-800">{month.toLocaleString('default', { month: 'long', year: 'numeric' })}</h2>
             <div className="flex items-center gap-1 bg-white rounded-lg border border-slate-200 p-1">
@@ -159,6 +148,21 @@ export function MachineHoursCalendar() {
             </div>
             <button onClick={() => setReload((v) => v + 1)} className="p-1.5 rounded-md text-slate-500 hover:bg-white" title="Refresh"><RefreshCw className="w-4 h-4" /></button>
           </div>
+          {!loading && (
+            <div className="flex min-w-0 items-center gap-2">
+              {[
+                { k: 'Actual', v: hrs(totals.actual), dot: COLOR.actual },
+                { k: 'Planned', v: hrs(totals.planned), dot: COLOR.planned },
+                { k: 'Busiest', v: busiest && busiest[mainKind] > 0 ? `${busiest.name} · ${hrs(busiest[mainKind])}` : '—' },
+              ].map((t) => (
+                <div key={t.k} className="flex min-w-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5" title={t.k === 'Busiest' ? 'Busiest machine this month' : `${t.k} hours this month`}>
+                  {t.dot && <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: t.dot }} />}
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{t.k}</span>
+                  <span className="truncate text-sm font-bold tabular-nums text-slate-800">{t.v}</span>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-500"><Cpu size={14} />
               <select className={selectCls} value={machine} onChange={(e) => setMachine(e.target.value)} aria-label="Machine">
@@ -190,75 +194,6 @@ export function MachineHoursCalendar() {
             <div className="py-16 text-center text-slate-400"><Loader2 className="inline w-5 h-5 animate-spin" /></div>
           ) : (
             <>
-              {/* headline numbers */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                {[
-                  { k: 'Actual hours run', v: hrs(totals.actual), dot: COLOR.actual },
-                  { k: 'Planned hours', v: hrs(totals.planned), dot: COLOR.planned },
-                  { k: 'Machines used', v: String(machinesUsed) },
-                  { k: 'Busiest machine', v: busiest && busiest[mainKind] > 0 ? `${busiest.name} · ${hrs(busiest[mainKind])}` : '—' },
-                ].map((t) => (
-                  <div key={t.k} className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-                    <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      {t.dot && <span className="inline-block h-2 w-2 rounded-full" style={{ background: t.dot }} />}{t.k}
-                    </p>
-                    <p className="mt-1 truncate text-xl font-bold text-slate-800 tabular-nums" title={t.v}>{t.v}</p>
-                  </div>
-                ))}
-              </div>
-
-              {/* daily hours chart */}
-              <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <div className="mb-3 flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-slate-800">Machine hours per day</h3>
-                  <div className="flex items-center gap-3 text-xs text-slate-600">
-                    {kinds.map((k) => <span key={k} className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: COLOR[k] }} />{LABEL[k]}</span>)}
-                  </div>
-                </div>
-                <div className="relative flex gap-2">
-                  <div className="flex h-44 flex-col-reverse justify-between pb-5 text-right text-[10px] tabular-nums text-slate-400 w-8 shrink-0">
-                    {ticks.map((t) => <span key={t} className="leading-none">{h1(t)}h</span>)}
-                  </div>
-                  <div className="relative flex-1 min-w-0">
-                    <div className="absolute inset-x-0 top-0 h-[calc(11rem-1.25rem)] flex flex-col justify-between pointer-events-none">
-                      {ticks.map((t) => <div key={t} className="border-t border-slate-100" />)}
-                    </div>
-                    <div className="relative flex h-44 items-end">
-                      {dayKeys.map((k, i) => {
-                        const d = byDay.get(k);
-                        const isSel = day === k;
-                        return (
-                          <button key={k} type="button" className={`relative flex h-full flex-1 min-w-0 flex-col items-center justify-end rounded-md ${isSel ? 'bg-brand-50' : hover === k ? 'bg-slate-50' : ''}`}
-                            onMouseEnter={() => setHover(k)} onMouseLeave={() => setHover((h) => (h === k ? null : h))} onFocus={() => setHover(k)} onBlur={() => setHover(null)}
-                            onClick={() => setDay((cur) => (cur === k ? null : k))}
-                            aria-label={`${k}: ${kinds.map((kd) => `${LABEL[kd]} ${hrs(d?.[kd] ?? 0)}`).join(', ')}`}>
-                            <div className="flex h-[calc(100%-1.25rem)] w-full items-end justify-center gap-[2px] px-[1px]">
-                              {kinds.map((kd) => {
-                                const v = d?.[kd] ?? 0;
-                                return <div key={kd} className="rounded-t-[4px]" style={{ width: kinds.length > 1 ? '40%' : '62%', maxWidth: 14, height: `${(v / chartMax) * 100}%`, minHeight: v > 0 ? 2 : 0, background: COLOR[kd] }} />;
-                              })}
-                            </div>
-                            <span className={`h-5 pt-1 text-[10px] tabular-nums ${k === todayKey ? 'font-bold text-brand-700' : 'text-slate-400'}`}>{(i + 1) % 2 === 1 || daysIn <= 16 ? i + 1 : ''}</span>
-                            {hover === k && (
-                              <div className={`pointer-events-none absolute bottom-full z-20 mb-1 w-44 rounded-lg border border-slate-200 bg-white p-2 text-left text-xs shadow-lg ${i > daysIn - 6 ? 'right-0' : i < 5 ? 'left-0' : 'left-1/2 -translate-x-1/2'}`}>
-                                <p className="mb-1 font-bold text-slate-800">{new Date(`${k}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' })}</p>
-                                {kinds.map((kd) => (
-                                  <p key={kd} className="flex items-center justify-between gap-2 text-slate-600">
-                                    <span className="flex items-center gap-1.5"><span className="inline-block h-2 w-2 rounded-sm" style={{ background: COLOR[kd] }} />{LABEL[kd]}</span>
-                                    <b className="tabular-nums text-slate-800">{hrs(d?.[kd] ?? 0)}</b>
-                                  </p>
-                                ))}
-                                <p className="mt-1 text-[10px] text-slate-400">Click to see each machine</p>
-                              </div>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
               {/* month calendar with each machine's hours */}
               <div className="grid grid-cols-7 gap-px bg-slate-200 rounded-xl overflow-hidden border border-slate-200">
                 {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
