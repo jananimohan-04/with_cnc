@@ -126,13 +126,17 @@ export function ActualListView() {
       });
       setOperators([...opSet.values()].sort((a, b) => a.localeCompare(b)));
 
+      // outsource processes are not run here, so they are not offered (not even from older runs)
+      const outsourced = new Set(((proc.data ?? []) as any[]).filter((x) => /outsource/i.test(String(x.process_category ?? '')))
+        .map((x) => String(x.process_name ?? '').trim().toLowerCase()).filter(Boolean));
       const seen = new Set<string>();
       const procList: { name: string; machine: string }[] = ((proc.data ?? []) as any[])
+        .filter((x) => !/outsource/i.test(String(x.process_category ?? '')))
         .map((x) => ({ name: String(x.process_name ?? '').trim(), machine: String(x.machine_type ?? '').trim() }))
         .filter((x) => x.name && !seen.has(x.name) && !!seen.add(x.name));
       jobList.forEach((x) => {
         const p = String(x.operation ?? '').trim();
-        if (p && !seen.has(p) && !!seen.add(p)) procList.push({ name: p, machine: x.machine || '' });
+        if (p && !outsourced.has(p.toLowerCase()) && !seen.has(p) && !!seen.add(p)) procList.push({ name: p, machine: x.machine || '' });
       });
       setProcesses(procList.sort((a, b) => a.name.localeCompare(b.name)));
     } finally {
@@ -941,6 +945,7 @@ export function ActualListView() {
                 onChange={(e) => setEditForm((f) => ({ ...f, process: e.target.value }))}
               >
                 <option value="">Process…</option>
+                {editForm.process && !processes.some((p) => p.name === editForm.process) && <option value={editForm.process}>{editForm.process}</option>}
                 {processes.map((p) => (
                   <option key={p.name} value={p.name}>{p.name}</option>
                 ))}

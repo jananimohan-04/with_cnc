@@ -145,7 +145,9 @@ export function AddRunsModal({ open, onClose, initial, mode = 'actual', onSaved 
         inwards: inw.error ? [] : (inw.data ?? []),
         wos: w.error ? [] : (w.data ?? []),
         jobs: jc.error ? [] : (jc.data ?? []),
-        processes: ((p.data ?? []) as any[]).map((x) => ({ name: String(x.process_name ?? '').trim(), machine: String(x.machine_type ?? '').trim() }))
+        // outsource processes are not run here, so they are not offered
+        processes: ((p.data ?? []) as any[]).filter((x) => !/outsource/i.test(String(x.process_category ?? '')))
+          .map((x) => ({ name: String(x.process_name ?? '').trim(), machine: String(x.machine_type ?? '').trim() }))
           .filter((x) => x.name && !seen.has(x.name) && !!seen.add(x.name)).sort((a, b) => a.name.localeCompare(b.name)),
         operators: [...names.values()].sort((a, b) => a.localeCompare(b)),
       });

@@ -46,6 +46,9 @@ const EMPTY_FORM: ProcessForm = {
   notes: '',
 };
 
+/** Outsource processes are done outside (not on our machines); everything else is in-house. */
+const isOutsource = (p: ProcessMaster) => /outsource/i.test(p.processCategory);
+
 function mapRow(r: any): ProcessMaster {
   return {
     id: r.id,
@@ -105,9 +108,9 @@ export function ProcessMasterPage() {
   }, []);
 
 
-  const openAdd = useCallback(() => {
+  const openAdd = useCallback((category?: string) => {
     setEditId(null);
-    setForm(EMPTY_FORM);
+    setForm(typeof category === 'string' ? { ...EMPTY_FORM, processCategory: category } : EMPTY_FORM);
     setErrors({});
     setShowForm(true);
   }, []);
@@ -380,16 +383,28 @@ export function ProcessMasterPage() {
           </div>
         </div>
       ) : (
-        <DataTable<ProcessMaster>
-          data={processes}
-          columns={columns}
-          title="Processes"
-          onAdd={openAdd}
-          addLabel="Add Process"
-          inlineAdd
-          searchKeys={['processCode', 'processName', 'processCategory', 'description']}
-          emptyMessage={tableMissing ? 'Process table not provisioned yet' : 'No processes found'}
-        />
+        <div className="space-y-5">
+          <DataTable<ProcessMaster>
+            data={processes.filter((p) => !isOutsource(p))}
+            columns={columns}
+            title={`In-House Processes (${processes.filter((p) => !isOutsource(p)).length})`}
+            onAdd={() => openAdd()}
+            addLabel="Add In-House Process"
+            inlineAdd
+            searchKeys={['processCode', 'processName', 'processCategory', 'description']}
+            emptyMessage={tableMissing ? 'Process table not provisioned yet' : 'No in-house processes'}
+          />
+          <DataTable<ProcessMaster>
+            data={processes.filter(isOutsource)}
+            columns={columns}
+            title={`Outsource Processes (${processes.filter(isOutsource).length})`}
+            onAdd={() => openAdd('Outsource Process')}
+            addLabel="Add Outsource Process"
+            inlineAdd
+            searchKeys={['processCode', 'processName', 'processCategory', 'description']}
+            emptyMessage={tableMissing ? 'Process table not provisioned yet' : 'No outsource processes'}
+          />
+        </div>
       )}
 
       <Modal
