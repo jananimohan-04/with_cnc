@@ -18,9 +18,31 @@ export interface OpLine {
   machine_hours: number; machine_rate: number; machine_cost: number;  // machine_cost = machine_rate × machine_hours
   labour_hours: number; labour_rate: number; labour_cost: number;
   cycle_time: number; setup_time: number;
+  /** Quantity the operation ran (completed, else planned). */
+  qty?: number;
+  /** True when cycle_time was worked out from hours ÷ qty (none was entered). */
+  cycle_estimated?: boolean;
   cost_per_hour: number;  // Machine Cost = Cost Per Hour × Hours run
   process_cost: number; manual: boolean;
   warn_machine: boolean; warn_labour: boolean;
+}
+
+/** "PRAKASH RATHINAM" / "prakash  rathinam" -> "prakash rathinam" (for matching operators to employees). */
+export const personKey = (s: unknown) => String(s ?? '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+/**
+ * Labour = labour hours × the operator's hourly rate (AI Attendance employee list, matched by name).
+ * Lines whose operator is unknown keep a rate of 0; a rate typed in the costing (Edit) is never overwritten here.
+ */
+export function withLabourRates(ops: OpLine[], rateByPerson: Map<string, number>): OpLine[] {
+  if (!rateByPerson.size) return ops;
+  return ops.map((o) => {
+    if (o.labour_rate > 0 || !o.operator) return o;
+    const rate = rateByPerson.get(personKey(o.operator)) ?? 0;
+    if (!(rate > 0)) return o;
+    const labour_cost = Math.round(o.labour_hours * rate * 100) / 100;
+    return { ...o, labour_rate: rate, labour_cost, process_cost: Math.round((o.machine_cost + labour_cost) * 100) / 100 };
+  });
 }
 
 export interface ProductOption { code: string; name: string; qty: number; unitPrice: number; workings?: any }
@@ -239,7 +261,12 @@ export function buildOpLines(
     const machineCost = Math.round(roundedMh * mRate * 100) / 100;
 
     const lh = operator ? roundedMh : 0;
-    const labourCost = 0;
+    const labourCost = 0;   // the operator's hourly rate is applied by the caller (withLabourRates)
+    // No cycle time entered: work it out from the hours run and the quantity (shown as an estimate).
+    const enteredCycle = costNum(cycleMin);
+    const estCycle = enteredCycle <= 0 && qty > 0 && roundedMh > 0
+      ? Math.max(0, Math.round(((roundedMh * 60 - costNum(setupMin)) / qty) * 100) / 100)
+      : 0;
 
     ops.push({
       key: costUid(),
@@ -254,7 +281,9 @@ export function buildOpLines(
       labour_hours: lh,
       labour_rate: 0,
       labour_cost: labourCost,
-      cycle_time: costNum(cycleMin),
+      cycle_time: enteredCycle > 0 ? enteredCycle : estCycle,
+      cycle_estimated: enteredCycle <= 0 && estCycle > 0,
+      qty: costNum(qty),
       setup_time: costNum(setupMin),
       cost_per_hour: mRate,
       process_cost: machineCost + labourCost,

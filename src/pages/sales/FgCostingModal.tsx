@@ -23,7 +23,7 @@ import { insertTolerant } from '@/lib/partRouting';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   costInr as inr, costNum as num, costUid as uid,
-  buildMaterialLines, buildOpLines, computeTotals, computeWarnings, matchProcess,
+  buildMaterialLines, buildOpLines, computeTotals, computeWarnings, matchProcess, personKey, withLabourRates,
   applyMatPatch, applyOpPatch,
   buildVersionPayload, parseQuoteProducts,
   type MaterialLine, type OpLine,
@@ -44,6 +44,8 @@ const ManualTag = () => (
 const panelTitleClass = 'text-[10px] font-bold uppercase tracking-widest mb-1';
 const cellTh = 'text-left py-1.5 pr-2 font-bold text-slate-500 uppercase text-[10px] whitespace-nowrap';
 const cellTd = 'py-1.5 pr-2 tabular-nums whitespace-nowrap';
+// names wrap onto a second line instead of widening the table
+const cellText = 'py-1.5 pr-2 whitespace-normal break-words min-w-[7rem]';
 
 /** Ensure a cnc_parts row exists so the stock trigger can post FG receipts.
  *  Best-effort: failures only mean the trigger skips (never blocks a flow). */
@@ -600,9 +602,29 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
   // set at release/scheduling). Prefer them over the work-order operations —
   // e.g. a card with 24 planned hours prices correctly while the WO operation
   // still shows cycle 0. Falls back to WO ops, then engineered routing.
+  // Operators' hourly rates from the AI Attendance employee list (matched by name) price the labour.
+  const [labourRates, setLabourRates] = useState<Map<string, number>>(new Map());
+  useEffect(() => {
+    let off = false;
+    void (async () => {
+      const r = await supabase.from('bi_attendance_employees').select('first_name,last_name,hourly_rate,is_active').limit(5000);
+      if (off || r.error) return;
+      const m = new Map<string, number>();
+      for (const e of (r.data ?? []) as { first_name?: string; last_name?: string; hourly_rate?: number }[]) {
+        const rate = Number(e.hourly_rate) || 0;
+        if (!(rate > 0)) continue;
+        const full = personKey(`${e.first_name ?? ''} ${e.last_name ?? ''}`);
+        if (full) m.set(full, rate);
+        const first = personKey(e.first_name);
+        if (first && !m.has(first)) m.set(first, rate);
+      }
+      setLabourRates(m);
+    })();
+    return () => { off = true; };
+  }, []);
   const autoOps = useMemo(() => {
-    return buildOpLines(woOps, jobCards, processes, wos, opPlans);
-  }, [woOps, jobCards, processes, wos, opPlans]);
+    return withLabourRates(buildOpLines(woOps, jobCards, processes, wos, opPlans), labourRates);
+  }, [woOps, jobCards, processes, wos, opPlans, labourRates]);
   // First-batch fallback: no work orders/job cards exist yet, so value the
   // engineered routing steps with Process Master rates (hours scale with the
   // batch qty). Real production history wins whenever it exists.
@@ -619,9 +641,9 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
       cycle_time: r.cycle_time,
       setup_time: r.setup_time,
     }));
-    return buildOpLines([], cards, processes, []);
+    return withLabourRates(buildOpLines([], cards, processes, []), labourRates);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routing, processes, baseQty]);
+  }, [routing, processes, baseQty, labourRates]);
   const effAutoOps = autoOps.length > 0 ? autoOps : routingAutoOps;
   const matLines = useMemo(() => [...autoMats.map((m) => matPatches[m.key] ?? m), ...extraMats], [autoMats, extraMats, matPatches]);
   const opLines = useMemo(() => {
@@ -1192,8 +1214,8 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
       title={mode === 'view' ? 'View Finished Goods + Costing' : mode === 'edit' ? 'Edit Finished Goods + Costing' : 'Finished Goods + Costing'}
       subtitle={mode === 'add' ? `Inward ${card?.refNo ?? inward.project_name ?? ''} → Finished Goods with pricing approval` : `Finished Goods ${card?.refNo ?? inward.project_name ?? ''}`}
       size="3xl"
-      width={1200}
-      maxWidth={1400}
+      width={1500}
+      maxWidth={1800}
       tall
       footer={
         <>
@@ -1375,7 +1397,7 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
               section read-only through this single fieldset (no layout change). */}
           <fieldset disabled={!canEditCosting} className="contents">
           {/* comparison workspace: quotation vs product costing */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(280px,1fr)_minmax(0,2fr)] gap-4 items-start">
           {/* LEFT — quotation (reference only, master never modified) */}
           <div className="bg-white rounded-xl border border-slate-200 p-4">
             <h3 className={`${panelTitleClass} text-brand-600 border-b border-brand-100 pb-2`}>Quotation</h3>
@@ -1458,10 +1480,10 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
                     {effOpLines.map((o) => (
                       <tr key={o.key} className="border-t border-slate-100">
                         <td className={cellTd}>{o.seq}</td>
-                        <td className={`${cellTd} font-medium text-slate-700`}>{o.process_name || o.process_code || '—'}{o.manual && <ManualTag />}</td>
+                        <td className={`${cellText} font-medium text-slate-700`}>{o.process_name || o.process_code || '—'}{o.manual && <ManualTag />}</td>
                         <td className={cellTd}>{o.machine || '—'}</td>
-                        <td className={cellTd}>{baseQty}</td>
-                        <td className={cellTd}>{o.cycle_time}</td>
+                        <td className={cellTd}>{o.qty != null && o.qty > 0 ? o.qty : baseQty}</td>
+                        <td className={cellTd} title={o.cycle_estimated ? 'Worked out from the hours run ÷ quantity (no cycle time was entered)' : undefined}>{o.cycle_estimated ? `≈ ${o.cycle_time}` : o.cycle_time}</td>
                         <td className={cellTd}>{editOps ? <EditNum aria="Cost per hour" value={o.cost_per_hour} onChange={(v) => patchOp(o.key, { cost_per_hour: v, machine_rate: v })} /> : inr(o.cost_per_hour)}</td>
                         <td className={`${cellTd} text-right font-bold`}>{inr(o.process_cost)}</td>
                       </tr>
@@ -1490,11 +1512,11 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
                     {effOpLines.length === 0 && (<tr><td colSpan={8} className="py-3 text-center text-slate-400">No operations yet — add one below.</td></tr>)}
                     {effOpLines.map((o) => (
                       <tr key={o.key} className="border-t border-slate-100">
-                        <td className={`${cellTd} font-medium text-slate-700`}>{o.machine || '—'}{o.manual && <ManualTag />}</td>
+                        <td className={`${cellText} font-medium text-slate-700`}>{o.machine || '—'}{o.manual && <ManualTag />}</td>
                         <td className={cellTd}>{editOps ? <EditNum aria="Machine hours" value={o.machine_hours} onChange={(v) => patchOp(o.key, { machine_hours: v })} /> : Math.round(o.machine_hours * 100) / 100}</td>
                         <td className={cellTd}>{editOps ? <EditNum aria="Machine rate" value={o.machine_rate} onChange={(v) => patchOp(o.key, { machine_rate: v, cost_per_hour: v })} /> : inr(o.machine_rate)}</td>
                         <td className={`${cellTd} font-semibold`}>{inr(o.machine_cost)}</td>
-                        <td className={cellTd}>{o.operator || '—'}</td>
+                        <td className={cellText}>{o.operator || '—'}</td>
                         <td className={cellTd}>{editOps ? <EditNum aria="Labour hours" value={o.labour_hours} onChange={(v) => patchOp(o.key, { labour_hours: v })} /> : Math.round(o.labour_hours * 100) / 100}</td>
                         <td className={cellTd}>{editOps ? <EditNum aria="Labour rate" value={o.labour_rate} onChange={(v) => patchOp(o.key, { labour_rate: v })} /> : inr(o.labour_rate)}</td>
                         <td className={`${cellTd} text-right font-semibold`}>{inr(o.labour_cost)}</td>
@@ -1566,7 +1588,7 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
                     {effMatLines.length === 0 && (<tr><td colSpan={6} className="py-3 text-center text-slate-400">No material lines yet — add one below.</td></tr>)}
                     {effMatLines.map((m) => (
                       <tr key={m.key} className="border-t border-slate-100">
-                        <td className={`${cellTd} font-medium text-slate-700`}>{m.material_name || '—'}{m.manual && <ManualTag />}</td>
+                        <td className={`${cellText} font-medium text-slate-700`}>{m.material_name || '—'}{m.manual && <ManualTag />}</td>
                         <td className={cellTd}>{editMats ? <EditNum aria="Required qty" value={m.req_qty} onChange={(v) => patchMat(m.key, { req_qty: v })} /> : m.req_qty}</td>
                         <td className={cellTd}>{m.unit}</td>
                         <td className={cellTd}>{editMats ? <EditNum aria="Unit cost" value={m.unit_cost} onChange={(v) => patchMat(m.key, { unit_cost: v })} /> : inr(m.unit_cost)}</td>
@@ -1623,7 +1645,7 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
                       return (
                         <tr key={i} className="border-t border-slate-100">
                           <td className={cellTd}>{inv.inward_no || '—'}</td>
-                          <td className={`${cellTd} font-medium text-slate-700`}>{inv.part_name || inv.product_name || 'Service'}</td>
+                          <td className={`${cellText} font-medium text-slate-700`}>{inv.part_name || inv.product_name || 'Service'}</td>
                           <td className={cellTd}>{inv.party_name || '—'}</td>
                           <td className={cellTd}>{q}</td>
                           <td className={cellTd}>{inr(Number(inv.price) || 0)}</td>
