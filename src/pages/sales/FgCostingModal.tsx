@@ -295,6 +295,8 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
       const map = new Map<string, { part: string; category: string; company: string; qty: number; amount: number; customer: boolean }>();
       for (const x of partInwards) {
         if (base(x.product_name) !== base(pr.name) || !String(x.part_name ?? '').trim()) continue;
+        // Only bought-in parts are listed: Goods Purchase and Service Purchase (customer material / new parts are left out)
+        if (!/^(GOODS|SERVICE)[ _]?PURCHASE$/.test(String(x.category ?? '').toUpperCase().replace(/[\s_]+/g, ' ').trim())) continue;
         const k = `${String(x.part_name).trim().toLowerCase()}|${String(x.category ?? '').toUpperCase()}`;
         const q = Number(x.quantity) || 0;
         // NEW PART / NEW PROJECT: the customer's own material, never a cost (same as Product Costing and the ledger)
@@ -1343,7 +1345,7 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
             )}
           </div>
 
-          {/* The parts combined into each product (goods purchase, service purchase and new part inwards) */}
+          {/* The parts combined into each product (goods purchase and service purchase inwards only) */}
           {fgView && partsOfProducts.some((x) => x.lines.length > 0) && (
             <div className={inline ? 'bg-white rounded-xl border border-slate-200 p-2.5' : 'bg-white rounded-xl border border-slate-200 p-4'}>
               <h3 className="text-[10px] font-bold text-brand-600 uppercase tracking-widest mb-2 border-b border-brand-100 pb-1.5">Parts combined into the product</h3>
@@ -1363,12 +1365,12 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
                             <td className="py-1 pr-2 text-slate-600">{l.category}</td>
                             <td className="py-1 pr-2 text-slate-600">{l.company || '—'}</td>
                             <td className="py-1 pr-2 text-right tabular-nums">{l.qty}</td>
-                            <td className="py-1 text-right tabular-nums">{l.customer ? <span className="text-[10px] font-semibold text-emerald-700">Customer material</span> : inr(Math.round(l.amount * 100) / 100)}</td>
+                            <td className="py-1 text-right tabular-nums">{inr(Math.round(l.amount * 100) / 100)}</td>
                           </tr>
                         ))}
                       </tbody>
                       <tfoot><tr className="border-t border-slate-200 font-bold">
-                        <td className="py-1 pr-2" colSpan={4}>Total of parts{x.lines.some((l) => l.customer) ? ' (customer material not counted)' : ''}</td>
+                        <td className="py-1 pr-2" colSpan={4}>Total of parts</td>
                         <td className="py-1 text-right tabular-nums">{inr(Math.round(x.total * 100) / 100)}</td>
                       </tr></tfoot>
                     </table>
