@@ -533,8 +533,8 @@ export async function buildQuotePdf(
   const isInvoiceDoc = doc.kind === 'invoice' || isDc;
   const quoteNum = isInvoiceDoc ? rawNum : formatQuoteDisplayNumber(rawNum);
   const docTitleText = isDc ? (doc.docTitle || 'Delivery Challan') : isInvoiceDoc ? (doc.docTitle || 'Tax Invoice') : 'Quotation';
-  // "Credit Note No" / "Proforma Invoice No"; any other invoice title is numbered as "Invoice No".
-  const invKind = isDc ? 'DC' : /credit note|proforma/i.test(docTitleText) ? docTitleText : 'Invoice';
+  // "Credit Note No" / "Proforma Invoice No" / "Quotation No"; any other invoice title is numbered as "Invoice No".
+  const invKind = isDc ? 'DC' : /credit note|proforma|quotation/i.test(docTitleText) ? docTitleText : 'Invoice';
   // DC values: prices are optional on a challan; without them the totals show quantities.
   const dcActive = doc.lines.filter(l => calcLine(l).active || l.printAmount != null);
   const dcQty = dcActive.reduce((a, l) => a + (Number(String(l.qty).replace(/,/g, '')) || 0), 0);

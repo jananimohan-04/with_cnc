@@ -5,6 +5,7 @@
 // Everything is read through the signed-in user's own access (row level security), so a company only ever sees its own
 // figures, and a section is skipped when the user has no right to that module.
 import { supabase } from '@/lib/supabase';
+import { isNonSalesDoc } from '@/lib/invoiceTypes';
 
 export type Severity = 'high' | 'medium' | 'low' | 'good';
 
@@ -97,7 +98,7 @@ export async function buildReport(can: (module: string) => boolean = () => true)
   ]);
 
   // ---------------------------------------------------------------- payments (invoices)
-  const live = invoices.filter((r) => !r.cancelled && !/credit/i.test(str(r.invoice_type)));
+  const live = invoices.filter((r) => !r.cancelled && !/credit/i.test(str(r.invoice_type)) && !isNonSalesDoc(r.invoice_type));
   if (live.length) {
     const open = live.filter((r) => num(r.balance) > 0.5);
     snap.outstanding = open.reduce((a, r) => a + num(r.balance), 0);

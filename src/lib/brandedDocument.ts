@@ -1289,6 +1289,8 @@ async function buildSalesInvoiceOnce(input: SalesInvoiceInput, docInstance?: any
     ? 'Credit Note No.'
     : docTypeDisplay === 'Proforma Invoice'
     ? 'Proforma Inv No.'
+    : docTypeDisplay === 'Quotation'
+    ? 'Quotation No.'
     : 'Invoice No.';
 
   const partyDcNos = input.partyDcNos ?? await fetchPartyDcNos(input.dcNo);
@@ -1297,7 +1299,7 @@ async function buildSalesInvoiceOnce(input: SalesInvoiceInput, docInstance?: any
     body: [
       ['Company Name', val(input.partyName), 'Document Type', val(docTypeDisplay)],
       ['Company Address', val(input.partyAddress), invNoLabel, val(input.docNo)],
-      ['Company Code', val(input.partyCode), 'Invoice Date', challanDate(input.invDate)],
+      ['Company Code', val(input.partyCode), docTypeDisplay === 'Quotation' ? 'Quotation Date' : 'Invoice Date', challanDate(input.invDate)],
       ['Company GSTIN', val(input.partyGstin), 'DC Number', val(input.dcNo)],
       ['P.O. Number', val(input.poNo), 'DC Date', challanDate(input.dcDate)],
       ...(partyDcNos ? [['Party DC No.', partyDcNos, '', '']] : []),

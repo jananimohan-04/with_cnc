@@ -23,6 +23,7 @@ import { WhatsAppSendButton } from '@/components/WhatsAppSendButton';
 import { splitProductAndRef, combineProductAndRef, formatFullReference } from '@/lib/productLabel';
 import { loadTerms } from '@/lib/termsLibrary';
 import { HeaderSelect } from '../../components/ui/HeaderFilter';
+import { isNonSalesDoc } from '@/lib/invoiceTypes';
 
 const PAGE_SIZE_OPTIONS: { value: number; label: string }[] = [
   { value: 10, label: '10' },
@@ -269,7 +270,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
       if (!active) return;
       if (c.data) setCustomers(c.data as any[]);
       // Invoices already raised (not cancelled / proforma): a credit note takes quantity back off.
-      const live = ((inv.data as any[]) || []).filter(i => !i.cancelled && String(i.invoice_type || 'Sales Invoice') !== 'Proforma Invoice');
+      const live = ((inv.data as any[]) || []).filter(i => !i.cancelled && !isNonSalesDoc(i.invoice_type));
       const billedDc = new Set<string>();
       const billedQty = new Map<string, number>();
       live.forEach(i => {
@@ -507,7 +508,9 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
         ? selectedDcNos
         : (form.dc_no ? String(form.dc_no).split(/[,;/]+/).map((s: string) => s.trim()).filter(Boolean) : []);
 
-      if (dcNosToBill.length > 0) {
+      if (isNonSalesDoc(form.invoice_type)) {
+        // a Quotation / Proforma does not bill the delivery challan
+      } else if (dcNosToBill.length > 0) {
         try {
           await supabase.from('cnc_deliveries').update({ status: 'Billed' }).in('delivery_no', dcNosToBill);
         } catch (e) {
@@ -1040,6 +1043,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
           <select className={`${invInput} w-[6.5rem]`} value={form.invoice_type} onChange={e=>setForm({...form,invoice_type:e.target.value})}>
             <option>Sales Invoice</option>
             <option>Proforma Invoice</option>
+            <option>Quotation</option>
           </select>
         ))}
         {renderInvField("Invoice No", (
@@ -1504,7 +1508,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
         <h1 className="text-lg font-bold text-slate-800 whitespace-nowrap">Invoices</h1>
         <div className="h-4 w-px bg-slate-300 hidden sm:block" />
         <div className="flex items-center gap-1 overflow-x-auto">
-          {[['','All Invoices'],['Sales Invoice','Sales Invoice'],['Proforma Invoice','Proforma Invoice'],['Credit Note','Credit Note'],['Cancelled','Cancelled']].map(([v,l]) => (
+          {[['','All Invoices'],['Sales Invoice','Sales Invoice'],['Proforma Invoice','Proforma Invoice'],['Quotation','Quotation'],['Credit Note','Credit Note'],['Cancelled','Cancelled']].map(([v,l]) => (
             <button
               key={v}
               type="button"

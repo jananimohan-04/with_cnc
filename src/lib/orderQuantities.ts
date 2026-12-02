@@ -19,6 +19,7 @@
 // every downstream computation starts from `good`, never from gross.
 
 import { supabase } from '@/lib/supabase';
+import { isNonSalesDoc } from '@/lib/invoiceTypes';
 
 export const num = (v: any): number => {
   const n = Number(v);
@@ -43,7 +44,7 @@ export const isActiveDelivery = (d: any) =>
 
 /** Invoice rows that count toward billed quantity. */
 const isBillableInvoice = (i: any) =>
-  !i?.cancelled && String(i?.invoice_type ?? 'Sales Invoice') !== 'Proforma Invoice';
+  !i?.cancelled && !isNonSalesDoc(i?.invoice_type);
 
 const sameText = (a: any, b: any) =>
   a != null && b != null && String(a).trim() !== '' && String(a).trim() === String(b).trim();

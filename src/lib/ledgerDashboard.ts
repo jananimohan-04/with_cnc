@@ -7,6 +7,7 @@
 // Balance = total debit - total credit  (positive = Dr, negative = Cr).
 
 import type { BankRow, InvoiceRow } from './finance';
+import { isNonSalesDoc } from '@/lib/invoiceTypes';
 
 export type LedgerSource = 'Bank' | 'Invoice' | 'Inward' | 'Opening';
 
@@ -63,9 +64,9 @@ export function fromBank(rows: BankRow[]): LedgerLine[] {
   }));
 }
 
-/** Cancelled invoices and Proformas are not accounting documents, so they are left out. */
+/** Cancelled invoices, Proformas and Quotations are not accounting documents, so they are left out. */
 export function fromInvoices(rows: InvoiceRow[]): LedgerLine[] {
-  return rows.filter(i => !i.cancelled && i.invoice_type !== 'Proforma Invoice').map(i => {
+  return rows.filter(i => !i.cancelled && !isNonSalesDoc(i.invoice_type)).map(i => {
     const credit = i.invoice_type === 'Credit Note';
     const total = r2(num(i.total));
     return {

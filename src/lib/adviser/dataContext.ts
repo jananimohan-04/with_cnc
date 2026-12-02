@@ -4,6 +4,7 @@
 import { supabase } from '@/lib/supabase';
 import { buildReport, reportToFacts } from './insights';
 import { appMap, suiteFacts } from './moduleData';
+import { isNonSalesDoc } from '@/lib/invoiceTypes';
 
 type Row = Record<string, any>;
 
@@ -147,7 +148,7 @@ async function build(can: (m: string) => boolean): Promise<string> {
       + ` Latest: ${dc.slice(0, 10).map((r) => `${str(r.delivery_no)} ${c(r)} ${day(first(r, d))} [${str(r.status)}]`).join('; ')}.`);
   }
   if (inv) {
-    const live = inv.filter((r) => !r.cancelled && !/credit/i.test(str(r.invoice_type)));
+    const live = inv.filter((r) => !r.cancelled && !/credit/i.test(str(r.invoice_type)) && !isNonSalesDoc(r.invoice_type));
     const d = ['invoice_date', 'created_at'];
     const c = (r: Row) => str(first(r, ['customer_name', 'customer']));
     const tot = (rows: Row[]) => rows.reduce((a, r) => a + num(r.total), 0);
@@ -226,7 +227,7 @@ async function build(can: (m: string) => boolean): Promise<string> {
   const monthly = (label: string, rows: Row[] | null, dateKeys: string[], value?: (r: Row) => number) => rows
     ? `${label}: ${last6.map((m) => { const r = inMonth(rows, dateKeys, m.ym); return `${m.name} ${value ? money(r.reduce((a, x) => a + value(x), 0)) : r.length}`; }).join(', ')}`
     : '';
-  const liveInv = inv ? inv.filter((r) => !r.cancelled && !/credit/i.test(str(r.invoice_type))) : null;
+  const liveInv = inv ? inv.filter((r) => !r.cancelled && !/credit/i.test(str(r.invoice_type)) && !isNonSalesDoc(r.invoice_type)) : null;
   const trend = [
     monthly('Enquiries received (count)', enq, ['received_date', 'enquiry_date', 'created_at']),
     monthly('Quotations (value)', quo, ['date', 'quote_date', 'created_at'], (r) => num(first(r, ['total_value', 'grand_total', 'total', 'amount']))),

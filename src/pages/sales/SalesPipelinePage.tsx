@@ -61,6 +61,7 @@ import { resolveSeller, syncProfileStore } from '@/lib/companyProfile';
 import { generateUniqueProjectNo } from '@/lib/projectNumber';
 import { summarizeSalesOrder, fetchOrderQty, recordProductionBatch, REJECTION_TYPES, type OrderQtySummary } from '@/lib/orderQuantities';
 import { QtyProgress, QtySummaryGrid, QtyBreakdown } from '@/components/ui/QuantitySummary';
+import { isNonSalesDoc } from '@/lib/invoiceTypes';
 
 export type Stage = 'Enquiry' | 'Quotation' | 'Sales Order' | 'Inward' | 'Finished Goods' | 'DC' | 'Invoice';
 
@@ -4985,7 +4986,7 @@ export function SalesPipelinePage() {
       if (first.delivery_no) dcMap.set(first.delivery_no, ref);
       // A challan that has an active invoice in invoicesData moved on to Invoice.
       // If the invoice was deleted, the challan immediately returns to the DC column!
-      const hasActiveInvoice = (invoicesData || []).some((inv: any) => String(inv.invoice_type ?? '') !== 'Proforma Invoice'
+      const hasActiveInvoice = (invoicesData || []).some((inv: any) => !isNonSalesDoc(inv.invoice_type)
         && ((inv.delivery_id != null && list.some(x => String(x.id) === String(inv.delivery_id))) || matchDcNumber(inv.dc_no, first.delivery_no, ref)));
       if (hasActiveInvoice) return;
       if (first.status === 'Billed') {

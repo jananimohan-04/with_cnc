@@ -7,6 +7,7 @@ import { generateUniqueProjectNo } from '@/lib/projectNumber';
 import { recordProductionBatch, fetchOrderQty } from '@/lib/orderQuantities';
 import { financeApi } from '@/lib/finance';
 import type { Intent, Params } from './understand';
+import { NON_SALES_IN } from '@/lib/invoiceTypes';
 
 export interface ActionCtx {
   companyId: string | null;
@@ -1476,7 +1477,7 @@ export async function moveStageRecord(
 
     // one invoice per delivery challan (a proforma never blocks the real one)
     if (dcId && docType === 'Sales Invoice') {
-      const { data: dup } = await supabase.from('cnc_invoices').select('invoice_no').eq('delivery_id', dcId).neq('invoice_type', 'Proforma Invoice').limit(1);
+      const { data: dup } = await supabase.from('cnc_invoices').select('invoice_no').eq('delivery_id', dcId).not('invoice_type', 'in', NON_SALES_IN).limit(1);
       if (dup && (dup as any[]).length) return { ok: false, message: `Invoice ${(dup as any[])[0].invoice_no ?? ''} already exists for this delivery challan.` };
     }
     const dueRaw = String(extraFields.due_date ?? '').trim();

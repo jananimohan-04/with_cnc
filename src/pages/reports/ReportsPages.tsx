@@ -11,6 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useGlobalDateFilter } from '@/contexts/DateRangeContext';
 import { intersectRange } from '@/lib/globalDate';
 import { useHeaderKpis } from '@/contexts/HeaderKpiContext';
+import { isNonSalesDoc } from '@/lib/invoiceTypes';
 
 type Section = 'Overview' | 'Sales' | 'Production' | 'Inventory' | 'Machine Utilization' | 'Profitability' | 'Custom Reports';
 type ReportData = {
@@ -71,7 +72,7 @@ function ReportsPage({ initialSection = 'Overview' as Section }) {
   const filteredOrders = useMemo(() => data.orders.filter(x => !customer || x.customer === data.customers.find(c => c.id === customer)?.name), [data.orders, data.customers, customer]);
   const filteredWos = useMemo(() => data.workOrders.filter(x => (!customer || x.customer === data.customers.find(c => c.id === customer)?.name)), [data.workOrders, data.customers, customer]);
   const filteredJobs = useMemo(() => data.jobs.filter(x => (!machine || x.machine === machine) && (!customer || filteredWos.some(w => w.wo_no === x.work_order))), [data.jobs, filteredWos, machine, customer]);
-  const salesTotal = filteredInvoices.filter(x => !x.cancelled && x.invoice_type !== 'Proforma Invoice').reduce((n,x) => n + Number(x.amount || 0) * (x.invoice_type === 'Credit Note' ? -1 : 1), 0);
+  const salesTotal = filteredInvoices.filter(x => !x.cancelled && !isNonSalesDoc(x.invoice_type)).reduce((n,x) => n + Number(x.amount || 0) * (x.invoice_type === 'Credit Note' ? -1 : 1), 0);
   const productionTotal = filteredWos.reduce((n,x) => n + Number(x.completed || 0), 0);
   const rejectedTotal = filteredWos.reduce((n,x) => n + Number(x.rejected || 0), 0);
   const fgValue = Number(data.inventory?.by_category?.find((x:any) => x.code === 'FG')?.value || 0);
@@ -87,14 +88,14 @@ function ReportsPage({ initialSection = 'Overview' as Section }) {
   }, [filteredOrders]);
   const trend = useMemo(() => {
     const groups = new Map<string,{sales:number;orders:number}>();
-    for (const invoice of filteredInvoices) { if (invoice.cancelled || invoice.invoice_type === 'Proforma Invoice' || !invoice.invoice_date) continue; const k=String(invoice.invoice_date).slice(0,7);const x=groups.get(k)||{sales:0,orders:0};x.sales+=Number(invoice.amount||0)*(invoice.invoice_type==='Credit Note'?-1:1);x.orders+=1;groups.set(k,x); }
+    for (const invoice of filteredInvoices) { if (invoice.cancelled || isNonSalesDoc(invoice.invoice_type) || !invoice.invoice_date) continue; const k=String(invoice.invoice_date).slice(0,7);const x=groups.get(k)||{sales:0,orders:0};x.sales+=Number(invoice.amount||0)*(invoice.invoice_type==='Credit Note'?-1:1);x.orders+=1;groups.set(k,x); }
     return [...groups.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([month,v])=>({month,...v}));
   }, [filteredInvoices]);
   const categoryValues = data.inventory?.by_category || [];
   const maxCategory = Math.max(1, ...categoryValues.map((x:any)=>Number(x.value||0)));
   const pendingWos = filteredWos.filter(w=>isOpen(w.status));
   const overdueWos = pendingWos.filter(w=>w.due_date && w.due_date < todayISO());
-  const topCustomer = Object.entries(filteredInvoices.reduce<Record<string,number>>((a,x)=>{if(!x.cancelled&&x.invoice_type!=='Proforma Invoice'){const k=x.customer_name||'Unspecified';a[k]=(a[k]||0)+Number(x.amount||0)*(x.invoice_type==='Credit Note'?-1:1)}return a},{})).sort((a,b)=>b[1]-a[1])[0];
+  const topCustomer = Object.entries(filteredInvoices.reduce<Record<string,number>>((a,x)=>{if(!x.cancelled&&!isNonSalesDoc(x.invoice_type)){const k=x.customer_name||'Unspecified';a[k]=(a[k]||0)+Number(x.amount||0)*(x.invoice_type==='Credit Note'?-1:1)}return a},{})).sort((a,b)=>b[1]-a[1])[0];
 
   const exportReport = () => exportCsv(`BI_Report_${section.replace(/ /g,'_')}_${todayISO()}`,[
     ['Report',section],['Company',company?.company_name||'Current authorized company'],['Date From',from],['Date To',to],['Company',data.customers.find(c=>c.id===customer)?.name||'All'],['Machine',machine||'All'],[],

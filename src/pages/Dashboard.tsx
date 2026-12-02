@@ -25,6 +25,7 @@ import { accountingApi } from '@/lib/accounting';
 import { financeApi } from '@/lib/finance';
 import { fromInwards } from '@/lib/ledgerDashboard';
 import { TeamPerformance } from '@/components/dashboard/TeamPerformance';
+import { isNonSalesDoc } from '@/lib/invoiceTypes';
 
 const activityIcons: Record<string, typeof Activity> = {
   production: Cog,
@@ -110,7 +111,7 @@ async function invoiceTotals(start: string, end: string) {
   }
   let value = 0, received = 0, outstanding = 0, count = 0;
   for (const i of rows) {
-    if (i.cancelled || i.invoice_type === 'Proforma Invoice') continue;
+    if (i.cancelled || isNonSalesDoc(i.invoice_type)) continue;
     const credit = i.invoice_type === 'Credit Note';
     count++;
     value += (credit ? -1 : 1) * (Number(i.total) || 0);

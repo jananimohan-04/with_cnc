@@ -26,6 +26,7 @@ import { useNavigate } from 'react-router-dom';
 import { CheckCheck, Download, Eye, Pencil, Printer, X, ExternalLink, RefreshCw } from 'lucide-react';
 import { InvoiceSeriesPicker } from '@/components/sales/InvoiceSeriesPicker';
 import { registerInvoiceSeries } from '@/lib/invoiceNumberFormats';
+import { NON_SALES_IN } from '@/lib/invoiceTypes';
 
 interface InvLine {
   key: string;
@@ -148,17 +149,17 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
         let foundInv: any = null;
         if (dcId) {
           const r = await supabase.from('cnc_invoices').select('id,invoice_no,invoice_date,amount')
-            .eq('delivery_id', dcId).neq('invoice_type', 'Proforma Invoice').limit(1);
+            .eq('delivery_id', dcId).not('invoice_type', 'in', NON_SALES_IN).limit(1);
           if (!r.error && (r.data ?? []).length > 0) foundInv = r.data![0];
         }
         if (!foundInv && dcNo) {
           const r = await supabase.from('cnc_invoices').select('id,invoice_no,invoice_date,amount')
-            .eq('dc_no', dcNo).neq('invoice_type', 'Proforma Invoice').limit(1);
+            .eq('dc_no', dcNo).not('invoice_type', 'in', NON_SALES_IN).limit(1);
           if (!r.error && (r.data ?? []).length > 0) foundInv = r.data![0];
         }
         if (!foundInv && dcNo) {
           const r = await supabase.from('cnc_invoices').select('id,invoice_no,invoice_date,amount')
-            .ilike('dc_no', `%${dcNo}%`).neq('invoice_type', 'Proforma Invoice').limit(1);
+            .ilike('dc_no', `%${dcNo}%`).not('invoice_type', 'in', NON_SALES_IN).limit(1);
           if (!r.error && (r.data ?? []).length > 0) foundInv = r.data![0];
         }
 
@@ -549,7 +550,7 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
     try {
       // Re-check duplicates at commit time (second tab / double-click safe).
       if (dcId) {
-        const r = await supabase.from('cnc_invoices').select('id,invoice_no').eq('delivery_id', dcId).neq('invoice_type', 'Proforma Invoice').limit(1);
+        const r = await supabase.from('cnc_invoices').select('id,invoice_no').eq('delivery_id', dcId).not('invoice_type', 'in', NON_SALES_IN).limit(1);
         if (!r.error && (r.data ?? []).length > 0) throw new Error(`Invoice ${r.data![0].invoice_no ?? ''} already exists for this DC.`);
       }
       const gstRate = (c !== null || s !== null || ig !== null) ? (c ?? 0) + (s ?? 0) + (ig ?? 0) : null;
