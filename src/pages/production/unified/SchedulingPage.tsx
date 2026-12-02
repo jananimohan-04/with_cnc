@@ -16,6 +16,7 @@ import { ComparisonTimeline } from './ComparisonPage';
 import { ActualTimeline } from './ActualPage';
 import { ActualListView } from './ActualListView';
 import { PlannedListView } from './PlannedListView';
+import { SchedulingCalendarView } from './SchedulingCalendarView';
 import { formatWorkOrderOption } from '@/lib/workOrderFormat';
 import { useHeaderKpis } from '@/contexts/HeaderKpiContext';
 
@@ -1192,9 +1193,9 @@ function ActualScheduling() {
 // Scheduling has three views: what is planned, what actually ran, and the two compared.
 // Planned is the new timeline; Actual keeps the machine scheduling board for now; Comparison follows.
 export function SchedulingPage() {
-  const [tab, setTab] = useState<'planned' | 'actual' | 'comparison' | 'board' | 'actual_list' | 'planned_list'>('planned');
+  const [tab, setTab] = useState<'planned' | 'actual' | 'comparison' | 'board' | 'actual_list' | 'planned_list' | 'calendar'>('planned');
   const tabs: { id: typeof tab; label: string }[] = [
-    { id: 'planned', label: 'Planned Timeline' }, { id: 'actual', label: 'Actual Timeline' }, { id: 'comparison', label: 'Comparison' }, { id: 'board', label: 'Job Board (Machines & Manpower)' }, { id: 'actual_list', label: 'Actual (List View)' }, { id: 'planned_list', label: 'Planned (List View)' },
+    { id: 'planned', label: 'Planned Timeline' }, { id: 'actual', label: 'Actual Timeline' }, { id: 'comparison', label: 'Comparison' }, { id: 'board', label: 'Job Board (Machines & Manpower)' }, { id: 'actual_list', label: 'Actual (List View)' }, { id: 'planned_list', label: 'Planned (List View)' }, { id: 'calendar', label: 'Calendar' },
   ];
   // Tabs live in the top bar on desktop (same line as date/profile); the local
   // row below stays only for smaller screens. Cleared on unmount.
@@ -1218,6 +1219,7 @@ export function SchedulingPage() {
       {tab === 'board' && <ActualScheduling />}
       {tab === 'actual_list' && <ActualListView />}
       {tab === 'planned_list' && <PlannedListView />}
+      {tab === 'calendar' && <SchedulingCalendarView />}
     </div>
   );
 }

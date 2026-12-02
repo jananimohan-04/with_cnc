@@ -89,7 +89,7 @@ export const navSections: NavSection[] = [
     label: 'Production',
     items: [
       { label: 'Production', icon: Cog, page: 'production/planning', iconClass: 'text-orange-400', module: 'production' },
-      { label: 'Scheduling', icon: ClipboardList, page: 'production/scheduling', iconClass: 'text-violet-400', module: 'scheduling' },
+      { label: 'Scheduling Logs', icon: ClipboardList, page: 'production/scheduling', iconClass: 'text-violet-400', module: 'scheduling' },
       { label: 'Machine Log', icon: Cog, page: 'production/tracking', iconClass: 'text-teal-300', module: 'machine-log' },
       { label: 'Process Master', icon: Factory, page: 'production/process-master', iconClass: 'text-rose-400', module: 'process-master' },
       { label: 'Finished Goods', icon: Package, page: 'production/finished-goods', iconClass: 'text-emerald-300', module: 'menu-finished-goods' },
@@ -184,7 +184,7 @@ export const pageTitles: Record<string, string> = {
   'production/planning': 'Production Planning',
   'production/work-orders': 'Work Orders',
   'production/job-cards': 'Job Cards',
-  'production/scheduling': 'Machine Scheduling',
+  'production/scheduling': 'Scheduling Logs',
   'production/cnc-operations': 'CNC Operations',
   'production/shop-floor': 'Shop Floor Live',
   'production/tracking': 'Production Tracking',
