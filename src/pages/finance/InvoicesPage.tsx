@@ -813,7 +813,11 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
         );
         const s = splitProductAndRef(it.partName, allCompanies, g.customerName);
         const orig = s.original || it.partName;
-        const fullRef = s.reference || formatFullReference(orig, g.customerName, g.deliveryDate, it.qty);
+        // The reference always names the challan's own company (the invoice company), even when the stored
+        // product label still carries another company's name; its date/time stamp and quantity are kept.
+        const fullRef = g.customerName
+          ? formatFullReference(orig, g.customerName, s.dateTime || g.deliveryDate, s.qty || it.qty)
+          : (s.reference || formatFullReference(orig, g.customerName, g.deliveryDate, it.qty));
         const rate = it.rate || partMatch?.unit_price || '';
         return {
           description: combineProductAndRef(orig, fullRef),

@@ -9,7 +9,7 @@
 import { defaultTermsText } from '@/lib/termsLibrary';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { sameProduct } from '@/lib/productMatch';
-import { splitProductAndRef } from '@/lib/productLabel';
+import { formatFullReference, splitProductAndRef } from '@/lib/productLabel';
 import { getProductBaseName } from './SalesPipelinePage';
 import { supabase } from '@/lib/supabase';
 import { financeApi } from '@/lib/finance';
@@ -848,10 +848,12 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
                       <td className="py-2">
                         {(() => {
                           const s = splitProductAndRef(l.itemName);
+                          // the reference names this invoice's company, not one left in the stored label
+                          const ref = s.reference && customer.trim() ? formatFullReference(s.original, customer.trim(), s.dateTime, s.qty) : s.reference;
                           return (
                             <div className="flex flex-col">
                               <span className="font-medium text-slate-800">{s.original || l.itemName || '—'}</span>
-                              {s.reference && <span className="text-[10px] text-slate-500 font-mono">{s.reference}</span>}
+                              {ref && <span className="text-[10px] text-slate-500 font-mono">{ref}</span>}
                             </div>
                           );
                         })()}
