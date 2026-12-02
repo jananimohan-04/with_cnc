@@ -86,6 +86,9 @@ export function Modal({
   inline?: boolean;
 }) {
   const [pos, setPos] = useState({ x: 0, y: 0 });
+  // Until the box is dragged or resized it is centred by the browser itself (flexbox), so it is always
+  // in the middle whatever the page zoom / display scaling; after that it moves in pixels.
+  const [centered, setCentered] = useState(true);
   const [dim, setDim] = useState<{ w: number; h: number | null }>({ w: 640, h: null });
   const [dragging, setDragging] = useState(false);
   const [resizing, setResizing] = useState(false);
@@ -115,6 +118,7 @@ export function Modal({
       setConfirming(false);
       setDragging(false);
       setResizing(false);
+      setCentered(true);
       movedRef.current = false;
       // Set initial centered position immediately (estimate height as 400)
       setPos({
@@ -200,12 +204,22 @@ export function Modal({
     };
   };
 
+  /** The box's current spot in pixels (leaving the centred mode). */
+  const pinPosition = () => {
+    if (!centered) return pos;
+    const r = boxRef.current?.getBoundingClientRect();
+    const p = r ? { x: r.left, y: r.top } : pos;
+    setPos(p);
+    setCentered(false);
+    return p;
+  };
   const onHeaderPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (!draggable || maximized || (typeof window !== 'undefined' && window.innerWidth < 640)) return;
     // Never start a drag from a control inside the header (e.g. the X).
     if ((e.target as HTMLElement).closest('button')) return;
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    dragRef.current = { sx: e.clientX, sy: e.clientY, ox: pos.x, oy: pos.y };
+    const start = pinPosition();
+    dragRef.current = { sx: e.clientX, sy: e.clientY, ox: start.x, oy: start.y };
     setDragging(true);
   };
   const onHeaderPointerMove = (e: React.PointerEvent<HTMLElement>) => {
@@ -222,6 +236,7 @@ export function Modal({
   const onResizePointerDown = (dir: 'se' | 'e' | 's') => (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    pinPosition();
     const el = boxRef.current;
     resizeRef.current = {
       sx: e.clientX, sy: e.clientY,
@@ -248,7 +263,7 @@ export function Modal({
   };
 
   const dialogNode = (
-    <div role="dialog" aria-modal="true" style={{ zIndex }} className={`fixed inset-0 ${dragging || resizing ? 'select-none' : ''}`}>
+    <div role="dialog" aria-modal="true" style={{ zIndex }} className={`fixed inset-0 ${centered && !maximized ? 'flex items-center justify-center p-4' : ''} ${dragging || resizing ? 'select-none' : ''}`}>
       <div
         className={`absolute inset-0 ${SCRIM}`}
         onPointerDown={(e) => { downRef.current = { x: e.clientX, y: e.clientY }; }}
@@ -262,7 +277,7 @@ export function Modal({
       />
       <div
         ref={boxRef}
-        className="absolute"
+        className={centered && !maximized && !(typeof window !== 'undefined' && window.innerWidth < 640) ? 'relative' : 'absolute'}
         style={maximized ? {
           left: 16, top: 16, width: 'calc(100vw - 2rem)', height: 'calc(100vh - 2rem)', maxWidth: 'none', maxHeight: 'none',
         } : (typeof window !== 'undefined' && window.innerWidth < 640) ? {
@@ -273,6 +288,11 @@ export function Modal({
           maxWidth: 'calc(100vw - 16px)',
           height: minimized ? undefined : dim.h ?? undefined,
           maxHeight: 'min(94vh, 850px)',
+        } : centered ? {
+          width: dim.w,
+          maxWidth: 'calc(100vw - 2rem)',
+          height: minimized ? undefined : dim.h ?? undefined,
+          maxHeight: tall ? 'min(95vh, 1100px)' : 'min(80vh, 850px)',
         } : {
           left: pos.x,
           top: pos.y,

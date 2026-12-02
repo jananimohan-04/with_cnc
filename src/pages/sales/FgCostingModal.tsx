@@ -29,6 +29,7 @@ import {
   type MaterialLine, type OpLine,
 } from '@/lib/costingEngine';
 import { CheckCheck, Save, AlertTriangle, X, Plus, Trash2, Pencil, ChevronDown } from 'lucide-react';
+import { inwardNetAmount } from '@/lib/inwardAmount';
 
 const cellInputClass = `${inputClass} text-xs !px-2 !py-1 w-full min-w-[3.5rem] tabular-nums`;
 
@@ -296,7 +297,7 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
         const q = Number(x.quantity) || 0;
         // NEW PART / NEW PROJECT: the customer's own material, never a cost (same as Product Costing and the ledger)
         const customer = /^NEW ?(PART|PROJECT)$/.test(String(x.category ?? '').toUpperCase().replace(/\s+/g, ' ').trim());
-        const amt = customer ? 0 : Number(x.total_amount) || q * (Number(x.price) || 0) * (1 - (Number(x.discount_percent) || 0) / 100) * (1 + (Number(x.gst_percent) || 0) / 100);
+        const amt = customer ? 0 : inwardNetAmount(x);   // price less discount, without GST (same as Goods Purchase)
         const g = map.get(k) ?? { part: String(x.part_name).trim(), category: String(x.category ?? '').toUpperCase(), company: String(x.party_name ?? '').trim(), qty: 0, amount: 0, customer };
         g.qty += q; g.amount += amt;
         if (!g.company && x.party_name) g.company = String(x.party_name).trim();
@@ -419,10 +420,7 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
                 const s = String(c ?? '').trim().toUpperCase();
                 return s.includes('GOODS PURCHASE') || s.includes('GOODS_PURCHASE') || s === 'PURCHASE';
               };
-              const amountOf = (inv: any) => {
-                const q = Number(inv.quantity) || 0;
-                return Number(inv.total_amount) || q * (Number(inv.price) || 0);
-              };
+              const amountOf = (inv: any) => inwardNetAmount(inv);   // price less discount, without GST
               const svc = linked.filter((inv: any) => isService(inv.category));
               setServiceActuals({ rows: svc, total: svc.reduce((s: number, inv: any) => s + amountOf(inv), 0) });
               const goods = linked.filter((inv: any) => isGoods(inv.category));
@@ -745,17 +743,29 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
   // Fill the estimate from linked goods-purchase actuals (Product Costing
   // material tab source). Lines stay editable and flagged manual.
   const loadGoodsActuals = () => {
-    const lines: MaterialLine[] = goodsActuals.rows.map((inv: any) => {
+    // one line per part (the same part bought on several inwards is added up), priced without GST
+    const byPart = new Map<string, { name: string; qty: number; amount: number; refs: string[] }>();
+    for (const inv of goodsActuals.rows as any[]) {
       const qty = Number(inv.quantity) || 0;
-      const rate = Number(inv.price) || (qty > 0 ? (Number(inv.total_amount) || 0) / qty : 0);
+      if (!(qty > 0)) continue;
+      const name = String(inv.part_name || inv.product_name || 'Material').trim();
+      const k = name.toLowerCase();
+      const g = byPart.get(k) ?? { name, qty: 0, amount: 0, refs: [] };
+      g.qty += qty;
+      g.amount += inwardNetAmount(inv);
+      if (inv.inward_no) g.refs.push(String(inv.inward_no));
+      byPart.set(k, g);
+    }
+    const lines: MaterialLine[] = [...byPart.values()].map((g) => {
+      const rate = g.qty > 0 ? Math.round((g.amount / g.qty) * 10000) / 10000 : 0;
       return {
         key: uid(),
         material_code: '',
-        material_name: String(inv.part_name || inv.product_name || 'Material'),
-        req_qty: qty, unit: 'pcs', unit_cost: rate, total: qty * rate,
-        supplier: '', remarks: `Actual: ${inv.inward_no ?? ''}`, manual: true,
+        material_name: g.name,
+        req_qty: g.qty, unit: 'pcs', unit_cost: rate, total: Math.round(g.amount * 100) / 100,
+        supplier: '', remarks: `Actual: ${g.refs.join(', ')}`, manual: true,
       };
-    }).filter((l) => l.req_qty > 0);
+    });
     if (lines.length === 0) return;
     setExtraMats((ls) => [...ls, ...lines]);
     setGoodsLoaded(true);
@@ -1182,7 +1192,9 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
       title={mode === 'view' ? 'View Finished Goods + Costing' : mode === 'edit' ? 'Edit Finished Goods + Costing' : 'Finished Goods + Costing'}
       subtitle={mode === 'add' ? `Inward ${card?.refNo ?? inward.project_name ?? ''} → Finished Goods with pricing approval` : `Finished Goods ${card?.refNo ?? inward.project_name ?? ''}`}
       size="3xl"
-      width={960}
+      width={1200}
+      maxWidth={1400}
+      tall
       footer={
         <>
           {mode === 'add' && (canApproveCosting || fgEdit) && !canApprove && (
