@@ -2,7 +2,8 @@
 // Opened from the profile menu (under BI Chat). Each one can be restored to the board.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Archive, Loader2, RotateCcw, Search } from 'lucide-react';
+import { Archive, ArrowLeft, Loader2, RotateCcw, Search } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { ARCHIVED, restoreRecord, type ArchiveTable } from '@/lib/pipelineArchive';
@@ -20,6 +21,7 @@ const day = (v: unknown) => { const s = String(v ?? '').slice(0, 10); return s &
 
 export function ArchivedPage() {
   const { canDo } = useAuth();
+  const navigate = useNavigate();
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'all' | Kind>('all');
@@ -79,6 +81,10 @@ export function ArchivedPage() {
     <div className="space-y-4">
       <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3">
+          <button onClick={() => navigate('/sales/in-house')} title="Back to the Sales Pipeline (Kanban board)"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:border-brand-300 hover:text-brand-700">
+            <ArrowLeft size={15} /> Kanban board
+          </button>
           <div className="flex items-center gap-2">
             <Archive className="h-5 w-5 text-brand-600" />
             <h2 className="text-lg font-bold text-slate-800">Archived</h2>
