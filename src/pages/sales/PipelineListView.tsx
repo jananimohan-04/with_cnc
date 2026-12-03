@@ -162,12 +162,12 @@ export function PipelineListView({ cards, onView, onEdit, onDelete, search: sear
       <div className="hidden md:block rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="text-white text-[13px] font-bold uppercase tracking-wider">
-              <th className="bg-slate-800 px-4 py-3.5 w-12">#</th>
-              <th className="bg-slate-800 px-4 py-3.5" title="When this record was last edited"><SortLabel label="Timestamp" col="ts" sort={sort} /></th>
-              <th className="bg-slate-800 px-4 py-3.5"><SortLabel label="Date" col="date" sort={sort} /></th>
-              <th className="bg-slate-800 px-4 py-3.5"><SortLabel label="Ref No" col="ref" sort={sort} /></th>
-              <th className="bg-slate-800 px-4 py-3.5">
+            <tr className="text-white text-[11px] font-bold uppercase tracking-wider">
+              <th className="bg-slate-800 px-2.5 py-2 w-12">#</th>
+              <th className="bg-slate-800 px-2.5 py-2" title="When this record was last edited"><SortLabel label="Timestamp" col="ts" sort={sort} /></th>
+              <th className="bg-slate-800 px-2.5 py-2"><SortLabel label="Date" col="date" sort={sort} /></th>
+              <th className="bg-slate-800 px-2.5 py-2"><SortLabel label="Ref No" col="ref" sort={sort} /></th>
+              <th className="bg-slate-800 px-2.5 py-2">
                 <div className="flex items-center gap-1.5 flex-nowrap">
                   <SortLabel label="Company" col="company" sort={sort} />
                   <CompanyFilterInput
@@ -178,8 +178,8 @@ export function PipelineListView({ cards, onView, onEdit, onDelete, search: sear
                   />
                 </div>
               </th>
-              <th className="bg-slate-800 px-4 py-3.5"><SortLabel label="Products" col="products" sort={sort} /></th>
-              <th className="bg-slate-800 px-4 py-3.5">
+              <th className="bg-slate-800 px-2.5 py-2"><SortLabel label="Products" col="products" sort={sort} /></th>
+              <th className="bg-slate-800 px-2.5 py-2">
                 <div className="flex items-center gap-1.5 flex-nowrap">
                   <SortLabel label="Stage" col="stage" sort={sort} />
                   <HeaderSelect
@@ -196,36 +196,36 @@ export function PipelineListView({ cards, onView, onEdit, onDelete, search: sear
                   </HeaderSelect>
                 </div>
               </th>
-              <th className="bg-slate-800 px-4 py-3.5 text-right"><SortLabel label="Qty" col="qty" sort={sort} /></th>
-              <th className="bg-slate-800 px-4 py-3.5">Remarks</th>
-              <th className="bg-slate-800 px-4 py-3.5 text-center">Actions</th>
+              <th className="bg-slate-800 px-2.5 py-2 text-right"><SortLabel label="Qty" col="qty" sort={sort} /></th>
+              <th className="bg-slate-800 px-2.5 py-2">Remarks</th>
+              <th className="bg-slate-800 px-2.5 py-2 text-center">Actions</th>
             </tr>
           </thead>
           <tbody>
             {pageCards.map((card, index) => (
               <tr key={card.id} className="border-b border-slate-100 odd:bg-white even:bg-slate-50/60 hover:bg-brand-50/50 transition-colors">
-                <td className="px-4 py-1.5 text-sm text-slate-400">{start + index + 1}</td>
-                <td className="px-4 py-1.5 text-sm text-slate-600 whitespace-nowrap font-mono">{formatTimestamp(lastEditedAt(card.raw, 'created_at') || card.date)}</td>
-                <td className="px-4 py-1.5 text-sm text-slate-700 whitespace-nowrap">{formatDate(String(card.date || (card.raw as any)?.created_at || '').slice(0, 10)) || '—'}</td>
-                <td className="px-4 py-1.5 text-[15px] font-bold text-brand-600 cursor-pointer hover:underline" onClick={() => onView(card)}>{card.refNo}</td>
-                <td className="px-4 py-1.5 text-[15px] font-semibold text-slate-800">{card.customer}</td>
-                <td className="px-4 py-1.5 text-sm text-slate-700 break-words" title={card.part}>{card.part}</td>
-                <td className="px-4 py-1.5 whitespace-nowrap"><span className="inline-block rounded-full bg-brand-50 text-brand-700 border border-brand-100 px-2.5 py-0.5 text-xs font-semibold">{stageOf(card)}</span>{card.history && <span title={`Left the board${card.status ? ` (${card.status})` : ''}`} className="ml-1.5 inline-block rounded-full bg-slate-100 text-slate-500 border border-slate-200 px-2 py-0.5 text-[10px] font-semibold">{card.status || 'Old'}</span>}</td>
-                <td className="px-4 py-1.5 text-[15px] text-slate-800 text-right font-bold">{card.qty}</td>
-                <td className="px-4 py-1.5 text-xs text-slate-500 break-words">{card.raw?.remarks || card.raw?.internal_remarks || '-'}</td>
-                <td className="px-4 py-1.5">
+                <td className="px-2.5 py-1 text-sm text-slate-400">{start + index + 1}</td>
+                <td className="px-2.5 py-1 text-sm text-slate-600 whitespace-nowrap font-mono">{formatTimestamp(lastEditedAt(card.raw, 'created_at') || card.date)}</td>
+                <td className="px-2.5 py-1 text-sm text-slate-700 whitespace-nowrap">{formatDate(String(card.date || (card.raw as any)?.created_at || '').slice(0, 10)) || '—'}</td>
+                <td className="px-2.5 py-1 text-sm font-bold text-brand-600 cursor-pointer hover:underline" onClick={() => onView(card)}>{card.refNo}</td>
+                <td className="px-2.5 py-1 text-sm font-semibold text-slate-800">{card.customer}</td>
+                <td className="px-2.5 py-1 text-sm text-slate-700 break-words" title={card.part}>{card.part}</td>
+                <td className="px-2.5 py-1 whitespace-nowrap"><span className="inline-block rounded-full bg-brand-50 text-brand-700 border border-brand-100 px-2 py-0 text-[11px] font-semibold">{stageOf(card)}</span>{card.history && <span title={`Left the board${card.status ? ` (${card.status})` : ''}`} className="ml-1.5 inline-block rounded-full bg-slate-100 text-slate-500 border border-slate-200 px-2 py-0.5 text-[10px] font-semibold">{card.status || 'Old'}</span>}</td>
+                <td className="px-2.5 py-1 text-sm text-slate-800 text-right font-bold">{card.qty}</td>
+                <td className="px-2.5 py-1 text-xs text-slate-500 break-words">{card.raw?.remarks || card.raw?.internal_remarks || '-'}</td>
+                <td className="px-2.5 py-1">
                   <div className="flex items-center justify-center gap-1">
-                    <button onClick={() => onView(card)} className="p-1.5 rounded-md text-slate-500 hover:text-brand-600 hover:bg-brand-50 transition-colors" title="View" aria-label={`View ${card.refNo}`}>
-                      <Eye className="w-[18px] h-[18px]" />
+                    <button onClick={() => onView(card)} className="p-1 rounded-md text-slate-500 hover:text-brand-600 hover:bg-brand-50 transition-colors" title="View" aria-label={`View ${card.refNo}`}>
+                      <Eye className="w-4 h-4" />
                     </button>
                     {onEdit && (
-                      <button onClick={() => onEdit(card)} className="p-1.5 rounded-md text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors" title="Edit" aria-label={`Edit ${card.refNo}`}>
-                        <Edit2 className="w-[18px] h-[18px]" />
+                      <button onClick={() => onEdit(card)} className="p-1 rounded-md text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors" title="Edit" aria-label={`Edit ${card.refNo}`}>
+                        <Edit2 className="w-4 h-4" />
                       </button>
                     )}
                     {onDelete && (
-                      <button onClick={() => onDelete(card)} className="p-1.5 rounded-md text-slate-500 hover:text-red-600 hover:bg-red-50 transition-colors" title="Delete" aria-label={`Delete ${card.refNo}`}>
-                        <Trash2 className="w-[18px] h-[18px]" />
+                      <button onClick={() => onDelete(card)} className="p-1 rounded-md text-slate-500 hover:text-red-600 hover:bg-red-50 transition-colors" title="Delete" aria-label={`Delete ${card.refNo}`}>
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     )}
                   </div>
