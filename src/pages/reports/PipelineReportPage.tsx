@@ -1414,7 +1414,7 @@ export function PipelineReportPage({ embedded = false, onBack, onSwitchTab }: Pi
         {/* Tab 1: Stage Overview Table */}
         {activeTab === 'overview' && (
           <div className="p-4">
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto no-height-cap">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500 uppercase text-[10px] tracking-wider text-left bg-slate-50/50">
