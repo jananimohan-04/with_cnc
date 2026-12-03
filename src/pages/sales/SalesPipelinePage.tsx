@@ -10024,10 +10024,10 @@ export function SalesPipelinePage() {
             )}
           </div>
         )}
-      <div className="overflow-x-auto scrollbar-thin pb-1 mt-1 snap-x snap-mandatory sm:snap-none">
+      <div className="overflow-x-auto scrollbar-thin pb-4 mt-2 snap-x snap-mandatory sm:snap-none">
         <div
           ref={boardRef}
-          className="flex gap-2 items-stretch min-w-max px-0.5"
+          className="flex gap-4 items-stretch min-w-max px-1"
           style={{ height: `${boardHeight}px` }}
         >
           {[
@@ -10059,17 +10059,17 @@ export function SalesPipelinePage() {
               });
             return (
               <div key={stage.id} 
-                className={`w-[85vw] max-w-[300px] sm:w-[250px] shrink-0 snap-center sm:snap-align-none ${stage.bg} rounded-lg p-1.5 sm:p-2 flex flex-col border ${stage.border} shadow-sm h-full`}
+                className={`w-[85vw] max-w-[320px] sm:w-[280px] shrink-0 snap-center sm:snap-align-none ${stage.bg} rounded-xl p-2.5 sm:p-3 flex flex-col border ${stage.border} shadow-sm h-full`}
                 onDragOver={(e) => e.preventDefault()} 
                 onDrop={(e) => handleDrop(e, stage.id as Stage)}
               >
-                <div className="flex items-center gap-2 mb-1.5 px-0.5">
-                  <h3 title={stage.desc} className={`min-w-0 flex-1 truncate text-sm font-extrabold leading-tight tracking-wide ${stage.text}`}>{stage.title}</h3>
-                  <span className={`${stage.badge} shrink-0 text-xs font-bold px-2 py-0 rounded-full shadow-sm`}>{stageCards.length}</span>
+                <div className="flex items-center gap-2 mb-3 px-1">
+                  <h3 title={stage.desc} className={`min-w-0 flex-1 truncate text-xl font-extrabold leading-tight tracking-wide ${stage.text}`}>{stage.title}</h3>
+                  <span className={`${stage.badge} shrink-0 text-sm font-bold px-2.5 py-0.5 rounded-full shadow-sm`}>{stageCards.length}</span>
                 </div>
 
                 {/* Per-column search */}
-                <div className="relative mb-1.5">
+                <div className="relative mb-3">
                   <svg className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
                   <input
                     type="text"
@@ -10077,7 +10077,7 @@ export function SalesPipelinePage() {
                     onChange={(e) => setColumnSearch(prev => ({ ...prev, [stage.id]: e.target.value }))}
                     onClick={(e) => e.stopPropagation()}
                     placeholder={`Search ${stage.title.toLowerCase()}...`}
-                    className={`w-full pl-8 pr-7 py-1 text-xs ${stage.search} rounded-lg placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400/60`}
+                    className={`w-full pl-8 pr-7 py-1.5 text-xs ${stage.search} rounded-lg placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400/60`}
                   />
                   {columnSearch[stage.id] && (
                     <button
@@ -10092,7 +10092,7 @@ export function SalesPipelinePage() {
                 </div>
 
                 {stage.id !== 'Quotation' && canDo(STAGE_MODULE[stage.id] ?? 'sales-pipeline', 'create') && (
-                <button className={`w-full ${stage.button} border border-dashed text-xs font-semibold py-1 rounded-lg mb-1.5 shadow-sm transition-all flex items-center justify-center gap-1`}
+                <button className={`w-full ${stage.button} border border-dashed text-xs font-semibold py-2 rounded-lg mb-3 shadow-sm transition-all flex items-center justify-center gap-1`}
                   onClick={() => addForStage(stage.id)}
                 >
                   <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4"></path></svg>
@@ -10100,7 +10100,7 @@ export function SalesPipelinePage() {
                 </button>
                 )}
 
-                <div className="flex-1 overflow-y-auto scrollbar-thin space-y-1.5 pb-1 pr-0.5">
+                <div className="flex-1 overflow-y-auto scrollbar-thin space-y-3 pb-2 pr-1">
                   {stageCards.map(card => (
                     <div 
                       key={card.id} 
@@ -10108,9 +10108,9 @@ export function SalesPipelinePage() {
                       onDragStart={(e) => handleDragStart(e, card)}
                         onDragEnd={() => setDraggedCard(null)} 
                       onClick={() => handleCardClick(card)}
-                      className={`${stage.card} rounded-lg px-2.5 py-2 border shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer group ${selectedCards.has(card.id) ? 'ring-2 ring-amber-400' : ''}`}
+                      className={`${stage.card} rounded-xl p-3.5 border shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer group ${selectedCards.has(card.id) ? 'ring-2 ring-amber-400' : ''}`}
                     >
-                      <div className="flex justify-between items-start mb-1">
+                      <div className="flex justify-between items-start mb-2">
                         <div className="flex items-center gap-1.5">
                           <input
                             type="checkbox"
@@ -10131,7 +10131,7 @@ export function SalesPipelinePage() {
                       </div>
                       
                       <h4 className="font-bold text-[13px] text-slate-900 mb-0.5 line-clamp-1">{card.customer}</h4>
-                      <p className="text-xs text-slate-800 mb-1 line-clamp-1">{card.part}</p>
+                      <p className="text-xs text-slate-800 mb-3 line-clamp-1">{card.part}</p>
                       
                       <div className="flex justify-between items-end">
                         <div>

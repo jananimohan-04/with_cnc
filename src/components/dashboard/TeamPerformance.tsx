@@ -42,9 +42,9 @@ function outcomeOf(plannedStart: Date, plannedEnd: Date, actualEnd: Date | null,
 /** A card with a small heading, used for each picture of the report. */
 function Panel({ title, note, children, className = '' }: { title: string; note?: string; children: React.ReactNode; className?: string }) {
   return (
-    <div className={`rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 ${className}`}>
+    <div className={`rounded-lg border border-slate-200 bg-white p-3 ${className}`}>
       <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600">{title}</p>
-      {note && <p className="text-[10px] text-slate-400 leading-tight mb-1">{note}</p>}
+      {note && <p className="text-[11px] text-slate-400 leading-tight mb-2">{note}</p>}
       {children}
     </div>
   );
@@ -152,17 +152,17 @@ export function TeamPerformance({ from, to, onOpenScheduling }: { from: string; 
   const n = (v: number, w: string) => `${v} ${w}${v === 1 ? '' : 's'}`;
 
   return (
-    <section data-testid="team-performance" className="mb-2 rounded-xl border border-slate-200 bg-white/80 backdrop-blur shadow-sm overflow-hidden">
-      <div className="flex flex-wrap items-center gap-2 px-3 py-1 border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white">
-        <span className="w-5 h-5 rounded-md flex items-center justify-center text-white shadow bg-violet-600"><Users size={12} /></span>
-        <div className="min-w-0 flex items-baseline gap-2">
-          <h2 className="shrink-0 text-[11px] font-extrabold tracking-wider uppercase text-slate-800 leading-tight">Team Performance Report · Planned vs Actual</h2>
-          <p className="text-[10px] text-slate-500 leading-tight truncate hidden md:block">What Scheduling planned for each person against what they actually did · {dmy(from)} to {dmy(to)} · late = finished more than {LATE_MIN} min after the plan</p>
+    <section data-testid="team-performance" className="mb-4 rounded-xl border border-slate-200 bg-white/80 backdrop-blur shadow-sm overflow-hidden">
+      <div className="flex flex-wrap items-center gap-2.5 px-4 py-2 border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white">
+        <span className="w-7 h-7 rounded-lg flex items-center justify-center text-white shadow bg-violet-600"><Users size={18} /></span>
+        <div>
+          <h2 className="text-xs font-extrabold tracking-wider uppercase text-slate-800 leading-tight">Team Performance Report · Planned vs Actual</h2>
+          <p className="text-[11px] text-slate-500 leading-tight">What Scheduling planned for each person against what they actually did · {dmy(from)} to {dmy(to)} · late = finished more than {LATE_MIN} min after the plan</p>
         </div>
         <div className="ml-auto flex items-center gap-1">
           {(['All', 'Operation', 'Task'] as const).map((k) => (
             <button key={k} type="button" onClick={() => setKind(k)}
-              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${kind === k ? 'bg-violet-600 text-white border-violet-600' : 'border-slate-300 text-slate-600 hover:bg-slate-50'}`}>
+              className={`text-[11px] font-bold px-2.5 py-1 rounded-full border ${kind === k ? 'bg-violet-600 text-white border-violet-600' : 'border-slate-300 text-slate-600 hover:bg-slate-50'}`}>
               {k === 'All' ? 'All work' : k === 'Operation' ? 'Machine operations' : 'Tasks'}
             </button>
           ))}
@@ -171,15 +171,15 @@ export function TeamPerformance({ from, to, onOpenScheduling }: { from: string; 
       </div>
 
       {loading ? (
-        <p className="px-3 py-2 text-xs text-slate-400">Reading the schedule…</p>
+        <p className="p-4 text-sm text-slate-400">Reading the schedule…</p>
       ) : !people.length ? (
-        <p className="px-3 py-2 text-xs text-slate-500">Nothing was planned for a person in these dates. Assign operators to operations and employees to tasks in Scheduling, and their planned vs actual will show here.</p>
+        <p className="p-4 text-sm text-slate-500">Nothing was planned for a person in these dates. Assign operators to operations and employees to tasks in Scheduling, and their planned vs actual will show here.</p>
       ) : (
-        <div className="p-1.5 space-y-1.5">
+        <div className="p-3 space-y-3">
           {/* 1. the whole team at a glance */}
-          <div className="grid gap-1.5 lg:grid-cols-3">
+          <div className="grid gap-3 lg:grid-cols-3">
             <Panel title="What happened to the planned work" note={`${n(total.planned, 'piece')} of work planned`}>
-              <DonutChart size={120} data={[
+              <DonutChart size={150} data={[
                 { label: 'Done on time', value: total.onTime, color: C.onTime },
                 { label: 'Done late', value: total.late, color: C.late },
                 { label: 'Not done (missed)', value: total.missed, color: C.missed },
@@ -188,12 +188,12 @@ export function TeamPerformance({ from, to, onOpenScheduling }: { from: string; 
             </Panel>
             <Panel title="Team on-time rate" note="Out of the work that was due, how much was done on time">
               <div className="flex flex-col items-center pt-1">
-                <GaugeChart value={total.pct ?? 0} color={pctColor(total.pct)} size={130} />
+                <GaugeChart value={total.pct ?? 0} color={pctColor(total.pct)} size={170} />
                 <span className={`-mt-1 text-[11px] font-bold px-2 py-0.5 rounded-full ${grade(total.pct).c}`}>{grade(total.pct).t}</span>
               </div>
             </Panel>
             <Panel title="In short">
-              <ul className="mt-1 space-y-1 text-xs text-slate-700">
+              <ul className="mt-1 space-y-2 text-sm text-slate-700">
                 <li>📋 <b>{n(total.planned, 'piece')}</b> of work were planned for <b>{n(people.length, 'person')}</b>.</li>
                 <li>✅ <b>{total.onTime}</b> done on time, ⏰ <b>{total.late}</b> done late, ❌ <b>{total.missed}</b> not done.</li>
                 {best && <li className="flex gap-1.5"><Award size={16} className="text-emerald-600 shrink-0 mt-0.5" /><span>Best: <b>{best.name}</b> ({best.onTimePct}% on time)</span></li>}
@@ -206,7 +206,7 @@ export function TeamPerformance({ from, to, onOpenScheduling }: { from: string; 
 
           {/* 2. person by person */}
           <Panel title="Person by person" note="Each bar is everything planned for that person. Green = on time, amber = late, red = missed, grey = not due yet.">
-            <div className="space-y-1 mt-1">
+            <div className="space-y-2.5 mt-1">
               {people.map((p, i) => {
                 const g = grade(p.onTimePct);
                 const d = avg(p.delays);
@@ -217,10 +217,10 @@ export function TeamPerformance({ from, to, onOpenScheduling }: { from: string; 
                   <div key={p.name} className="grid grid-cols-[1.5rem_minmax(7rem,12rem)_1fr_auto] items-center gap-2.5">
                     <span className="text-xs font-bold text-slate-400 tabular-nums">{i + 1}</span>
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-800 truncate" title={p.name}>{p.name}</p>
+                      <p className="text-sm font-semibold text-slate-800 truncate" title={p.name}>{p.name}</p>
                       <p className="text-[11px] text-slate-400">{n(p.assigned, 'job')} planned{d != null ? ` · late by ${dur(d)} on average` : ''}</p>
                     </div>
-                    <div className="h-4 rounded overflow-hidden flex bg-slate-100">
+                    <div className="h-6 rounded-md overflow-hidden flex bg-slate-100">
                       {seg(p.onTime, C.onTime, 'On time')}{seg(p.late, C.late, 'Late')}{seg(p.missed, C.missed, 'Missed')}
                       {p.open > 0 && <div title={`Not due yet: ${p.open}`} className="h-full flex items-center justify-center text-[11px] font-bold text-slate-500" style={{ width: `${(p.open / p.assigned) * 100}%`, background: C.open }}>{p.open}</div>}
                     </div>
@@ -232,7 +232,7 @@ export function TeamPerformance({ from, to, onOpenScheduling }: { from: string; 
                 );
               })}
             </div>
-            <div className="flex flex-wrap gap-3 mt-1.5 text-[10px] text-slate-500">
+            <div className="flex flex-wrap gap-3 mt-3 text-[11px] text-slate-500">
               {[['On time', C.onTime], ['Late', C.late], ['Missed', C.missed], ['Not due yet', C.open]].map(([l, c]) => (
                 <span key={l} className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: c }} />{l}</span>
               ))}
@@ -240,10 +240,10 @@ export function TeamPerformance({ from, to, onOpenScheduling }: { from: string; 
           </Panel>
 
           {/* 3. day by day + what went wrong */}
-          <div className="grid gap-1.5 lg:grid-cols-5">
+          <div className="grid gap-3 lg:grid-cols-5">
             <Panel className="lg:col-span-3" title="Day by day" note="Work that was due each day and how it went">
               {byDay.length ? (
-                <BarChart height={150} data={byDay} series={[
+                <BarChart height={210} data={byDay} series={[
                   { key: 'onTime', color: C.onTime, label: 'On time' },
                   { key: 'late', color: C.late, label: 'Late' },
                   { key: 'missed', color: C.missed, label: 'Missed' },

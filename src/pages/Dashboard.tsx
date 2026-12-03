@@ -67,15 +67,15 @@ const TONES: Record<Tone, { chip: string; bar: string; value: string }> = {
 /** A group of KPI tiles under a clear heading: what it shows and for which period. */
 function KpiSection({ title, subtitle, icon, accent, children, testId }: { title: string; subtitle: string; icon: React.ReactNode; accent: string; children: React.ReactNode; testId: string }) {
   return (
-    <section data-testid={testId} className="mb-2 rounded-xl border border-slate-200 bg-white/80 backdrop-blur shadow-sm overflow-hidden">
-      <div className="flex items-center gap-2 px-3 py-1 border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white">
-        <span className={`w-5 h-5 rounded-md [&_svg]:w-3 [&_svg]:h-3 flex items-center justify-center text-white shadow ${accent}`}>{icon}</span>
-        <div className="flex items-baseline gap-2 min-w-0">
-          <h2 className="text-[11px] font-extrabold tracking-wider uppercase text-slate-800 leading-tight shrink-0">{title}</h2>
-          <p className="text-[10px] text-slate-500 leading-tight truncate">{subtitle}</p>
+    <section data-testid={testId} className="mb-4 rounded-xl border border-slate-200 bg-white/80 backdrop-blur shadow-sm overflow-hidden">
+      <div className="flex items-center gap-2.5 px-4 py-2 border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white">
+        <span className={`w-7 h-7 rounded-lg flex items-center justify-center text-white shadow ${accent}`}>{icon}</span>
+        <div>
+          <h2 className="text-xs font-extrabold tracking-wider uppercase text-slate-800 leading-tight">{title}</h2>
+          <p className="text-[11px] text-slate-500 leading-tight">{subtitle}</p>
         </div>
       </div>
-      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-1.5 p-1.5">{children}</div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 min-[1900px]:grid-cols-8 gap-2.5 p-3">{children}</div>
     </section>
   );
 }
@@ -83,19 +83,19 @@ function KpiSection({ title, subtitle, icon, accent, children, testId }: { title
 function KpiTile({ title, value, unit, note, icon, tone, hint }: { title: string; value: string; unit?: string; note?: string; icon: React.ReactNode; tone: Tone; hint?: string }) {
   const t = TONES[tone];
   return (
-    <div title={hint} className="relative rounded-lg border border-slate-200 bg-white px-2 py-1 pl-3 shadow-sm hover:shadow-md hover:border-slate-300 transition overflow-hidden">
+    <div title={hint} className="relative rounded-lg border border-slate-200 bg-white px-3 py-2.5 pl-4 shadow-sm hover:shadow-md hover:border-slate-300 transition overflow-hidden">
       <span className={`absolute left-0 top-0 bottom-0 w-1 ${t.bar}`} />
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider truncate">{title}</p>
-          <p className="flex items-baseline gap-1">
-            <span className={`text-base font-black tracking-tight tabular-nums ${t.value}`}>{value}</span>
+          <p className="mt-0.5 flex items-baseline gap-1">
+            <span className={`text-lg font-black tracking-tight tabular-nums ${t.value}`}>{value}</span>
             {unit && <span className="text-xs font-semibold text-slate-500">{unit}</span>}
           </p>
         </div>
-        <span className={`w-5 h-5 shrink-0 rounded-md flex items-center justify-center ${t.chip} [&_svg]:w-3 [&_svg]:h-3`}>{icon}</span>
+        <span className={`w-7 h-7 shrink-0 rounded-lg flex items-center justify-center ${t.chip} [&_svg]:w-4 [&_svg]:h-4`}>{icon}</span>
       </div>
-      {note && <p className="text-[10px] leading-tight font-medium text-slate-400 truncate" title={note}>{note}</p>}
+      {note && <p className="mt-1 text-[11px] leading-tight font-medium text-slate-400 truncate" title={note}>{note}</p>}
     </div>
   );
 }
@@ -264,7 +264,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (page: string) => void }
   const util = stats.avgUtilization;
 
   return (
-    <div className="px-3 py-2 bg-grid min-h-full">
+    <div className="p-4 lg:p-6 bg-grid min-h-full">
       <PageHeader
         title="CNC Factory Command Center"
         description={`${scopeLabel} — ${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}`}
@@ -300,14 +300,14 @@ export function Dashboard({ onNavigate }: { onNavigate: (page: string) => void }
         <TeamPerformance key={company?.id ?? 'all'} from={dateRange.start} to={dateRange.end} onOpenScheduling={() => onNavigate('production/scheduling')} />
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-2 mb-2">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
         {/* Machine status */}
-        <div className="lg:col-span-1 flex flex-col gap-1.5 min-h-0">
+        <div className="lg:col-span-1 flex flex-col gap-4">
           <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold text-slate-800 tracking-wider uppercase">Live Machine Fleet</h3>
+            <h3 className="text-sm font-bold text-slate-800 tracking-wider uppercase">Live Machine Fleet</h3>
             <Badge variant="success" dot>{stats.running} Running</Badge>
           </div>
-          <div className="flex flex-col gap-1.5 max-h-[420px] overflow-y-auto scrollbar-thin pr-0.5">
+          <div className="flex flex-col gap-3">
             {!loading && machines.length === 0 && (
               <Card className="p-4 text-center text-sm text-slate-400">No machines registered yet.</Card>
             )}
@@ -315,15 +315,15 @@ export function Dashboard({ onNavigate }: { onNavigate: (page: string) => void }
               const job = jobCards.find(j => j.machine === m.code && j.status === 'In Progress');
               const isRunning = m.status === 'Running';
               return (
-                <Card key={m.id} className={`px-3 py-1.5 border-l-4 ${isRunning ? 'border-l-emerald-500' : m.status === 'Idle' ? 'border-l-slate-400' : m.status === 'Maintenance' ? 'border-l-amber-500' : 'border-l-red-500'} hover:shadow-card-hover transition-all cursor-pointer`} onClick={() => onNavigate('production/shop-floor')}>
-                  <div className="flex items-center gap-2">
-                    <h4 className="text-sm font-bold text-slate-800 tracking-wide">{m.code}</h4>
+                <Card key={m.id} className={`p-4 border-l-4 ${isRunning ? 'border-l-emerald-500' : m.status === 'Idle' ? 'border-l-slate-400' : m.status === 'Maintenance' ? 'border-l-amber-500' : 'border-l-red-500'} hover:shadow-card-hover transition-all cursor-pointer`} onClick={() => onNavigate('production/shop-floor')}>
+                  <div className="flex items-center gap-2 mb-2">
+                    <h4 className="font-bold text-slate-800 tracking-wide">{m.code}</h4>
                     <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider ${isRunning ? 'bg-emerald-100 text-emerald-700' : m.status === 'Idle' ? 'bg-slate-100 text-slate-600' : m.status === 'Maintenance' ? 'bg-amber-100 text-amber-700' : 'bg-red-100 text-red-700'}`}>
                       {m.status}
                     </span>
                   </div>
                   {job ? (
-                    <div className="mt-1 space-y-1">
+                    <div className="mt-3 space-y-2">
                       <div className="flex justify-between text-xs">
                         <span className="font-mono font-semibold text-brand-700">{job.work_order}</span>
                         {job.op_no != null && <span className="text-slate-500">OP-{job.op_no}</span>}
@@ -335,7 +335,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (page: string) => void }
                       </div>
                     </div>
                   ) : (
-                    <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                    <div className="mt-2 text-xs font-semibold text-slate-400 uppercase tracking-wider">
                       {m.name || 'No active job'}
                     </div>
                   )}
@@ -346,7 +346,7 @@ export function Dashboard({ onNavigate }: { onNavigate: (page: string) => void }
         </div>
 
         {/* Production analytics */}
-        <div className="lg:col-span-2 flex flex-col gap-2">
+        <div className="lg:col-span-2 flex flex-col gap-4">
           <ChartCard title="Production vs Rejection Volume" subtitle="Work orders raised in the selected date range, by month">
             {productionTrend.length > 0 ? (
               <LineChart
@@ -356,26 +356,26 @@ export function Dashboard({ onNavigate }: { onNavigate: (page: string) => void }
                   { key: 'completed', color: '#4f46e5', label: 'Completed' },
                   { key: 'rejected', color: '#ef4444', label: 'Rejected' },
                 ]}
-                height={190}
+                height={320}
               />
             ) : (
-              <div className="h-[190px] flex items-center justify-center text-sm text-slate-400">
+              <div className="h-[320px] flex items-center justify-center text-sm text-slate-400">
                 {loading ? 'Loading…' : 'No work orders in this date range.'}
               </div>
             )}
           </ChartCard>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <ChartCard title="Machine Utilization" subtitle="Average across the machine master">
-              <div className="flex justify-center items-center h-full pb-1">
-                <div className="relative w-[170px] h-[170px] flex items-center justify-center">
+              <div className="flex justify-center items-center h-full pb-4">
+                <div className="relative w-[300px] h-[300px] flex items-center justify-center">
                   <svg viewBox="0 0 36 36" className="w-full h-full transform -rotate-90">
                     <path className="text-slate-100" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" strokeWidth="4" />
                     <path className="text-emerald-500" strokeDasharray={`${util ?? 0}, 100`} d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" strokeWidth="4" />
                   </svg>
                   <div className="absolute flex flex-col items-center justify-center">
-                    <span className="text-4xl font-black text-slate-800 tracking-tighter">
-                      {util === null ? '—' : util.toFixed(1)}{util !== null && <span className="text-lg">%</span>}
+                    <span className="text-6xl font-black text-slate-800 tracking-tighter">
+                      {util === null ? '—' : util.toFixed(1)}{util !== null && <span className="text-2xl">%</span>}
                     </span>
                     <span className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">{machines.length} machines</span>
                   </div>
@@ -385,19 +385,19 @@ export function Dashboard({ onNavigate }: { onNavigate: (page: string) => void }
 
             <ChartCard title="Order Execution Status" subtitle={`${salesOrders.length} sales orders`}>
               {orderStatusData.length > 0 ? (
-                <DonutChart data={orderStatusData} size={170} />
+                <DonutChart data={orderStatusData} size={300} />
               ) : (
-                <div className="h-[170px] flex items-center justify-center text-sm text-slate-400">{loading ? 'Loading…' : 'No sales orders yet.'}</div>
+                <div className="h-[300px] flex items-center justify-center text-sm text-slate-400">{loading ? 'Loading…' : 'No sales orders yet.'}</div>
               )}
             </ChartCard>
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-2 mb-1">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
         <Card className="lg:col-span-2 overflow-hidden flex flex-col">
-          <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-100 bg-slate-50/50">
-            <h3 className="text-xs font-bold text-slate-800 tracking-wider uppercase">Active Work Orders</h3>
+          <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-slate-50/50">
+            <h3 className="text-sm font-bold text-slate-800 tracking-wider uppercase">Active Work Orders</h3>
             <button
               onClick={() => onNavigate('production/planning')}
               className="text-xs font-bold text-brand-600 hover:text-brand-700 transition-colors uppercase tracking-wider"
@@ -409,9 +409,9 @@ export function Dashboard({ onNavigate }: { onNavigate: (page: string) => void }
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50">
-                  <th className="px-3 py-1 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest">Part Reference</th>
-                  <th className="px-3 py-1 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest">Progress</th>
-                  <th className="px-3 py-1 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest">Status</th>
+                  <th className="px-4 py-2 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest">Part Reference</th>
+                  <th className="px-4 py-2 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest">Progress</th>
+                  <th className="px-4 py-2 text-left text-[10px] font-bold text-slate-500 uppercase tracking-widest">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
@@ -420,16 +420,16 @@ export function Dashboard({ onNavigate }: { onNavigate: (page: string) => void }
                 )}
                 {stats.openWOs.slice(0, 6).map((wo) => (
                   <tr key={wo.id} className="hover:bg-slate-50/50 transition-colors group cursor-pointer" onClick={() => onNavigate('production/planning')}>
-                    <td className="px-3 py-1">
+                    <td className="px-4 py-2">
                       <p className="text-sm font-semibold text-slate-800 group-hover:text-brand-600 transition-colors">{wo.part_name}</p>
                     </td>
-                    <td className="px-3 py-1 w-48">
+                    <td className="px-4 py-2 w-48">
                       <div className="flex items-center gap-3">
                         <ProgressBar value={Number(wo.completed) || 0} max={Number(wo.quantity) || 1} color="brand" height="h-1.5" />
                         <span className="text-xs font-bold text-slate-600 whitespace-nowrap">{wo.completed || 0}/{wo.quantity || 0}</span>
                       </div>
                     </td>
-                    <td className="px-3 py-1">
+                    <td className="px-4 py-2">
                       <Badge variant={statusToVariant(wo.status)} dot>{wo.status}</Badge>
                     </td>
                   </tr>
@@ -440,22 +440,22 @@ export function Dashboard({ onNavigate }: { onNavigate: (page: string) => void }
         </Card>
 
         <Card className="flex flex-col">
-          <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-100 bg-slate-50/50">
-            <h3 className="text-xs font-bold text-slate-800 tracking-wider uppercase">System Activity</h3>
+          <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-slate-50/50">
+            <h3 className="text-sm font-bold text-slate-800 tracking-wider uppercase">System Activity</h3>
           </div>
-          <div className="divide-y divide-slate-50 flex-1 overflow-y-auto scrollbar-thin max-h-[220px]">
+          <div className="divide-y divide-slate-50 flex-1 overflow-y-auto scrollbar-thin">
             {!loading && activity.length === 0 && (
               <div className="px-4 py-6 text-center text-sm text-slate-400">No activity yet.</div>
             )}
             {activity.map((act) => {
               const Icon = activityIcons[act.type] || Activity;
               return (
-                <div key={act.id} className="px-3 py-1 flex items-start gap-2 hover:bg-slate-50/50 transition-colors">
-                  <div className="w-6 h-6 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-600 flex-shrink-0 shadow-sm mt-0.5">
+                <div key={act.id} className="px-4 py-2 flex items-start gap-4 hover:bg-slate-50/50 transition-colors">
+                  <div className="w-8 h-8 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-600 flex-shrink-0 shadow-sm mt-0.5">
                     <Icon size={14} />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs font-medium text-slate-800 leading-snug">{act.message}</p>
+                    <p className="text-sm font-medium text-slate-800 leading-snug">{act.message}</p>
                     <span className="text-[10px] text-slate-400 font-medium tracking-wider">{timeAgo(act.createdAt)}</span>
                   </div>
                 </div>
