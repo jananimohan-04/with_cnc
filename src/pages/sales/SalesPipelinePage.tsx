@@ -10038,13 +10038,18 @@ export function SalesPipelinePage() {
             MODULE_THEMES.DC.kanban,
             MODULE_THEMES.Invoice.kanban,
           ].filter(stage => canView(STAGE_MODULE[stage.id] ?? 'sales-pipeline')).map(stage => {
-            const term = (columnSearch[stage.id] || '').trim().toLowerCase();
+            // the column's own search and the top "Search cards" box both filter the board (every word must match)
+            const words = `${columnSearch[stage.id] || ''} ${listSearch || ''}`.toLowerCase().split(/s+/).filter(Boolean);
+            const cardText = (c: any) => {
+              const r = (c.raw || {}) as any;
+              return [c.refNo, c.customer, c.part, c.status, r.po_no, r.customer_po_no, r.invoice_no, r.delivery_no, r.dc_no, r.order_no,
+                r.quote_no, r.enquiry_no, r.inward_no, r.part_name, r.product_name, r.customer_name, r.reference,
+                typeof r.items === 'string' ? r.items : r.items ? JSON.stringify(r.items) : '']
+                .filter(Boolean).join(' ').toLowerCase();
+            };
             const stageCards = boardCards
               .filter(c => c.stage === stage.id && (customerFilter === 'All Companies' || c.customer === customerFilter))
-              .filter(c => !term ||
-                (c.refNo || '').toLowerCase().includes(term) ||
-                (c.customer || '').toLowerCase().includes(term) ||
-                (c.part || '').toLowerCase().includes(term))
+              .filter(c => { if (!words.length) return true; const t = cardText(c); return words.every(w => t.includes(w)); })
               .sort((a, b) => {
                 const bTime = new Date((b.raw as any)?.created_at || b.date || 0).getTime();
                 const aTime = new Date((a.raw as any)?.created_at || a.date || 0).getTime();
