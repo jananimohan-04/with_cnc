@@ -8,7 +8,7 @@ import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Route as RouteIcon, Search, RefreshCw, Inbox, FileText, ClipboardCheck, PackageOpen, Factory, Truck, Receipt, IndianRupee,
-  Mail, MessageCircle, Phone, MessagesSquare, ShoppingBag, Target, X, Building2, Sparkles, Lock, Play, ChevronLeft, ChevronRight, Check, CheckCheck, Maximize2, Minimize2, Square,
+  Mail, MessageCircle, Phone, MessagesSquare, ShoppingBag, Target, X, Building2, Sparkles, Lock, Play, ChevronLeft, ChevronRight, CheckCheck, Maximize2, Minimize2, Square,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -363,18 +363,6 @@ export function CustomerJourneyPage() {
                   <motion.div key="none" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="p-4 text-center text-xs text-slate-500">Click an activity to read it.</motion.div>
                 )}
               </AnimatePresence>
-              {/* step legend */}
-              <div className="border-t border-slate-100 px-2 py-1.5 grid grid-cols-2 gap-x-2 gap-y-0.5">
-                {STEPS.map((st) => {
-                  const done = events.some((e) => e.step === st.key);
-                  const s = STEP_STYLE[st.key];
-                  return (
-                    <span key={st.key} className={`flex items-center gap-1 text-[10px] font-semibold ${done ? s.text : 'text-slate-300'}`}>
-                      <span className={`w-3 h-3 rounded-full ${done ? `bg-gradient-to-br ${s.grad}` : 'bg-slate-200'}`} />{s.label}{done ? ' ✓' : ''}
-                    </span>
-                  );
-                })}
-              </div>
             </div>
           </>
         )}
@@ -404,14 +392,6 @@ function JourneyMap({ levels: allLevels, selected, onSelect, play, lastEvent, cu
   const levels = replaying ? allLevels.slice(0, shown + 1) : allLevels;
   const evLevels = levels.filter((l): l is Extract<Level, { kind: 'event' }> => l.kind === 'event');
 
-  // the stage tracker
-  const stages = STEPS.map((s) => {
-    const list = evLevels.filter((l) => l.ev.step === s.key);
-    return { ...s, count: list.length, first: list[0]?.ev.at as string | undefined, amount: list.reduce((n, l) => n + (l.ev.amount ?? 0), 0) };
-  });
-  const reachedIdx = stages.reduce((n, s, i) => (s.count ? i : n), -1);
-  const done = stages.filter((s) => s.count).length;
-
   // keep the selected activity in view
   useEffect(() => {
     if (selected === null) return;
@@ -421,38 +401,6 @@ function JourneyMap({ levels: allLevels, selected, onSelect, play, lastEvent, cu
 
   return (
     <div className="flex-1 min-w-0 flex flex-col gap-2 min-h-0">
-      {/* 1. stage tracker */}
-      <div key={`t${play}`} className="bg-white rounded-xl border border-slate-200 shadow-sm px-4 pt-3 pb-2 shrink-0">
-        <div className="flex items-center justify-between mb-2">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Sales stages</p>
-          <p className="text-[11px] text-slate-500"><b className="text-slate-800">{done}</b> of {STEPS.length} completed</p>
-        </div>
-        <div className="relative grid" style={{ gridTemplateColumns: `repeat(${STEPS.length}, minmax(0, 1fr))` }}>
-          <div className="absolute top-[15px] h-[3px] bg-slate-200 rounded" style={{ left: `${50 / STEPS.length}%`, right: `${50 / STEPS.length}%` }} />
-          <motion.div className="absolute top-[15px] h-[3px] rounded bg-gradient-to-r from-blue-500 via-emerald-500 to-indigo-500"
-            style={{ left: `${50 / STEPS.length}%` }}
-            initial={{ width: 0 }} animate={{ width: reachedIdx <= 0 ? 0 : `${(reachedIdx / STEPS.length) * 100}%` }}
-            transition={{ duration: 1, ease: 'easeOut' }} />
-          {stages.map((s, i) => {
-            const st = STEP_STYLE[s.key];
-            const prev = stages.slice(0, i).reverse().find((p) => p.first);
-            const took = s.first && prev?.first ? dayDiff(prev.first, s.first) : null;
-            return (
-              <motion.div key={s.key} className="relative flex flex-col items-center text-center px-1"
-                initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 + i * 0.08 }}>
-                <span className={`relative z-10 w-8 h-8 rounded-full flex items-center justify-center [&_svg]:w-4 [&_svg]:h-4 ${
-                  s.count ? `bg-gradient-to-br ${st.grad} text-white shadow` : 'bg-white text-slate-300 border-2 border-slate-200'}`}>
-                  {s.count ? <Check className="!w-4 !h-4" strokeWidth={3} /> : st.icon}
-                </span>
-                <span className={`mt-1 text-[11px] font-bold ${s.count ? 'text-slate-800' : 'text-slate-400'}`}>{st.label}</span>
-                <span className="text-[10px] text-slate-500 leading-tight">{s.first ? fullDate(s.first).replace(/^\w+, /, '') : 'Pending'}</span>
-                {took !== null && i > 0 && <span className="text-[10px] font-semibold text-slate-400 leading-tight">{took === 0 ? 'same day' : `+${took} d`}</span>}
-              </motion.div>
-            );
-          })}
-        </div>
-      </div>
-
       {/* 2. the road: the customer's messages on the left (white), ours on the right (green), like a WhatsApp chat */}
       <div ref={boxRef} className="flex-1 min-h-0 overflow-y-auto rounded-xl border border-slate-200 shadow-sm bg-[#efeae2]">
         <div className="sticky top-0 z-20 grid grid-cols-[1fr_120px_1fr] text-[10px] font-bold uppercase tracking-wider bg-[#efeae2]/95 backdrop-blur border-b border-slate-200">
