@@ -1,4 +1,4 @@
-// Overview → Customer Journey: pick a customer company and walk its road with us as a level map — every step
+// Overview → Customer Roadmap: pick a customer company and walk its road with us as a level map — every step
 // (enquiry, quotation, order, inward, production, delivery, invoice, payment) and every conversation (mail, WhatsApp,
 // calls, BI Chat, retail, CRM) is one level, in date order, on a winding road. Steps not reached yet wait as locked
 // levels at the end. Click a level to read it on the right.
@@ -8,7 +8,7 @@ import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Route as RouteIcon, Search, RefreshCw, Inbox, FileText, ClipboardCheck, PackageOpen, Factory, Truck, Receipt, IndianRupee,
-  Mail, MessageCircle, Phone, MessagesSquare, ShoppingBag, Target, X, Building2, Sparkles, Lock, Play, ChevronLeft, ChevronRight, Check, Maximize2, Minimize2,
+  Mail, MessageCircle, Phone, MessagesSquare, ShoppingBag, Target, X, Building2, Sparkles, Lock, Play, ChevronLeft, ChevronRight, Check, CheckCheck, Maximize2, Minimize2,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -172,7 +172,7 @@ export function CustomerJourneyPage() {
         <motion.span initial={{ rotate: -20, scale: 0.6 }} animate={{ rotate: 0, scale: 1 }} className="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-500 to-fuchsia-500 text-white flex items-center justify-center shadow">
           <RouteIcon size={16} />
         </motion.span>
-        <h1 className="text-sm font-extrabold text-slate-800">Customer Journey</h1>
+        <h1 className="text-sm font-extrabold text-slate-800">Customer Roadmap</h1>
 
         {pick && data && !loading && (
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -363,9 +363,12 @@ export function CustomerJourneyPage() {
 
 const dayDiff = (a: string, b: string) => Math.round((new Date(b).setHours(0, 0, 0, 0) - new Date(a).setHours(0, 0, 0, 0)) / 86400000);
 const gapText = (d: number) => (d <= 0 ? '' : d === 1 ? '1 day later' : d < 60 ? `${d} days later` : `${Math.round(d / 30)} months later`);
-const monthOf = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+// who spoke: the customer (enquiry, their order, material sent in, payment, their mails / messages / calls) or us
+const CUSTOMER_STEPS = new Set<JourneyStep>(['enquiry', 'order', 'inward', 'payment']);
+const fromCustomer = (e: JourneyEvent) => (e.direction ? e.direction === 'in'
+  : e.step ? CUSTOMER_STEPS.has(e.step) : e.channel === 'retail' || /^lead\b/i.test(e.title));
 
-function JourneyMap({ levels, selected, onSelect, play, lastEvent }: {
+function JourneyMap({ levels, selected, onSelect, play, lastEvent, customer }: {
   levels: Level[]; selected: number | null; onSelect: (i: number) => void; play: number; lastEvent: number; customer: string;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
@@ -420,23 +423,30 @@ function JourneyMap({ levels, selected, onSelect, play, lastEvent }: {
         </div>
       </div>
 
-      {/* 2. timeline */}
-      <div ref={boxRef} className="flex-1 min-h-0 overflow-y-auto bg-white rounded-xl border border-slate-200 shadow-sm px-3 py-3">
+      {/* 2. the road: the customer's messages on the left (white), ours on the right (green), like a WhatsApp chat */}
+      <div ref={boxRef} className="flex-1 min-h-0 overflow-y-auto rounded-xl border border-slate-200 shadow-sm bg-[#efeae2]">
+        <div className="sticky top-0 z-20 grid grid-cols-[1fr_56px_1fr] text-[10px] font-bold uppercase tracking-wider bg-[#efeae2]/95 backdrop-blur border-b border-slate-200">
+          <span className="px-3 py-1 text-right text-slate-600 truncate">{customer || 'Customer'}</span>
+          <span />
+          <span className="px-3 py-1 text-emerald-700">Our side</span>
+        </div>
         {!evLevels.length && <p className="py-10 text-center text-sm text-slate-500">No activity found for this customer.</p>}
-        <div key={`l${play}`} className="relative">
-          <motion.div className="absolute left-1/2 top-0 bottom-0 w-px -translate-x-1/2 bg-slate-200 origin-top hidden md:block"
-            initial={{ scaleY: 0 }} animate={{ scaleY: 1 }} transition={{ duration: 0.8, ease: 'easeOut' }} />
-          <motion.div className="absolute left-[19px] top-0 bottom-0 w-px bg-slate-200 origin-top md:hidden"
-            initial={{ scaleY: 0 }} animate={{ scaleY: 1 }} transition={{ duration: 0.8, ease: 'easeOut' }} />
+        <div key={`l${play}`} className="relative px-2 pb-3">
+          {/* the road: asphalt with white edges and a dashed yellow centre line */}
+          <motion.div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-14 origin-top bg-slate-600 border-x-[3px] border-white/80 shadow-inner"
+            initial={{ scaleY: 0 }} animate={{ scaleY: 1 }} transition={{ duration: 0.9, ease: 'easeOut' }}>
+            <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[3px]"
+              style={{ backgroundImage: 'repeating-linear-gradient(to bottom, #facc15 0 14px, transparent 14px 28px)' }} />
+          </motion.div>
           {levels.map((lv, i) => {
             const prevEv = i > 0 && levels[i - 1].kind === 'event' ? (levels[i - 1] as any).ev as JourneyEvent : null;
+            const delay = 0.2 + Math.min(i, 30) * 0.05;
             if (lv.kind === 'locked') {
               const st = STEP_STYLE[lv.step];
               return (
-                <motion.div key={`p-${lv.step}`} data-lv={i} className="relative flex md:justify-center pl-10 md:pl-0 py-1"
-                  initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.2 + Math.min(i, 30) * 0.05 }}>
-                  <span className="absolute left-[13px] md:left-1/2 md:-translate-x-1/2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-white border-2 border-dashed border-slate-300" />
-                  <span className="md:ml-0 text-[11px] font-semibold text-slate-400 border border-dashed border-slate-300 rounded-full px-3 py-0.5 bg-white">
+                <motion.div key={`p-${lv.step}`} data-lv={i} className="relative flex justify-center py-1.5"
+                  initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay }}>
+                  <span className="relative z-10 text-[10px] font-semibold text-slate-500 border border-dashed border-slate-400 rounded-md px-2.5 py-0.5 bg-white/90 shadow-sm">
                     {st.label} · pending
                   </span>
                 </motion.div>
@@ -444,48 +454,46 @@ function JourneyMap({ levels, selected, onSelect, play, lastEvent }: {
             }
             const e = lv.ev;
             const s = styleOf(e);
-            const left = i % 2 === 0;
+            const theirs = fromCustomer(e);
             const isSel = selected === i;
-            const newMonth = !prevEv || monthOf(prevEv.at) !== monthOf(e.at);
+            const newDay = !prevEv || dayDiff(prevEv.at, e.at) !== 0;
             const gap = prevEv ? dayDiff(prevEv.at, e.at) : 0;
             return (
               <div key={e.id} data-lv={i}>
-                {newMonth && (
-                  <div className="relative flex md:justify-center pl-10 md:pl-0 py-1.5">
-                    <span className="relative z-10 text-[10px] font-bold uppercase tracking-wider text-slate-600 bg-slate-100 border border-slate-200 rounded-full px-3 py-0.5">{monthOf(e.at)}</span>
+                {newDay && (
+                  <div className="relative flex justify-center pt-2 pb-1">
+                    <span className="relative z-10 text-[10px] font-semibold text-slate-600 bg-white rounded-md px-2.5 py-0.5 shadow-sm">
+                      {fullDate(e.at).replace(/^\w+, /, '')}{gap > 0 ? ` · ${gapText(gap)}` : ''}
+                    </span>
                   </div>
                 )}
-                {!newMonth && gap > 0 && (
-                  <div className="relative flex md:justify-center pl-10 md:pl-0">
-                    <span className="relative z-10 text-[10px] text-slate-400 bg-white px-2">{gapText(gap)}</span>
-                  </div>
-                )}
-                <div className="relative grid md:grid-cols-2 md:gap-10 py-1">
-                  {/* the dot on the line */}
-                  <motion.span className={`absolute z-10 left-[12px] md:left-1/2 md:-translate-x-1/2 top-3 w-4 h-4 rounded-full border-[3px] border-white shadow bg-gradient-to-br ${s.grad} ${isSel ? 'ring-2 ring-offset-1 ring-slate-400' : ''}`}
-                    initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.25 + Math.min(i, 30) * 0.05, type: 'spring', stiffness: 400, damping: 20 }} />
+                <div className="relative grid grid-cols-[1fr_56px_1fr] items-start py-1">
+                  {/* the marker on the road */}
+                  <motion.span className={`col-start-2 row-start-1 justify-self-center mt-1.5 z-10 w-7 h-7 rounded-full border-2 border-white shadow bg-gradient-to-br ${s.grad} text-white flex items-center justify-center [&_svg]:w-3.5 [&_svg]:h-3.5 ${isSel ? 'ring-2 ring-amber-300' : ''}`}
+                    initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: delay + 0.05, type: 'spring', stiffness: 400, damping: 20 }}>{s.icon}</motion.span>
+                  {/* the message */}
                   <motion.button type="button" onClick={() => onSelect(i)}
-                    initial={{ opacity: 0, x: left ? -16 : 16 }} animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: 0.2 + Math.min(i, 30) * 0.05, duration: 0.35, ease: 'easeOut' }}
-                    className={`ml-10 md:ml-0 text-left rounded-lg border bg-white px-3 py-2 transition-all hover:shadow-md ${left ? 'md:col-start-1 md:text-right' : 'md:col-start-2'} ${
-                      isSel ? 'border-slate-400 shadow-md' : 'border-slate-200 shadow-sm'}`}>
-                    <div className={`flex items-center gap-2 ${left ? 'md:flex-row-reverse' : ''}`}>
-                      <span className={`w-6 h-6 shrink-0 rounded-md bg-gradient-to-br ${s.grad} text-white flex items-center justify-center [&_svg]:w-3.5 [&_svg]:h-3.5`}>{s.icon}</span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[13px] font-semibold text-slate-800 truncate">{e.title}</p>
-                        <p className="text-[10px] text-slate-500">
-                          <span className={`font-semibold ${s.text}`}>{e.step ? STEP_STYLE[e.step].label : CH_STYLE[e.channel].label}</span>
-                          {' · '}{fullDate(e.at).replace(/^\w+, /, '')}{timeOf(e) ? `, ${timeOf(e)}` : ''}
-                        </p>
-                      </div>
+                    initial={{ opacity: 0, x: theirs ? -16 : 16 }} animate={{ opacity: 1, x: 0 }} transition={{ delay, duration: 0.35, ease: 'easeOut' }}
+                    className={`row-start-1 relative max-w-[94%] text-left rounded-lg px-2.5 py-1.5 shadow-sm transition-shadow hover:shadow-md ${
+                      theirs ? 'col-start-1 justify-self-end mr-2 bg-white rounded-tr-none' : 'col-start-3 justify-self-start ml-2 bg-[#d9fdd3] rounded-tl-none'} ${
+                      isSel ? 'ring-2 ring-indigo-400' : ''}`}>
+                    {/* the bubble tail */}
+                    <span className={`absolute top-0 w-2.5 h-2.5 ${theirs ? '-right-2 bg-white' : '-left-2 bg-[#d9fdd3]'}`}
+                      style={{ clipPath: theirs ? 'polygon(0 0, 100% 0, 0 100%)' : 'polygon(0 0, 100% 0, 100% 100%)' }} />
+                    <p className={`text-[10px] font-bold ${s.text}`}>{e.step ? STEP_STYLE[e.step].label : CH_STYLE[e.channel].label}{e.who ? <span className="font-medium text-slate-500"> · {e.who}</span> : null}</p>
+                    <div className="flex items-baseline gap-2">
+                      <p className="text-[13px] font-semibold text-slate-800 min-w-0 truncate">{e.title}</p>
                       {!!e.amount && <span className="text-xs font-bold text-slate-800 tabular-nums shrink-0">{inr(e.amount)}</span>}
                     </div>
                     {(e.detail || e.status) && (
-                      <p className="mt-1 text-[11px] text-slate-500 line-clamp-1">
-                        {e.status && <span className="font-semibold text-slate-600">{e.status}</span>}
+                      <p className="text-[11px] text-slate-600 line-clamp-2">
+                        {e.status && <span className="font-semibold">{e.status}</span>}
                         {e.status && e.detail ? ' · ' : ''}{e.detail}
                       </p>
                     )}
+                    <p className="text-right text-[9px] text-slate-400 leading-none mt-0.5">
+                      {timeOf(e) || shortDate(e.at)}{!theirs && <CheckCheck className="inline w-3 h-3 ml-0.5 text-sky-500" />}
+                    </p>
                   </motion.button>
                 </div>
               </div>
