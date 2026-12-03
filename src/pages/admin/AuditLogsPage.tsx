@@ -112,87 +112,50 @@ export function AuditLogsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-4 sm:p-6 lg:p-8">
-      {/* Top Header */}
-      <div className="max-w-7xl mx-auto mb-8">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-6 border-b border-slate-800">
-          <div>
-            <div className="flex items-center gap-2.5 mb-1.5">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-brand-600 to-orange-500 flex items-center justify-center text-white shadow-lg shadow-brand-500/20">
-                <ShieldCheck size={20} />
-              </div>
-              <h1 className="text-2xl font-bold text-white tracking-tight">Audit Logs & Communications</h1>
+    <div className="min-h-full bg-slate-950 text-slate-100 px-3 py-2.5">
+      {/* Header: title, the four totals and Refresh in one compact bar */}
+      <div className="w-full">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-2 border-b border-slate-800">
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-brand-600 to-orange-500 flex items-center justify-center text-white">
+              <ShieldCheck size={15} />
             </div>
-            <p className="text-sm text-slate-400">
-              Company-wide voice and video call recordings, AI speech-to-text transcripts, and compliance tracking for{' '}
-              <span className="text-brand-400 font-semibold">{companyName}</span>.
-            </p>
+            <div className="leading-tight">
+              <h1 className="text-base font-bold text-white">Audit Logs</h1>
+              <p className="text-[11px] text-slate-400">Calls, recordings, transcripts &amp; security events · <span className="text-brand-400 font-semibold">{companyName}</span></p>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 ml-auto">
+            {[
+              { label: 'Calls', value: stats.totalCalls, sub: `${stats.voiceCount} voice · ${stats.videoCount} video`, Icon: Phone, tone: 'text-brand-400' },
+              { label: 'Recorded', value: stats.totalMin, sub: 'min', Icon: Clock, tone: 'text-emerald-400' },
+              { label: 'Recordings', value: stats.withRecordings, sub: 'files', Icon: Volume2, tone: 'text-indigo-400' },
+              { label: 'Transcripts', value: stats.withTranscripts, sub: 'AI', Icon: Sparkles, tone: 'text-amber-400' },
+            ].map((k) => (
+              <div key={k.label} className="flex items-center gap-2 bg-slate-900/80 border border-slate-800 rounded-lg px-2.5 py-1">
+                <k.Icon size={13} className={k.tone} />
+                <span className="text-[11px] text-slate-400">{k.label}</span>
+                <span className="text-sm font-black text-white tabular-nums">{k.value}</span>
+                <span className="text-[10px] text-slate-500">{k.sub}</span>
+              </div>
+            ))}
             <button
               onClick={() => void loadAuditData()}
               disabled={loading}
-              className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700/80 hover:bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold shadow transition-all cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700/80 hover:bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold cursor-pointer"
             >
-              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-              <span>Refresh Logs</span>
+              <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+              <span>Refresh</span>
             </button>
           </div>
         </div>
 
-        {/* KPI Summary Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6">
-          <div className="bg-slate-900/80 border border-slate-800/80 rounded-2xl p-4 shadow-sm flex flex-col justify-between">
-            <div className="flex items-center justify-between text-slate-400 mb-2">
-              <span className="text-xs font-semibold">Total Calls</span>
-              <Phone size={16} className="text-brand-400" />
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-black text-white">{stats.totalCalls}</span>
-              <span className="text-[11px] text-slate-400 font-medium">({stats.voiceCount} voice, {stats.videoCount} video)</span>
-            </div>
-          </div>
-
-          <div className="bg-slate-900/80 border border-slate-800/80 rounded-2xl p-4 shadow-sm flex flex-col justify-between">
-            <div className="flex items-center justify-between text-slate-400 mb-2">
-              <span className="text-xs font-semibold">Recorded Time</span>
-              <Clock size={16} className="text-emerald-400" />
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-black text-white">{stats.totalMin}</span>
-              <span className="text-[11px] text-slate-400 font-medium">minutes</span>
-            </div>
-          </div>
-
-          <div className="bg-slate-900/80 border border-slate-800/80 rounded-2xl p-4 shadow-sm flex flex-col justify-between">
-            <div className="flex items-center justify-between text-slate-400 mb-2">
-              <span className="text-xs font-semibold">With Recordings</span>
-              <Volume2 size={16} className="text-indigo-400" />
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-black text-white">{stats.withRecordings}</span>
-              <span className="text-[11px] text-slate-400 font-medium">audio/video files</span>
-            </div>
-          </div>
-
-          <div className="bg-slate-900/80 border border-slate-800/80 rounded-2xl p-4 shadow-sm flex flex-col justify-between">
-            <div className="flex items-center justify-between text-slate-400 mb-2">
-              <span className="text-xs font-semibold">AI Transcribed</span>
-              <Sparkles size={16} className="text-amber-400" />
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-black text-white">{stats.withTranscripts}</span>
-              <span className="text-[11px] text-slate-400 font-medium">transcripts</span>
-            </div>
-          </div>
-        </div>
-
         {/* Tab Navigation */}
-        <div className="flex items-center gap-2 mt-8 border-b border-slate-800">
+        <div className="flex items-center gap-1 mt-1.5 border-b border-slate-800">
           <button
             onClick={() => setActiveTab('calls')}
-            className={`flex items-center gap-2 px-5 py-3 border-b-2 font-bold text-sm transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 border-b-2 font-bold text-xs transition-all cursor-pointer ${
               activeTab === 'calls'
                 ? 'border-brand-500 text-brand-400 bg-brand-500/5'
                 : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -207,7 +170,7 @@ export function AuditLogsPage() {
 
           <button
             onClick={() => setActiveTab('system')}
-            className={`flex items-center gap-2 px-5 py-3 border-b-2 font-bold text-sm transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 border-b-2 font-bold text-xs transition-all cursor-pointer ${
               activeTab === 'system'
                 ? 'border-brand-500 text-brand-400 bg-brand-500/5'
                 : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -220,9 +183,9 @@ export function AuditLogsPage() {
 
         {/* Content Section */}
         {activeTab === 'calls' ? (
-          <div className="mt-6">
+          <div className="mt-2">
             {/* Filter and Search Bar */}
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 mb-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="bg-slate-900 border border-slate-800 rounded-xl p-2 mb-2 flex flex-col md:flex-row md:items-center justify-between gap-2">
               <div className="relative flex-1">
                 <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
@@ -230,7 +193,7 @@ export function AuditLogsPage() {
                   placeholder="Search by participant name, role, or spoken words in transcript..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2 bg-slate-950 border border-slate-700/80 rounded-xl text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
+                  className="w-full pl-10 pr-4 py-1.5 bg-slate-950 border border-slate-700/80 rounded-xl text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
                 />
               </div>
 
@@ -294,16 +257,16 @@ export function AuditLogsPage() {
             ) : (
               <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-lg">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
+                  <table className="w-full text-left border-collapse no-stripe">
                     <thead>
                       <tr className="border-b border-slate-800 bg-slate-950/60 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                        <th className="py-3 px-4">Date & Time</th>
-                        <th className="py-3 px-4">Type</th>
-                        <th className="py-3 px-4">Participants</th>
-                        <th className="py-3 px-4">Status & Duration</th>
-                        <th className="py-3 px-4">Recording</th>
-                        <th className="py-3 px-4">Transcript</th>
-                        <th className="py-3 px-4 text-right">Actions</th>
+                        <th className="py-2 px-3">Date & Time</th>
+                        <th className="py-2 px-3">Type</th>
+                        <th className="py-2 px-3">Participants</th>
+                        <th className="py-2 px-3">Status & Duration</th>
+                        <th className="py-2 px-3">Recording</th>
+                        <th className="py-2 px-3">Transcript</th>
+                        <th className="py-2 px-3 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-800/80 text-sm">
@@ -315,7 +278,7 @@ export function AuditLogsPage() {
                         return (
                           <tr key={call.id} className="hover:bg-slate-800/40 transition-colors">
                             {/* Date */}
-                            <td className="py-3.5 px-4 whitespace-nowrap text-xs text-slate-300 font-mono">
+                            <td className="py-1.5 px-3 whitespace-nowrap text-xs text-slate-300 font-mono">
                               {new Date(call.created_at || call.started_at).toLocaleString([], {
                                 dateStyle: 'medium',
                                 timeStyle: 'short',
@@ -323,7 +286,7 @@ export function AuditLogsPage() {
                             </td>
 
                             {/* Type */}
-                            <td className="py-3.5 px-4 whitespace-nowrap">
+                            <td className="py-1.5 px-3 whitespace-nowrap">
                               <span
                                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${
                                   isVideo
@@ -337,7 +300,7 @@ export function AuditLogsPage() {
                             </td>
 
                             {/* Participants */}
-                            <td className="py-3.5 px-4 whitespace-nowrap">
+                            <td className="py-1.5 px-3 whitespace-nowrap">
                               <div className="flex flex-col gap-0.5">
                                 <div className="flex items-center gap-2">
                                   <span className="w-2 h-2 rounded-full bg-emerald-400" />
@@ -353,7 +316,7 @@ export function AuditLogsPage() {
                             </td>
 
                             {/* Status & Duration */}
-                            <td className="py-3.5 px-4 whitespace-nowrap">
+                            <td className="py-1.5 px-3 whitespace-nowrap">
                               <div className="flex items-center gap-2">
                                 <span
                                   className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
@@ -375,7 +338,7 @@ export function AuditLogsPage() {
                             </td>
 
                             {/* Recording */}
-                            <td className="py-3.5 px-4 whitespace-nowrap">
+                            <td className="py-1.5 px-3 whitespace-nowrap">
                               {call.recording_url ? (
                                 <button
                                   onClick={() => setSelectedCall(call)}
@@ -390,7 +353,7 @@ export function AuditLogsPage() {
                             </td>
 
                             {/* Transcript snippet */}
-                            <td className="py-3.5 px-4 max-w-xs truncate">
+                            <td className="py-1.5 px-3 max-w-xs truncate">
                               {call.transcript ? (
                                 <button
                                   onClick={() => setSelectedCall(call)}
@@ -406,7 +369,7 @@ export function AuditLogsPage() {
                             </td>
 
                             {/* Actions */}
-                            <td className="py-3.5 px-4 whitespace-nowrap text-right">
+                            <td className="py-1.5 px-3 whitespace-nowrap text-right">
                               <div className="flex items-center justify-end gap-1.5">
                                 <button
                                   onClick={() => setSelectedCall(call)}

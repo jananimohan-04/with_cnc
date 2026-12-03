@@ -123,7 +123,7 @@ export function SystemAuditTab({ companyId }: { companyId?: string }) {
   }
 
   return (
-    <div className="mt-5 space-y-4">
+    <div className="mt-2 space-y-2">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
           { label: 'Sign-ins', value: counts.logins, tone: 'text-emerald-300' },
@@ -131,18 +131,18 @@ export function SystemAuditTab({ companyId }: { companyId?: string }) {
           { label: 'Record changes', value: counts.records, tone: 'text-blue-300' },
           { label: 'Deletions', value: counts.deletes, tone: 'text-rose-300' },
         ].map((c) => (
-          <div key={c.label} className="bg-slate-900 border border-slate-800 rounded-xl px-4 py-3">
+          <div key={c.label} className="bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5">
             <div className="text-xs text-slate-400">{c.label} · last {days} days</div>
-            <div className={`text-2xl font-black ${c.tone}`}>{c.value}</div>
+            <div className={`text-lg font-black leading-tight ${c.tone}`}>{c.value}</div>
           </div>
         ))}
       </div>
 
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3 flex flex-wrap items-center gap-2">
+      <div className="bg-slate-900 border border-slate-800 rounded-xl p-2 flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-[220px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by person, record or event…"
-            className="w-full pl-9 pr-3 py-2 text-sm rounded-xl bg-white text-slate-800 border border-slate-300 focus:outline-none focus:ring-2 focus:ring-orange-500/40" />
+            className="w-full pl-9 pr-3 py-1.5 text-sm rounded-xl bg-white text-slate-800 border border-slate-300 focus:outline-none focus:ring-2 focus:ring-orange-500/40" />
         </div>
         <div className="flex flex-wrap gap-1">
           {GROUPS.map((g) => (
@@ -173,12 +173,12 @@ export function SystemAuditTab({ companyId }: { companyId?: string }) {
             <table className="w-full text-sm no-stripe">
               <thead>
                 <tr className="text-left text-xs uppercase tracking-wider text-slate-400 border-b border-slate-800">
-                  <th className="px-4 py-2.5 w-8" />
-                  <th className="px-4 py-2.5">When</th>
-                  <th className="px-4 py-2.5">Who</th>
-                  <th className="px-4 py-2.5">Event</th>
-                  <th className="px-4 py-2.5">What</th>
-                  <th className="px-4 py-2.5">Details</th>
+                  <th className="px-3 py-2 w-8" />
+                  <th className="px-3 py-2">When</th>
+                  <th className="px-3 py-2">Who</th>
+                  <th className="px-3 py-2">Event</th>
+                  <th className="px-3 py-2">What</th>
+                  <th className="px-3 py-2">Details</th>
                 </tr>
               </thead>
               <tbody>
@@ -189,30 +189,30 @@ export function SystemAuditTab({ companyId }: { companyId?: string }) {
                   return (
                     <Fragment key={r.id}>
                       <tr className="border-b border-slate-800/70 hover:bg-slate-800/40 text-slate-200">
-                        <td className="px-4 py-2">
+                        <td className="px-3 py-1.5">
                           {fields.length > 0 && (
                             <button type="button" onClick={() => setOpen(isOpen ? null : r.id)} className="text-slate-400 hover:text-white" aria-label="Show changes">
                               {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                             </button>
                           )}
                         </td>
-                        <td className="px-4 py-2 whitespace-nowrap text-xs text-slate-300">
+                        <td className="px-3 py-1.5 whitespace-nowrap text-xs text-slate-300">
                           {new Date(r.created_at).toLocaleString([], { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
                         </td>
-                        <td className="px-4 py-2">
+                        <td className="px-3 py-1.5">
                           <div className="font-semibold text-white">{r.actor_name || r.actor_email || 'System'}</div>
                           {r.actor_name && r.actor_email && <div className="text-[11px] text-slate-400">{r.actor_email}</div>}
                         </td>
-                        <td className="px-4 py-2 whitespace-nowrap">
+                        <td className="px-3 py-1.5 whitespace-nowrap">
                           <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${a.tone}`}>
                             <a.Icon size={12} /> {a.label}
                           </span>
                         </td>
-                        <td className="px-4 py-2">
+                        <td className="px-3 py-1.5">
                           <div className="text-white">{r.summary}</div>
                           {r.entity && <div className="text-[11px] text-slate-400">{ENTITY[r.entity] ?? r.entity}</div>}
                         </td>
-                        <td className="px-4 py-2 text-xs text-slate-400">
+                        <td className="px-3 py-1.5 text-xs text-slate-400">
                           {fields.length ? `${fields.length} field${fields.length > 1 ? 's' : ''} changed` : '—'}
                         </td>
                       </tr>

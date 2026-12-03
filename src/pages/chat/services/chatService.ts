@@ -1506,6 +1506,14 @@ export const chatService = {
         return v;
       };
 
+      // names missing on older calls: look them up from the people list
+      const ids = [...new Set(data.flatMap((row: any) => [row.caller_id, row.participants?.recipient_id]).filter(Boolean))];
+      const names = new Map<string, string>();
+      if (ids.length) {
+        const ppl = await supabase.from('company_users').select('id, full_name, email').in('id', ids);
+        for (const p of ppl.data || []) names.set(p.id, p.full_name || String(p.email || '').split('@')[0]);
+      }
+
       return data.map((row: any) => {
         const parts = row.participants || {};
         return {
@@ -1519,8 +1527,8 @@ export const chatService = {
           ended_at: row.ended_at,
           duration_seconds: row.duration_seconds || 0,
           created_at: row.created_at,
-          caller_name: parts.caller_name || 'Caller',
-          recipient_name: parts.recipient_name || 'Recipient',
+          caller_name: parts.caller_name || names.get(row.caller_id) || 'Caller',
+          recipient_name: parts.recipient_name || names.get(parts.recipient_id) || 'Recipient',
           recording_url: playable(parts.recording_url),
           recording_type: parts.recording_type || (row.type === 'video' ? 'video/webm' : 'audio/webm'),
           transcript: parts.transcript || '',
