@@ -19,13 +19,16 @@ export class CallRecorderService {
   private canvas: HTMLCanvasElement | null = null;
   private isRecording = false;
   private startTime = 0;
+  private companyId: string;
 
   constructor(
     callId: string,
     callType: 'voice' | 'video',
     localStream: MediaStream | null,
-    remoteStream: MediaStream | null
+    remoteStream: MediaStream | null,
+    companyId?: string
   ) {
+    this.companyId = companyId || 'shared';
     this.callId = callId;
     this.callType = callType;
     this.localStream = localStream;
@@ -215,7 +218,8 @@ export class CallRecorderService {
 
           // Upload to Supabase Storage bucket 'call-recordings'
           const ext = this.callType === 'video' ? 'webm' : 'webm';
-          const fileName = `${this.callId}_${Date.now()}.${ext}`;
+          // one folder per company: only that company's people can open it (private bucket, see the audit migration)
+          const fileName = `${this.companyId}/${this.callId}_${Date.now()}.${ext}`;
 
           try {
             const { error: uploadErr } = await supabase.storage
@@ -226,14 +230,10 @@ export class CallRecorderService {
               });
 
             if (!uploadErr) {
-              const { data: pubData } = supabase.storage
-                .from('call-recordings')
-                .getPublicUrl(fileName);
-
-              console.log('[CallRecorder] Uploaded to storage:', pubData?.publicUrl);
+              // private bucket: kept as a storage reference; the Audit Logs page opens it with a signed link
               resolve({
                 blob,
-                recordingUrl: pubData?.publicUrl || null,
+                recordingUrl: `storage://call-recordings/${fileName}`,
                 mimeType,
                 durationSeconds,
               });
@@ -245,11 +245,10 @@ export class CallRecorderService {
             console.warn('[CallRecorder] Upload exception:', uploadException);
           }
 
-          // Local fallback: create Object URL so recording can still be played in session
-          const localUrl = URL.createObjectURL(blob);
+          // not uploaded: there is no lasting link to keep (a browser-only blob link would be dead later)
           resolve({
             blob,
-            recordingUrl: localUrl,
+            recordingUrl: null,
             mimeType,
             durationSeconds,
           });

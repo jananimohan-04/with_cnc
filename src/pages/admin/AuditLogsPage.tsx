@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { chatService, type CallAuditItem } from '../chat/services/chatService';
+import { SystemAuditTab } from './SystemAuditTab';
 
 export function AuditLogsPage() {
   const { company, profile, user, isSuperAdmin } = useAuth();
@@ -48,7 +49,8 @@ export function AuditLogsPage() {
   const loadAuditData = async () => {
     setLoading(true);
     try {
-      const logs = await chatService.getCallAuditLogs(isSuperAdmin ? undefined : companyId);
+      // Super Admin: the company being viewed, or every company when viewing all (an empty id used to return nothing)
+      const logs = await chatService.getCallAuditLogs(isSuperAdmin ? company?.id || undefined : companyId || undefined);
       setCallLogs(logs);
     } catch (e) {
       console.warn('Failed to load call audit logs:', e);
@@ -435,19 +437,8 @@ export function AuditLogsPage() {
             )}
           </div>
         ) : (
-          /* System & Security Audit Tab */
-          <div className="mt-6 bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center">
-            <Activity size={36} className="mx-auto mb-3 text-brand-400" />
-            <h3 className="text-lg font-bold text-white mb-2">System Activity & Security Events</h3>
-            <p className="text-sm text-slate-400 max-w-md mx-auto mb-6">
-              Audits administrative role modifications, login authentications, company switches, and confidential ERP
-              records changes for compliance.
-            </p>
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-300">
-              <span className="w-2 h-2 rounded-full bg-emerald-400" />
-              <span>Realtime Audit Logging is active on Supabase public schemas</span>
-            </div>
-          </div>
+          /* System & Security Audit Tab: sign-ins, company switches, user / access changes, record changes */
+          <SystemAuditTab companyId={isSuperAdmin ? company?.id || undefined : companyId || undefined} />
         )}
       </div>
 

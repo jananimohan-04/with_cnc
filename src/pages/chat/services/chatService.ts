@@ -1428,11 +1428,11 @@ export const chatService = {
         ? `Declined ${params.callType} call`
         : `${params.callType === 'video' ? 'Video' : 'Voice'} call ended (${formatDuration(params.durationSeconds)})`;
 
-    // Persist to bi_chat_calls database table
+    // Persist to bi_chat_calls database table (the Audit Logs page reads it)
     try {
-      await supabase.from('bi_chat_calls').insert({
+      const { error: callErr } = await supabase.from('bi_chat_calls').insert({
         company_id: params.companyId,
-        conversation_id: params.conversationId,
+        conversation_id: params.conversationId || null,
         caller_id: params.callerId,
         type: params.callType,
         status: params.status === 'connected' ? 'ended' : params.status,
@@ -1450,6 +1450,7 @@ export const chatService = {
           dialogue: params.dialogue || [],
         },
       });
+      if (callErr) console.warn('Could not record call in bi_chat_calls:', callErr.message);
     } catch (e) {
       console.warn('Could not record call in bi_chat_calls:', e);
     }
@@ -1475,17 +1476,35 @@ export const chatService = {
   /**
    * Fetches communications audit logs for all calls made within a company.
    */
-  async getCallAuditLogs(companyId: string): Promise<CallAuditItem[]> {
-    if (!companyId) return [];
+  /** Calls for the Audit Logs page: one company, or (no company: Super Admin on all companies) every company it can see. */
+  async getCallAuditLogs(companyId?: string): Promise<CallAuditItem[]> {
     try {
-      const { data, error } = await supabase
+      let q = supabase
         .from('bi_chat_calls')
         .select('*')
-        .eq('company_id', companyId)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .limit(1000);
+      if (companyId) q = q.eq('company_id', companyId);
+      const { data, error } = await q;
 
       if (error) throw error;
       if (!data) return [];
+
+      // recordings are in a private bucket: open them with signed links (valid for 2 hours)
+      const paths = [...new Set(data.map((row: any) => String(row.participants?.recording_url || ''))
+        .filter((u) => u.startsWith('storage://call-recordings/'))
+        .map((u) => u.slice('storage://call-recordings/'.length)))];
+      const signed = new Map<string, string>();
+      if (paths.length) {
+        const s = await supabase.storage.from('call-recordings').createSignedUrls(paths, 7200);
+        for (const x of s.data || []) if (x.path && x.signedUrl) signed.set(x.path, x.signedUrl);
+      }
+      const playable = (u: unknown): string | null => {
+        const v = String(u || '');
+        if (!v || v.startsWith('blob:')) return null;   // old in-browser links only worked in that session
+        if (v.startsWith('storage://call-recordings/')) return signed.get(v.slice('storage://call-recordings/'.length)) || null;
+        return v;
+      };
 
       return data.map((row: any) => {
         const parts = row.participants || {};
@@ -1502,7 +1521,7 @@ export const chatService = {
           created_at: row.created_at,
           caller_name: parts.caller_name || 'Caller',
           recipient_name: parts.recipient_name || 'Recipient',
-          recording_url: parts.recording_url || null,
+          recording_url: playable(parts.recording_url),
           recording_type: parts.recording_type || (row.type === 'video' ? 'video/webm' : 'audio/webm'),
           transcript: parts.transcript || '',
           dialogue: parts.dialogue || [],

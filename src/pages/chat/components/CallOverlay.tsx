@@ -169,7 +169,7 @@ export function CallOverlay({
       try {
         const localSt = managerRef.current?.getLocalStream() || null;
         const remoteSt = managerRef.current?.getRemoteStream() || null;
-        const recorder = new CallRecorderService(call.id, call.type, localSt, remoteSt);
+        const recorder = new CallRecorderService(call.id, call.type, localSt, remoteSt, call.company_id);
         recorder.start();
         recorderRef.current = recorder;
       } catch (e) {
