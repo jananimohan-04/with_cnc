@@ -23,7 +23,7 @@ import { WhatsAppSendButton } from '@/components/WhatsAppSendButton';
 import { splitProductAndRef, combineProductAndRef, formatFullReference } from '@/lib/productLabel';
 import { loadTerms } from '@/lib/termsLibrary';
 import { HeaderSelect } from '../../components/ui/HeaderFilter';
-import { isNonSalesDoc } from '@/lib/invoiceTypes';
+import { isNonSalesDoc, isSalesInvoiceType, invoiceDocTitle } from '@/lib/invoiceTypes';
 
 const PAGE_SIZE_OPTIONS: { value: number; label: string }[] = [
   { value: 10, label: '10' },
@@ -920,7 +920,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
     return {
       companyName: company?.company_name || 'ARGUS CNC',
       companyGstin: comp.gstin,
-      title: inv.invoice_type || 'Sales Invoice',
+      title: invoiceDocTitle(inv.invoice_type),
       docType: inv.invoice_type || 'Sales Invoice',
       docNo: inv.invoice_no,
       invDate: inv.invoice_date,
@@ -1061,6 +1061,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
         {renderInvField("Type", (
           <select className={`${invInput} w-[6.5rem]`} value={form.invoice_type} onChange={e=>setForm({...form,invoice_type:e.target.value})}>
             <option>Sales Invoice</option>
+            <option>Estimated</option>
             <option>Proforma Invoice</option>
             <option>Quotation</option>
           </select>
@@ -1535,7 +1536,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
         <h1 className="text-lg font-bold text-slate-800 whitespace-nowrap">Invoices</h1>
         <div className="h-4 w-px bg-slate-300 hidden sm:block" />
         <div className="flex items-center gap-1 overflow-x-auto">
-          {[['','All Invoices'],['Sales Invoice','Sales Invoice'],['Proforma Invoice','Proforma Invoice'],['Quotation','Quotation'],['Credit Note','Credit Note'],['Cancelled','Cancelled']].map(([v,l]) => (
+          {[['','All Invoices'],['Sales Invoice','Sales Invoice'],['Estimated','Estimated'],['Proforma Invoice','Proforma Invoice'],['Quotation','Quotation'],['Credit Note','Credit Note'],['Cancelled','Cancelled']].map(([v,l]) => (
             <button
               key={v}
               type="button"
@@ -1803,7 +1804,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
                 Edit
               </Button>
 
-              {selected.invoice_type === 'Sales Invoice' && !selected.cancelled && (
+              {isSalesInvoiceType(selected.invoice_type) && !selected.cancelled && (
                 <>
                   <Button size="sm" variant="secondary" onClick={() => void createCreditNote()}>
                     Credit Note

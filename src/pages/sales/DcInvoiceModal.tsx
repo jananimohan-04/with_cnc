@@ -26,7 +26,7 @@ import { useNavigate } from 'react-router-dom';
 import { CheckCheck, Download, Eye, Pencil, Printer, X, ExternalLink, RefreshCw } from 'lucide-react';
 import { InvoiceSeriesPicker } from '@/components/sales/InvoiceSeriesPicker';
 import { registerInvoiceSeries } from '@/lib/invoiceNumberFormats';
-import { NON_SALES_IN } from '@/lib/invoiceTypes';
+import { NON_SALES_IN, isSalesInvoiceType, invoiceDocTitle } from '@/lib/invoiceTypes';
 
 interface InvLine {
   key: string;
@@ -106,8 +106,8 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
   const [, setQuoteNo] = useState('');
   // Types the finance module supports. Only a Sales Invoice bills the DC and counts as the invoice for it:
   // a Proforma never blocks the real invoice, and a Credit Note is a negative document.
-  const [docType, setDocType] = useState<'Sales Invoice' | 'Proforma Invoice' | 'Quotation' | 'Credit Note'>('Sales Invoice');
-  const docTitle = docType === 'Sales Invoice' ? 'Tax Invoice' : docType;
+  const [docType, setDocType] = useState<'Sales Invoice' | 'Estimated' | 'Proforma Invoice' | 'Quotation' | 'Credit Note'>('Sales Invoice');
+  const docTitle = docType === 'Sales Invoice' ? 'Tax Invoice' : invoiceDocTitle(docType);
   const [soNo, setSoNo] = useState('');
   const [soOrderNo, setSoOrderNo] = useState('');
   const [soId, setSoId] = useState<string | null>(null);
@@ -587,7 +587,7 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
         description: l.itemName, quantity: num(l.qty), unit: l.unit || null,
         rate: effUnit(l), gst_rate: gstRate,
       })));
-      if (dcId && docType === 'Sales Invoice') {
+      if (dcId && isSalesInvoiceType(docType)) {
         // Multi-product challans: every line under the number is billed together.
         const ids = Array.from(new Set(lines.map((l) => l.dcId).filter(Boolean))) as string[];
         const { error: dcErr } = await supabase.from('cnc_deliveries').update({ status: 'Billed' }).in('id', ids.length ? ids : [dcId]);
@@ -701,7 +701,7 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
           <Button icon={<CheckCheck size={14} />} disabled={!canApprove || saving}
             title={!canApprove ? 'Resolve the blocker below first' : 'Create the invoice and move the card'}
             onClick={() => void approve(false)}>
-            {saving ? 'Creating...' : docType === 'Sales Invoice' ? 'Approve & Create Invoice' : `Approve & Create ${docType}`}
+            {saving ? 'Creating...' : isSalesInvoiceType(docType) ? `Approve & Create ${docType === 'Estimated' ? 'Estimated ' : ''}Invoice` : `Approve & Create ${docType}`}
           </Button>
           </>
           )}
@@ -792,6 +792,7 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
                 <p className="text-[10px] uppercase tracking-wider text-slate-400">Document Type</p>
                 <select aria-label="Document type" value={docType} onChange={(e) => setDocType(e.target.value as typeof docType)} className={`${inputClass} font-semibold`}>
                   <option value="Sales Invoice">Sales Invoice</option>
+                  <option value="Estimated">Estimated</option>
                   <option value="Proforma Invoice">Proforma Invoice</option>
                   <option value="Quotation">Quotation</option>
                   <option value="Credit Note">Credit Note</option>
