@@ -5,6 +5,8 @@
       "maxDuration": 60
     }
   },
+  "buildCommand": "vite build && node -e \"require('fs').rmSync('dist/downloads/latest.json',{force:true})\"",
+  "ignoreCommand": "git diff --quiet HEAD^ HEAD -- . ':(exclude)public/downloads/latest.json'",
   "redirects": [
     {
       "source": "/downloads/(cncforge-erp-setup|business-intelligence-setup|Argus-Business-Intelligence-Setup).exe",
@@ -13,6 +15,10 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/downloads/latest.json",
+      "destination": "https://raw.githubusercontent.com/jananimohan-04/with_cnc/main/public/downloads/latest.json"
+    },
     {
       "source": "/api/retail-sync/(.*)",
       "destination": "/api/retail-sync"
