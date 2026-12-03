@@ -78,40 +78,41 @@ export function PipelineCalendarView({ cards, onView, search = '' }: PipelineCal
   };
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex h-full min-h-[600px]">
+    <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex h-full min-h-[340px]">
       
       {/* Calendar Grid Area */}
-      <div className="flex-1 flex flex-col border-r border-slate-200">
-        <div className="p-4 border-b border-slate-200 flex justify-between items-center bg-slate-50">
-          <div className="flex items-center gap-4">
-            <h2 className="text-xl font-bold text-slate-800">
+      <div className="flex-1 min-w-0 flex flex-col border-r border-slate-200">
+        <div className="px-3 py-1.5 border-b border-slate-200 flex justify-between items-center bg-slate-50 shrink-0">
+          <div className="flex items-center gap-3">
+            <h2 className="text-sm font-bold text-slate-800">
               {calendarViewMode === 'day' 
                 ? currentDate.toLocaleDateString('default', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
                 : currentDate.toLocaleString('default', { month: 'long', year: 'numeric' })}
             </h2>
-            <div className="flex items-center gap-1 bg-white rounded-lg border border-slate-200 p-1">
+            <div className="flex items-center gap-0.5 bg-white rounded-lg border border-slate-200 p-0.5">
               <button onClick={prevPeriod} className="p-1 hover:bg-slate-100 rounded-md transition-colors text-slate-600"><ChevronLeft className="w-4 h-4" /></button>
-              <button onClick={goToday} className="px-3 py-1 text-sm font-medium hover:bg-slate-100 rounded-md transition-colors text-slate-700">Today</button>
+              <button onClick={goToday} className="px-2 py-0.5 text-xs font-medium hover:bg-slate-100 rounded-md transition-colors text-slate-700">Today</button>
               <button onClick={nextPeriod} className="p-1 hover:bg-slate-100 rounded-md transition-colors text-slate-600"><ChevronRight className="w-4 h-4" /></button>
             </div>
           </div>
-          <div className="flex bg-white rounded-lg border border-slate-200 p-1">
-            <button onClick={() => setCalendarViewMode('month')} className={`px-4 py-1.5 text-sm font-semibold rounded-md shadow-sm transition-all ${calendarViewMode === 'month' ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}>Month</button>
-            <button onClick={() => setCalendarViewMode('week')} className={`px-4 py-1.5 text-sm font-semibold rounded-md shadow-sm transition-all ${calendarViewMode === 'week' ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}>Week</button>
-            <button onClick={() => setCalendarViewMode('day')} className={`px-4 py-1.5 text-sm font-semibold rounded-md shadow-sm transition-all ${calendarViewMode === 'day' ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}>Day</button>
+          <div className="flex bg-white rounded-lg border border-slate-200 p-0.5">
+            <button onClick={() => setCalendarViewMode('month')} className={`px-2.5 py-0.5 text-xs font-semibold rounded-md shadow-sm transition-all ${calendarViewMode === 'month' ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}>Month</button>
+            <button onClick={() => setCalendarViewMode('week')} className={`px-2.5 py-0.5 text-xs font-semibold rounded-md shadow-sm transition-all ${calendarViewMode === 'week' ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}>Week</button>
+            <button onClick={() => setCalendarViewMode('day')} className={`px-2.5 py-0.5 text-xs font-semibold rounded-md shadow-sm transition-all ${calendarViewMode === 'day' ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}>Day</button>
           </div>
         </div>
         
-        <div className="flex-1 p-4 bg-slate-50/50 overflow-y-auto">
+        <div className="flex-1 min-h-0 p-1.5 bg-slate-50/50 overflow-hidden">
           
           {calendarViewMode === 'month' && (
-            <div className="grid grid-cols-7 gap-px bg-slate-200 rounded-xl overflow-hidden border border-slate-200 shadow-sm h-full min-h-[500px]">
+            <div className="grid grid-cols-7 gap-px bg-slate-200 rounded-lg overflow-hidden border border-slate-200 shadow-sm h-full"
+              style={{ gridTemplateRows: `auto repeat(${Math.ceil((firstDayOfMonth + daysInMonth) / 7)}, minmax(0, 1fr))` }}>
               {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => (
-                <div key={day} className="bg-slate-100 p-2 text-center text-xs font-bold text-slate-500 uppercase tracking-wider">{day}</div>
+                <div key={day} className="bg-slate-100 py-1 text-center text-[10px] font-bold text-slate-500 uppercase tracking-wider">{day}</div>
               ))}
               
               {Array.from({ length: firstDayOfMonth }).map((_, i) => (
-                <div key={`empty-${i}`} className="bg-slate-50 p-2 min-h-[100px]"></div>
+                <div key={`empty-${i}`} className="bg-slate-50 min-h-0"></div>
               ))}
               
               {Array.from({ length: daysInMonth }).map((_, i) => {
@@ -121,18 +122,18 @@ export function PipelineCalendarView({ cards, onView, search = '' }: PipelineCal
                 const dayEvents = getEventsForDay(d);
                 
                 return (
-                  <div key={day} className={`bg-white p-2 min-h-[100px] border-t border-slate-100 transition-colors hover:bg-slate-50 ${isToday ? 'bg-blue-50/30' : ''}`}>
-                    <div className="flex justify-between items-start mb-2">
-                      <span className={`text-sm font-semibold w-7 h-7 flex items-center justify-center rounded-full ${isToday ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-700'}`}>
+                  <div key={day} className={`bg-white p-1 min-h-0 flex flex-col transition-colors hover:bg-slate-50 ${isToday ? 'bg-blue-50/30' : ''}`}>
+                    <div className="flex justify-between items-start mb-0.5 shrink-0">
+                      <span className={`text-[11px] font-semibold w-5 h-5 flex items-center justify-center rounded-full ${isToday ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-700'}`}>
                         {day}
                       </span>
                     </div>
-                    <div className="space-y-1">
+                    <div className="space-y-0.5 min-h-0 overflow-y-auto scrollbar-thin">
                       {dayEvents.map((evt, idx) => (
                         <div 
                           key={idx} 
                           onClick={() => onView(evt.card)}
-                          className={`text-[10px] p-1.5 rounded border cursor-pointer hover:shadow-sm transition-all truncate font-medium ${getStageColor(evt.card.stage)}${hl(evt.card)}`}
+                          className={`text-[10px] px-1 py-0.5 rounded border cursor-pointer hover:shadow-sm transition-all truncate font-medium ${getStageColor(evt.card.stage)}${hl(evt.card)}`}
                           title={`${evt.card.refNo} - ${evt.title}`}
                         >
                           <span className="font-bold">{evt.card.refNo}</span> {evt.title}
@@ -146,18 +147,18 @@ export function PipelineCalendarView({ cards, onView, search = '' }: PipelineCal
           )}
 
           {calendarViewMode === 'week' && (
-            <div className="grid grid-cols-7 gap-px bg-slate-200 rounded-xl overflow-hidden border border-slate-200 shadow-sm h-full min-h-[500px]">
+            <div className="grid grid-cols-7 gap-px bg-slate-200 rounded-lg overflow-hidden border border-slate-200 shadow-sm h-full">
               {Array.from({ length: 7 }).map((_, i) => {
                 const d = new Date(currentDate);
                 d.setDate(currentDate.getDate() - currentDate.getDay() + i);
                 const isToday = d.toDateString() === new Date().toDateString();
                 const dayEvents = getEventsForDay(d);
                 return (
-                  <div key={i} className={`bg-white min-h-[500px] flex flex-col ${isToday ? 'bg-blue-50/30' : ''}`}>
+                  <div key={i} className={`bg-white min-h-0 flex flex-col ${isToday ? 'bg-blue-50/30' : ''}`}>
                     <div className={`p-2 text-center text-xs font-bold uppercase tracking-wider border-b border-slate-100 ${isToday ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
                       {d.toLocaleDateString('en-US', { weekday: 'short' })} {d.getDate()}
                     </div>
-                    <div className="flex-1 p-2 space-y-2">
+                    <div className="flex-1 min-h-0 overflow-y-auto p-1 space-y-1">
                       {dayEvents.map((evt, idx) => (
                         <div 
                           key={idx} 
@@ -176,11 +177,11 @@ export function PipelineCalendarView({ cards, onView, search = '' }: PipelineCal
           )}
 
           {calendarViewMode === 'day' && (
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm min-h-[500px] p-6">
-              <h3 className="text-lg font-bold text-slate-800 border-b border-slate-200 pb-4 mb-4">
+            <div className="bg-white rounded-lg border border-slate-200 shadow-sm h-full overflow-y-auto p-3">
+              <h3 className="text-sm font-bold text-slate-800 border-b border-slate-200 pb-2 mb-2">
                 Schedule for {currentDate.toLocaleDateString('default', { weekday: 'long', month: 'long', day: 'numeric' })}
               </h3>
-              <div className="space-y-3">
+              <div className="space-y-2">
                 {getEventsForDay(currentDate).length === 0 ? (
                   <p className="text-slate-500 italic py-8 text-center">No tasks scheduled for this day.</p>
                 ) : (
@@ -188,7 +189,7 @@ export function PipelineCalendarView({ cards, onView, search = '' }: PipelineCal
                     <div 
                       key={idx} 
                       onClick={() => onView(evt.card)}
-                      className={`p-4 rounded-lg border cursor-pointer hover:shadow-md transition-all flex justify-between items-center ${getStageColor(evt.card.stage)}${hl(evt.card)}`}
+                      className={`p-2.5 rounded-lg border cursor-pointer hover:shadow-md transition-all flex justify-between items-center ${getStageColor(evt.card.stage)}${hl(evt.card)}`}
                     >
                       <div>
                         <div className="font-bold text-sm mb-1">{evt.card.refNo}</div>
@@ -209,20 +210,20 @@ export function PipelineCalendarView({ cards, onView, search = '' }: PipelineCal
       </div>
 
       {/* Sidebar Area */}
-      <div className="w-80 bg-slate-50 p-5 flex flex-col hidden lg:flex">
-        <div className="flex items-center gap-2 mb-6">
-          <CalendarIcon className="w-5 h-5 text-brand-600" />
-          <h3 className="font-bold text-slate-800 tracking-wide">{searching ? `SEARCH RESULTS (${matches.length})` : 'TODAY / UPCOMING'}</h3>
+      <div className="w-64 bg-slate-50 p-2.5 flex-col hidden lg:flex min-h-0">
+        <div className="flex items-center gap-1.5 mb-2 shrink-0">
+          <CalendarIcon className="w-4 h-4 text-brand-600" />
+          <h3 className="text-xs font-bold text-slate-800 tracking-wide">{searching ? `SEARCH RESULTS (${matches.length})` : 'TODAY / UPCOMING'}</h3>
         </div>
         
-        <div className="space-y-4 flex-1 overflow-y-auto pr-1">
+        <div className="space-y-1.5 flex-1 min-h-0 overflow-y-auto pr-1">
           {upcomingEvents.length === 0 ? (
             <p className="text-sm text-slate-500 text-center italic mt-10">{searching ? `Nothing matches "${search.trim()}".` : 'No upcoming actions scheduled.'}</p>
           ) : (
             upcomingEvents.map((evt, i) => (
-              <div key={i} className={`bg-white p-4 rounded-xl border shadow-sm cursor-pointer hover:border-brand-300 hover:shadow-md transition-all group ${searching ? 'border-amber-300 ring-1 ring-amber-200' : 'border-slate-200'}`}
+              <div key={i} className={`bg-white px-2.5 py-1.5 rounded-lg border shadow-sm cursor-pointer hover:border-brand-300 hover:shadow-md transition-all group ${searching ? 'border-amber-300 ring-1 ring-amber-200' : 'border-slate-200'}`}
                 onClick={() => { setCurrentDate(new Date(evt.date)); onView(evt.card); }}>
-                <div className="flex items-start justify-between mb-2">
+                <div className="flex items-start justify-between mb-0.5">
                   <span className="text-xs font-bold text-brand-600 flex items-center gap-1">
                     <Clock className="w-3.5 h-3.5" />
                     {evt.date.toLocaleDateString() === new Date().toLocaleDateString() ? 'Today' : evt.date.toLocaleDateString('en-GB', { day:'2-digit', month:'short' })}
@@ -231,9 +232,9 @@ export function PipelineCalendarView({ cards, onView, search = '' }: PipelineCal
                     {evt.card.stage}
                   </span>
                 </div>
-                <h4 className="font-semibold text-slate-800 text-sm mb-1 group-hover:text-brand-600 transition-colors">{evt.title}</h4>
+                <h4 className="font-semibold text-slate-800 text-xs group-hover:text-brand-600 transition-colors">{evt.title}</h4>
                 <p className="text-xs text-slate-500 font-medium">{evt.card.customer}</p>
-                <p className="text-[10px] text-slate-400 font-mono mt-1 pt-2 border-t border-slate-100">Ref: {evt.card.refNo}</p>
+                <p className="text-[10px] text-slate-400 font-mono mt-0.5 pt-0.5 border-t border-slate-100">Ref: {evt.card.refNo}</p>
               </div>
             ))
           )}

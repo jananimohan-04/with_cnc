@@ -2487,9 +2487,10 @@ export function SalesPipelinePage() {
   const boardScale = displayScale(boardZoom);   // the real factor the page is drawn at
   // The board reaches down to the bottom of the window at every display size (no empty band under it).
   const boardRef = useRef<HTMLDivElement>(null);
+  const calendarRef = useRef<HTMLDivElement>(null);   // the Calendar view fits the window the same way
   const [boardHeight, setBoardHeight] = useState(550);
   const fitBoard = useCallback(() => {
-    const el = boardRef.current;
+    const el = boardRef.current ?? calendarRef.current;
     if (!el) return;
     const top = el.getBoundingClientRect().top;                  // on-screen pixels (already scaled)
     const footerEl = document.querySelector(".brand-footer") as HTMLElement | null;
@@ -9965,7 +9966,7 @@ export function SalesPipelinePage() {
           />
         </div>
       ) : pipelineViewMode === 'calendar' ? (
-        <div className="mb-2.5">
+        <div ref={calendarRef} className="mt-1" style={{ height: `${boardHeight}px` }}>
           <PipelineCalendarView cards={visibleCards} onView={openViewModal} search={listSearch} />
         </div>
       ) : (
