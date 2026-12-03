@@ -187,22 +187,6 @@ export function Topbar({
         {/* Display size (50% – 145%) for every page; the Sales Pipeline shows the same control in its own toolbar */}
         {!/sales\/(pipeline|in-house)/.test(currentPage) && <DisplaySizeControl />}
 
-        {/* Quick shortcut to BI Chat (hidden when BI Chat is turned off) */}
-        {canView('bi-chat') && (
-          <button
-            onClick={() => onNavigate('bi-chat')}
-            title="Open BI Chat"
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md transition-colors border shadow-sm text-xs font-semibold shrink-0 cursor-pointer ${
-              currentPage === 'bi-chat'
-                ? 'bg-brand-600 text-white border-brand-500 shadow-brand-500/30'
-                : 'bg-white hover:bg-slate-100 text-slate-700 hover:text-brand-600 border-slate-200'
-            }`}
-          >
-            <MessageSquare size={14} className={currentPage === 'bi-chat' ? 'text-white' : 'text-amber-500'} />
-            <span className="hidden sm:inline">BI Chat</span>
-          </button>
-        )}
-
         {/* Date + profile box */}
         <div className="relative shrink-0" ref={profileRef}>
         <button
