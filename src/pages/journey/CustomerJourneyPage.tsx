@@ -8,7 +8,7 @@ import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Route as RouteIcon, Search, RefreshCw, Inbox, FileText, ClipboardCheck, PackageOpen, Factory, Truck, Receipt, IndianRupee,
-  Mail, MessageCircle, Phone, MessagesSquare, ShoppingBag, Target, X, Building2, Sparkles, Lock, Play, ChevronLeft, ChevronRight, Check, CheckCheck, Maximize2, Minimize2,
+  Mail, MessageCircle, Phone, MessagesSquare, ShoppingBag, Target, X, Building2, Sparkles, Lock, Play, ChevronLeft, ChevronRight, Check, CheckCheck, Maximize2, Minimize2, Square,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -75,6 +75,8 @@ export function CustomerJourneyPage() {
   const [channels, setChannels] = useState<Set<JourneyChannel>>(new Set());
   const [selected, setSelected] = useState<number | null>(null);
   const [play, setPlay] = useState(0);
+  // Replay: the road is drawn again one activity at a time, from the first to the last (null = everything shown)
+  const [shown, setShown] = useState<number | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   // full screen: the browser's full screen on this page (falls back to filling the window)
   const rootRef = useRef<HTMLDivElement>(null);
@@ -107,7 +109,7 @@ export function CustomerJourneyPage() {
 
   const load = async (name: string) => {
     if (!name) { setData(null); return; }
-    setLoading(true); setData(null); setChannels(new Set()); setSelected(null);
+    setLoading(true); setData(null); setChannels(new Set()); setSelected(null); setShown(null);
     const r = await loadJourney(name, company?.id ?? null);
     setData(r); setLoading(false); setPlay((p) => p + 1);
   };
@@ -149,7 +151,26 @@ export function CustomerJourneyPage() {
     return out;
   }, [shown, events, channels]);
   const lastEvent = levels.reduce((n, l, i) => (l.kind === 'event' ? i : n), -1);
-  useEffect(() => { if (selected === null && lastEvent >= 0) setSelected(lastEvent); }, [lastEvent, selected]);
+  useEffect(() => { if (selected === null && lastEvent >= 0 && shown === null) setSelected(lastEvent); }, [lastEvent, selected, shown]);
+  // the replay: the next activity every 1.2 seconds, each one opened on the right as it arrives
+  useEffect(() => {
+    if (shown === null) return;
+    if (shown >= levels.length - 1) { const t = setTimeout(() => setShown(null), 800); return () => clearTimeout(t); }
+    const t = setTimeout(() => {
+      const n = shown + 1;
+      setShown(n);
+      if (levels[n]?.kind === 'event') setSelected(n);
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [shown, levels]);
+  const startReplay = () => {
+    if (!levels.length) return;
+    setPlay((p) => p + 1);
+    setShown(0);
+    setSelected(levels[0].kind === 'event' ? 0 : null);
+  };
+  const stopReplay = () => setShown(null);
+  const pickLevel = (i: number) => { setShown(null); setSelected(i); };
 
   const kpi = useMemo(() => {
     const first = events[0]?.at;
@@ -163,7 +184,7 @@ export function CustomerJourneyPage() {
   }, [events]);
 
   const sel = selected !== null ? levels[selected] : null;
-  const toggleChannel = (c: JourneyChannel) => { setChannels((s) => { const n = new Set(s); if (n.has(c)) n.delete(c); else n.add(c); return n; }); setSelected(null); setPlay((p) => p + 1); };
+  const toggleChannel = (c: JourneyChannel) => { setChannels((s) => { const n = new Set(s); if (n.has(c)) n.delete(c); else n.add(c); return n; }); setSelected(null); setShown(null); setPlay((p) => p + 1); };
 
   return (
     <div ref={rootRef} className={`px-3 py-2 flex flex-col gap-1.5 ${full ? 'fixed inset-0 z-[300] bg-slate-50 overflow-hidden' : ''}`}>
@@ -222,9 +243,15 @@ export function CustomerJourneyPage() {
         </div>
         {pick && (
           <>
-            <button type="button" onClick={() => setPlay((p) => p + 1)} title="Play the journey again" className="h-8 px-2.5 flex items-center gap-1 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50">
-              <Play size={13} /> Replay
-            </button>
+            {shown === null ? (
+              <button type="button" onClick={startReplay} title="Play the roadmap from the first activity to the last" className="h-8 px-2.5 flex items-center gap-1 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50">
+                <Play size={13} /> Replay
+              </button>
+            ) : (
+              <button type="button" onClick={stopReplay} title="Stop and show everything" className="h-8 px-2.5 flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100">
+                <Square size={11} className="fill-current" /> Stop · {Math.min(shown + 1, levels.length)} / {levels.length}
+              </button>
+            )}
             <button type="button" onClick={() => void load(pick)} title="Reload" className="h-8 w-8 flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600">
               <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
             </button>
@@ -239,7 +266,7 @@ export function CustomerJourneyPage() {
       {/* channel filter */}
       {pick && data && !loading && (
         <div className="flex flex-wrap items-center gap-1">
-          <button type="button" onClick={() => { setChannels(new Set()); setSelected(null); setPlay((p) => p + 1); }}
+          <button type="button" onClick={() => { setChannels(new Set()); setSelected(null); setShown(null); setPlay((p) => p + 1); }}
             className={`h-6 px-2 text-[11px] font-bold rounded-full border ${!channels.size ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300'}`}>
             All · {events.length}
           </button>
@@ -291,7 +318,7 @@ export function CustomerJourneyPage() {
         {pick && data && !loading && (
           <>
             {/* stage tracker + timeline */}
-            <JourneyMap levels={levels} selected={selected} onSelect={setSelected} play={play} lastEvent={lastEvent} customer={pick} />
+            <JourneyMap levels={levels} selected={selected} onSelect={pickLevel} play={play} lastEvent={lastEvent} customer={pick} shown={shown} />
 
             {/* the level card */}
             <div className="w-64 xl:w-72 shrink-0 bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col overflow-hidden">
@@ -320,10 +347,10 @@ export function CustomerJourneyPage() {
                         {e.who && <p className="text-[11px] text-slate-400">{e.who}</p>}
                       </div>
                       <div className="flex items-center justify-between px-2 py-1.5 border-t border-slate-100">
-                        <button type="button" disabled={selected === 0} onClick={() => setSelected((v) => Math.max(0, (v ?? 0) - 1))}
+                        <button type="button" disabled={selected === 0} onClick={() => { setShown(null); setSelected((v) => Math.max(0, (v ?? 0) - 1)); }}
                           className="h-7 px-2 rounded-md text-xs font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-30 flex items-center"><ChevronLeft size={14} /> Back</button>
                         <span className="text-[10px] text-slate-400">{sel.n} of {lastEvent + 1}</span>
-                        <button type="button" disabled={selected === null || selected >= lastEvent} onClick={() => setSelected((v) => Math.min(lastEvent, (v ?? 0) + 1))}
+                        <button type="button" disabled={selected === null || selected >= lastEvent} onClick={() => { setShown(null); setSelected((v) => Math.min(lastEvent, (v ?? 0) + 1)); }}
                           className="h-7 px-2 rounded-md text-xs font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-30 flex items-center">Next <ChevronRight size={14} /></button>
                       </div>
                     </motion.div>
@@ -368,10 +395,13 @@ const CUSTOMER_STEPS = new Set<JourneyStep>(['enquiry', 'order', 'inward', 'paym
 const fromCustomer = (e: JourneyEvent) => (e.direction ? e.direction === 'in'
   : e.step ? CUSTOMER_STEPS.has(e.step) : e.channel === 'retail' || /^lead\b/i.test(e.title));
 
-function JourneyMap({ levels, selected, onSelect, play, lastEvent, customer }: {
-  levels: Level[]; selected: number | null; onSelect: (i: number) => void; play: number; lastEvent: number; customer: string;
+function JourneyMap({ levels: allLevels, selected, onSelect, play, lastEvent, customer, shown }: {
+  levels: Level[]; selected: number | null; onSelect: (i: number) => void; play: number; lastEvent: number; customer: string; shown: number | null;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
+  // during a replay only the activities reached so far are on the road (and in the stage tracker)
+  const replaying = shown !== null;
+  const levels = replaying ? allLevels.slice(0, shown + 1) : allLevels;
   const evLevels = levels.filter((l): l is Extract<Level, { kind: 'event' }> => l.kind === 'event');
 
   // the stage tracker
@@ -440,7 +470,7 @@ function JourneyMap({ levels, selected, onSelect, play, lastEvent, customer }: {
           </motion.div>
           {levels.map((lv, i) => {
             const prevEv = i > 0 && levels[i - 1].kind === 'event' ? (levels[i - 1] as any).ev as JourneyEvent : null;
-            const delay = 0.2 + Math.min(i, 30) * 0.05;
+            const delay = replaying ? 0.05 : 0.2 + Math.min(i, 30) * 0.05;
             if (lv.kind === 'locked') {
               const st = STEP_STYLE[lv.step];
               return (
