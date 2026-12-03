@@ -1,7 +1,7 @@
-import { useRef, useEffect } from 'react';
+import { useRef, useEffect, useState } from 'react';
 
 /** Minimal signature capture: draw with mouse/touch, clear, returns a PNG data URL. */
-export function SignaturePad({ value, onChange, height = 72, readOnly = false, compact = false }: {
+export function SignaturePad({ value, onChange, height = 72, readOnly = false, compact = false, zoom = 1 }: {
   value: string | null;
   onChange: (v: string | null) => void;
   height?: number;
@@ -9,9 +9,14 @@ export function SignaturePad({ value, onChange, height = 72, readOnly = false, c
   readOnly?: boolean;
   /** Render compact canvas without bottom helper text or extra margins. */
   compact?: boolean;
+  /** Grow the box by this factor while the pointer is over it (or signing), so a small box is easy to sign in. */
+  zoom?: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
+  const [hover, setHover] = useState(false);
+  const [signing, setSigning] = useState(false);
+  const big = zoom > 1 && !readOnly && (hover || signing);
 
   useEffect(() => {
     const c = canvasRef.current;
@@ -44,8 +49,12 @@ export function SignaturePad({ value, onChange, height = 72, readOnly = false, c
   }, [value]);
 
   const pos = (e: React.PointerEvent) => {
-    const r = canvasRef.current!.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
+    const c = canvasRef.current!;
+    const r = c.getBoundingClientRect();
+    // the box may be shown enlarged: map the pointer back onto the canvas' own size
+    const sx = r.width ? c.clientWidth / r.width : 1;
+    const sy = r.height ? c.clientHeight / r.height : 1;
+    return { x: (e.clientX - r.left) * sx, y: (e.clientY - r.top) * sy };
   };
 
   const commit = () => {
@@ -53,7 +62,7 @@ export function SignaturePad({ value, onChange, height = 72, readOnly = false, c
     if (c) onChange(c.toDataURL('image/png'));
   };
 
-  return (
+  const pad = (
     <div className="relative w-full">
       <canvas
         ref={canvasRef}
@@ -65,6 +74,7 @@ export function SignaturePad({ value, onChange, height = 72, readOnly = false, c
           const ctx = c?.getContext('2d');
           if (!c || !ctx) return;
           drawing.current = true;
+          setSigning(true);
           const p = pos(e);
           ctx.beginPath();
           ctx.moveTo(p.x, p.y);
@@ -82,9 +92,10 @@ export function SignaturePad({ value, onChange, height = 72, readOnly = false, c
         onPointerUp={() => {
           if (!drawing.current) return;
           drawing.current = false;
+          setSigning(false);
           commit();
         }}
-        onPointerCancel={() => { drawing.current = false; }}
+        onPointerCancel={() => { drawing.current = false; setSigning(false); }}
       />
       {!readOnly && value && compact && (
         <button
@@ -106,6 +117,21 @@ export function SignaturePad({ value, onChange, height = 72, readOnly = false, c
           )}
         </div>
       )}
+    </div>
+  );
+
+  if (zoom <= 1 || readOnly) return pad;
+  // keeps its place in the row; the box itself grows over what is below it
+  return (
+    <div className="relative w-full" style={{ height }}>
+      <div
+        className={`absolute left-0 top-0 w-full origin-top-left transition-transform duration-150 ${big ? 'z-50 shadow-xl rounded' : 'z-0'}`}
+        style={{ transform: big ? `scale(${zoom})` : undefined }}
+        onPointerEnter={() => setHover(true)}
+        onPointerLeave={() => setHover(false)}
+      >
+        {pad}
+      </div>
     </div>
   );
 }

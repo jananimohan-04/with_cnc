@@ -9182,14 +9182,14 @@ export function SalesPipelinePage() {
               <div className="inline-flex items-center gap-1 shrink-0">
                 <span className={dcLbl}>Cust Sign:</span>
                 <div className="w-28">
-                  <SignaturePad height={24} compact value={dcForm.custSignature || null} onChange={(v) => setDcForm((prev: any) => ({ ...prev, custSignature: v }))} />
+                  <SignaturePad height={24} compact zoom={2.5} value={dcForm.custSignature || null} onChange={(v) => setDcForm((prev: any) => ({ ...prev, custSignature: v }))} />
                 </div>
               </div>
               {renderDcField("Sender", <input className={`${dcInput} w-[6rem]`} placeholder="Name" value={dcForm.senderName || ''} onChange={e=>setDcForm({...dcForm, senderName: e.target.value})} />)}
               <div className="inline-flex items-center gap-1 shrink-0">
                 <span className={dcLbl}>Auth Sign:</span>
                 <div className="w-28">
-                  <SignaturePad height={24} compact value={dcForm.authSignature || null} onChange={(v) => setDcForm((prev: any) => ({ ...prev, authSignature: v }))} />
+                  <SignaturePad height={24} compact zoom={2.5} value={dcForm.authSignature || null} onChange={(v) => setDcForm((prev: any) => ({ ...prev, authSignature: v }))} />
                 </div>
               </div>
             </div>
