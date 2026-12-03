@@ -607,3 +607,156 @@ html.native-app :is(button, [role="button"], a, nav) { -webkit-user-select: none
   max-height: max(220px, calc(var(--table-max-h, calc(100dvh - 210px)) - 250px));
   overflow-y: auto;
 }
+
+/* Compact density (whole BI): on a computer screen every page inside <main> uses tighter padding, gaps and headings,
+   so more fits on the screen without scrolling. Pages are written with the roomy Tailwind steps (p-6, gap-6, py-3 ...);
+   here those steps are drawn smaller. Phones keep the roomy look. Opt a box out with .no-compact. */
+@media (min-width: 1024px) {
+  main .p-4:not(.no-compact) { padding: 0.625rem; }
+  main .px-4:not(.no-compact) { padding-left: 0.625rem; padding-right: 0.625rem; }
+  main .py-4:not(.no-compact) { padding-top: 0.625rem; padding-bottom: 0.625rem; }
+  main .gap-4:not(.no-compact) { gap: 0.625rem; }
+  main .mb-4:not(.no-compact) { margin-bottom: 0.625rem; }
+  main .mt-4:not(.no-compact) { margin-top: 0.625rem; }
+  main .space-y-4:not(.no-compact) > :not([hidden]) ~ :not([hidden]) { margin-top: 0.625rem; }
+  main .p-5:not(.no-compact) { padding: 0.75rem; }
+  main .px-5:not(.no-compact) { padding-left: 0.75rem; padding-right: 0.75rem; }
+  main .py-5:not(.no-compact) { padding-top: 0.75rem; padding-bottom: 0.75rem; }
+  main .gap-5:not(.no-compact) { gap: 0.75rem; }
+  main .mb-5:not(.no-compact) { margin-bottom: 0.75rem; }
+  main .mt-5:not(.no-compact) { margin-top: 0.75rem; }
+  main .space-y-5:not(.no-compact) > :not([hidden]) ~ :not([hidden]) { margin-top: 0.75rem; }
+  main .p-6:not(.no-compact) { padding: 0.875rem; }
+  main .px-6:not(.no-compact) { padding-left: 0.875rem; padding-right: 0.875rem; }
+  main .py-6:not(.no-compact) { padding-top: 0.875rem; padding-bottom: 0.875rem; }
+  main .gap-6:not(.no-compact) { gap: 0.875rem; }
+  main .mb-6:not(.no-compact) { margin-bottom: 0.875rem; }
+  main .mt-6:not(.no-compact) { margin-top: 0.875rem; }
+  main .space-y-6:not(.no-compact) > :not([hidden]) ~ :not([hidden]) { margin-top: 0.875rem; }
+  main .p-8:not(.no-compact) { padding: 1rem; }
+  main .px-8:not(.no-compact) { padding-left: 1rem; padding-right: 1rem; }
+  main .py-8:not(.no-compact) { padding-top: 1rem; padding-bottom: 1rem; }
+  main .gap-8:not(.no-compact) { gap: 1rem; }
+  main .mb-8:not(.no-compact) { margin-bottom: 1rem; }
+  main .mt-8:not(.no-compact) { margin-top: 1rem; }
+  main .space-y-8:not(.no-compact) > :not([hidden]) ~ :not([hidden]) { margin-top: 1rem; }
+  main .sm\:p-4:not(.no-compact) { padding: 0.625rem; }
+  main .sm\:px-4:not(.no-compact) { padding-left: 0.625rem; padding-right: 0.625rem; }
+  main .sm\:py-4:not(.no-compact) { padding-top: 0.625rem; padding-bottom: 0.625rem; }
+  main .sm\:gap-4:not(.no-compact) { gap: 0.625rem; }
+  main .sm\:mb-4:not(.no-compact) { margin-bottom: 0.625rem; }
+  main .sm\:mt-4:not(.no-compact) { margin-top: 0.625rem; }
+  main .sm\:space-y-4:not(.no-compact) > :not([hidden]) ~ :not([hidden]) { margin-top: 0.625rem; }
+  main .sm\:p-5:not(.no-compact) { padding: 0.75rem; }
+  main .sm\:px-5:not(.no-compact) { padding-left: 0.75rem; padding-right: 0.75rem; }
+  main .sm\:py-5:not(.no-compact) { padding-top: 0.75rem; padding-bottom: 0.75rem; }
+  main .sm\:gap-5:not(.no-compact) { gap: 0.75rem; }
+  main .sm\:mb-5:not(.no-compact) { margin-bottom: 0.75rem; }
+  main .sm\:mt-5:not(.no-compact) { margin-top: 0.75rem; }
+  main .sm\:space-y-5:not(.no-compact) > :not([hidden]) ~ :not([hidden]) { margin-top: 0.75rem; }
+  main .sm\:p-6:not(.no-compact) { padding: 0.875rem; }
+  main .sm\:px-6:not(.no-compact) { padding-left: 0.875rem; padding-right: 0.875rem; }
+  main .sm\:py-6:not(.no-compact) { padding-top: 0.875rem; padding-bottom: 0.875rem; }
+  main .sm\:gap-6:not(.no-compact) { gap: 0.875rem; }
+  main .sm\:mb-6:not(.no-compact) { margin-bottom: 0.875rem; }
+  main .sm\:mt-6:not(.no-compact) { margin-top: 0.875rem; }
+  main .sm\:space-y-6:not(.no-compact) > :not([hidden]) ~ :not([hidden]) { margin-top: 0.875rem; }
+  main .sm\:p-8:not(.no-compact) { padding: 1rem; }
+  main .sm\:px-8:not(.no-compact) { padding-left: 1rem; padding-right: 1rem; }
+  main .sm\:py-8:not(.no-compact) { padding-top: 1rem; padding-bottom: 1rem; }
+  main .sm\:gap-8:not(.no-compact) { gap: 1rem; }
+  main .sm\:mb-8:not(.no-compact) { margin-bottom: 1rem; }
+  main .sm\:mt-8:not(.no-compact) { margin-top: 1rem; }
+  main .sm\:space-y-8:not(.no-compact) > :not([hidden]) ~ :not([hidden]) { margin-top: 1rem; }
+  main .md\:p-4:not(.no-compact) { padding: 0.625rem; }
+  main .md\:px-4:not(.no-compact) { padding-left: 0.625rem; padding-right: 0.625rem; }
+  main .md\:py-4:not(.no-compact) { padding-top: 0.625rem; padding-bottom: 0.625rem; }
+  main .md\:gap-4:not(.no-compact) { gap: 0.625rem; }
+  main .md\:mb-4:not(.no-compact) { margin-bottom: 0.625rem; }
+  main .md\:mt-4:not(.no-compact) { margin-top: 0.625rem; }
+  main .md\:space-y-4:not(.no-compact) > :not([hidden]) ~ :not([hidden]) { margin-top: 0.625rem; }
+  main .md\:p-5:not(.no-compact) { padding: 0.75rem; }
+  main .md\:px-5:not(.no-compact) { padding-left: 0.75rem; padding-right: 0.75rem; }
+  main .md\:py-5:not(.no-compact) { padding-top: 0.75rem; padding-bottom: 0.75rem; }
+  main .md\:gap-5:not(.no-compact) { gap: 0.75rem; }
+  main .md\:mb-5:not(.no-compact) { margin-bottom: 0.75rem; }
+  main .md\:mt-5:not(.no-compact) { margin-top: 0.75rem; }
+  main .md\:space-y-5:not(.no-compact) > :not([hidden]) ~ :not([hidden]) { margin-top: 0.75rem; }
+  main .md\:p-6:not(.no-compact) { padding: 0.875rem; }
+  main .md\:px-6:not(.no-compact) { padding-left: 0.875rem; padding-right: 0.875rem; }
+  main .md\:py-6:not(.no-compact) { padding-top: 0.875rem; padding-bottom: 0.875rem; }
+  main .md\:gap-6:not(.no-compact) { gap: 0.875rem; }
+  main .md\:mb-6:not(.no-compact) { margin-bottom: 0.875rem; }
+  main .md\:mt-6:not(.no-compact) { margin-top: 0.875rem; }
+  main .md\:space-y-6:not(.no-compact) > :not([hidden]) ~ :not([hidden]) { margin-top: 0.875rem; }
+  main .md\:p-8:not(.no-compact) { padding: 1rem; }
+  main .md\:px-8:not(.no-compact) { padding-left: 1rem; padding-right: 1rem; }
+  main .md\:py-8:not(.no-compact) { padding-top: 1rem; padding-bottom: 1rem; }
+  main .md\:gap-8:not(.no-compact) { gap: 1rem; }
+  main .md\:mb-8:not(.no-compact) { margin-bottom: 1rem; }
+  main .md\:mt-8:not(.no-compact) { margin-top: 1rem; }
+  main .md\:space-y-8:not(.no-compact) > :not([hidden]) ~ :not([hidden]) { margin-top: 1rem; }
+  main .lg\:p-4:not(.no-compact) { padding: 0.625rem; }
+  main .lg\:px-4:not(.no-compact) { padding-left: 0.625rem; padding-right: 0.625rem; }
+  main .lg\:py-4:not(.no-compact) { padding-top: 0.625rem; padding-bottom: 0.625rem; }
+  main .lg\:gap-4:not(.no-compact) { gap: 0.625rem; }
+  main .lg\:mb-4:not(.no-compact) { margin-bottom: 0.625rem; }
+  main .lg\:mt-4:not(.no-compact) { margin-top: 0.625rem; }
+  main .lg\:space-y-4:not(.no-compact) > :not([hidden]) ~ :not([hidden]) { margin-top: 0.625rem; }
+  main .lg\:p-5:not(.no-compact) { padding: 0.75rem; }
+  main .lg\:px-5:not(.no-compact) { padding-left: 0.75rem; padding-right: 0.75rem; }
+  main .lg\:py-5:not(.no-compact) { padding-top: 0.75rem; padding-bottom: 0.75rem; }
+  main .lg\:gap-5:not(.no-compact) { gap: 0.75rem; }
+  main .lg\:mb-5:not(.no-compact) { margin-bottom: 0.75rem; }
+  main .lg\:mt-5:not(.no-compact) { margin-top: 0.75rem; }
+  main .lg\:space-y-5:not(.no-compact) > :not([hidden]) ~ :not([hidden]) { margin-top: 0.75rem; }
+  main .lg\:p-6:not(.no-compact) { padding: 0.875rem; }
+  main .lg\:px-6:not(.no-compact) { padding-left: 0.875rem; padding-right: 0.875rem; }
+  main .lg\:py-6:not(.no-compact) { padding-top: 0.875rem; padding-bottom: 0.875rem; }
+  main .lg\:gap-6:not(.no-compact) { gap: 0.875rem; }
+  main .lg\:mb-6:not(.no-compact) { margin-bottom: 0.875rem; }
+  main .lg\:mt-6:not(.no-compact) { margin-top: 0.875rem; }
+  main .lg\:space-y-6:not(.no-compact) > :not([hidden]) ~ :not([hidden]) { margin-top: 0.875rem; }
+  main .lg\:p-8:not(.no-compact) { padding: 1rem; }
+  main .lg\:px-8:not(.no-compact) { padding-left: 1rem; padding-right: 1rem; }
+  main .lg\:py-8:not(.no-compact) { padding-top: 1rem; padding-bottom: 1rem; }
+  main .lg\:gap-8:not(.no-compact) { gap: 1rem; }
+  main .lg\:mb-8:not(.no-compact) { margin-bottom: 1rem; }
+  main .lg\:mt-8:not(.no-compact) { margin-top: 1rem; }
+  main .lg\:space-y-8:not(.no-compact) > :not([hidden]) ~ :not([hidden]) { margin-top: 1rem; }
+  main .xl\:p-4:not(.no-compact) { padding: 0.625rem; }
+  main .xl\:px-4:not(.no-compact) { padding-left: 0.625rem; padding-right: 0.625rem; }
+  main .xl\:py-4:not(.no-compact) { padding-top: 0.625rem; padding-bottom: 0.625rem; }
+  main .xl\:gap-4:not(.no-compact) { gap: 0.625rem; }
+  main .xl\:mb-4:not(.no-compact) { margin-bottom: 0.625rem; }
+  main .xl\:mt-4:not(.no-compact) { margin-top: 0.625rem; }
+  main .xl\:space-y-4:not(.no-compact) > :not([hidden]) ~ :not([hidden]) { margin-top: 0.625rem; }
+  main .xl\:p-5:not(.no-compact) { padding: 0.75rem; }
+  main .xl\:px-5:not(.no-compact) { padding-left: 0.75rem; padding-right: 0.75rem; }
+  main .xl\:py-5:not(.no-compact) { padding-top: 0.75rem; padding-bottom: 0.75rem; }
+  main .xl\:gap-5:not(.no-compact) { gap: 0.75rem; }
+  main .xl\:mb-5:not(.no-compact) { margin-bottom: 0.75rem; }
+  main .xl\:mt-5:not(.no-compact) { margin-top: 0.75rem; }
+  main .xl\:space-y-5:not(.no-compact) > :not([hidden]) ~ :not([hidden]) { margin-top: 0.75rem; }
+  main .xl\:p-6:not(.no-compact) { padding: 0.875rem; }
+  main .xl\:px-6:not(.no-compact) { padding-left: 0.875rem; padding-right: 0.875rem; }
+  main .xl\:py-6:not(.no-compact) { padding-top: 0.875rem; padding-bottom: 0.875rem; }
+  main .xl\:gap-6:not(.no-compact) { gap: 0.875rem; }
+  main .xl\:mb-6:not(.no-compact) { margin-bottom: 0.875rem; }
+  main .xl\:mt-6:not(.no-compact) { margin-top: 0.875rem; }
+  main .xl\:space-y-6:not(.no-compact) > :not([hidden]) ~ :not([hidden]) { margin-top: 0.875rem; }
+  main .xl\:p-8:not(.no-compact) { padding: 1rem; }
+  main .xl\:px-8:not(.no-compact) { padding-left: 1rem; padding-right: 1rem; }
+  main .xl\:py-8:not(.no-compact) { padding-top: 1rem; padding-bottom: 1rem; }
+  main .xl\:gap-8:not(.no-compact) { gap: 1rem; }
+  main .xl\:mb-8:not(.no-compact) { margin-bottom: 1rem; }
+  main .xl\:mt-8:not(.no-compact) { margin-top: 1rem; }
+  main .xl\:space-y-8:not(.no-compact) > :not([hidden]) ~ :not([hidden]) { margin-top: 1rem; }
+  /* table rows: py-3 / py-4 / py-2.5 cells drawn shorter */
+  main :is(td, th):is(.py-4, .py-3):not(.no-compact) { padding-top: 0.375rem; padding-bottom: 0.375rem; }
+  main :is(td, th).py-2\.5:not(.no-compact) { padding-top: 0.3rem; padding-bottom: 0.3rem; }
+  main :is(td, th):is(.px-6, .px-5):not(.no-compact) { padding-left: 0.75rem; padding-right: 0.75rem; }
+  /* big page headings */
+  main .text-3xl:not(.no-compact) { font-size: 1.5rem; line-height: 1.9rem; }
+  main .text-2xl:not(.no-compact) { font-size: 1.3rem; line-height: 1.7rem; }
+}
