@@ -111,7 +111,7 @@ export function SystemAuditTab({ companyId }: { companyId?: string }) {
 
   if (missing) {
     return (
-      <div className="mt-6 bg-slate-900 border border-amber-500/40 rounded-2xl p-8 text-center">
+      <div className="mt-2 bg-slate-900 border border-amber-500/40 rounded-xl p-5 text-center">
         <Activity size={32} className="mx-auto mb-3 text-amber-400" />
         <h3 className="text-base font-bold text-white mb-1">System audit is not switched on yet</h3>
         <p className="text-sm text-slate-400 max-w-lg mx-auto">
@@ -124,61 +124,59 @@ export function SystemAuditTab({ companyId }: { companyId?: string }) {
 
   return (
     <div className="mt-2 space-y-2">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* one bar: the four totals, search, event filter, period and Refresh */}
+      <div className="bg-slate-900 border border-slate-800 rounded-xl px-2 py-1.5 flex flex-wrap items-center gap-1.5">
         {[
           { label: 'Sign-ins', value: counts.logins, tone: 'text-emerald-300' },
           { label: 'User & access changes', value: counts.admin, tone: 'text-amber-300' },
           { label: 'Record changes', value: counts.records, tone: 'text-blue-300' },
           { label: 'Deletions', value: counts.deletes, tone: 'text-rose-300' },
         ].map((c) => (
-          <div key={c.label} className="bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5">
-            <div className="text-xs text-slate-400">{c.label} · last {days} days</div>
-            <div className={`text-lg font-black leading-tight ${c.tone}`}>{c.value}</div>
+          <div key={c.label} className="flex items-center gap-1.5 bg-slate-950/60 border border-slate-800 rounded-md px-2 py-0.5" title={`${c.label} in the period`}>
+            <span className={`text-sm font-black tabular-nums ${c.tone}`}>{c.value}</span>
+            <span className="text-[11px] text-slate-400">{c.label}</span>
           </div>
         ))}
-      </div>
-
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-2 flex flex-wrap items-center gap-2">
-        <div className="relative flex-1 min-w-[220px]">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by person, record or event…"
-            className="w-full pl-9 pr-3 py-1.5 text-sm rounded-xl bg-white text-slate-800 border border-slate-300 focus:outline-none focus:ring-2 focus:ring-orange-500/40" />
+        <div className="relative flex-1 min-w-[180px]">
+          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search person, record or event…"
+            className="w-full pl-8 pr-2 py-1 text-xs rounded-lg bg-white text-slate-800 border border-slate-300 focus:outline-none focus:ring-2 focus:ring-orange-500/40" />
         </div>
         <div className="flex flex-wrap gap-1">
           {GROUPS.map((g) => (
             <button key={g.id} type="button" onClick={() => setGroup(g.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${group === g.id ? 'bg-orange-600 border-orange-500 text-white' : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'}`}>
+              className={`px-2 py-1 rounded-md text-[11px] font-semibold border ${group === g.id ? 'bg-orange-600 border-orange-500 text-white' : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'}`}>
               {g.label}
             </button>
           ))}
         </div>
         <select value={days} onChange={(e) => setDays(Number(e.target.value))}
-          className="px-2 py-1.5 rounded-lg text-xs bg-slate-800 border border-slate-700 text-slate-200">
+          className="px-1.5 py-1 rounded-md text-[11px] bg-slate-800 border border-slate-700 text-slate-200">
           {[1, 7, 30, 90, 365].map((d) => <option key={d} value={d}>{d === 1 ? 'Today' : `Last ${d} days`}</option>)}
         </select>
-        <button type="button" onClick={() => void load()} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700">
+        <button type="button" onClick={() => void load()} className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700">
           <RefreshCcw size={13} className={loading ? 'animate-spin' : ''} /> Refresh
         </button>
       </div>
 
       {error && <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-sm text-rose-300">{error}</div>}
 
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+      <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
         {loading ? (
-          <div className="p-10 text-center text-sm text-slate-400">Loading events…</div>
+          <div className="p-6 text-center text-xs text-slate-400">Loading events…</div>
         ) : shown.length === 0 ? (
-          <div className="p-10 text-center text-sm text-slate-400">No events{q || group !== 'all' ? ' match the filter' : ` in the last ${days} days`}.</div>
+          <div className="p-6 text-center text-xs text-slate-400">No events{q || group !== 'all' ? ' match the filter' : ` in the last ${days} days`}.</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm no-stripe">
+            <table className="w-full text-xs no-stripe">
               <thead>
-                <tr className="text-left text-xs uppercase tracking-wider text-slate-400 border-b border-slate-800">
-                  <th className="px-3 py-2 w-8" />
-                  <th className="px-3 py-2">When</th>
-                  <th className="px-3 py-2">Who</th>
-                  <th className="px-3 py-2">Event</th>
-                  <th className="px-3 py-2">What</th>
-                  <th className="px-3 py-2">Details</th>
+                <tr className="text-left text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-800">
+                  <th className="px-2.5 py-1.5 w-8" />
+                  <th className="px-2.5 py-1.5">When</th>
+                  <th className="px-2.5 py-1.5">Who</th>
+                  <th className="px-2.5 py-1.5">Event</th>
+                  <th className="px-2.5 py-1.5">What</th>
+                  <th className="px-2.5 py-1.5">Details</th>
                 </tr>
               </thead>
               <tbody>
@@ -189,30 +187,30 @@ export function SystemAuditTab({ companyId }: { companyId?: string }) {
                   return (
                     <Fragment key={r.id}>
                       <tr className="border-b border-slate-800/70 hover:bg-slate-800/40 text-slate-200">
-                        <td className="px-3 py-1.5">
+                        <td className="px-2.5 py-1">
                           {fields.length > 0 && (
                             <button type="button" onClick={() => setOpen(isOpen ? null : r.id)} className="text-slate-400 hover:text-white" aria-label="Show changes">
                               {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                             </button>
                           )}
                         </td>
-                        <td className="px-3 py-1.5 whitespace-nowrap text-xs text-slate-300">
+                        <td className="px-2.5 py-1 whitespace-nowrap text-xs text-slate-300">
                           {new Date(r.created_at).toLocaleString([], { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
                         </td>
-                        <td className="px-3 py-1.5">
+                        <td className="px-2.5 py-1">
                           <div className="font-semibold text-white">{r.actor_name || r.actor_email || 'System'}</div>
                           {r.actor_name && r.actor_email && <div className="text-[11px] text-slate-400">{r.actor_email}</div>}
                         </td>
-                        <td className="px-3 py-1.5 whitespace-nowrap">
+                        <td className="px-2.5 py-1 whitespace-nowrap">
                           <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${a.tone}`}>
                             <a.Icon size={12} /> {a.label}
                           </span>
                         </td>
-                        <td className="px-3 py-1.5">
+                        <td className="px-2.5 py-1">
                           <div className="text-white">{r.summary}</div>
                           {r.entity && <div className="text-[11px] text-slate-400">{ENTITY[r.entity] ?? r.entity}</div>}
                         </td>
-                        <td className="px-3 py-1.5 text-xs text-slate-400">
+                        <td className="px-2.5 py-1 text-xs text-slate-400">
                           {fields.length ? `${fields.length} field${fields.length > 1 ? 's' : ''} changed` : '—'}
                         </td>
                       </tr>
