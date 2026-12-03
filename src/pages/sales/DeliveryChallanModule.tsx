@@ -62,8 +62,40 @@ export function DeliveryChallanModule({ onBack, onEdit, onDelete, refreshSignal,
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [records]);
 
+  // One row per challan: a DC with several products is saved as one database row per product,
+  // so rows with the same DC number (and company) are merged - products listed together, quantities added.
+  // _groupIds carries every line, so View / Edit open the whole challan and Delete removes all of its lines.
+  const mergedRecords = useMemo(() => {
+    const groups = new Map<string, any[]>();
+    const order: string[] = [];
+    for (const r of records) {
+      const no = String(r.delivery_no || r.dc_no || '').trim();
+      const key = no ? `${no.toLowerCase()}||${String(r.customer_name || '').trim().toLowerCase()}` : `id:${r.id}`;
+      if (!groups.has(key)) { groups.set(key, []); order.push(key); }
+      groups.get(key)!.push(r);
+    }
+    return order.map((key) => {
+      const rows = groups.get(key)!;
+      if (rows.length === 1) return rows[0];
+      const latest = [...rows].sort((a, b) =>
+        new Date(lastEditedAt(b, 'delivery_date') || 0).getTime() - new Date(lastEditedAt(a, 'delivery_date') || 0).getTime())[0];
+      const uniq = (xs: any[]) => Array.from(new Set(xs.map((x) => String(x ?? '').trim()).filter(Boolean)));
+      const qty = rows.reduce((n, r) => n + (Number(r.dispatch_qty ?? r.quantity) || 0), 0);
+      return {
+        ...latest,
+        _groupIds: rows.map((r) => r.id),
+        _lines: rows.map((r) => ({ id: r.id, product: r.part_name || '-', qty: r.dispatch_qty ?? r.quantity ?? '' })),
+        part_name: uniq(rows.map((r) => r.part_name)).join(', '),
+        dispatch_qty: qty,
+        quantity: qty,
+        status: uniq(rows.map((r) => r.status)).join(' / ') || latest.status,
+        category: rows.every((r) => String(r.category || '').trim().toUpperCase() === 'CANCELLED') ? latest.category : (rows.find((r) => String(r.category || '').trim().toUpperCase() !== 'CANCELLED')?.category ?? latest.category),
+      };
+    });
+  }, [records]);
+
   const { from: globalFrom, to: globalTo, inRange: inDateRange } = useGlobalDateFilter();
-  const filteredRecords = records.filter(r => {
+  const filteredRecords = mergedRecords.filter(r => {
     const dcNoStr = String(r.delivery_no || r.dc_no || '');
     const matchesSearch = dcNoStr.toLowerCase().includes(search.toLowerCase()) ||
       (r.customer_name || '').toLowerCase().includes(search.toLowerCase()) ||
@@ -195,7 +227,18 @@ export function DeliveryChallanModule({ onBack, onEdit, onDelete, refreshSignal,
                     </span>
                   </td>
                   <td className="p-3 text-sm font-semibold text-brand-700">{record.customer_name || '-'}</td>
-                  <td className="p-3 text-sm text-slate-700">{record.part_name || '-'}</td>
+                  <td className="p-3 text-sm text-slate-700">
+                    {Array.isArray(record._lines) ? (
+                      <div className="space-y-0.5">
+                        {record._lines.map((l: any) => (
+                          <div key={l.id} className="flex items-baseline gap-2">
+                            <span>{l.product}</span>
+                            <span className="text-[11px] text-slate-400 tabular-nums">× {l.qty}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (record.part_name || '-')}
+                  </td>
                   <td className="p-3 text-sm text-slate-700">{record.dispatch_qty ?? record.quantity ?? '-'}</td>
                   <td className="p-3 text-sm text-slate-700">
                     {isDcCancelled(record) ? (
@@ -207,7 +250,11 @@ export function DeliveryChallanModule({ onBack, onEdit, onDelete, refreshSignal,
                     )}
                   </td>
                   <td className="p-3">
-                    <div className="flex flex-nowrap gap-2 whitespace-nowrap"><Button variant="secondary" size="sm" icon={<Eye size={13} />} onClick={() => (onView ? onView(record) : openRecord(record))}>View</Button>{onEdit && <Button variant="secondary" size="sm" onClick={() => onEdit(record)}>Edit</Button>}{onDelete && <Button variant="secondary" size="sm" className="!text-red-600 hover:!bg-red-50" onClick={() => onDelete(record)}>Delete</Button>}</div>
+                    <div className="flex flex-nowrap gap-2 whitespace-nowrap"><Button variant="secondary" size="sm" icon={<Eye size={13} />} onClick={() => (onView ? onView(record) : openRecord(record))}>View</Button>{onEdit && <Button variant="secondary" size="sm" onClick={() => onEdit(record)}>Edit</Button>}{onDelete && <Button variant="secondary" size="sm" className="!text-red-600 hover:!bg-red-50" onClick={() => {
+                      if (Array.isArray(record._groupIds) && record._groupIds.length > 1
+                        && !window.confirm(`DC ${record.delivery_no || record.dc_no} has ${record._groupIds.length} products. Delete the whole challan (all ${record._groupIds.length} lines)?`)) return;
+                      onDelete(record);
+                    }}>Delete</Button>}</div>
                   </td>
                 </tr>
               ))}
