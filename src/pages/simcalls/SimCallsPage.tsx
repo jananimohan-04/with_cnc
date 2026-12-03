@@ -2,12 +2,12 @@
 // On the Android app the top card shows this phone's company SIM (send now, change SIM, call a number through it).
 // Everyone sees their own calls; people with Approve on SIM Calls (and admins) see the whole company.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, FileText, Loader2, Mic, Phone, PhoneIncoming, PhoneMissed, PhoneOff, PhoneOutgoing, Play, RefreshCw, Search, Share2, Smartphone, Square } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ChevronUp, FileText, Loader2, Mic, Phone, PhoneIncoming, PhoneMissed, PhoneOff, PhoneOutgoing, Play, RefreshCw, Search, Share2, Smartphone, Square, Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { exportCsv } from '@/lib/reportExport';
-import { missingSimTable, simCallsAvailable, simNative, simTitle, type SimStatus } from '@/lib/simcalls/native';
+import { missingSimTable, SIM_API, simCallsAvailable, simNative, simTitle, type SimStatus } from '@/lib/simcalls/native';
 import { SIM_SYNCED_EVENT, SimSetup } from './SimSetup';
 import { CallDetail, REC_BADGE, RecordingSteps, type RecState } from './CallDetail';
 import { analyseRecording, RecordingCheck } from './RecordingCheck';
@@ -49,6 +49,9 @@ const RANGES = [{ k: 'today', label: 'Today', days: 0 }, { k: '7', label: '7 day
 const fmtDur = (s: number) => { if (!s) return '0s'; const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60; return h ? `${h}h ${m}m` : m ? `${m}m ${r}s` : `${r}s`; };
 const fmtTime = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 const ago = (ms: number) => { if (!ms) return 'not yet'; const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(ms).toLocaleDateString('en-IN'); };
+// recordings the transcript services can read (the server checks again)
+const AUTO_EXT = /.(m4a|mp3|mp4|wav|ogg|webm|mpeg|mpga|flac|oga|aac|opus)$/i;
+const AUTO_KEY = 'sim-auto-transcribed';   // calls already tried on this browser (a failure is not tried again)
 const fromOf = (k: string) => { const d = new Date(); d.setHours(0, 0, 0, 0); const r = RANGES.find((x) => x.k === k); if (r && r.days) d.setDate(d.getDate() - r.days + 1); return d.toISOString(); };
 
 export function SimCallsPage() {
@@ -110,6 +113,67 @@ export function SimCallsPage() {
   }, [range, profile?.id]);
 
   useEffect(() => { setLoading(true); void load(); }, [load]);
+
+  // Recorded calls without a transcript are written out by themselves, one at a time, while this page is open.
+  const [autoId, setAutoId] = useState<string | null>(null);
+  const [autoLeft, setAutoLeft] = useState(0);
+  const autoRun = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  useEffect(() => {
+    if (loading || autoRun.current || !settings) return;
+    let tried: string[] = [];
+    try { tried = JSON.parse(localStorage.getItem(AUTO_KEY) || '[]') as string[]; } catch { tried = []; }
+    const todo = calls.filter((c) => c.recording_path && !c.transcript_at && AUTO_EXT.test(c.recording_path) && !tried.includes(c.id));
+    if (!todo.length) return;
+    autoRun.current = true;
+    void (async () => {
+      for (let i = 0; i < todo.length && alive.current; i++) {
+        const c = todo[i];
+        setAutoId(c.id); setAutoLeft(todo.length - i);
+        let stop = false;
+        try {
+          const { data: s } = await supabase.auth.getSession();
+          const r = await fetch(`${SIM_API}/api/simcalls/transcribe`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.session?.access_token ?? ''}` },
+            body: JSON.stringify({ callId: c.id, lang: 'auto' }),
+          });
+          const j = await r.json().catch(() => ({})) as { ok?: boolean; error?: string; pending?: boolean };
+          // busy or switched off: stop for now and try this call again later
+          if (r.status === 429 || r.status === 503 || r.status === 401 || /too many|credits/i.test(j.error ?? '')) stop = true;
+          else {
+            tried.push(c.id);
+            try { localStorage.setItem(AUTO_KEY, JSON.stringify(tried.slice(-3000))); } catch { /* not kept */ }
+            if (r.ok && j.ok && !j.pending) setCalls((old) => old.map((x) => (x.id === c.id ? { ...x, transcript_at: new Date().toISOString() } : x)));
+          }
+        } catch { stop = true; }
+        if (stop) break;
+        await new Promise((ok) => setTimeout(ok, 3000));
+      }
+      setAutoId(null); setAutoLeft(0);
+      autoRun.current = false;
+    })();
+  }, [loading, calls, settings]);
+
+  const deleteCall = async (c: SimCall) => {
+    if (!confirm(`Delete the call with ${c.contact_name || c.number || 'a private number'} on ${fmtTime(c.started_at)}?
+
+Its recording, transcript and shares are deleted too. This cannot be undone.`)) return;
+    try {
+      const { data: s } = await supabase.auth.getSession();
+      const r = await fetch(`${SIM_API}/api/simcalls/delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.session?.access_token ?? ''}` },
+        body: JSON.stringify({ callId: c.id }),
+      });
+      const j = await r.json().catch(() => ({})) as { ok?: boolean; error?: string };
+      if (!r.ok || !j.ok) throw new Error(j.error || `Could not delete the call (${r.status}).`);
+      setCalls((old) => old.filter((x) => x.id !== c.id));
+      if (play?.id === c.id) setPlay(null);
+      if (detail?.id === c.id) setDetail(null);
+    } catch (e) { alert(e instanceof Error ? e.message : String(e)); }
+  };
   useEffect(() => { const f = () => void load(); window.addEventListener(SIM_SYNCED_EVENT, f); return () => window.removeEventListener(SIM_SYNCED_EVENT, f); }, [load]);
 
   useEffect(() => {
@@ -242,6 +306,7 @@ export function SimCallsPage() {
             <select value={dir} onChange={(e) => setDir(e.target.value)} className="flex-1 sm:flex-none h-9 rounded-lg border border-slate-300 px-2 text-xs" aria-label="Type"><option value="">All types</option>{Object.entries(DIR).map(([k, d]) => <option key={k} value={k}>{d.label}</option>)}</select>
             {isManager && <select value={person} onChange={(e) => setPerson(e.target.value)} className="flex-1 sm:flex-none h-9 rounded-lg border border-slate-300 px-2 text-xs" aria-label="Person"><option value="">Everyone</option>{callers.map((id) => <option key={id} value={id}>{nameOf(id)}</option>)}</select>}
             {canExport && <button onClick={exportRows} className="h-9 px-3 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50">Export</button>}
+            {autoLeft > 0 && <span title="Recorded calls are written out one by one while this page is open" className="h-9 px-3 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-semibold flex items-center gap-1.5"><Loader2 size={13} className="animate-spin" />Writing transcripts · {autoLeft} left</span>}
           </div>
           {/* phones: one compact row per call */}
           <div className="sm:hidden divide-y divide-slate-100">
@@ -259,7 +324,8 @@ export function SimCallsPage() {
                     </button>
                     <div className="text-[11px] text-slate-400 text-right whitespace-nowrap">{fmtTime(c.started_at)}</div>
                     {c.recording_path && <PlayRecording path={c.recording_path} playing={play?.id === c.id} onPlay={(url) => setPlay(url ? { id: c.id, url } : null)} />}
-                    {c.recording_path && <button onClick={() => setDetail(c)} className={`p-2 rounded-full shrink-0 ${c.transcript_at ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`} aria-label="Transcript and share"><FileText size={14} /></button>}
+                    {c.recording_path && <button onClick={() => setDetail(c)} className={`p-2 rounded-full shrink-0 ${c.transcript_at ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`} aria-label="Transcript and share">{autoId === c.id ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />}</button>}
+                    <button onClick={() => void deleteCall(c)} className="p-2 rounded-full bg-rose-50 text-rose-600 shrink-0" aria-label="Delete call"><Trash2 size={14} /></button>
                     {simCallsAvailable() && c.number && <button onClick={() => void simNative.dial(c.number).catch((e) => alert(e.message))} className="p-2 rounded-full bg-emerald-600 text-white shrink-0" aria-label="Call back"><Phone size={14} /></button>}
                   </div>
                   {play?.id === c.id && <audio src={play.url} controls autoPlay className="mt-2 w-full h-10" />}
@@ -303,13 +369,14 @@ export function SimCallsPage() {
                           {c.recording_path && play?.id === c.id && <audio src={play.url} controls autoPlay className="h-8 w-56" />}
                           {c.recording_path && (
                             <button onClick={() => setDetail(c)} title={c.transcript_at ? 'View transcript' : 'Make transcript'} className={`h-8 px-2 rounded-full text-[11px] font-semibold flex items-center gap-1 shrink-0 ${c.transcript_at ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
-                              <FileText size={13} />{c.transcript_at ? 'Transcript' : 'Make transcript'}
+                              {autoId === c.id ? <><Loader2 size={13} className="animate-spin" />Writing…</> : <><FileText size={13} />{c.transcript_at ? 'Transcript' : 'Make transcript'}</>}
                             </button>
                           )}
                           {!c.recording_path && (c.direction === 'incoming' || c.direction === 'outgoing') && c.duration_sec >= 10 && Date.now() - Date.parse(c.started_at) > 15 * 60 * 1000 && (
                             <span title="This answered call came without a recording. See Recording check above." className="h-8 px-2 rounded-full text-[11px] font-semibold flex items-center gap-1 shrink-0 bg-rose-50 text-rose-600"><Mic size={12} />Not recorded</span>
                           )}
                           <button onClick={() => setDetail(c)} title="Share with the team" className="p-2 rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0" aria-label="Share"><Share2 size={13} /></button>
+                          <button onClick={() => void deleteCall(c)} title="Delete this call" className="p-2 rounded-full bg-rose-50 text-rose-600 hover:bg-rose-100 shrink-0" aria-label="Delete call"><Trash2 size={13} /></button>
                         </div>
                       </td>
                       {simCallsAvailable() && <td className="px-2 py-2">{c.number && <button onClick={() => void simNative.dial(c.number).catch((e) => alert(e.message))} className="p-1.5 rounded-lg bg-emerald-600 text-white" aria-label="Call back"><Phone size={13} /></button>}</td>}

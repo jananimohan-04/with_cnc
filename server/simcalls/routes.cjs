@@ -379,6 +379,33 @@ module.exports = function mountSimCalls(app, SB) {
     } catch (e) { fail(res, e); }
   });
 
+  // ---------------------------------------------------------------- delete a call (signed-in BI users)
+  // The call, its recording and transcript, and its shares. Whoever can open the call (its own caller,
+  // or people with Approve on SIM Calls) may delete it; the database's own rules decide that.
+  app.post('/api/simcalls/delete', async (req, res) => {
+    try {
+      if (!db() || !SB_URL || !SB_PUB) return fail(res, new Error('Not available'), 503);
+      const h = String(req.headers.authorization || '');
+      const token = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
+      const user = token ? await SB.authUserFromToken(token) : null;
+      if (!user) return fail(res, new Error('Your BI session has ended. Sign in again.'), 401);
+      const ids = (Array.isArray(req.body && req.body.callIds) ? req.body.callIds : [req.body && req.body.callId]).map(String).filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 200);
+      if (!ids.length) return fail(res, new Error('Call not found'), 400);
+      const asUser = createClient(SB_URL, SB_PUB, { global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false } });
+      const { data: mine, error: seeErr } = await asUser.from('sim_calls').select('id, recording_path').in('id', ids);
+      if (seeErr) throw seeErr;
+      if (!mine || !mine.length) return fail(res, new Error('You cannot delete this call.'), 404);
+      const files = mine.map((c) => c.recording_path).filter(Boolean);
+      if (files.length) {
+        const { error: rmErr } = await db().storage.from(BUCKET).remove(files);
+        if (rmErr) console.error('[simcalls] delete recording', rmErr.message);
+      }
+      const { error: delErr } = await db().from('sim_calls').delete().in('id', mine.map((c) => c.id));
+      if (delErr) throw delErr;
+      res.json({ ok: true, deleted: mine.length });
+    } catch (e) { fail(res, e); }
+  });
+
   // ---------------------------------------------------------------- transcript in English (signed-in BI users)
   // Translates the saved transcript text (not the audio again), keeping "Speaker N:" turns.
   app.post('/api/simcalls/translate', async (req, res) => {
