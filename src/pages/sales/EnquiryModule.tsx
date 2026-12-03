@@ -319,7 +319,7 @@ export function EnquiryModule({ onBack, onEdit, onDelete, refreshSignal, onView,
                   <td className="p-3 text-sm font-medium text-slate-700 text-center">{enq.quantity || '-'}</td>
                   <td className="p-3 text-sm text-slate-600 break-words" title={productRemarks(enq)}>{productRemarks(enq)}</td>
                   <td className="p-3">
-                    <div className="flex flex-wrap gap-1.5 justify-center">
+                    <div className="flex flex-nowrap gap-1.5 justify-center whitespace-nowrap">
                       <Button variant="secondary" size="sm" icon={<Eye size={13} />} onClick={() => (onView ? onView(enq) : openEnquiry(enq))}>View</Button>
                       {onEdit && <Button variant="secondary" size="sm" onClick={() => onEdit(enq)}>Edit</Button>}
                       {onDelete && <Button variant="secondary" size="sm" className="!text-red-600 hover:!bg-red-50" onClick={() => onDelete(enq)}>Delete</Button>}

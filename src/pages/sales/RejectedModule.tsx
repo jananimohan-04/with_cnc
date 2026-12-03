@@ -448,7 +448,7 @@ export function RejectedModule({ onBack, refreshSignal, onChanged }: { onBack: (
                   <td className="p-3 text-sm text-right tabular-nums text-amber-700">{g.q ? g.q.remaining : '—'}</td>
                   <td className="p-3 text-sm text-right tabular-nums text-slate-500">{g.rows.length}</td>
                   <td className="p-3">
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-nowrap gap-2 whitespace-nowrap">
                       <Button variant="secondary" size="sm" onClick={() => openGroup(g, 'view')}>View</Button>
                       <Button variant="secondary" size="sm" onClick={() => openGroup(g, 'edit')}>Edit</Button>
                       <Button variant="secondary" size="sm" className="!text-red-600 hover:!bg-red-50" onClick={() => void removeGroup(g)}>Delete</Button>

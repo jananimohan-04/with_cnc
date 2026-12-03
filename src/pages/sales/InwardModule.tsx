@@ -212,7 +212,7 @@ export function InwardModule({ onBack, refreshSignal, onEdit, onDelete, onView, 
   // Shared so the two row templates cannot drift apart.
   const actionCell = (record: any) => (
     <td className="py-2 px-3">
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-nowrap gap-2 whitespace-nowrap">
         <Button variant="secondary" size="sm" icon={<Eye size={13} />} onClick={() => (onView ? onView(record) : openRecord(record))}>View</Button>
         {onEdit && <Button variant="secondary" size="sm" onClick={() => onEdit(record)}>Edit</Button>}
         {onDelete && <Button variant="secondary" size="sm" className="!text-red-600 hover:!bg-red-50" onClick={() => onDelete(record)}>Delete</Button>}
