@@ -152,12 +152,12 @@ export function PipelineTrashBoard({ onBack, onChanged, canManage, canSettings, 
 
       {/* the board */}
       <div className="overflow-x-auto scrollbar-thin pb-1">
-        <div className="flex gap-2 items-stretch min-w-max px-0.5" style={{ height: 'max(360px, calc(100dvh - 235px))' }}>
+        <div className="flex gap-1.5 items-stretch w-full" style={{ height: 'max(340px, calc(100dvh - 245px))' }}>
           {STAGES.map((stageKey) => {
             const stage = (MODULE_THEMES as any)[stageKey]?.kanban ?? MODULE_THEMES.Enquiry.kanban;
             const list = visible.filter((i) => (STAGES as readonly string[]).includes(i.stage) ? i.stage === stageKey : stageKey === 'Enquiry');
             return (
-              <div key={stageKey} className={`w-[85vw] max-w-[300px] sm:w-[250px] shrink-0 ${stage.bg} rounded-lg p-1.5 sm:p-2 flex flex-col border ${stage.border} shadow-sm h-full`}>
+              <div key={stageKey} className={`flex-1 min-w-[150px] ${stage.bg} rounded-lg p-1.5 sm:p-2 flex flex-col border ${stage.border} shadow-sm h-full`}>
                 <div className="flex items-center gap-2 mb-1.5 px-0.5">
                   <h3 className={`min-w-0 flex-1 truncate text-sm font-extrabold leading-tight tracking-wide ${stage.text}`}>{stage.title}</h3>
                   <span className={`${stage.badge} shrink-0 text-xs font-bold px-2 rounded-full shadow-sm`}>{list.length}</span>
