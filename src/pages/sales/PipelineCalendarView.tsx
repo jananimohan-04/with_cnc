@@ -1,13 +1,15 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, Clock } from 'lucide-react';
 import { KanbanCard } from './SalesPipelinePage';
 
 interface PipelineCalendarViewProps {
   cards: KanbanCard[];
   onView: (card: KanbanCard) => void;
+  /** Text from the top "Search cards" box: matching entries are highlighted, the rest faded, and listed on the right. */
+  search?: string;
 }
 
-export function PipelineCalendarView({ cards, onView }: PipelineCalendarViewProps) {
+export function PipelineCalendarView({ cards, onView, search = '' }: PipelineCalendarViewProps) {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [calendarViewMode, setCalendarViewMode] = useState<'month' | 'week' | 'day'>('month');
 
@@ -33,7 +35,30 @@ export function PipelineCalendarView({ cards, onView }: PipelineCalendarViewProp
     title: c.raw?.next_action || c.stage,
   })).sort((a, b) => a.date.getTime() - b.date.getTime());
 
-  const upcomingEvents = allEvents.filter(e => e.date >= new Date(new Date().setHours(0,0,0,0))).slice(0, 5);
+  // Search: every word must be found in the card (ref no, company, part, numbers, products)
+  const words = useMemo(() => search.toLowerCase().split(/s+/).filter(Boolean), [search]);
+  const searching = words.length > 0;
+  const cardText = (c: KanbanCard) => {
+    const r = (c.raw || {}) as any;
+    return [c.refNo, c.customer, c.part, c.stage, c.status, r.next_action, r.po_no, r.customer_po_no, r.invoice_no, r.delivery_no,
+      r.order_no, r.quote_no, r.enquiry_no, r.part_name, r.product_name, r.customer_name,
+      typeof r.items === 'string' ? r.items : r.items ? JSON.stringify(r.items) : '']
+      .filter(Boolean).join(' ').toLowerCase();
+  };
+  const isMatch = (c: KanbanCard) => !searching || words.every(w => cardText(c).includes(w));
+  const matches = searching ? allEvents.filter(e => isMatch(e.card) && !Number.isNaN(e.date.getTime())) : [];
+  // style of an entry while searching: found = highlighted, others faded
+  const hl = (c: KanbanCard) => (!searching ? '' : isMatch(c) ? ' ring-2 ring-amber-400 !bg-amber-100 !text-amber-900 shadow-md' : ' opacity-30');
+
+  // jump to the first match when nothing matching is in the month on screen
+  useEffect(() => {
+    if (!matches.length) return;
+    const inView = matches.some(e => e.date.getMonth() === currentDate.getMonth() && e.date.getFullYear() === currentDate.getFullYear());
+    if (!inView) setCurrentDate(new Date(matches[0].date.getFullYear(), matches[0].date.getMonth(), 1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+
+  const upcomingEvents = searching ? matches.slice(0, 50) : allEvents.filter(e => e.date >= new Date(new Date().setHours(0,0,0,0))).slice(0, 5);
 
   const getEventsForDay = (dateToCheck: Date) => {
     return allEvents.filter(e => 
@@ -107,7 +132,7 @@ export function PipelineCalendarView({ cards, onView }: PipelineCalendarViewProp
                         <div 
                           key={idx} 
                           onClick={() => onView(evt.card)}
-                          className={`text-[10px] p-1.5 rounded border cursor-pointer hover:shadow-sm transition-all truncate font-medium ${getStageColor(evt.card.stage)}`}
+                          className={`text-[10px] p-1.5 rounded border cursor-pointer hover:shadow-sm transition-all truncate font-medium ${getStageColor(evt.card.stage)}${hl(evt.card)}`}
                           title={`${evt.card.refNo} - ${evt.title}`}
                         >
                           <span className="font-bold">{evt.card.refNo}</span> {evt.title}
@@ -137,7 +162,7 @@ export function PipelineCalendarView({ cards, onView }: PipelineCalendarViewProp
                         <div 
                           key={idx} 
                           onClick={() => onView(evt.card)}
-                          className={`text-xs p-2 rounded border cursor-pointer hover:shadow-sm transition-all ${getStageColor(evt.card.stage)}`}
+                          className={`text-xs p-2 rounded border cursor-pointer hover:shadow-sm transition-all ${getStageColor(evt.card.stage)}${hl(evt.card)}`}
                         >
                           <div className="font-bold mb-1">{evt.card.refNo}</div>
                           <div>{evt.title}</div>
@@ -163,7 +188,7 @@ export function PipelineCalendarView({ cards, onView }: PipelineCalendarViewProp
                     <div 
                       key={idx} 
                       onClick={() => onView(evt.card)}
-                      className={`p-4 rounded-lg border cursor-pointer hover:shadow-md transition-all flex justify-between items-center ${getStageColor(evt.card.stage)}`}
+                      className={`p-4 rounded-lg border cursor-pointer hover:shadow-md transition-all flex justify-between items-center ${getStageColor(evt.card.stage)}${hl(evt.card)}`}
                     >
                       <div>
                         <div className="font-bold text-sm mb-1">{evt.card.refNo}</div>
@@ -187,15 +212,16 @@ export function PipelineCalendarView({ cards, onView }: PipelineCalendarViewProp
       <div className="w-80 bg-slate-50 p-5 flex flex-col hidden lg:flex">
         <div className="flex items-center gap-2 mb-6">
           <CalendarIcon className="w-5 h-5 text-brand-600" />
-          <h3 className="font-bold text-slate-800 tracking-wide">TODAY / UPCOMING</h3>
+          <h3 className="font-bold text-slate-800 tracking-wide">{searching ? `SEARCH RESULTS (${matches.length})` : 'TODAY / UPCOMING'}</h3>
         </div>
         
         <div className="space-y-4 flex-1 overflow-y-auto pr-1">
           {upcomingEvents.length === 0 ? (
-            <p className="text-sm text-slate-500 text-center italic mt-10">No upcoming actions scheduled.</p>
+            <p className="text-sm text-slate-500 text-center italic mt-10">{searching ? `Nothing matches "${search.trim()}".` : 'No upcoming actions scheduled.'}</p>
           ) : (
             upcomingEvents.map((evt, i) => (
-              <div key={i} className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm cursor-pointer hover:border-brand-300 hover:shadow-md transition-all group" onClick={() => onView(evt.card)}>
+              <div key={i} className={`bg-white p-4 rounded-xl border shadow-sm cursor-pointer hover:border-brand-300 hover:shadow-md transition-all group ${searching ? 'border-amber-300 ring-1 ring-amber-200' : 'border-slate-200'}`}
+                onClick={() => { setCurrentDate(new Date(evt.date)); onView(evt.card); }}>
                 <div className="flex items-start justify-between mb-2">
                   <span className="text-xs font-bold text-brand-600 flex items-center gap-1">
                     <Clock className="w-3.5 h-3.5" />

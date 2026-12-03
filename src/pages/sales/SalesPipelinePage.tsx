@@ -9966,7 +9966,7 @@ export function SalesPipelinePage() {
         </div>
       ) : pipelineViewMode === 'calendar' ? (
         <div className="mb-2.5">
-          <PipelineCalendarView cards={visibleCards} onView={openViewModal} />
+          <PipelineCalendarView cards={visibleCards} onView={openViewModal} search={listSearch} />
         </div>
       ) : (
       <>
