@@ -20,6 +20,22 @@ import {
 import type { Conversation, ChatMessage, UserColleague, Meeting } from '../types';
 import { MessageBubble } from './MessageBubble';
 
+/** "Last seen" in words: "just now", "5 min ago", "today 14:05", "yesterday 18:20", "1 Dec, 19:19". */
+function formatLastSeen(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const mins = Math.floor((Date.now() - d.getTime()) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const day = new Date(d); day.setHours(0, 0, 0, 0);
+  const diff = Math.round((today.getTime() - day.getTime()) / 86400000);
+  if (diff === 0) return `today ${time}`;
+  if (diff === 1) return `yesterday ${time}`;
+  return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${time}`;
+}
+
 const EMOJI_LIST = ['👍', '❤️', '😊', '🎉', '🔥', '👏', '✅', '🙏', '💯', '🚀', '💡', '⚠️', '👀', '🤝', '⚙️', '🏭'];
 
 export function ChatWindow({
@@ -90,8 +106,8 @@ export function ChatWindow({
     : otherColleague?.is_online
     ? 'Online'
     : otherColleague?.last_seen
-    ? `Last seen ${new Date(otherColleague.last_seen).toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
-    : otherColleague?.designation || 'Offline';
+    ? `Last seen ${formatLastSeen(otherColleague.last_seen)}`
+    : 'Offline';
 
   const isOnline = !isGroup && otherColleague?.is_online;
 

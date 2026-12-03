@@ -16,3 +16,28 @@ export function askNotificationPermission() {
     if (typeof Notification !== 'undefined' && Notification.permission === 'default') void Notification.requestPermission();
   } catch { /* not supported */ }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Who is online: Supabase Realtime presence on one channel per company (joined app-wide by CallHost), plus a
+// "last seen" time saved about once a minute (bi_chat_touch_seen) so it is right after the person has gone.
+
+const online = new Set<string>();
+/** When this browser saw someone go offline (used until the saved last-seen time is read again). */
+const wentOffline = new Map<string, string>();
+
+export function isUserOnline(id: string): boolean {
+  return online.has(id);
+}
+
+export function lastSeenSeen(id: string): string | undefined {
+  return wentOffline.get(id);
+}
+
+export function setOnlineUsers(ids: Iterable<string>) {
+  const next = new Set(ids);
+  const now = new Date().toISOString();
+  for (const id of online) if (!next.has(id)) wentOffline.set(id, now);
+  online.clear();
+  for (const id of next) online.add(id);
+  window.dispatchEvent(new CustomEvent('argus:chat-presence'));
+}

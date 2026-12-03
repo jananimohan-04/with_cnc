@@ -6,7 +6,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import type { CallSession, ChatMessage } from '../types';
 import { callTopicForCompany, callTopicForUser } from '../services/chatService';
 import { playEndCallTone, playNotificationChime, stopRingtone } from '../services/soundService';
-import { isViewingConversation } from '../services/chatPresence';
+import { isViewingConversation, setOnlineUsers } from '../services/chatPresence';
 import { CallOverlay } from './CallOverlay';
 
 type IncomingMsg = ChatMessage & { preview?: string; conversation_name?: string };
@@ -34,6 +34,27 @@ export function CallHost() {
     setNotice(null);
     navigate('/bi-chat');
   };
+
+  // Presence: everyone with the app open is "Online" to their colleagues; "Last seen" is saved about once a minute
+  useEffect(() => {
+    if (!me || !companyId) return;
+    const ch = supabase.channel(`bi_presence_${companyId}`, { config: { presence: { key: me } } });
+    ch.on('presence', { event: 'sync' }, () => setOnlineUsers(Object.keys(ch.presenceState())))
+      .subscribe((status) => { if (status === 'SUBSCRIBED') void ch.track({ at: new Date().toISOString() }); });
+    const touch = () => { void supabase.rpc('bi_chat_touch_seen').then(() => undefined, () => undefined); };
+    const onVisible = () => { touch(); };
+    touch();
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') touch(); }, 60_000);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('pagehide', touch);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('pagehide', touch);
+      void supabase.removeChannel(ch);
+      setOnlineUsers([]);
+    };
+  }, [me, companyId]);
 
   useEffect(() => {
     if (!me) return;

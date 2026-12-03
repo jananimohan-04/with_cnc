@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import type { UserColleague, Conversation, ChatMessage, ChatAttachment, Meeting, CallSession, CallAuditItem } from '../types';
 import { API_BASE } from '@/retail/api';
+import { isUserOnline } from './chatPresence';
 
 const STORAGE_KEY_PREFIX = 'argus_bi_chat_';
 
@@ -69,8 +70,8 @@ export const chatService = {
                   : u.role === 'OPERATOR'
                   ? 'CNC Operator'
                   : 'Staff',
-              last_seen: u.last_login_at || u.created_at,
-              is_online: u.id === currentUserId || Math.random() > 0.4,
+              last_seen: u.last_seen_at || undefined,
+              is_online: u.id === currentUserId || isUserOnline(u.id),
             }));
             setCache(`colleagues_${companyId}`, mapped);
             return mapped;
@@ -90,6 +91,14 @@ export const chatService = {
       }
 
       let { data, error } = await query;
+      // the saved "last seen" times (once the last-seen migration has been run)
+      if (!error && data?.length) {
+        const seen = await supabase.from('company_users').select('id, last_seen_at').in('id', data.map((u: any) => u.id));
+        if (!seen.error) {
+          const at = new Map((seen.data || []).map((r: any) => [r.id, r.last_seen_at]));
+          data = data.map((u: any) => ({ ...u, last_seen_at: at.get(u.id) }));
+        }
+      }
       if (error) throw error;
 
       // If companyId filter yielded 0 rows, fallback to querying all active company users
@@ -121,8 +130,8 @@ export const chatService = {
               : u.role === 'OPERATOR'
               ? 'CNC Operator'
               : 'CNC Operations',
-          last_seen: u.last_login_at || u.created_at,
-          is_online: u.id === currentUserId || Math.random() > 0.4,
+          last_seen: u.last_seen_at || undefined,
+          is_online: u.id === currentUserId || isUserOnline(u.id),
         }));
         setCache(`colleagues_${companyId}`, mapped);
         return mapped;

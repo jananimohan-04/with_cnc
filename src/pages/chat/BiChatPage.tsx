@@ -25,7 +25,7 @@ import type {
 import { chatService } from './services/chatService';
 import { meetingReminderService } from './services/meetingReminderService';
 import { playRingtone, stopRingtone, playEndCallTone } from './services/soundService';
-import { askNotificationPermission, setActiveChatConversation } from './services/chatPresence';
+import { askNotificationPermission, setActiveChatConversation, isUserOnline, lastSeenSeen } from './services/chatPresence';
 import { ConversationList } from './components/ConversationList';
 import { ChatWindow } from './components/ChatWindow';
 import { InfoPanel } from './components/InfoPanel';
@@ -185,6 +185,18 @@ function BiChatInner() {
   useEffect(() => {
     loadInitialData();
   }, [loadInitialData]);
+
+  // Online / last seen follow the live presence (who has the app open right now)
+  useEffect(() => {
+    const sync = () => setColleagues((prev) => prev.map((c) => {
+      const on = c.id === currentUserId || isUserOnline(c.id);
+      const seen = lastSeenSeen(c.id);
+      return { ...c, is_online: on, last_seen: seen && (!c.last_seen || seen > c.last_seen) ? seen : c.last_seen };
+    }));
+    sync();
+    window.addEventListener('argus:chat-presence', sync);
+    return () => window.removeEventListener('argus:chat-presence', sync);
+  }, [currentUserId, colleagues.length]);
 
   // New-message notifications: no sound for the chat open on screen; ask once to allow desktop alerts
   useEffect(() => {

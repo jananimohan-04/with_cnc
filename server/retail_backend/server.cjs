@@ -2244,16 +2244,15 @@ app.get('/api/bi-chat/colleagues', async (req, res) => {
       return res.json({ data: [] });
     }
 
-    let query = SB.admin
-      .from('company_users')
-      .select('id, full_name, email, role, status, mobile, company_id, last_login_at, created_at')
-      .order('full_name', { ascending: true });
-
-    if (companyId) {
-      query = query.or(`company_id.eq.${companyId},role.eq.SUPER_ADMIN`);
-    }
-
-    const { data: users, error } = await query;
+    // last_seen_at exists once the BI Chat last-seen migration has been run
+    const run = (cols) => {
+      let q = SB.admin.from('company_users').select(cols).order('full_name', { ascending: true });
+      if (companyId) q = q.or(`company_id.eq.${companyId},role.eq.SUPER_ADMIN`);
+      return q;
+    };
+    const base = 'id, full_name, email, role, status, mobile, company_id, last_login_at, created_at';
+    let { data: users, error } = await run(base + ', last_seen_at');
+    if (error) ({ data: users, error } = await run(base));
     if (error) {
       console.error('Error fetching bi-chat colleagues:', error);
       return res.status(500).json({ error: error.message });
