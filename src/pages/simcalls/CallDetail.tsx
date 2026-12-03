@@ -75,7 +75,7 @@ export function CallDetail({ call, title, who, myId, onClose }: {
     setBusy(true); setErr(''); setWaitMsg('');
     try {
       const { data: s } = await supabase.auth.getSession();
-      type Reply = { ok?: boolean; error?: string; transcript?: string; summary?: string; pending?: boolean; job?: string; sig?: string };
+      type Reply = { ok?: boolean; error?: string; transcript?: string; summary?: string; pending?: boolean; state?: string; job?: string; sig?: string };
       const ask = async (extra: Record<string, string> = {}) => {
         const r = await fetch(`${SIM_API}/api/simcalls/transcribe`, {
           method: 'POST',
@@ -87,11 +87,18 @@ export function CallDetail({ call, title, who, myId, onClose }: {
         return j;
       };
       let j = await ask();
-      // a long call: the service is still working, so keep asking (up to about 10 minutes)
-      const until = Date.now() + 10 * 60 * 1000;
+      // Tamil / Hindi: the Indian-language service works as a queued job, so keep asking. If it has not
+      // finished in 2.5 minutes (its queue can be slow), use the quick service for this call instead.
+      const t0 = Date.now();
       while (j.pending && j.job && j.sig) {
-        if (Date.now() > until) throw new Error('The transcript is taking too long. Try again in a few minutes.');
-        setWaitMsg('Still writing out this call… long calls can take a few minutes. You can leave this open.');
+        const secs = Math.round((Date.now() - t0) / 1000);
+        if (secs > 150) {
+          setWaitMsg('The Tamil/Hindi service is busy, so the quick service is writing out this call instead…');
+          j = await ask({ fallback: '1' });
+          break;
+        }
+        const st = j.state === 'Running' ? 'being written out' : 'waiting in the queue';
+        setWaitMsg(`Tamil/Hindi service: ${st} (${Math.floor(secs / 60)}m ${secs % 60}s). If it takes over 2½ minutes the quick service is used instead.`);
         await new Promise((ok) => setTimeout(ok, 5000));
         j = await ask({ job: j.job, sig: j.sig });
       }

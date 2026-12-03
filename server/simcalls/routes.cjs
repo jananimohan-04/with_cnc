@@ -228,7 +228,7 @@ module.exports = function mountSimCalls(app, SB) {
       const why = details.map((d) => d && (d.error_message || d.error)).filter(Boolean).join('; ');
       throw new Error(why ? `The Tamil transcript failed: ${why}` : 'The Tamil transcript failed.');
     }
-    if (state !== 'Completed' && state !== 'PartiallyCompleted') return { done: false };
+    if (state !== 'Completed' && state !== 'PartiallyCompleted') return { done: false, state: state || 'Waiting' };
     const files = details.flatMap((d) => (d && Array.isArray(d.outputs) ? d.outputs : [])).map((o) => o && o.file_name).filter(Boolean);
     if (!files.length) {
       const why = details.map((d) => d && (d.error_message || d.error)).filter(Boolean).join('; ');
@@ -309,7 +309,9 @@ module.exports = function mountSimCalls(app, SB) {
       if (!geminiKey() && !groqKey() && !sarvamKey()) return fail(res, new Error('Transcripts are not switched on yet. Ask your administrator.'), 503);
       const started = Date.now();
       const lang = ['ta', 'hi'].includes(String(req.body && req.body.lang)) ? String(req.body.lang) : 'auto';
-      const useSarvam = !!sarvamKey() && lang !== 'auto';
+      // fallback: the app gave up waiting on a slow Tamil/Hindi job and wants the quick service instead
+      const fallback = !!(req.body && req.body.fallback);
+      const useSarvam = !!sarvamKey() && lang !== 'auto' && !fallback;
       const save = async (transcript, summary) => {
         const { data: me } = await db().from('company_users').select('id').eq('auth_user_id', user.id).eq('status', 'Active').limit(1);
         const { error: saveErr } = await db().from('sim_calls').update({
@@ -320,20 +322,23 @@ module.exports = function mountSimCalls(app, SB) {
       };
       // waits on a Sarvam job while this request still has time; otherwise hands it back to the app
       const followJob = async (jobId) => {
+        let state = '';
         while (Date.now() - started < 40000) {
           const r = await sarvamCheck(jobId);
+          state = r.state || state;
           if (r.done) {
             if (!r.transcript) return fail(res, new Error('No speech was found in this recording.'), 422);
             return save(r.transcript, await summarize(r.transcript));
           }
           await new Promise((ok) => setTimeout(ok, 4000));
         }
-        return res.json({ ok: true, pending: true, job: jobId, sig: jobSig(call.id, jobId) });
+        console.log('[simcalls] sarvam job still', state, jobId);
+        return res.json({ ok: true, pending: true, state, job: jobId, sig: jobSig(call.id, jobId) });
       };
 
       // the app asking again about a Sarvam job it was handed
       const askedJob = String((req.body && req.body.job) || '');
-      if (askedJob) {
+      if (askedJob && !fallback) {
         const sig = String((req.body && req.body.sig) || '');
         const good = jobSig(call.id, askedJob);
         if (sig.length !== good.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(good))) return fail(res, new Error('Call not found'), 400);
