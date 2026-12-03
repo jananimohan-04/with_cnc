@@ -1,13 +1,14 @@
-// Overview → Customer Journey: pick a customer company and see its whole road with us — first enquiry, quotation,
-// order, inward, production, delivery, invoice, payment — and every mail, WhatsApp, call, BI Chat message, retail
-// order and CRM note on the way, day by day, as an animated road map and timeline.
+// Overview → Customer Journey: pick a customer company and walk its road with us as a level map — every step
+// (enquiry, quotation, order, inward, production, delivery, invoice, payment) and every conversation (mail, WhatsApp,
+// calls, BI Chat, retail, CRM) is one level, in date order, on a winding road. Steps not reached yet wait as locked
+// levels at the end. Click a level to read it on the right.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Route as RouteIcon, Search, RefreshCw, Inbox, FileText, ClipboardCheck, PackageOpen, Factory, Truck, Receipt, IndianRupee,
-  Mail, MessageCircle, Phone, MessagesSquare, ShoppingBag, Target, ArrowDownUp, X, Building2, CalendarDays, Sparkles,
+  Mail, MessageCircle, Phone, MessagesSquare, ShoppingBag, Target, X, Building2, Sparkles, Lock, Play, ChevronLeft, ChevronRight, Star, Flag,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -15,27 +16,56 @@ import {
   type JourneyChannel, type JourneyCustomer, type JourneyEvent, type JourneyStep, type JourneyResult,
 } from './journeyData';
 
-const CHANNELS: Record<JourneyChannel, { label: string; icon: ReactNode; dot: string; chip: string; card: string }> = {
-  sales:      { label: 'Sales',      icon: <FileText size={14} />,       dot: 'bg-blue-500',    chip: 'bg-blue-100 text-blue-800 border-blue-300',       card: 'border-l-blue-500' },
-  production: { label: 'Production', icon: <Factory size={14} />,        dot: 'bg-amber-500',   chip: 'bg-amber-100 text-amber-800 border-amber-300',    card: 'border-l-amber-500' },
-  finance:    { label: 'Billing',    icon: <IndianRupee size={14} />,    dot: 'bg-emerald-500', chip: 'bg-emerald-100 text-emerald-800 border-emerald-300', card: 'border-l-emerald-500' },
-  mail:       { label: 'Mail',       icon: <Mail size={14} />,           dot: 'bg-sky-500',     chip: 'bg-sky-100 text-sky-800 border-sky-300',          card: 'border-l-sky-500' },
-  whatsapp:   { label: 'WhatsApp',   icon: <MessageCircle size={14} />,  dot: 'bg-green-500',   chip: 'bg-green-100 text-green-800 border-green-300',    card: 'border-l-green-500' },
-  call:       { label: 'Calls',      icon: <Phone size={14} />,          dot: 'bg-violet-500',  chip: 'bg-violet-100 text-violet-800 border-violet-300', card: 'border-l-violet-500' },
-  chat:       { label: 'BI Chat',    icon: <MessagesSquare size={14} />, dot: 'bg-orange-500',  chip: 'bg-orange-100 text-orange-800 border-orange-300', card: 'border-l-orange-500' },
-  retail:     { label: 'Retail',     icon: <ShoppingBag size={14} />,    dot: 'bg-pink-500',    chip: 'bg-pink-100 text-pink-800 border-pink-300',       card: 'border-l-pink-500' },
-  crm:        { label: 'Leads CRM',  icon: <Target size={14} />,         dot: 'bg-teal-500',    chip: 'bg-teal-100 text-teal-800 border-teal-300',       card: 'border-l-teal-500' },
+// Kanban board colours for the steps; bright colours for the conversations
+const STEP_STYLE: Record<JourneyStep, { label: string; icon: ReactNode; grad: string; ring: string; text: string }> = {
+  enquiry:    { label: 'Enquiry',     icon: <Inbox />,          grad: 'from-blue-400 to-blue-600',       ring: 'ring-blue-200',    text: 'text-blue-700' },
+  quotation:  { label: 'Quotation',   icon: <FileText />,       grad: 'from-violet-400 to-violet-600',   ring: 'ring-violet-200',  text: 'text-violet-700' },
+  order:      { label: 'Sales Order', icon: <ClipboardCheck />, grad: 'from-emerald-400 to-emerald-600', ring: 'ring-emerald-200', text: 'text-emerald-700' },
+  inward:     { label: 'Inward',      icon: <PackageOpen />,    grad: 'from-yellow-300 to-amber-500',    ring: 'ring-amber-200',   text: 'text-amber-700' },
+  production: { label: 'Production',  icon: <Factory />,        grad: 'from-teal-400 to-cyan-600',       ring: 'ring-teal-200',    text: 'text-teal-700' },
+  dc:         { label: 'Delivery',    icon: <Truck />,          grad: 'from-fuchsia-400 to-pink-600',    ring: 'ring-fuchsia-200', text: 'text-fuchsia-700' },
+  invoice:    { label: 'Invoice',     icon: <Receipt />,        grad: 'from-indigo-400 to-indigo-600',   ring: 'ring-indigo-200',  text: 'text-indigo-700' },
+  payment:    { label: 'Payment',     icon: <IndianRupee />,    grad: 'from-lime-400 to-green-600',      ring: 'ring-lime-200',    text: 'text-green-700' },
 };
-const STEP_ICON: Record<JourneyStep, ReactNode> = {
-  enquiry: <Inbox size={16} />, quotation: <FileText size={16} />, order: <ClipboardCheck size={16} />, inward: <PackageOpen size={16} />,
-  production: <Factory size={16} />, dc: <Truck size={16} />, invoice: <Receipt size={16} />, payment: <IndianRupee size={16} />,
+const CH_STYLE: Record<JourneyChannel, { label: string; icon: ReactNode; grad: string; ring: string; text: string }> = {
+  sales:      { label: 'Sales',      icon: <FileText />,       grad: 'from-blue-400 to-blue-600',      ring: 'ring-blue-200',    text: 'text-blue-700' },
+  production: { label: 'Production', icon: <Factory />,        grad: 'from-teal-400 to-cyan-600',      ring: 'ring-teal-200',    text: 'text-teal-700' },
+  finance:    { label: 'Billing',    icon: <Receipt />,        grad: 'from-indigo-400 to-indigo-600',  ring: 'ring-indigo-200',  text: 'text-indigo-700' },
+  mail:       { label: 'Mail',       icon: <Mail />,           grad: 'from-sky-400 to-sky-600',        ring: 'ring-sky-200',     text: 'text-sky-700' },
+  whatsapp:   { label: 'WhatsApp',   icon: <MessageCircle />,  grad: 'from-green-400 to-green-600',    ring: 'ring-green-200',   text: 'text-green-700' },
+  call:       { label: 'Calls',      icon: <Phone />,          grad: 'from-purple-400 to-purple-600',  ring: 'ring-purple-200',  text: 'text-purple-700' },
+  chat:       { label: 'BI Chat',    icon: <MessagesSquare />, grad: 'from-orange-400 to-orange-600',  ring: 'ring-orange-200',  text: 'text-orange-700' },
+  retail:     { label: 'Retail',     icon: <ShoppingBag />,    grad: 'from-pink-400 to-rose-600',      ring: 'ring-pink-200',    text: 'text-pink-700' },
+  crm:        { label: 'Leads CRM',  icon: <Target />,         grad: 'from-cyan-400 to-cyan-600',      ring: 'ring-cyan-200',    text: 'text-cyan-700' },
 };
+const styleOf = (e: JourneyEvent) => (e.step ? STEP_STYLE[e.step] : CH_STYLE[e.channel]);
 
 const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
-const dayLabel = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
-const monthLabel = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
-const timeLabel = (e: JourneyEvent) => (e.dateOnly ? '' : new Date(e.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }));
-const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' });
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+const fullDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+const timeOf = (e: JourneyEvent) => (e.dateOnly ? '' : new Date(e.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }));
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+type Level = { kind: 'event'; ev: JourneyEvent; n: number } | { kind: 'locked'; step: JourneyStep; n: number };
+
+const NODE = 54;      // level circle size
+const ROW_H = 118;    // distance between two rows of the road
+const PAD_X = 56;
+const PAD_Y = 52;
+
+/** Fill the window below the element (the page fits the screen; the map scrolls inside). */
+function useFitHeight<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [h, setH] = useState<number>(500);
+  useLayoutEffect(() => {
+    const fit = () => { const el = ref.current; if (!el) return; setH(Math.max(320, window.innerHeight - el.getBoundingClientRect().top - 44)); };
+    fit();
+    window.addEventListener('resize', fit);
+    const t = window.setTimeout(fit, 300);
+    return () => { window.removeEventListener('resize', fit); window.clearTimeout(t); };
+  });
+  return [ref, h] as const;
+}
 
 export function CustomerJourneyPage() {
   const { company } = useAuth();
@@ -48,9 +78,12 @@ export function CustomerJourneyPage() {
   const [data, setData] = useState<JourneyResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [channels, setChannels] = useState<Set<JourneyChannel>>(new Set());
-  const [stepFilter, setStepFilter] = useState<JourneyStep | null>(null);
-  const [newestFirst, setNewestFirst] = useState(false);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [play, setPlay] = useState(0);
   const boxRef = useRef<HTMLDivElement>(null);
+  const [fitRef, fitH] = useFitHeight<HTMLDivElement>();
+  const mapRef = useRef<HTMLDivElement>(null);
+  const [mapW, setMapW] = useState(900);
 
   useEffect(() => {
     setListLoading(true);
@@ -59,13 +92,9 @@ export function CustomerJourneyPage() {
 
   const load = async (name: string) => {
     if (!name) { setData(null); return; }
-    setLoading(true);
-    setData(null);
-    setChannels(new Set());
-    setStepFilter(null);
+    setLoading(true); setData(null); setChannels(new Set()); setSelected(null);
     const r = await loadJourney(name, company?.id ?? null);
-    setData(r);
-    setLoading(false);
+    setData(r); setLoading(false); setPlay((p) => p + 1);
   };
   useEffect(() => { void load(pick); }, [pick, company?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -75,10 +104,17 @@ export function CustomerJourneyPage() {
     return () => document.removeEventListener('mousedown', close);
   }, []);
 
+  useEffect(() => {
+    const el = mapRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setMapW(el.clientWidth));
+    ro.observe(el);
+    setMapW(el.clientWidth);
+    return () => ro.disconnect();
+  }, [data, loading]);
+
   const choose = (name: string) => {
-    setPick(name);
-    setQuery('');
-    setOpen(false);
+    setPick(name); setQuery(''); setOpen(false);
     const p = new URLSearchParams(params);
     if (name) p.set('c', name); else p.delete('c');
     setParams(p, { replace: true });
@@ -95,58 +131,93 @@ export function CustomerJourneyPage() {
     events.forEach((e) => m.set(e.channel, (m.get(e.channel) ?? 0) + 1));
     return m;
   }, [events]);
-  const stepInfo = useMemo(() => STEPS.map((s) => {
-    const list = events.filter((e) => e.step === s.key);
-    return { ...s, count: list.length, first: list[0]?.at, amount: list.reduce((n, e) => n + (e.amount ?? 0), 0) };
-  }), [events]);
-  const reached = stepInfo.reduce((n, s, i) => (s.count ? i : n), -1);
+  const shown = useMemo(() => (channels.size ? events.filter((e) => channels.has(e.channel)) : events), [events, channels]);
 
-  const shown = useMemo(() => {
-    let list = events;
-    if (channels.size) list = list.filter((e) => channels.has(e.channel));
-    if (stepFilter) list = list.filter((e) => e.step === stepFilter);
-    return newestFirst ? [...list].reverse() : list;
-  }, [events, channels, stepFilter, newestFirst]);
-
-  // grouped: month → day
-  const grouped = useMemo(() => {
-    const out: { month: string; days: { day: string; items: JourneyEvent[] }[] }[] = [];
-    shown.forEach((e) => {
-      const m = monthLabel(e.at);
-      const d = dayLabel(e.at);
-      let mg = out[out.length - 1];
-      if (!mg || mg.month !== m) { mg = { month: m, days: [] }; out.push(mg); }
-      let dg = mg.days[mg.days.length - 1];
-      if (!dg || dg.day !== d) { dg = { day: d, items: [] }; mg.days.push(dg); }
-      dg.items.push(e);
-    });
+  // the levels: every event in date order, then the steps not reached yet, locked
+  const levels = useMemo<Level[]>(() => {
+    const out: Level[] = shown.map((ev, i) => ({ kind: 'event', ev, n: i + 1 }));
+    if (!channels.size || channels.has('sales') || channels.has('production') || channels.has('finance')) {
+      const reached = STEPS.reduce((n, s, i) => (events.some((e) => e.step === s.key) ? i : n), -1);
+      STEPS.slice(reached + 1).forEach((s) => out.push({ kind: 'locked', step: s.key, n: out.length + 1 }));
+    }
     return out;
-  }, [shown]);
+  }, [shown, events, channels]);
+  const lastEvent = levels.reduce((n, l, i) => (l.kind === 'event' ? i : n), -1);
+  useEffect(() => { if (selected === null && lastEvent >= 0) setSelected(lastEvent); }, [lastEvent, selected]);
+
+  // geometry: a snake road, left → right, then right → left on the next row
+  const geo = useMemo(() => {
+    const inner = Math.max(240, mapW - PAD_X * 2);
+    const cols = Math.max(3, Math.min(10, Math.floor(inner / 128)));
+    const cell = inner / cols;
+    const pts = levels.map((_, i) => {
+      const r = Math.floor(i / cols);
+      const c = i % cols;
+      const col = r % 2 === 0 ? c : cols - 1 - c;
+      const wave = (c % 2 === 0 ? -1 : 1) * 10;   // a gentle up / down so it reads as a path, not a grid
+      return { x: PAD_X + cell * (col + 0.5), y: PAD_Y + r * ROW_H + wave, r };
+    });
+    let d = '';
+    pts.forEach((p, i) => {
+      if (i === 0) { d = `M ${p.x} ${p.y}`; return; }
+      const a = pts[i - 1];
+      if (a.r === p.r) {
+        const mx = (a.x + p.x) / 2;
+        d += ` C ${mx} ${a.y}, ${mx} ${p.y}, ${p.x} ${p.y}`;
+      } else {
+        const dir = a.r % 2 === 0 ? 1 : -1;     // the row ended on the right (1) or on the left (-1)
+        const bulge = Math.min(PAD_X - 6, 46) + cell * 0.25;
+        d += ` C ${a.x + dir * bulge} ${a.y}, ${p.x + dir * bulge} ${p.y}, ${p.x} ${p.y}`;
+      }
+    });
+    const rows = pts.length ? pts[pts.length - 1].r + 1 : 1;
+    return { pts, d, height: PAD_Y * 2 + (rows - 1) * ROW_H + 40 };
+  }, [levels, mapW]);
 
   const kpi = useMemo(() => {
     const first = events[0]?.at;
-    const last = events[events.length - 1]?.at;
     const ordered = events.filter((e) => e.step === 'order').reduce((n, e) => n + (e.amount ?? 0), 0);
     const invoiced = events.filter((e) => e.step === 'invoice' && e.status !== 'Cancelled').reduce((n, e) => n + (e.amount ?? 0), 0);
     const received = events.filter((e) => e.step === 'payment').reduce((n, e) => n + (e.amount ?? 0), 0);
     const talks = events.filter((e) => ['mail', 'whatsapp', 'call', 'chat', 'crm'].includes(e.channel)).length;
     const days = first ? Math.max(0, Math.round((Date.now() - new Date(first).getTime()) / 86400000)) : 0;
-    return { first, last, ordered, invoiced, received, talks, days };
+    const stepsDone = STEPS.filter((s) => events.some((e) => e.step === s.key)).length;
+    return { first, ordered, invoiced, received, talks, days, stepsDone };
   }, [events]);
 
-  const toggleChannel = (c: JourneyChannel) => setChannels((s) => { const n = new Set(s); if (n.has(c)) n.delete(c); else n.add(c); return n; });
+  const sel = selected !== null ? levels[selected] : null;
+  const delayOf = (i: number) => Math.min(i, 40) * 0.09;
+  const roadTime = Math.min(levels.length, 40) * 0.09 + 0.3;
+  const toggleChannel = (c: JourneyChannel) => { setChannels((s) => { const n = new Set(s); if (n.has(c)) n.delete(c); else n.add(c); return n; }); setSelected(null); setPlay((p) => p + 1); };
 
   return (
-    <div className="px-3 py-2 flex flex-col gap-2 min-h-full bg-gradient-to-br from-slate-50 via-white to-indigo-50/40">
-      {/* header */}
+    <div className="px-3 py-2 flex flex-col gap-1.5">
+      {/* header: title, customer, summary */}
       <div className="flex flex-wrap items-center gap-2 bg-white rounded-xl border border-slate-200 shadow-sm px-3 py-1.5">
         <motion.span initial={{ rotate: -20, scale: 0.6 }} animate={{ rotate: 0, scale: 1 }} className="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-500 to-fuchsia-500 text-white flex items-center justify-center shadow">
           <RouteIcon size={16} />
         </motion.span>
         <h1 className="text-sm font-extrabold text-slate-800">Customer Journey</h1>
-        <span className="text-[11px] text-slate-500 hidden md:inline">Every step and every conversation with a customer, day by day</span>
 
-        <div ref={boxRef} className="relative ml-auto w-full sm:w-80">
+        {pick && data && !loading && (
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            {[
+              { l: 'Since', v: kpi.first ? `${shortDate(kpi.first)} · ${kpi.days}d`  : '—', c: 'bg-blue-50 text-blue-800 border-blue-200' },
+              { l: 'Steps', v: `${kpi.stepsDone} / ${STEPS.length}`, c: 'bg-violet-50 text-violet-800 border-violet-200' },
+              { l: 'Ordered', v: inr(kpi.ordered), c: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+              { l: 'Invoiced', v: inr(kpi.invoiced), c: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
+              { l: 'Received', v: inr(kpi.received), c: 'bg-lime-50 text-green-800 border-lime-200' },
+              { l: 'Talks', v: String(kpi.talks), c: 'bg-orange-50 text-orange-800 border-orange-200' },
+            ].map((k, i) => (
+              <motion.span key={k.l} initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}
+                className={`px-2 py-0.5 rounded-full border font-semibold ${k.c}`}>
+                <span className="opacity-70">{k.l}</span> <b>{k.v}</b>
+              </motion.span>
+            ))}
+          </div>
+        )}
+
+        <div ref={boxRef} className="relative ml-auto w-full sm:w-72">
           <Building2 className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             value={open ? query : (pick || query)}
@@ -175,184 +246,204 @@ export function CustomerJourneyPage() {
           </AnimatePresence>
         </div>
         {pick && (
-          <button type="button" onClick={() => void load(pick)} title="Refresh" className="h-8 w-8 flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600">
-            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-          </button>
+          <>
+            <button type="button" onClick={() => setPlay((p) => p + 1)} title="Play the journey again" className="h-8 px-2 flex items-center gap-1 rounded-lg bg-gradient-to-r from-fuchsia-500 to-indigo-500 text-white text-xs font-bold shadow hover:brightness-110">
+              <Play size={13} /> Replay
+            </button>
+            <button type="button" onClick={() => void load(pick)} title="Reload" className="h-8 w-8 flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600">
+              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+            </button>
+          </>
         )}
       </div>
 
-      {/* nothing picked yet: the busiest customers */}
-      {!pick && (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-3">
-          <p className="text-xs font-bold text-slate-600 mb-2 flex items-center gap-1.5"><Sparkles size={14} className="text-fuchsia-500" /> Pick a customer to see its journey — the most active ones:</p>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-2">
-            {customers.slice(0, 24).map((c, i) => (
-              <motion.button key={c.key} type="button" onClick={() => choose(c.name)}
-                initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.025 }}
-                whileHover={{ y: -3, scale: 1.02 }}
-                className="text-left rounded-lg border border-indigo-100 bg-gradient-to-br from-white to-indigo-50 px-3 py-2 shadow-sm hover:shadow-md hover:border-indigo-300">
-                <p className="text-xs font-bold text-slate-800 line-clamp-2">{c.name}</p>
-                <p className="text-[10px] text-indigo-600 mt-0.5">{c.count} record{c.count === 1 ? '' : 's'}</p>
-              </motion.button>
-            ))}
-            {listLoading && <p className="text-xs text-slate-400">Loading…</p>}
-          </div>
-        </div>
-      )}
-
-      {pick && loading && (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-8 flex flex-col items-center gap-3">
-          <div className="relative w-64 h-2 rounded-full bg-slate-100 overflow-hidden">
-            <motion.div className="absolute inset-y-0 w-1/3 rounded-full bg-gradient-to-r from-indigo-500 to-fuchsia-500"
-              animate={{ x: ['-100%', '300%'] }} transition={{ repeat: Infinity, duration: 1.2, ease: 'easeInOut' }} />
-          </div>
-          <p className="text-xs text-slate-500">Tracing {pick}'s journey across sales, mail, WhatsApp, calls and retail…</p>
-        </div>
-      )}
-
+      {/* channel filter */}
       {pick && data && !loading && (
-        <>
-          {/* KPIs */}
-          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
-            {[
-              { l: 'First contact', v: kpi.first ? shortDate(kpi.first) : '—', s: kpi.first ? `${kpi.days} days ago` : '' },
-              { l: 'Last activity', v: kpi.last ? shortDate(kpi.last) : '—', s: `${events.length} events` },
-              { l: 'Ordered', v: inr(kpi.ordered), s: `${stepInfo[2].count} order${stepInfo[2].count === 1 ? '' : 's'}` },
-              { l: 'Invoiced', v: inr(kpi.invoiced), s: `${stepInfo[6].count} invoice${stepInfo[6].count === 1 ? '' : 's'}` },
-              { l: 'Received', v: inr(kpi.received), s: kpi.invoiced ? `${inr(Math.max(0, kpi.invoiced - kpi.received))} to come` : '' },
-              { l: 'Conversations', v: String(kpi.talks), s: 'mail · WhatsApp · calls · chat' },
-            ].map((k, i) => (
-              <motion.div key={k.l} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}
-                className="bg-white rounded-lg border border-slate-200 shadow-sm px-3 py-1.5">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{k.l}</p>
-                <p className="text-base font-black text-slate-800 leading-tight">{k.v}</p>
-                {k.s && <p className="text-[10px] text-slate-400">{k.s}</p>}
-              </motion.div>
-            ))}
-          </div>
+        <div className="flex flex-wrap items-center gap-1">
+          <button type="button" onClick={() => { setChannels(new Set()); setSelected(null); setPlay((p) => p + 1); }}
+            className={`h-6 px-2 text-[11px] font-bold rounded-full border ${!channels.size ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300'}`}>
+            All · {events.length}
+          </button>
+          {(Object.keys(CH_STYLE) as JourneyChannel[]).filter((c) => counts.get(c)).map((c) => {
+            const on = channels.has(c);
+            const s = CH_STYLE[c];
+            return (
+              <button key={c} type="button" onClick={() => toggleChannel(c)}
+                className={`h-6 pl-1 pr-2 text-[11px] font-bold rounded-full border flex items-center gap-1 transition-all ${on ? `bg-gradient-to-r ${s.grad} text-white border-transparent shadow` : `bg-white ${s.text} border-slate-300 hover:bg-slate-50`}`}>
+                <span className={`w-4 h-4 rounded-full flex items-center justify-center [&_svg]:w-2.5 [&_svg]:h-2.5 ${on ? 'bg-white/25' : `bg-gradient-to-br ${s.grad} text-white`}`}>{s.icon}</span>
+                {s.label} · {counts.get(c)}
+              </button>
+            );
+          })}
+          {!!data.skipped.length && <span className="ml-auto text-[10px] text-slate-400">Not included (not set up / no access): {data.skipped.join(', ')}</span>}
+        </div>
+      )}
 
-          {/* the road */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm px-4 pt-3 pb-2 overflow-x-auto">
-            <div className="relative min-w-[760px]">
-              <div className="absolute left-[6%] right-[6%] top-[22px] h-2 rounded-full bg-slate-200" />
-              <div className="absolute left-[6%] right-[6%] top-[25px] h-0.5 bg-[repeating-linear-gradient(90deg,white_0_10px,transparent_10px_22px)] opacity-80" />
-              <motion.div className="absolute left-[6%] top-[22px] h-2 rounded-full bg-gradient-to-r from-blue-500 via-amber-500 to-emerald-500"
-                initial={{ width: 0 }} animate={{ width: reached < 0 ? 0 : `${(reached / (STEPS.length - 1)) * 88}%` }} transition={{ duration: 1.4, ease: 'easeOut' }} />
-              {reached >= 0 && (
-                <motion.div className="absolute top-[8px] -ml-4 w-8 h-8 rounded-full bg-white border-2 border-indigo-500 shadow-lg flex items-center justify-center text-indigo-600 z-10"
-                  initial={{ left: '6%' }} animate={{ left: `${6 + (reached / (STEPS.length - 1)) * 88}%` }} transition={{ duration: 1.4, ease: 'easeOut' }}>
-                  <Truck size={15} />
-                </motion.div>
-              )}
-              <div className="relative grid grid-cols-8">
-                {stepInfo.map((s, i) => {
-                  const done = s.count > 0;
-                  const active = stepFilter === s.key;
+      <div ref={fitRef} style={{ height: fitH }} className="flex gap-2 min-h-0">
+        {/* no customer yet: the busiest ones */}
+        {!pick && (
+          <div className="flex-1 overflow-y-auto bg-white rounded-xl border border-slate-200 shadow-sm p-3">
+            <p className="text-xs font-bold text-slate-600 mb-2 flex items-center gap-1.5"><Sparkles size={14} className="text-fuchsia-500" /> Pick a customer to play its journey — the most active ones:</p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-2">
+              {customers.slice(0, 30).map((c, i) => {
+                const g = Object.values(STEP_STYLE)[i % 8].grad;
+                return (
+                  <motion.button key={c.key} type="button" onClick={() => choose(c.name)}
+                    initial={{ opacity: 0, scale: 0.7 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: i * 0.03, type: 'spring', stiffness: 260, damping: 18 }}
+                    whileHover={{ y: -4, scale: 1.04 }}
+                    className={`text-left rounded-xl bg-gradient-to-br ${g} text-white px-3 py-2 shadow-md`}>
+                    <p className="text-xs font-extrabold line-clamp-2 drop-shadow">{c.name}</p>
+                    <p className="text-[10px] text-white/85 mt-0.5">{c.count} record{c.count === 1 ? '' : 's'}</p>
+                  </motion.button>
+                );
+              })}
+              {listLoading && <p className="text-xs text-slate-400">Loading…</p>}
+            </div>
+          </div>
+        )}
+
+        {pick && loading && (
+          <div className="flex-1 bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col items-center justify-center gap-3">
+            <div className="flex gap-2">
+              {Object.values(STEP_STYLE).map((s, i) => (
+                <motion.span key={i} className={`w-6 h-6 rounded-full bg-gradient-to-br ${s.grad} shadow`}
+                  animate={{ y: [0, -12, 0] }} transition={{ repeat: Infinity, duration: 0.9, delay: i * 0.1 }} />
+              ))}
+            </div>
+            <p className="text-xs text-slate-500">Tracing {pick}'s journey…</p>
+          </div>
+        )}
+
+        {pick && data && !loading && (
+          <>
+            {/* the level map */}
+            <div ref={mapRef} className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden rounded-xl border border-indigo-100 shadow-sm bg-[radial-gradient(circle_at_20%_10%,theme(colors.sky.100),transparent_40%),radial-gradient(circle_at_80%_60%,theme(colors.fuchsia.100),transparent_45%),linear-gradient(180deg,theme(colors.indigo.50),theme(colors.emerald.50))]">
+              {!levels.length && <p className="py-10 text-center text-sm text-slate-500">Nothing found for {pick}.</p>}
+              <div key={play} className="relative" style={{ height: geo.height }}>
+                <svg className="absolute inset-0 w-full" style={{ height: geo.height }} aria-hidden>
+                  {/* road: shadow, body, dashed centre line */}
+                  <path d={geo.d} fill="none" stroke="rgba(15,23,42,0.10)" strokeWidth={30} strokeLinecap="round" transform="translate(0,4)" />
+                  <motion.path d={geo.d} fill="none" stroke="#fde68a" strokeWidth={26} strokeLinecap="round"
+                    initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: roadTime, ease: 'easeInOut' }} />
+                  <motion.path d={geo.d} fill="none" stroke="#f59e0b" strokeWidth={3} strokeDasharray="2 12" strokeLinecap="round"
+                    initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: roadTime, ease: 'easeInOut' }} />
+                </svg>
+
+                {levels.map((lv, i) => {
+                  const p = geo.pts[i];
+                  if (!p) return null;
+                  const isSel = selected === i;
+                  if (lv.kind === 'locked') {
+                    const s = STEP_STYLE[lv.step];
+                    return (
+                      <motion.div key={`l-${lv.step}`} className="absolute flex flex-col items-center" style={{ left: p.x - 60, top: p.y - NODE / 2, width: 120 }}
+                        initial={{ opacity: 0, scale: 0 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: delayOf(i), type: 'spring', stiffness: 300, damping: 16 }}>
+                        <div className="relative rounded-full bg-gradient-to-br from-slate-200 to-slate-400 border-4 border-white shadow-md flex items-center justify-center text-white" style={{ width: NODE - 8, height: NODE - 8 }}>
+                          <span className="opacity-40 [&_svg]:w-5 [&_svg]:h-5">{s.icon}</span>
+                          <Lock className="absolute w-4 h-4 text-slate-600 -bottom-1 -right-1 bg-white rounded-full p-0.5 shadow" />
+                        </div>
+                        <span className="mt-1 text-[10px] font-bold text-slate-400 bg-white/70 rounded px-1">{s.label} · not yet</span>
+                      </motion.div>
+                    );
+                  }
+                  const e = lv.ev;
+                  const s = styleOf(e);
+                  const big = !!e.step;
+                  const size = big ? NODE : NODE - 14;
+                  const isLast = i === lastEvent;
                   return (
-                    <motion.button key={s.key} type="button" onClick={() => setStepFilter(active ? null : s.key)}
-                      initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 + i * 0.12 }}
-                      className="flex flex-col items-center text-center px-1 group" title={done ? `Show only ${s.label}` : `No ${s.label} yet`}>
-                      <span className={`w-11 h-11 rounded-full flex items-center justify-center border-4 transition-all ${
-                        active ? 'bg-indigo-600 text-white border-indigo-200 scale-110' : done ? 'bg-white text-indigo-700 border-indigo-400 group-hover:scale-110' : 'bg-slate-50 text-slate-300 border-slate-200'}`}>
-                        {STEP_ICON[s.key]}
-                      </span>
-                      <span className={`mt-1 text-[11px] font-bold ${done ? 'text-slate-800' : 'text-slate-400'}`}>{s.label}</span>
-                      <span className="text-[10px] text-slate-500 leading-tight">
-                        {done ? <>{s.count}× · {shortDate(s.first!)}</> : 'not yet'}
-                      </span>
-                      {done && s.amount > 0 && <span className="text-[10px] font-semibold text-emerald-700 leading-tight">{inr(s.amount)}</span>}
+                    <motion.button key={e.id} type="button" onClick={() => setSelected(i)}
+                      className="absolute flex flex-col items-center group" style={{ left: p.x - 64, top: p.y - size / 2, width: 128 }}
+                      initial={{ opacity: 0, scale: 0, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }}
+                      transition={{ delay: delayOf(i), type: 'spring', stiffness: 320, damping: 15 }}>
+                      <div className="relative">
+                        {isLast && (
+                          <motion.span className={`absolute inset-0 rounded-full bg-gradient-to-br ${s.grad}`}
+                            animate={{ scale: [1, 1.7], opacity: [0.55, 0] }} transition={{ repeat: Infinity, duration: 1.6, delay: roadTime }} />
+                        )}
+                        <motion.div whileHover={{ scale: 1.15, rotate: -4 }}
+                          className={`relative rounded-full bg-gradient-to-br ${s.grad} text-white flex items-center justify-center border-4 border-white shadow-lg ${isSel ? `ring-4 ${s.ring} scale-110` : ''} [&_svg]:drop-shadow`}
+                          style={{ width: size, height: size }}>
+                          <span className={big ? '[&_svg]:w-6 [&_svg]:h-6' : '[&_svg]:w-4 [&_svg]:h-4'}>{s.icon}</span>
+                          <span className="absolute -top-2 -left-2 min-w-[20px] h-5 px-1 rounded-full bg-white text-[10px] font-black text-slate-800 shadow flex items-center justify-center border border-slate-200">{lv.n}</span>
+                          {big && <Star className="absolute -top-2 -right-2 w-4 h-4 text-yellow-400 fill-yellow-300 drop-shadow" />}
+                        </motion.div>
+                      </div>
+                      <span className={`mt-1 max-w-[124px] truncate text-[10px] font-extrabold ${s.text} bg-white/85 rounded px-1 shadow-sm`}>{clip(e.title, 22)}</span>
+                      <span className="text-[9px] font-semibold text-slate-600">{shortDate(e.at)}{e.amount ? ` · ${inr(e.amount)}` : ''}</span>
                     </motion.button>
+                  );
+                })}
+
+                {/* start flag */}
+                {geo.pts[0] && (
+                  <motion.div className="absolute text-[9px] font-black text-emerald-700 flex items-center gap-0.5" style={{ left: Math.max(2, geo.pts[0].x - 60), top: geo.pts[0].y - 46 }}
+                    initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
+                    <Flag className="w-3.5 h-3.5 fill-emerald-400" /> START
+                  </motion.div>
+                )}
+              </div>
+            </div>
+
+            {/* the level card */}
+            <div className="w-64 xl:w-72 shrink-0 bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col overflow-hidden">
+              <AnimatePresence mode="wait">
+                {sel && sel.kind === 'event' ? (() => {
+                  const e = sel.ev;
+                  const s = styleOf(e);
+                  return (
+                    <motion.div key={e.id} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="flex flex-col h-full">
+                      <div className={`bg-gradient-to-br ${s.grad} text-white px-3 py-2.5`}>
+                        <div className="flex items-center gap-2">
+                          <span className="w-9 h-9 rounded-full bg-white/25 flex items-center justify-center [&_svg]:w-5 [&_svg]:h-5">{s.icon}</span>
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-white/80">Level {sel.n} · {e.step ? STEP_STYLE[e.step].label : CH_STYLE[e.channel].label}</p>
+                            <p className="text-sm font-extrabold leading-tight">{e.title}</p>
+                          </div>
+                        </div>
+                        <p className="mt-1.5 text-[11px] text-white/90">{fullDate(e.at)}{timeOf(e) ? ` · ${timeOf(e)}` : ''}</p>
+                      </div>
+                      <div className="flex-1 overflow-y-auto px-3 py-2 space-y-2 text-xs">
+                        {e.status && <p><span className="text-slate-400">Status</span> <b className="ml-1 px-1.5 rounded bg-slate-100 text-slate-700">{e.status}</b></p>}
+                        {!!e.amount && <p className="text-lg font-black text-slate-800">{inr(e.amount)}</p>}
+                        {e.qty !== undefined && e.qty !== null && e.qty !== '' && <p><span className="text-slate-400">Quantity</span> <b className="ml-1">{e.qty}</b></p>}
+                        {e.direction && <p className={`font-bold ${e.direction === 'in' ? 'text-sky-600' : 'text-emerald-600'}`}>{e.direction === 'in' ? '← From the customer' : '→ To the customer'}</p>}
+                        {e.detail && <p className="text-slate-700 leading-relaxed whitespace-pre-line">{e.detail}</p>}
+                        {e.who && <p className="text-[11px] text-slate-400">{e.who}</p>}
+                      </div>
+                      <div className="flex items-center justify-between px-2 py-1.5 border-t border-slate-100">
+                        <button type="button" disabled={selected === 0} onClick={() => setSelected((v) => Math.max(0, (v ?? 0) - 1))}
+                          className="h-7 px-2 rounded-md text-xs font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-30 flex items-center"><ChevronLeft size={14} /> Back</button>
+                        <span className="text-[10px] text-slate-400">{sel.n} of {lastEvent + 1}</span>
+                        <button type="button" disabled={selected === null || selected >= lastEvent} onClick={() => setSelected((v) => Math.min(lastEvent, (v ?? 0) + 1))}
+                          className="h-7 px-2 rounded-md text-xs font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-30 flex items-center">Next <ChevronRight size={14} /></button>
+                      </div>
+                    </motion.div>
+                  );
+                })() : sel && sel.kind === 'locked' ? (
+                  <motion.div key="locked" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="p-4 text-center text-xs text-slate-500">
+                    <Lock className="mx-auto mb-2 w-8 h-8 text-slate-300" /> {STEP_STYLE[sel.step].label} has not happened yet.
+                  </motion.div>
+                ) : (
+                  <motion.div key="none" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="p-4 text-center text-xs text-slate-500">Click a level on the road to read it.</motion.div>
+                )}
+              </AnimatePresence>
+              {/* step legend */}
+              <div className="border-t border-slate-100 px-2 py-1.5 grid grid-cols-2 gap-x-2 gap-y-0.5">
+                {STEPS.map((st) => {
+                  const done = events.some((e) => e.step === st.key);
+                  const s = STEP_STYLE[st.key];
+                  return (
+                    <span key={st.key} className={`flex items-center gap-1 text-[10px] font-semibold ${done ? s.text : 'text-slate-300'}`}>
+                      <span className={`w-3 h-3 rounded-full ${done ? `bg-gradient-to-br ${s.grad}` : 'bg-slate-200'}`} />{s.label}{done ? ' ✓' : ''}
+                    </span>
                   );
                 })}
               </div>
             </div>
-          </div>
-
-          {/* filters */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button type="button" onClick={() => { setChannels(new Set()); setStepFilter(null); }}
-              className={`h-7 px-2.5 text-[11px] font-bold rounded-full border ${!channels.size && !stepFilter ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300'}`}>
-              Everything · {events.length}
-            </button>
-            {(Object.keys(CHANNELS) as JourneyChannel[]).map((c) => {
-              const n = counts.get(c) ?? 0;
-              const on = channels.has(c);
-              return (
-                <button key={c} type="button" disabled={!n} onClick={() => toggleChannel(c)}
-                  className={`h-7 px-2.5 text-[11px] font-bold rounded-full border flex items-center gap-1 transition-all disabled:opacity-40 ${on ? `${CHANNELS[c].chip} ring-2 ring-offset-1 ring-current` : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'}`}>
-                  {CHANNELS[c].icon}{CHANNELS[c].label} · {n}
-                </button>
-              );
-            })}
-            {stepFilter && (
-              <span className="h-7 px-2.5 text-[11px] font-bold rounded-full bg-indigo-600 text-white flex items-center gap-1">
-                {STEPS.find((s) => s.key === stepFilter)?.label} only
-                <button type="button" onClick={() => setStepFilter(null)}><X size={12} /></button>
-              </span>
-            )}
-            <button type="button" onClick={() => setNewestFirst((v) => !v)}
-              className="ml-auto h-7 px-2.5 text-[11px] font-bold rounded-full border border-slate-300 bg-white text-slate-600 flex items-center gap-1 hover:bg-slate-50">
-              <ArrowDownUp size={12} /> {newestFirst ? 'Newest first' : 'From the start'}
-            </button>
-          </div>
-          {!!data.skipped.length && (
-            <p className="text-[11px] text-slate-400">Not included (not set up or no access): {data.skipped.join(', ')}.</p>
-          )}
-
-          {/* the timeline */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm px-3 py-2">
-            {!shown.length && <p className="py-8 text-center text-sm text-slate-400">Nothing found for {pick}{channels.size || stepFilter ? ' with these filters' : ''}.</p>}
-            {grouped.map((m) => (
-              <div key={m.month} className="mb-2">
-                <div className="sticky top-0 z-10 -mx-3 px-3 py-1 bg-white/95 backdrop-blur border-b border-slate-100 flex items-center gap-1.5">
-                  <CalendarDays size={13} className="text-indigo-500" />
-                  <span className="text-xs font-extrabold text-indigo-700 uppercase tracking-wider">{m.month}</span>
-                </div>
-                {m.days.map((d) => (
-                  <div key={d.day} className="grid grid-cols-[92px_1fr] gap-2 pt-2">
-                    <div className="text-right pr-1">
-                      <p className="text-[11px] font-bold text-slate-700 leading-tight">{d.day.split(',')[0]}</p>
-                      <p className="text-[10px] text-slate-400 leading-tight">{d.day.split(',').slice(1).join(',').trim()}</p>
-                    </div>
-                    <div className="relative border-l-2 border-dashed border-slate-200 pl-4 space-y-1.5 pb-1">
-                      {d.items.map((e, i) => {
-                        const ch = CHANNELS[e.channel];
-                        return (
-                          <motion.div key={e.id}
-                            initial={{ opacity: 0, x: -14 }} whileInView={{ opacity: 1, x: 0 }} viewport={{ once: true, margin: '-20px' }}
-                            transition={{ duration: 0.35, delay: Math.min(i, 6) * 0.04 }}
-                            className="relative">
-                            <span className={`absolute -left-[27px] top-2 w-5 h-5 rounded-full ${ch.dot} text-white flex items-center justify-center ring-4 ring-white shadow [&_svg]:w-3 [&_svg]:h-3`}>
-                              {e.step ? STEP_ICON[e.step] : ch.icon}
-                            </span>
-                            <div className={`rounded-lg border border-slate-200 border-l-4 ${ch.card} bg-white hover:shadow-md transition-shadow px-3 py-1.5`}>
-                              <div className="flex flex-wrap items-baseline gap-x-2">
-                                <span className="text-[13px] font-bold text-slate-800">{e.title}</span>
-                                {e.direction && <span className={`text-[10px] font-bold ${e.direction === 'in' ? 'text-sky-600' : 'text-emerald-600'}`}>{e.direction === 'in' ? '← from customer' : '→ to customer'}</span>}
-                                {e.status && <span className="text-[10px] font-semibold px-1.5 rounded bg-slate-100 text-slate-600">{e.status}</span>}
-                                <span className={`ml-auto text-[10px] font-semibold px-1.5 rounded-full border ${ch.chip}`}>{ch.label}</span>
-                                {timeLabel(e) && <span className="text-[10px] text-slate-400 tabular-nums">{timeLabel(e)}</span>}
-                              </div>
-                              {(e.detail || e.amount || e.qty) && (
-                                <p className="text-xs text-slate-600 mt-0.5">
-                                  {e.amount ? <b className="text-slate-800 mr-1.5">{inr(e.amount)}</b> : null}
-                                  {e.qty !== undefined && e.qty !== null && e.qty !== '' && !e.amount ? <b className="text-slate-800 mr-1.5">{e.qty} pcs</b> : null}
-                                  {e.detail}
-                                </p>
-                              )}
-                              {e.who && <p className="text-[10px] text-slate-400 mt-0.5">{e.who}</p>}
-                            </div>
-                          </motion.div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
-        </>
-      )}
+          </>
+        )}
+      </div>
     </div>
   );
 }
