@@ -425,7 +425,7 @@ function JourneyMap({ levels, selected, onSelect, play, lastEvent, customer }: {
 
       {/* 2. the road: the customer's messages on the left (white), ours on the right (green), like a WhatsApp chat */}
       <div ref={boxRef} className="flex-1 min-h-0 overflow-y-auto rounded-xl border border-slate-200 shadow-sm bg-[#efeae2]">
-        <div className="sticky top-0 z-20 grid grid-cols-[1fr_56px_1fr] text-[10px] font-bold uppercase tracking-wider bg-[#efeae2]/95 backdrop-blur border-b border-slate-200">
+        <div className="sticky top-0 z-20 grid grid-cols-[1fr_120px_1fr] text-[10px] font-bold uppercase tracking-wider bg-[#efeae2]/95 backdrop-blur border-b border-slate-200">
           <span className="px-3 py-1 text-right text-slate-600 truncate">{customer || 'Customer'}</span>
           <span />
           <span className="px-3 py-1 text-emerald-700">Our side</span>
@@ -433,10 +433,10 @@ function JourneyMap({ levels, selected, onSelect, play, lastEvent, customer }: {
         {!evLevels.length && <p className="py-10 text-center text-sm text-slate-500">No activity found for this customer.</p>}
         <div key={`l${play}`} className="relative px-2 pb-3">
           {/* the road: asphalt with white edges and a dashed yellow centre line */}
-          <motion.div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-14 origin-top bg-slate-600 border-x-[3px] border-white/80 shadow-inner"
+          <motion.div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[120px] origin-top bg-slate-600 border-x-[5px] border-white shadow-[0_0_0_4px_rgba(148,163,184,0.35)]"
             initial={{ scaleY: 0 }} animate={{ scaleY: 1 }} transition={{ duration: 0.9, ease: 'easeOut' }}>
             <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[3px]"
-              style={{ backgroundImage: 'repeating-linear-gradient(to bottom, #facc15 0 14px, transparent 14px 28px)' }} />
+              style={{ backgroundImage: 'repeating-linear-gradient(to bottom, #facc15 0 18px, transparent 18px 34px)' }} />
           </motion.div>
           {levels.map((lv, i) => {
             const prevEv = i > 0 && levels[i - 1].kind === 'event' ? (levels[i - 1] as any).ev as JourneyEvent : null;
@@ -444,7 +444,7 @@ function JourneyMap({ levels, selected, onSelect, play, lastEvent, customer }: {
             if (lv.kind === 'locked') {
               const st = STEP_STYLE[lv.step];
               return (
-                <motion.div key={`p-${lv.step}`} data-lv={i} className="relative flex justify-center py-1.5"
+                <motion.div key={`p-${lv.step}`} data-lv={i} className="relative flex justify-center py-1"
                   initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay }}>
                   <span className="relative z-10 text-[10px] font-semibold text-slate-500 border border-dashed border-slate-400 rounded-md px-2.5 py-0.5 bg-white/90 shadow-sm">
                     {st.label} · pending
@@ -461,39 +461,39 @@ function JourneyMap({ levels, selected, onSelect, play, lastEvent, customer }: {
             return (
               <div key={e.id} data-lv={i}>
                 {newDay && (
-                  <div className="relative flex justify-center pt-2 pb-1">
+                  <div className="relative flex justify-center pt-1 pb-0.5">
                     <span className="relative z-10 text-[10px] font-semibold text-slate-600 bg-white rounded-md px-2.5 py-0.5 shadow-sm">
                       {fullDate(e.at).replace(/^\w+, /, '')}{gap > 0 ? ` · ${gapText(gap)}` : ''}
                     </span>
                   </div>
                 )}
-                <div className="relative grid grid-cols-[1fr_56px_1fr] items-start py-1">
+                <div className="relative grid grid-cols-[1fr_120px_1fr] items-center py-0.5">
                   {/* the marker on the road */}
-                  <motion.span className={`col-start-2 row-start-1 justify-self-center mt-1.5 z-10 w-7 h-7 rounded-full border-2 border-white shadow bg-gradient-to-br ${s.grad} text-white flex items-center justify-center [&_svg]:w-3.5 [&_svg]:h-3.5 ${isSel ? 'ring-2 ring-amber-300' : ''}`}
+                  <motion.span className={`col-start-2 row-start-1 justify-self-center z-10 w-7 h-7 rounded-full border-2 border-white shadow bg-gradient-to-br ${s.grad} text-white flex items-center justify-center [&_svg]:w-3.5 [&_svg]:h-3.5 ${isSel ? 'ring-2 ring-amber-300' : ''}`}
                     initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: delay + 0.05, type: 'spring', stiffness: 400, damping: 20 }}>{s.icon}</motion.span>
                   {/* the message */}
                   <motion.button type="button" onClick={() => onSelect(i)}
                     initial={{ opacity: 0, x: theirs ? -16 : 16 }} animate={{ opacity: 1, x: 0 }} transition={{ delay, duration: 0.35, ease: 'easeOut' }}
-                    className={`row-start-1 relative max-w-[94%] text-left rounded-lg px-2.5 py-1.5 shadow-sm transition-shadow hover:shadow-md ${
+                    className={`row-start-1 relative max-w-[96%] text-left rounded-lg px-2 py-1 shadow-sm transition-shadow hover:shadow-md ${
                       theirs ? 'col-start-1 justify-self-end mr-2 bg-white rounded-tr-none' : 'col-start-3 justify-self-start ml-2 bg-[#d9fdd3] rounded-tl-none'} ${
                       isSel ? 'ring-2 ring-indigo-400' : ''}`}>
                     {/* the bubble tail */}
                     <span className={`absolute top-0 w-2.5 h-2.5 ${theirs ? '-right-2 bg-white' : '-left-2 bg-[#d9fdd3]'}`}
                       style={{ clipPath: theirs ? 'polygon(0 0, 100% 0, 0 100%)' : 'polygon(0 0, 100% 0, 100% 100%)' }} />
-                    <p className={`text-[10px] font-bold ${s.text}`}>{e.step ? STEP_STYLE[e.step].label : CH_STYLE[e.channel].label}{e.who ? <span className="font-medium text-slate-500"> · {e.who}</span> : null}</p>
-                    <div className="flex items-baseline gap-2">
-                      <p className="text-[13px] font-semibold text-slate-800 min-w-0 truncate">{e.title}</p>
+                    <div className="flex items-baseline gap-1.5 min-w-0">
+                      <span className={`text-[10px] font-bold shrink-0 ${s.text}`}>{e.step ? STEP_STYLE[e.step].label : CH_STYLE[e.channel].label}</span>
+                      <span className="text-xs font-semibold text-slate-800 min-w-0 truncate">{e.title}</span>
                       {!!e.amount && <span className="text-xs font-bold text-slate-800 tabular-nums shrink-0">{inr(e.amount)}</span>}
                     </div>
-                    {(e.detail || e.status) && (
-                      <p className="text-[11px] text-slate-600 line-clamp-2">
+                    <div className="flex items-baseline gap-2 min-w-0">
+                      <span className="text-[10px] text-slate-600 min-w-0 truncate flex-1">
                         {e.status && <span className="font-semibold">{e.status}</span>}
-                        {e.status && e.detail ? ' · ' : ''}{e.detail}
-                      </p>
-                    )}
-                    <p className="text-right text-[9px] text-slate-400 leading-none mt-0.5">
-                      {timeOf(e) || shortDate(e.at)}{!theirs && <CheckCheck className="inline w-3 h-3 ml-0.5 text-sky-500" />}
-                    </p>
+                        {e.status && e.detail ? ' · ' : ''}{e.detail}{e.who ? ` · ${e.who}` : ''}
+                      </span>
+                      <span className="text-[9px] text-slate-400 shrink-0 whitespace-nowrap">
+                        {timeOf(e) || shortDate(e.at)}{!theirs && <CheckCheck className="inline w-3 h-3 ml-0.5 text-sky-500" />}
+                      </span>
+                    </div>
                   </motion.button>
                 </div>
               </div>
