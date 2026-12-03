@@ -109,7 +109,6 @@ import {
 } from './pages/admin/AdminPages';
 import { JdBuildPage } from '@/pages/admin/JdBuildPage';
 import { SupportCenterPage } from './pages/support/SupportCenterPage';
-import { MindMapPage } from './pages/MindMapPage';
 import { ClarityPage } from './pages/clarity/ClarityPage';
 import { TeleCrmPage } from './pages/telecrm/TeleCrmPage';
 import { TelePhoneProvider } from './lib/telecrm/phone';
@@ -274,7 +273,8 @@ function MainLayout() {
             <Route path="/telecrm" element={<TeleCrmPage />} />
             <Route path="/sim-calls" element={<SimCallsPage />} />
             <Route path="/whatsapp" element={<WhatsAppPage />} />
-            <Route path="/mind-map" element={<MindMapPage />} />
+            {/* Mind Map opens straight on the create / my mind maps page (the project map was removed) */}
+            <Route path="/mind-map" element={<Navigate to="/mind-map/workspace" replace />} />
             <Route path="/mind-map/workspace" element={<MindMapWorkspacePage />} />
             <Route path="/mind-map/create" element={<Navigate to="/mind-map/workspace" replace />} />
             <Route path="/mind-map/editor/:id" element={<MindMapEditorPage />} />

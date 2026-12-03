@@ -2,13 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Archive,
-  ArrowLeft,
   Calendar,
   Clock,
   Copy,
   Edit3,
   FolderOpen,
-  Layers,
   Loader2,
   Network,
   Plus,
@@ -242,20 +240,12 @@ export function MindMapWorkspacePage() {
       <div className="border-b border-slate-200 bg-white px-4 sm:px-6 py-4">
         <div className="w-full flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => navigate('/mind-map')}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 cursor-pointer"
-              title="Back to 3D / 2D Project Mind Map"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </button>
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-600 text-white shadow-sm shadow-blue-500/25">
               <Network className="h-5 w-5" />
             </div>
             <div>
               <h1 className="text-base sm:text-lg font-black tracking-tight text-slate-900">
-                Create Mind Map Workspace
+                Mind Map
               </h1>
               <p className="text-xs text-slate-500">
                 Design custom mind maps from scratch or templates, autosave every branch, and share with your team
@@ -264,14 +254,6 @@ export function MindMapWorkspacePage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => navigate('/mind-map')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
-            >
-              <Layers className="h-3.5 w-3.5 text-sky-600" />
-              Project Mind Map
-            </button>
             {canCreate && (
               <button
                 type="button"
