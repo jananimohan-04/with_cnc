@@ -691,6 +691,24 @@ export class WebRtcCallManager {
     return track.enabled;
   }
 
+  /** The picture sent to the other person: a processed camera track (brightness / blur), or null for the plain camera. */
+  private outgoingVideo: MediaStreamTrack | null = null;
+
+  private videoSender(): RTCRtpSender | undefined {
+    if (!this.peerConnection) return undefined;
+    return this.peerConnection.getTransceivers().find((t) => t.receiver.track?.kind === 'video')?.sender
+      || this.peerConnection.getSenders().find((s) => s.track?.kind === 'video');
+  }
+
+  async setOutgoingVideoTrack(track: MediaStreamTrack | null): Promise<void> {
+    this.outgoingVideo = track;
+    const next = track || this.localStream?.getVideoTracks()[0] || null;
+    const sender = this.videoSender();
+    if (sender && next && sender.track !== next) {
+      try { await sender.replaceTrack(next); } catch (e) { console.warn('[WebRTC] Could not change the sent picture:', e); }
+    }
+  }
+
   /**
    * Switches camera facing mode on supported mobile devices.
    */
@@ -705,7 +723,8 @@ export class WebRtcCallManager {
       const oldVideoTrack = this.localStream.getVideoTracks()[0];
 
       if (this.peerConnection && oldVideoTrack) {
-        const sender = this.peerConnection.getSenders().find((s) => s.track === oldVideoTrack);
+        // with camera effects on, the effects picture keeps being sent (it follows the new camera)
+        const sender = this.outgoingVideo ? undefined : this.peerConnection.getSenders().find((s) => s.track === oldVideoTrack);
         if (sender) {
           await sender.replaceTrack(newVideoTrack);
         }

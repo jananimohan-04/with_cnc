@@ -95,7 +95,7 @@ export function ConversationList({
   return (
     <div className="flex flex-col h-full bg-[#0c1427] border-r border-slate-800 text-slate-200 select-none w-full">
       {/* Top Header */}
-      <div className="p-3.5 border-b border-slate-800/80 flex items-center justify-between bg-[#0e172e]">
+      <div className="px-3 py-2 border-b border-slate-800/80 flex items-center justify-between bg-[#0e172e]">
         <div>
           <div className="flex items-center gap-1.5">
             <h2 className="text-sm font-bold text-white tracking-tight">BI Chat</h2>
@@ -165,7 +165,7 @@ export function ConversationList({
       </div>
 
       {/* Search Input */}
-      <div className="p-2.5 border-b border-slate-800/80 bg-[#0c1427]">
+      <div className="px-2.5 py-1.5 border-b border-slate-800/80 bg-[#0c1427]">
         <div className="relative">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
@@ -183,7 +183,7 @@ export function ConversationList({
 
         {/* Filter Pills for Chats tab */}
         {activeTab === 'chats' && (
-          <div className="flex items-center gap-1 mt-2">
+          <div className="flex items-center gap-1 mt-1.5">
             {[
               { id: 'all', label: 'All' },
               { id: 'direct', label: 'Direct' },
@@ -212,7 +212,7 @@ export function ConversationList({
         {/* TAB 1: COLLEAGUES DIRECTORY (Shows who is in the company!) */}
         {activeTab === 'colleagues' && (
           <div className="flex flex-col">
-            <div className="px-3.5 py-2 bg-slate-900/60 border-b border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400 font-bold uppercase tracking-wider">
+            <div className="px-3 py-1 bg-slate-900/60 border-b border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400 font-bold uppercase tracking-wider">
               <span>Company Employees ({filteredColleagues.length})</span>
               <span className="text-[10px] font-normal text-slate-500">Click to chat</span>
             </div>
@@ -238,11 +238,11 @@ export function ConversationList({
                   <div
                     key={colleague.id}
                     onClick={() => onSelectColleague && onSelectColleague(colleague)}
-                    className="flex items-center gap-3 p-3 hover:bg-slate-800/60 transition-colors cursor-pointer group"
+                    className="flex items-center gap-2.5 px-3 py-1.5 hover:bg-slate-800/60 transition-colors cursor-pointer group"
                   >
                     {/* Avatar */}
                     <div className="relative shrink-0">
-                      <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-brand-600 to-orange-500 text-white flex items-center justify-center text-xs font-bold shadow-md">
+                      <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-brand-600 to-orange-500 text-white flex items-center justify-center text-xs font-bold shadow-md">
                         {initials}
                       </div>
                       <span
@@ -333,7 +333,7 @@ export function ConversationList({
                     <div
                       key={conv.id}
                       onClick={() => onSelectConversation(conv)}
-                      className={`flex items-center gap-3 p-3 cursor-pointer transition-colors border-l-3 ${
+                      className={`flex items-center gap-2.5 px-3 py-1.5 cursor-pointer transition-colors border-l-3 ${
                         isSelected
                           ? 'bg-brand-600/15 border-l-brand-500 text-white'
                           : 'hover:bg-slate-800/50 border-l-transparent text-slate-300'
@@ -342,7 +342,7 @@ export function ConversationList({
                       {/* Avatar */}
                       <div className="relative shrink-0">
                         <div
-                          className={`w-10 h-10 rounded-full text-white flex items-center justify-center text-xs font-bold shadow-md ${
+                          className={`w-8 h-8 rounded-full text-white flex items-center justify-center text-xs font-bold shadow-md ${
                             isGroup
                               ? 'bg-gradient-to-tr from-slate-700 to-slate-900 border border-slate-600'
                               : 'bg-gradient-to-tr from-brand-600 to-orange-500'
@@ -395,7 +395,7 @@ export function ConversationList({
 
             {/* COMPANY COLLEAGUES SECTION: Always visible so user can see everyone in that company! */}
             <div className="flex flex-col">
-              <div className="px-3.5 py-2.5 bg-[#090f1e] border-y border-slate-800 flex items-center justify-between text-[11px] text-slate-400 font-bold uppercase tracking-wider">
+              <div className="px-3 py-1.5 bg-[#090f1e] border-y border-slate-800 flex items-center justify-between text-[11px] text-slate-400 font-bold uppercase tracking-wider">
                 <span className="flex items-center gap-1.5">
                   <Building2 size={13} className="text-brand-400" />
                   Company Colleagues ({filteredColleagues.length})
@@ -417,7 +417,7 @@ export function ConversationList({
                   <div
                     key={colleague.id}
                     onClick={() => onSelectColleague && onSelectColleague(colleague)}
-                    className="flex items-center gap-3 p-3 hover:bg-slate-800/60 transition-colors cursor-pointer group"
+                    className="flex items-center gap-2.5 px-3 py-1.5 hover:bg-slate-800/60 transition-colors cursor-pointer group"
                   >
                     {/* Avatar */}
                     <div className="relative shrink-0">

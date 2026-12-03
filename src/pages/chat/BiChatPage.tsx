@@ -24,7 +24,8 @@ import type {
 } from './types';
 import { chatService } from './services/chatService';
 import { meetingReminderService } from './services/meetingReminderService';
-import { playChime, playRingtone, stopRingtone, playEndCallTone } from './services/soundService';
+import { playRingtone, stopRingtone, playEndCallTone } from './services/soundService';
+import { askNotificationPermission, setActiveChatConversation } from './services/chatPresence';
 import { ConversationList } from './components/ConversationList';
 import { ChatWindow } from './components/ChatWindow';
 import { InfoPanel } from './components/InfoPanel';
@@ -185,6 +186,38 @@ function BiChatInner() {
     loadInitialData();
   }, [loadInitialData]);
 
+  // New-message notifications: no sound for the chat open on screen; ask once to allow desktop alerts
+  useEffect(() => {
+    setActiveChatConversation(activeConversation?.id ?? null);
+  }, [activeConversation?.id]);
+  useEffect(() => {
+    askNotificationPermission();
+    return () => setActiveChatConversation(null);
+  }, []);
+
+  // A notification was clicked on another page: open that conversation
+  useEffect(() => {
+    const want = sessionStorage.getItem('bi-chat-open');
+    if (!want || !conversations.length) return;
+    const conv = conversations.find((c) => c.id === want);
+    if (conv) { sessionStorage.removeItem('bi-chat-open'); setActiveConversation(conv); setMobileView('chat'); }
+  }, [conversations]);
+
+  // Messages for other conversations arrive app-wide (CallHost): update the unread counts here
+  useEffect(() => {
+    const onMsg = (e: Event) => {
+      const m = (e as CustomEvent).detail as ChatMessage | undefined;
+      if (!m?.conversation_id) return;
+      if (!conversations.some((c) => c.id === m.conversation_id)) { void loadInitialData(); return; }
+      if (m.conversation_id === activeConversation?.id) return;   // the open chat gets it from its own subscription
+      setConversations((prev) => prev.map((c) => (c.id === m.conversation_id
+        ? { ...c, last_message: m, last_message_at: m.created_at, unread_count: (c.unread_count || 0) + 1 }
+        : c)));
+    };
+    window.addEventListener('argus:chat-new-message', onMsg);
+    return () => window.removeEventListener('argus:chat-new-message', onMsg);
+  }, [conversations, activeConversation?.id, loadInitialData]);
+
   // 2. Start Meeting Reminder Service & Listeners
   useEffect(() => {
     if (!currentUserId) return;
@@ -286,7 +319,6 @@ function BiChatInner() {
         } else if (event.type === 'NEW_MESSAGE' && event.message) {
           // If message is for another conversation, increment its unread count and play chime
           if (event.message.conversation_id !== activeConversation?.id) {
-            playChime();
             setConversations((prev) =>
               prev.map((c) =>
                 c.id === event.message.conversation_id
@@ -339,6 +371,8 @@ function BiChatInner() {
         type: params.type || 'text',
         replyTo: params.replyTo,
         attachments: params.attachments,
+        recipientIds: activeConversation.participants.map((p) => p.user_id).filter((id) => id && id !== currentUserId),
+        conversationName: activeConversation.type === 'group' ? activeConversation.title || '' : '',
       });
 
       setMessages((prev) => {
@@ -686,7 +720,7 @@ function BiChatInner() {
         <div
           className={`${
             mobileView === 'chat' ? 'hidden md:flex' : 'flex'
-          } w-full md:w-[320px] lg:w-[360px] xl:w-[380px] shrink-0 border-r border-slate-800 bg-[#0c1427] z-20`}
+          } w-full md:w-[270px] lg:w-[290px] xl:w-[310px] shrink-0 border-r border-slate-800 bg-[#0c1427] z-20`}
         >
           <ConversationList
             conversations={conversations}
@@ -833,7 +867,7 @@ function BiChatInner() {
 
         {/* Right Section: Collapsible Information Panel */}
         {showInfoPanel && activeConversation && (
-          <div className="hidden lg:flex w-[320px] xl:w-[340px] shrink-0 border-l border-slate-200 bg-white z-20">
+          <div className="hidden lg:flex w-[260px] xl:w-[290px] shrink-0 border-l border-slate-200 bg-white z-20">
             <InfoPanel
               conversation={activeConversation}
               messages={messages}

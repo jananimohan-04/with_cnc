@@ -111,9 +111,9 @@ export function InfoPanel({
       </div>
 
       {/* Main Profile Header */}
-      <div className="p-5 flex flex-col items-center text-center border-b border-slate-100 bg-gradient-to-b from-slate-50/40 to-white">
+      <div className="p-3 flex flex-col items-center text-center border-b border-slate-100 bg-gradient-to-b from-slate-50/40 to-white">
         <div
-          className={`w-16 h-16 rounded-full text-white flex items-center justify-center text-lg font-bold shadow-md mb-2.5 ${
+          className={`w-12 h-12 rounded-full text-white flex items-center justify-center text-lg font-bold shadow-md mb-2.5 ${
             isGroup ? 'bg-gradient-to-tr from-navy-900 to-slate-800' : 'bg-gradient-to-tr from-brand-600 to-orange-500'
           }`}
         >

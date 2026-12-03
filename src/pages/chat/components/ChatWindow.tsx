@@ -197,7 +197,7 @@ export function ChatWindow({
   return (
     <div className="flex flex-col h-full bg-white relative overflow-hidden">
       {/* Top Header */}
-      <div className="px-4 py-2.5 bg-white border-b border-slate-200 flex items-center justify-between shadow-xs z-10 shrink-0">
+      <div className="px-3 py-1.5 bg-white border-b border-slate-200 flex items-center justify-between shadow-xs z-10 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           {/* Back button for mobile */}
           {onBackMobile && (
@@ -212,7 +212,7 @@ export function ChatWindow({
           {/* Avatar */}
           <div className="relative shrink-0">
             <div
-              className={`w-10 h-10 rounded-full text-white flex items-center justify-center text-xs font-bold shadow-xs ${
+              className={`w-8 h-8 rounded-full text-white flex items-center justify-center text-xs font-bold shadow-xs ${
                 isGroup
                   ? 'bg-gradient-to-tr from-navy-800 to-slate-700'
                   : 'bg-gradient-to-tr from-brand-600 to-orange-500'
@@ -327,7 +327,7 @@ export function ChatWindow({
       )}
 
       {/* Message History Stream */}
-      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-1.5 bg-[#f8fafc]">
+      <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1.5 bg-[#f8fafc]">
         {displayedMessages.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center p-8 text-slate-400">
             <div className="w-14 h-14 rounded-2xl bg-orange-50 border border-orange-200 text-brand-600 flex items-center justify-center mb-3 shadow-xs">
@@ -514,8 +514,8 @@ export function ChatWindow({
       />
 
       {/* Input Bar */}
-      <div className="p-3 bg-white border-t border-slate-200 shrink-0">
-        <div className="flex items-end gap-2 bg-slate-50 border border-slate-200 rounded-2xl p-1.5 focus-within:border-brand-500 focus-within:bg-white transition-colors shadow-2xs">
+      <div className="px-3 py-1.5 bg-white border-t border-slate-200 shrink-0">
+        <div className="flex items-end gap-2 bg-slate-50 border border-slate-200 rounded-xl p-1 focus-within:border-brand-500 focus-within:bg-white transition-colors shadow-2xs">
           {/* Attach Button (+) */}
           <button
             type="button"
@@ -552,7 +552,7 @@ export function ChatWindow({
             onChange={(e) => setInputText(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder={editingMessage ? 'Update message...' : 'Type a message... (Press Enter to send, Shift+Enter for newline)'}
-            className="flex-1 max-h-32 min-h-[38px] text-xs font-normal py-2 px-1 bg-transparent focus:outline-none resize-none leading-relaxed text-slate-800 placeholder-slate-400"
+            className="flex-1 max-h-32 min-h-[32px] text-xs font-normal py-1.5 px-1 bg-transparent focus:outline-none resize-none leading-relaxed text-slate-800 placeholder-slate-400"
           />
 
           {/* Send Button */}
@@ -561,7 +561,7 @@ export function ChatWindow({
             onClick={handleSend}
             disabled={!inputText.trim()}
             title="Send Message"
-            className={`p-2.5 rounded-xl transition-all shrink-0 ${
+            className={`p-2 rounded-lg transition-all shrink-0 ${
               inputText.trim()
                 ? 'bg-brand-600 hover:bg-brand-700 text-white shadow-md shadow-brand-500/30'
                 : 'text-slate-300 bg-slate-100 cursor-not-allowed'

@@ -17,7 +17,10 @@ import {
   Radio,
   FileText,
   RotateCw,
+  Sparkles,
+  Sun,
 } from 'lucide-react';
+import { VideoEffectsPipeline, type CameraEffects } from '../services/videoEffects';
 import type { CallSession } from '../types';
 import { WebRtcCallManager } from '../services/webrtcService';
 import { chatService } from '../services/chatService';
@@ -57,6 +60,12 @@ export function CallOverlay({
   const [connected, setConnected] = useState(call.status === 'connected');
   const [micMuted, setMicMuted] = useState(false);
   const [cameraOff, setCameraOff] = useState(false);
+  // camera effects (video calls): brightness and background blur, seen by both sides
+  const [effects, setEffects] = useState<CameraEffects>({ brightness: 1, blur: false });
+  const [showEffects, setShowEffects] = useState(false);
+  const [effectsBusy, setEffectsBusy] = useState(false);
+  const [effectsError, setEffectsError] = useState<string | null>(null);
+  const effectsRef = useRef<VideoEffectsPipeline | null>(null);
   const [duration, setDuration] = useState(0);
   const [fullScreen, setFullScreen] = useState(false);
   const [callError, setCallError] = useState<string | null>(null);
@@ -207,6 +216,8 @@ export function CallOverlay({
     }
     return () => {
       managerRef.current?.cleanup();
+      effectsRef.current?.stop();
+      effectsRef.current = null;
     };
   }, [call.id, isIncoming]);
 
@@ -218,8 +229,10 @@ export function CallOverlay({
       call.type,
       {
         onLocalStream: (stream) => {
+          // with effects on, "You" shows the effects picture (it follows a camera switch)
+          if (effectsRef.current) effectsRef.current.setSource(stream);
           if (localVideoRef.current) {
-            localVideoRef.current.srcObject = stream;
+            localVideoRef.current.srcObject = effectsRef.current ? effectsRef.current.stream : stream;
           }
         },
         onRemoteStream: (stream) => {
@@ -370,6 +383,41 @@ export function CallOverlay({
     if (managerRef.current) {
       const active = managerRef.current.toggleVideo();
       setCameraOff(!active);
+    }
+  };
+
+  /** Brightness / background blur: the camera picture is redrawn with the effects and that picture is sent. */
+  const applyEffects = async (next: Partial<CameraEffects>) => {
+    const m = managerRef.current;
+    const cam = m?.getLocalStream();
+    if (!m || !cam || !cam.getVideoTracks().length) { setEffectsError('The camera is not on yet.'); return; }
+    const merged = { ...effects, ...next };
+    setEffects(merged);
+    setEffectsError(null);
+    const needed = merged.brightness !== 1 || merged.blur;
+    if (!needed) {
+      if (effectsRef.current) {
+        await m.setOutgoingVideoTrack(null);
+        effectsRef.current.stop();
+        effectsRef.current = null;
+        if (localVideoRef.current) localVideoRef.current.srcObject = cam;
+      }
+      return;
+    }
+    if (!effectsRef.current) {
+      effectsRef.current = new VideoEffectsPipeline(cam);
+      await m.setOutgoingVideoTrack(effectsRef.current.track);
+      if (localVideoRef.current) localVideoRef.current.srcObject = effectsRef.current.stream;
+    }
+    const firstBlur = merged.blur && !effects.blur;
+    if (firstBlur) setEffectsBusy(true);
+    try {
+      await effectsRef.current.setEffects(merged);
+    } catch {
+      setEffects((e) => ({ ...e, blur: false }));
+      setEffectsError('Background blur could not be loaded (check the internet connection).');
+    } finally {
+      if (firstBlur) setEffectsBusy(false);
     }
   };
 
@@ -657,7 +705,34 @@ export function CallOverlay({
           </div>
 
           {/* Bottom Controls Bar */}
-          <div className="flex items-center justify-center gap-3 px-4 py-3 bg-slate-900 border-t border-slate-800 z-10 shrink-0">
+          <div className="relative flex items-center justify-center gap-3 px-4 py-3 bg-slate-900 border-t border-slate-800 z-10 shrink-0">
+            {/* Camera effects panel (video only) */}
+            {isVideo && showEffects && (
+              <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 w-72 rounded-xl border border-slate-700 bg-slate-900/95 backdrop-blur p-3 text-white shadow-2xl space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-300">Camera effects</span>
+                  <button type="button" onClick={() => setShowEffects(false)} className="text-slate-400 hover:text-white" aria-label="Close"><X size={14} /></button>
+                </div>
+                <label className="block">
+                  <span className="flex items-center justify-between text-xs text-slate-300 mb-1">
+                    <span className="flex items-center gap-1.5"><Sun size={13} /> Brightness</span>
+                    <b className="tabular-nums">{Math.round(effects.brightness * 100)}%</b>
+                  </span>
+                  <input type="range" min={0.5} max={1.8} step={0.05} value={effects.brightness}
+                    onChange={(e) => void applyEffects({ brightness: Number(e.target.value) })}
+                    className="w-full accent-orange-500 cursor-pointer" />
+                </label>
+                <button type="button" disabled={effectsBusy} onClick={() => void applyEffects({ blur: !effects.blur })}
+                  className={`w-full flex items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold border transition-colors ${effects.blur ? 'bg-orange-600 border-orange-500' : 'bg-slate-800 border-slate-700 hover:bg-slate-700'} disabled:opacity-60`}>
+                  <span>Blur background</span>
+                  <span>{effectsBusy ? 'Loading…' : effects.blur ? 'On' : 'Off'}</span>
+                </button>
+                {effectsError && <p className="text-[11px] text-rose-300">{effectsError}</p>}
+                {(effects.blur || effects.brightness !== 1) && (
+                  <button type="button" onClick={() => void applyEffects({ brightness: 1, blur: false })} className="text-[11px] font-semibold text-slate-400 hover:text-white">Reset effects</button>
+                )}
+              </div>
+            )}
             {/* Mic toggle */}
             <button
               onClick={toggleMic}
@@ -690,6 +765,19 @@ export function CallOverlay({
                 title="Switch camera"
               >
                 <SwitchCamera size={18} />
+              </button>
+            )}
+
+            {/* Camera effects (video only) */}
+            {isVideo && (
+              <button
+                onClick={() => setShowEffects((v) => !v)}
+                className={`p-3 rounded-full transition-colors cursor-pointer ${
+                  showEffects || effects.blur || effects.brightness !== 1 ? 'bg-orange-600 text-white' : 'bg-slate-800 hover:bg-slate-700 text-white'
+                }`}
+                title="Camera effects: brightness, blur background"
+              >
+                <Sparkles size={18} />
               </button>
             )}
 

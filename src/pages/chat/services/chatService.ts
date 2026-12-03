@@ -538,6 +538,10 @@ export const chatService = {
     replyTo?: { id: string; sender_name: string; content: string };
     attachments?: { file_name: string; file_type: string; file_size: number; file_url: string; folder_path?: string }[];
     metadata?: Record<string, any>;
+    /** The other people in the conversation: each one gets a notification (sound + alert) on whatever page they are on. */
+    recipientIds?: string[];
+    /** Group name, shown in the notification. */
+    conversationName?: string;
   }): Promise<ChatMessage> {
     const type = params.type || (params.attachments && params.attachments.length > 0 ? (params.attachments[0].file_type.startsWith('image/') ? 'image' : 'file') : 'text');
 
@@ -626,6 +630,13 @@ export const chatService = {
         event: 'new_message',
         payload: created,
       });
+
+      // Notify each recipient app-wide (CallHost listens on their personal channel on every page)
+      for (const rid of new Set(params.recipientIds || [])) {
+        if (rid && rid !== params.senderId) {
+          void sendToTopic(callTopicForUser(rid), 'new_message', { ...created, preview, conversation_name: params.conversationName || '' });
+        }
+      }
 
       return created;
     } catch (err) {
