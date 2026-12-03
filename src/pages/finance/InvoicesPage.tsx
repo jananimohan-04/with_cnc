@@ -324,13 +324,15 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
     }
     catch (e) { setError(e instanceof Error ? e.message : 'Unable to open invoice.'); }
   };
+  // the document types the form can create: picking one of these tabs at the top also sets the form's Type
+  const tabDocType = (t: string) => (['Sales Invoice', 'Estimated', 'Proforma Invoice', 'Quotation'].includes(t) ? t : 'Sales Invoice');
   const startNew = () => {
     setEditId('');
     setSelectedDcNos([]);
     setDcDropdownOpen(false);
     setDcSearch('');
     setShowAllCompaniesDc(false);
-    setForm({ invoice_type: 'Sales Invoice', invoice_date: todayISO(), customer_name: '', customer_id: '', due_days: '', po_no: '', dc_no: '', delivery_id: '', payment_terms: '' });
+    setForm({ invoice_type: tabDocType(tab), invoice_date: todayISO(), customer_name: '', customer_id: '', due_days: '', po_no: '', dc_no: '', delivery_id: '', payment_terms: '' });
     setLines([{ description: '', quantity: '', unit: '', rate: '', gst_rate: '', discount_pct: '0' }]);
     setFormOpen(true);
   };
@@ -1540,7 +1542,11 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
             <button
               key={v}
               type="button"
-              onClick={() => { setTab(v); setPage(1); }}
+              onClick={() => {
+                setTab(v); setPage(1);
+                // a new document follows the tab (Sales Invoice / Estimated / Proforma / Quotation); an invoice being edited keeps its type
+                if (!editId && tabDocType(v) === v) setForm((f: any) => ({ ...f, invoice_type: v }));
+              }}
               className={`px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap transition-colors ${tab === v ? 'bg-brand-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-200/60'}`}
             >
               {l}
