@@ -8,7 +8,7 @@ import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Route as RouteIcon, Search, RefreshCw, Inbox, FileText, ClipboardCheck, PackageOpen, Factory, Truck, Receipt, IndianRupee,
-  Mail, MessageCircle, Phone, MessagesSquare, ShoppingBag, Target, X, Building2, Sparkles, Lock, Play, ChevronLeft, ChevronRight, Star, Flag,
+  Mail, MessageCircle, Phone, MessagesSquare, ShoppingBag, Target, X, Building2, Sparkles, Lock, Play, ChevronLeft, ChevronRight, Star, Flag, Trophy,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -48,11 +48,6 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 
 type Level = { kind: 'event'; ev: JourneyEvent; n: number } | { kind: 'locked'; step: JourneyStep; n: number };
 
-const NODE = 54;      // level circle size
-const ROW_H = 118;    // distance between two rows of the road
-const PAD_X = 56;
-const PAD_Y = 52;
-
 /** Fill the window below the element (the page fits the screen; the map scrolls inside). */
 function useFitHeight<T extends HTMLElement>() {
   const ref = useRef<T>(null);
@@ -82,8 +77,6 @@ export function CustomerJourneyPage() {
   const [play, setPlay] = useState(0);
   const boxRef = useRef<HTMLDivElement>(null);
   const [fitRef, fitH] = useFitHeight<HTMLDivElement>();
-  const mapRef = useRef<HTMLDivElement>(null);
-  const [mapW, setMapW] = useState(900);
 
   useEffect(() => {
     setListLoading(true);
@@ -103,15 +96,6 @@ export function CustomerJourneyPage() {
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, []);
-
-  useEffect(() => {
-    const el = mapRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setMapW(el.clientWidth));
-    ro.observe(el);
-    setMapW(el.clientWidth);
-    return () => ro.disconnect();
-  }, [data, loading]);
 
   const choose = (name: string) => {
     setPick(name); setQuery(''); setOpen(false);
@@ -145,35 +129,6 @@ export function CustomerJourneyPage() {
   const lastEvent = levels.reduce((n, l, i) => (l.kind === 'event' ? i : n), -1);
   useEffect(() => { if (selected === null && lastEvent >= 0) setSelected(lastEvent); }, [lastEvent, selected]);
 
-  // geometry: a snake road, left → right, then right → left on the next row
-  const geo = useMemo(() => {
-    const inner = Math.max(240, mapW - PAD_X * 2);
-    const cols = Math.max(3, Math.min(10, Math.floor(inner / 128)));
-    const cell = inner / cols;
-    const pts = levels.map((_, i) => {
-      const r = Math.floor(i / cols);
-      const c = i % cols;
-      const col = r % 2 === 0 ? c : cols - 1 - c;
-      const wave = (c % 2 === 0 ? -1 : 1) * 10;   // a gentle up / down so it reads as a path, not a grid
-      return { x: PAD_X + cell * (col + 0.5), y: PAD_Y + r * ROW_H + wave, r };
-    });
-    let d = '';
-    pts.forEach((p, i) => {
-      if (i === 0) { d = `M ${p.x} ${p.y}`; return; }
-      const a = pts[i - 1];
-      if (a.r === p.r) {
-        const mx = (a.x + p.x) / 2;
-        d += ` C ${mx} ${a.y}, ${mx} ${p.y}, ${p.x} ${p.y}`;
-      } else {
-        const dir = a.r % 2 === 0 ? 1 : -1;     // the row ended on the right (1) or on the left (-1)
-        const bulge = Math.min(PAD_X - 6, 46) + cell * 0.25;
-        d += ` C ${a.x + dir * bulge} ${a.y}, ${p.x + dir * bulge} ${p.y}, ${p.x} ${p.y}`;
-      }
-    });
-    const rows = pts.length ? pts[pts.length - 1].r + 1 : 1;
-    return { pts, d, height: PAD_Y * 2 + (rows - 1) * ROW_H + 40 };
-  }, [levels, mapW]);
-
   const kpi = useMemo(() => {
     const first = events[0]?.at;
     const ordered = events.filter((e) => e.step === 'order').reduce((n, e) => n + (e.amount ?? 0), 0);
@@ -186,8 +141,6 @@ export function CustomerJourneyPage() {
   }, [events]);
 
   const sel = selected !== null ? levels[selected] : null;
-  const delayOf = (i: number) => Math.min(i, 40) * 0.09;
-  const roadTime = Math.min(levels.length, 40) * 0.09 + 0.3;
   const toggleChannel = (c: JourneyChannel) => { setChannels((s) => { const n = new Set(s); if (n.has(c)) n.delete(c); else n.add(c); return n; }); setSelected(null); setPlay((p) => p + 1); };
 
   return (
@@ -316,74 +269,8 @@ export function CustomerJourneyPage() {
 
         {pick && data && !loading && (
           <>
-            {/* the level map */}
-            <div ref={mapRef} className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden rounded-xl border border-indigo-100 shadow-sm bg-[radial-gradient(circle_at_20%_10%,theme(colors.sky.100),transparent_40%),radial-gradient(circle_at_80%_60%,theme(colors.fuchsia.100),transparent_45%),linear-gradient(180deg,theme(colors.indigo.50),theme(colors.emerald.50))]">
-              {!levels.length && <p className="py-10 text-center text-sm text-slate-500">Nothing found for {pick}.</p>}
-              <div key={play} className="relative" style={{ height: geo.height }}>
-                <svg className="absolute inset-0 w-full" style={{ height: geo.height }} aria-hidden>
-                  {/* road: shadow, body, dashed centre line */}
-                  <path d={geo.d} fill="none" stroke="rgba(15,23,42,0.10)" strokeWidth={30} strokeLinecap="round" transform="translate(0,4)" />
-                  <motion.path d={geo.d} fill="none" stroke="#fde68a" strokeWidth={26} strokeLinecap="round"
-                    initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: roadTime, ease: 'easeInOut' }} />
-                  <motion.path d={geo.d} fill="none" stroke="#f59e0b" strokeWidth={3} strokeDasharray="2 12" strokeLinecap="round"
-                    initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: roadTime, ease: 'easeInOut' }} />
-                </svg>
-
-                {levels.map((lv, i) => {
-                  const p = geo.pts[i];
-                  if (!p) return null;
-                  const isSel = selected === i;
-                  if (lv.kind === 'locked') {
-                    const s = STEP_STYLE[lv.step];
-                    return (
-                      <motion.div key={`l-${lv.step}`} className="absolute flex flex-col items-center" style={{ left: p.x - 60, top: p.y - NODE / 2, width: 120 }}
-                        initial={{ opacity: 0, scale: 0 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: delayOf(i), type: 'spring', stiffness: 300, damping: 16 }}>
-                        <div className="relative rounded-full bg-gradient-to-br from-slate-200 to-slate-400 border-4 border-white shadow-md flex items-center justify-center text-white" style={{ width: NODE - 8, height: NODE - 8 }}>
-                          <span className="opacity-40 [&_svg]:w-5 [&_svg]:h-5">{s.icon}</span>
-                          <Lock className="absolute w-4 h-4 text-slate-600 -bottom-1 -right-1 bg-white rounded-full p-0.5 shadow" />
-                        </div>
-                        <span className="mt-1 text-[10px] font-bold text-slate-400 bg-white/70 rounded px-1">{s.label} · not yet</span>
-                      </motion.div>
-                    );
-                  }
-                  const e = lv.ev;
-                  const s = styleOf(e);
-                  const big = !!e.step;
-                  const size = big ? NODE : NODE - 14;
-                  const isLast = i === lastEvent;
-                  return (
-                    <motion.button key={e.id} type="button" onClick={() => setSelected(i)}
-                      className="absolute flex flex-col items-center group" style={{ left: p.x - 64, top: p.y - size / 2, width: 128 }}
-                      initial={{ opacity: 0, scale: 0, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }}
-                      transition={{ delay: delayOf(i), type: 'spring', stiffness: 320, damping: 15 }}>
-                      <div className="relative">
-                        {isLast && (
-                          <motion.span className={`absolute inset-0 rounded-full bg-gradient-to-br ${s.grad}`}
-                            animate={{ scale: [1, 1.7], opacity: [0.55, 0] }} transition={{ repeat: Infinity, duration: 1.6, delay: roadTime }} />
-                        )}
-                        <motion.div whileHover={{ scale: 1.15, rotate: -4 }}
-                          className={`relative rounded-full bg-gradient-to-br ${s.grad} text-white flex items-center justify-center border-4 border-white shadow-lg ${isSel ? `ring-4 ${s.ring} scale-110` : ''} [&_svg]:drop-shadow`}
-                          style={{ width: size, height: size }}>
-                          <span className={big ? '[&_svg]:w-6 [&_svg]:h-6' : '[&_svg]:w-4 [&_svg]:h-4'}>{s.icon}</span>
-                          <span className="absolute -top-2 -left-2 min-w-[20px] h-5 px-1 rounded-full bg-white text-[10px] font-black text-slate-800 shadow flex items-center justify-center border border-slate-200">{lv.n}</span>
-                          {big && <Star className="absolute -top-2 -right-2 w-4 h-4 text-yellow-400 fill-yellow-300 drop-shadow" />}
-                        </motion.div>
-                      </div>
-                      <span className={`mt-1 max-w-[124px] truncate text-[10px] font-extrabold ${s.text} bg-white/85 rounded px-1 shadow-sm`}>{clip(e.title, 22)}</span>
-                      <span className="text-[9px] font-semibold text-slate-600">{shortDate(e.at)}{e.amount ? ` · ${inr(e.amount)}` : ''}</span>
-                    </motion.button>
-                  );
-                })}
-
-                {/* start flag */}
-                {geo.pts[0] && (
-                  <motion.div className="absolute text-[9px] font-black text-emerald-700 flex items-center gap-0.5" style={{ left: Math.max(2, geo.pts[0].x - 60), top: geo.pts[0].y - 46 }}
-                    initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
-                    <Flag className="w-3.5 h-3.5 fill-emerald-400" /> START
-                  </motion.div>
-                )}
-              </div>
-            </div>
+            {/* the level map: from the first enquiry at the bottom, climbing level by level */}
+            <JourneyMap levels={levels} selected={selected} onSelect={setSelected} play={play} lastEvent={lastEvent} customer={pick} />
 
             {/* the level card */}
             <div className="w-64 xl:w-72 shrink-0 bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col overflow-hidden">
@@ -443,6 +330,235 @@ export function CustomerJourneyPage() {
             </div>
           </>
         )}
+      </div>
+    </div>
+  );
+}
+
+// ---- the climbing map --------------------------------------------------------------------------------------------------
+// Start at the bottom with the first enquiry; the road winds upward level by level, date by date. Each new stage of the
+// sale opens a new zone (banner + scenery); the customer's marker stands on the latest level; steps still to come wait
+// locked above it, with the goal flag at the top.
+
+const ZONE_NAME: Record<JourneyStep, string> = {
+  enquiry: 'Enquiry Gate', quotation: 'Quotation Valley', order: 'Order Harbour', inward: 'Inward Station',
+  production: 'Production Works', dc: 'Delivery Highway', invoice: 'Invoice Square', payment: 'Payment Summit',
+};
+const ZONE_BG: Record<JourneyStep, string> = {
+  enquiry: '#dbeafe', quotation: '#ede9fe', order: '#d1fae5', inward: '#fef9c3',
+  production: '#ccfbf1', dc: '#fae8ff', invoice: '#e0e7ff', payment: '#ecfccb',
+};
+const SP = 96;        // vertical distance between two levels
+const TOP = 170;      // room above the last level (goal flag)
+const BOTTOM = 120;   // room below the first level (start)
+const rnd = (i: number) => { const x = Math.sin(i * 9301 + 49297) * 233280; return x - Math.floor(x); };
+
+function JourneyMap({ levels, selected, onSelect, play, lastEvent, customer }: {
+  levels: Level[]; selected: number | null; onSelect: (i: number) => void; play: number; lastEvent: number; customer: string;
+}) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [w, setW] = useState(800);
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setW(el.clientWidth));
+    ro.observe(el);
+    setW(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+
+  const H = TOP + BOTTOM + Math.max(0, levels.length - 1) * SP;
+  const cx = w / 2;
+  const amp = Math.max(60, Math.min(w * 0.28, 230));
+  const pts = levels.map((_, i) => ({ x: cx + amp * Math.sin(i * 0.9), y: H - BOTTOM - i * SP }));
+
+  // a smooth road through every level (Catmull-Rom → Bézier), starting below the first one
+  const road = useMemo(() => {
+    if (!pts.length) return '';
+    const all = [{ x: pts[0].x - amp * 0.35, y: H - 20 }, ...pts];
+    let d = `M ${all[0].x} ${all[0].y}`;
+    for (let i = 0; i < all.length - 1; i++) {
+      const p0 = all[i - 1] ?? all[i], p1 = all[i], p2 = all[i + 1], p3 = all[i + 2] ?? p2;
+      d += ` C ${p1.x + (p2.x - p0.x) / 6} ${p1.y + (p2.y - p0.y) / 6}, ${p2.x - (p3.x - p1.x) / 6} ${p2.y - (p3.y - p1.y) / 6}, ${p2.x} ${p2.y}`;
+    }
+    return d;
+  }, [pts, H, amp]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // zones: a banner where the sale moves into a new stage (and one for what is still to come)
+  const zones = useMemo(() => {
+    const out: { i: number; step: JourneyStep; locked: boolean }[] = [];
+    let cur: JourneyStep | null = null;
+    levels.forEach((lv, i) => {
+      const st = lv.kind === 'locked' ? lv.step : lv.ev.step;
+      if (!st || st === cur) return;
+      if (lv.kind === 'locked' && out.some((z) => z.locked)) return;
+      cur = st;
+      out.push({ i, step: st, locked: lv.kind === 'locked' });
+    });
+    return out;
+  }, [levels]);
+
+  const delayOf = (i: number) => 0.3 + Math.min(i, 45) * 0.11;
+  const roadTime = 0.3 + Math.min(levels.length, 45) * 0.11;
+
+  // the camera: start at the bottom, then climb to the latest level
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    const target = lastEvent >= 0 ? Math.max(0, H - BOTTOM - lastEvent * SP - el.clientHeight / 2) : el.scrollHeight;
+    const t = window.setTimeout(() => el.scrollTo({ top: target, behavior: 'smooth' }), 450);
+    return () => window.clearTimeout(t);
+  }, [play, H, lastEvent]);
+
+  const initials = customer.split(/\s+/).filter(Boolean).slice(0, 2).map((s) => s[0]).join('').toUpperCase();
+
+  return (
+    <div ref={boxRef} className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden rounded-xl border-2 border-white shadow-md scroll-smooth"
+      style={{ background: 'linear-gradient(to top, #86efac 0%, #bbf7d0 18%, #d9f99d 40%, #a5f3fc 72%, #c7d2fe 92%, #e0e7ff 100%)' }}>
+      {!levels.length && <p className="py-10 text-center text-sm text-slate-600">Nothing found for {customer}.</p>}
+      <div key={play} className="relative" style={{ height: H }}>
+        {/* clouds */}
+        {Array.from({ length: Math.max(3, Math.round(H / 420)) }).map((_, k) => (
+          <motion.div key={`cl${k}`} className="absolute pointer-events-none"
+            style={{ top: 30 + k * 420 + rnd(k) * 120, left: `${(rnd(k + 7) * 70 + 5).toFixed(1)}%` }}
+            animate={{ x: [0, 40, 0] }} transition={{ repeat: Infinity, duration: 14 + k * 3, ease: 'easeInOut' }}>
+            <div className="relative w-28 h-8 opacity-80">
+              <span className="absolute left-0 bottom-0 w-16 h-6 rounded-full bg-white" />
+              <span className="absolute left-6 bottom-1 w-14 h-8 rounded-full bg-white" />
+              <span className="absolute left-14 bottom-0 w-14 h-6 rounded-full bg-white" />
+            </div>
+          </motion.div>
+        ))}
+
+        {/* zone scenery: a soft hill and the stage's landmark on the open side of the road */}
+        {zones.map((z, k) => {
+          const p = pts[z.i];
+          if (!p) return null;
+          const left = p.x > cx;
+          const s = STEP_STYLE[z.step];
+          return (
+            <div key={`sc${k}`} className="absolute pointer-events-none" style={{ top: p.y - 70, [left ? 'left' : 'right']: 8 } as any}>
+              <div className="relative w-40 h-28">
+                <span className="absolute bottom-0 left-0 w-40 h-14 rounded-[50%]" style={{ background: z.locked ? '#e2e8f0' : ZONE_BG[z.step] }} />
+                <motion.span initial={{ scale: 0, y: 20 }} animate={{ scale: 1, y: 0 }} transition={{ delay: delayOf(z.i), type: 'spring', stiffness: 200, damping: 12 }}
+                  className={`absolute bottom-6 left-12 w-14 h-14 rounded-2xl rotate-[-6deg] flex items-center justify-center text-white shadow-lg bg-gradient-to-br ${z.locked ? 'from-slate-300 to-slate-400' : s.grad} [&_svg]:w-7 [&_svg]:h-7`}>
+                  {s.icon}
+                </motion.span>
+                <span className="absolute bottom-3 left-2 text-emerald-600/70"><svg width="22" height="30" viewBox="0 0 22 30"><path d="M11 0 L22 20 H0 Z" fill="currentColor" /><rect x="9" y="20" width="4" height="10" fill="#92400e" /></svg></span>
+                <span className="absolute bottom-2 right-3 text-emerald-700/60"><svg width="16" height="24" viewBox="0 0 22 30"><path d="M11 0 L22 20 H0 Z" fill="currentColor" /><rect x="9" y="20" width="4" height="10" fill="#92400e" /></svg></span>
+              </div>
+            </div>
+          );
+        })}
+
+        {/* road */}
+        <svg className="absolute inset-0 w-full" style={{ height: H }} aria-hidden>
+          <path d={road} fill="none" stroke="rgba(15,23,42,0.12)" strokeWidth={30} strokeLinecap="round" transform="translate(0,5)" />
+          <motion.path d={road} fill="none" stroke="#ffffff" strokeWidth={26} strokeLinecap="round"
+            initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: roadTime, ease: 'easeInOut' }} />
+          <motion.path d={road} fill="none" stroke="#60a5fa" strokeWidth={12} strokeDasharray="14 10" strokeLinecap="butt"
+            initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: roadTime, ease: 'easeInOut' }} />
+        </svg>
+
+        {/* zone banners */}
+        {zones.map((z, k) => {
+          const p = pts[z.i];
+          if (!p) return null;
+          const s = STEP_STYLE[z.step];
+          const y = p.y + SP / 2 - 4;
+          return (
+            <motion.div key={`zb${k}`} className="absolute z-10 flex justify-center pointer-events-none" style={{ top: y - 13, left: 0, right: 0 }}
+              initial={{ opacity: 0, scaleX: 0.2 }} animate={{ opacity: 1, scaleX: 1 }} transition={{ delay: delayOf(z.i) - 0.1, duration: 0.4 }}>
+              <span className={`px-4 py-1 text-[11px] font-black uppercase tracking-wider text-white rounded-md shadow-md bg-gradient-to-r ${z.locked ? 'from-slate-400 to-slate-500' : s.grad}`}
+                style={{ clipPath: 'polygon(0 0, 100% 0, 96% 50%, 100% 100%, 0 100%, 4% 50%)' }}>
+                {z.locked ? 'Coming up' : ZONE_NAME[z.step]}
+              </span>
+            </motion.div>
+          );
+        })}
+
+        {/* start */}
+        {pts[0] && (
+          <motion.div className="absolute z-10 flex flex-col items-center" style={{ left: pts[0].x - amp * 0.35 - 30, top: H - 58, width: 60 }}
+            initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+            <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black shadow flex items-center gap-1"><Flag className="w-3 h-3 fill-white" /> START</span>
+          </motion.div>
+        )}
+
+        {/* goal */}
+        {pts.length > 0 && (
+          <motion.div className="absolute z-10 flex flex-col items-center" style={{ left: cx - 60, top: 24, width: 120 }}
+            initial={{ opacity: 0, scale: 0.5 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: roadTime }}>
+            <span className="w-12 h-12 rounded-full bg-gradient-to-br from-yellow-300 to-amber-500 border-4 border-white shadow-lg flex items-center justify-center"><Trophy className="w-6 h-6 text-white" /></span>
+            <span className="mt-1 text-[10px] font-black text-amber-700 bg-white/80 rounded px-1.5">GOAL · PAID IN FULL</span>
+          </motion.div>
+        )}
+
+        {/* levels */}
+        {levels.map((lv, i) => {
+          const p = pts[i];
+          const tagLeft = p.x < cx;    // the label sits on the outer side, away from the road
+          if (lv.kind === 'locked') {
+            const s = STEP_STYLE[lv.step];
+            return (
+              <motion.div key={`lk-${lv.step}`} className="absolute z-20" style={{ left: p.x - 24, top: p.y - 24 }}
+                initial={{ opacity: 0, scale: 0 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: delayOf(i), type: 'spring', stiffness: 300, damping: 15 }}>
+                <button type="button" onClick={() => onSelect(i)} className="relative w-12 h-12 rounded-full bg-gradient-to-b from-slate-200 to-slate-400 border-4 border-white flex items-center justify-center"
+                  style={{ boxShadow: '0 5px 0 rgba(15,23,42,.2), inset 0 -4px 0 rgba(0,0,0,.12)' }}>
+                  <Lock className="w-5 h-5 text-white drop-shadow" />
+                </button>
+                <span className={`absolute top-3 whitespace-nowrap text-[10px] font-bold text-slate-500 bg-white/80 rounded-full px-2 py-0.5 ${tagLeft ? 'right-14' : 'left-14'}`}>{s.label} · not yet</span>
+              </motion.div>
+            );
+          }
+          const e = lv.ev;
+          const s = styleOf(e);
+          const main = !!e.step;
+          const size = main ? 56 : 42;
+          const isSel = selected === i;
+          const isLast = i === lastEvent;
+          return (
+            <motion.div key={e.id} className="absolute z-20" style={{ left: p.x - size / 2, top: p.y - size / 2 }}
+              initial={{ opacity: 0, scale: 0, y: 24 }} animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ delay: delayOf(i), type: 'spring', stiffness: 330, damping: 14 }}>
+              {isLast && (
+                <motion.span className={`absolute inset-0 rounded-full bg-gradient-to-br ${s.grad}`}
+                  animate={{ scale: [1, 1.8], opacity: [0.6, 0] }} transition={{ repeat: Infinity, duration: 1.6, delay: roadTime }} />
+              )}
+              <motion.button type="button" onClick={() => onSelect(i)} whileHover={{ scale: 1.15 }} whileTap={{ scale: 0.92 }}
+                className={`relative rounded-full bg-gradient-to-b ${s.grad} border-4 ${isSel ? 'border-yellow-300' : 'border-white'} text-white flex items-center justify-center`}
+                style={{ width: size, height: size, boxShadow: '0 6px 0 rgba(15,23,42,.22), inset 0 -5px 0 rgba(0,0,0,.15), inset 0 4px 0 rgba(255,255,255,.35)' }}
+                title={`${e.title} · ${shortDate(e.at)}`}>
+                <span className={`font-black drop-shadow ${main ? 'text-lg' : 'text-sm'}`}>{lv.n}</span>
+                <span className={`absolute -top-2 -right-2 rounded-full bg-white shadow flex items-center justify-center ${s.text} ${main ? 'w-6 h-6 [&_svg]:w-3.5 [&_svg]:h-3.5' : 'w-5 h-5 [&_svg]:w-3 [&_svg]:h-3'}`}>{s.icon}</span>
+              </motion.button>
+              {main && (
+                <div className="absolute left-1/2 -translate-x-1/2 -bottom-4 flex gap-0.5">
+                  {[0, 1, 2].map((k) => (
+                    <motion.span key={k} initial={{ scale: 0, rotate: -90 }} animate={{ scale: 1, rotate: 0 }} transition={{ delay: delayOf(i) + 0.15 + k * 0.08 }}>
+                      <Star className={`w-3.5 h-3.5 ${k === 1 ? '-mt-1' : ''} text-yellow-400 fill-yellow-300 drop-shadow`} />
+                    </motion.span>
+                  ))}
+                </div>
+              )}
+              <motion.div initial={{ opacity: 0, x: tagLeft ? 10 : -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: delayOf(i) + 0.1 }}
+                onClick={() => onSelect(i)}
+                className={`absolute top-1/2 -translate-y-1/2 cursor-pointer whitespace-nowrap rounded-xl bg-white/90 shadow px-2 py-0.5 border ${isSel ? 'border-yellow-400' : 'border-white'} ${tagLeft ? 'right-full mr-3 text-right' : 'left-full ml-3'}`}>
+                <p className={`text-[11px] font-extrabold leading-tight ${s.text}`}>{clip(e.title, 26)}</p>
+                <p className="text-[10px] font-semibold text-slate-500 leading-tight">{shortDate(e.at)}{e.amount ? ` · ${inr(e.amount)}` : ''}</p>
+              </motion.div>
+              {isLast && (
+                <motion.div className="absolute left-1/2 -translate-x-1/2 flex flex-col items-center" style={{ bottom: size + 4 }}
+                  initial={{ opacity: 0, y: -30 }} animate={{ opacity: 1, y: [0, -6, 0] }}
+                  transition={{ opacity: { delay: roadTime }, y: { delay: roadTime, repeat: Infinity, duration: 1.2 } }}>
+                  <span className="w-9 h-9 rounded-full bg-gradient-to-br from-fuchsia-500 to-indigo-600 border-[3px] border-white shadow-lg text-white text-xs font-black flex items-center justify-center">{initials || '★'}</span>
+                  <span className="w-0 h-0 border-l-[6px] border-r-[6px] border-t-[8px] border-l-transparent border-r-transparent border-t-white -mt-0.5" />
+                </motion.div>
+              )}
+            </motion.div>
+          );
+        })}
       </div>
     </div>
   );
