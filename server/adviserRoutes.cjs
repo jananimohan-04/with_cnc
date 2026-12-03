@@ -168,6 +168,7 @@ module.exports = function mountAdviser(app, SB) {
             messages: [{ role: 'system', content: system }, ...msgs],
             temperature,
             max_tokens: maxTokens,
+            ...(/gpt-oss/i.test(model) ? { reasoning_effort: 'low' } : {}),
             stream: true,
             ...(b.jsonMode && provider !== 'custom' ? { response_format: { type: 'json_object' } } : {}),
           }),

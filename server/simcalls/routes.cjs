@@ -164,7 +164,7 @@ module.exports = function mountSimCalls(app, SB) {
           method: 'POST',
           headers: { Authorization: `Bearer ${groqKey()}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: String(process.env.GROQ_MODEL || 'llama-3.3-70b-versatile').trim(),
+            model: String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').trim(), ...(/gpt-oss/i.test(String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b')) ? { reasoning_effort: 'low' } : {}),
             temperature: 0.2,
             messages: [{ role: 'system', content: 'You summarise business phone calls. ' + SUMMARY_RULES }, { role: 'user', content: transcript.slice(0, 24000) }],
           }),
@@ -264,7 +264,7 @@ module.exports = function mountSimCalls(app, SB) {
           method: 'POST',
           headers: { Authorization: `Bearer ${groqKey()}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: String(process.env.GROQ_MODEL || 'llama-3.3-70b-versatile').trim(),
+            model: String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').trim(), ...(/gpt-oss/i.test(String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b')) ? { reasoning_effort: 'low' } : {}),
             temperature: 0.2,
             messages: [{ role: 'system', content: 'You summarise business phone calls (the transcript may be in Tamil, Hindi or English). ' + SUMMARY_RULES }, { role: 'user', content: transcript.slice(0, 24000) }],
           }),
@@ -412,7 +412,7 @@ module.exports = function mountSimCalls(app, SB) {
             method: 'POST',
             headers: { Authorization: `Bearer ${groqKey()}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              model: String(process.env.GROQ_MODEL || 'llama-3.3-70b-versatile').trim(),
+              model: String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').trim(), ...(/gpt-oss/i.test(String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b')) ? { reasoning_effort: 'low' } : {}),
               temperature: 0.1,
               max_tokens: 8000,
               messages: [{ role: 'system', content: RULES }, { role: 'user', content: part }],

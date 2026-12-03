@@ -71,8 +71,9 @@ export const AI_PROVIDERS: ProviderPreset[] = [
     shortName: 'Groq',
     protocol: 'openai',
     baseUrl: 'https://api.groq.com/openai/v1/chat/completions',
-    defaultModel: 'llama-3.3-70b-versatile',
-    models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'mixtral-8x7b-32768'],
+    // Llama / Mixtral moved to Groq's Enterprise plan (404 "does not exist or you do not have access"); GPT-OSS is on Free and Developer
+    defaultModel: 'openai/gpt-oss-120b',
+    models: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'],
     keyPlaceholder: 'gsk_...',
     docsHint: 'console.groq.com',
   },
@@ -198,6 +199,8 @@ function saveConfig(cfg: AiProviderConfig): AiProviderConfig {
   return clean;
 }
 
+const GROQ_RETIRED = /^(llama-3|llama3-|mixtral|gemma)/i;
+
 export function getAiConfig(): AiProviderConfig {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -205,6 +208,8 @@ export function getAiConfig(): AiProviderConfig {
       const parsed = JSON.parse(raw) as Partial<AiProviderConfig>;
       const list = Array.isArray(parsed.providers)
         ? parsed.providers.filter((p): p is LinkedAiProvider => Boolean(p && typeof p.id === 'string' && typeof p.provider === 'string' && typeof p.apiKey === 'string'))
+            // a Groq link saved with a model Groq no longer offers on its normal plans uses the current default instead
+            .map((p) => (p.provider === 'groq' && GROQ_RETIRED.test(p.model || '') ? { ...p, model: 'openai/gpt-oss-120b' } : p))
         : [];
       const defaultId = typeof parsed.defaultId === 'string' && (parsed.defaultId === SERVER_DEFAULT_ID || list.some((p) => p.id === parsed.defaultId))
         ? parsed.defaultId
@@ -460,6 +465,8 @@ async function* streamDirectProvider(
     model: modelName,
     messages: [{ role: 'system', content: system }, ...messages.map((m) => ({ role: m.role, content: m.text }))],
     ...(reasoning ? { max_completion_tokens: maxTokens } : { temperature, max_tokens: maxTokens }),
+    // GPT-OSS thinks before answering: keep that short so replies are quick and fit the token budget
+    ...(/gpt-oss/i.test(modelName) ? { reasoning_effort: 'low' } : {}),
     stream: true,
     ...(useJsonFormat ? { response_format: { type: 'json_object' } } : {}),
   });
