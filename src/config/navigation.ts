@@ -1,4 +1,5 @@
 import {
+  Route,
   LayoutDashboard,
   Mail,
   TrendingUp,
@@ -66,6 +67,7 @@ export const navSections: NavSection[] = [
       { label: 'Dashboard', icon: TrendingUp, page: 'sales/in-house', iconClass: 'text-emerald-400', module: 'sales-pipeline' },
       { label: 'BI Chat', icon: MessageSquare, page: 'bi-chat', iconClass: 'text-amber-400', module: 'bi-chat' },
       { label: 'Clarity', icon: Layers, page: 'clarity', iconClass: 'text-fuchsia-400', module: 'clarity' },
+      { label: 'Customer Journey', icon: Route, page: 'customer-journey', iconClass: 'text-indigo-300', module: 'customer-journey' },
       { label: 'Mind Map', icon: Network, page: 'mind-map/workspace', iconClass: 'text-cyan-400', module: 'mind-map' },
     ],
   },
@@ -156,6 +158,7 @@ export const navSections: NavSection[] = [
 ];
 
 export const pageTitles: Record<string, string> = {
+  'customer-journey': 'Customer Journey',
   'dashboard': 'Report',
   'bi-chat': 'BI Chat',
   'sales/archived': 'Archived',

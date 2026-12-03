@@ -110,6 +110,7 @@ import {
 import { JdBuildPage } from '@/pages/admin/JdBuildPage';
 import { SupportCenterPage } from './pages/support/SupportCenterPage';
 import { ClarityPage } from './pages/clarity/ClarityPage';
+import { CustomerJourneyPage } from './pages/journey/CustomerJourneyPage';
 import { TeleCrmPage } from './pages/telecrm/TeleCrmPage';
 import { TelePhoneProvider } from './lib/telecrm/phone';
 import { SimCallsPage } from './pages/simcalls/SimCallsPage';
@@ -270,6 +271,7 @@ function MainLayout() {
             <Route path="/bi-chat" element={<BiChatPage />} />
             <Route path="/sales/archived" element={<ArchivedPage />} />
             <Route path="/clarity" element={<ClarityPage />} />
+            <Route path="/customer-journey" element={<CustomerJourneyPage />} />
             <Route path="/telecrm" element={<TeleCrmPage />} />
             <Route path="/sim-calls" element={<SimCallsPage />} />
             <Route path="/whatsapp" element={<WhatsAppPage />} />
