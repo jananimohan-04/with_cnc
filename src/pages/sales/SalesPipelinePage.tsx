@@ -43,6 +43,8 @@ import { InwardModule } from './InwardModule';
 import { RejectedModule } from './RejectedModule';
 import { FinishedGoodsModule } from './FinishedGoodsModule';
 import { DeliveryChallanModule } from './DeliveryChallanModule';
+import { PipelineTrashBoard } from './PipelineTrashBoard';
+import { moveToTrash, TRASH_MIGRATION, TRASH_STAGE_OF_TYPE } from './pipelineTrash';
 import { InvoiceModule } from './InvoiceModule';
 import { QuantityTrackingPage } from '../reports/QuantityTrackingPage';
 import { PipelineReportPage } from '../reports/PipelineReportPage';
@@ -2292,7 +2294,7 @@ function InwardGroupSection({
 export function SalesPipelinePage() {
   const { profile, company, canView, canDo, permissions, email: authEmail } = useAuth();
   const userName = profile?.full_name || '';
-  const [activeView, setActiveView] = useState<'pipeline' | 'enquiry_list' | 'quotation_list' | 'sales_order_list' | 'inward_list' | 'rejected_list' | 'fg_list' | 'dc_list' | 'invoice_list' | 'tracking_list' | 'pipeline_report'>('pipeline');
+  const [activeView, setActiveView] = useState<'pipeline' | 'enquiry_list' | 'quotation_list' | 'sales_order_list' | 'inward_list' | 'rejected_list' | 'fg_list' | 'dc_list' | 'invoice_list' | 'tracking_list' | 'pipeline_report' | 'trash'>('pipeline');
   const columns: Stage[] = ['Enquiry', 'Quotation', 'Sales Order', 'Inward', 'Finished Goods', 'DC', 'Invoice'];
   const [cards, setCards] = useState<KanbanCard[]>([]);
   // Records that are no longer on the Kanban board; the List View adds them so it shows everything ever entered.
@@ -3144,9 +3146,12 @@ export function SalesPipelinePage() {
       await deleteInwardRows([rowId], `this inward (${partDescription})`);
       return;
     }
-    if (!window.confirm(`Delete part line "${partDescription}"?`)) return;
+    if (!window.confirm(`Move part line "${partDescription}" to Trash?`)) return;
     setLoading(true);
     try {
+      const trashed = await moveToTrash({ card: { stage: 'Inward', type: 'inward' }, table: 'cnc_inwards', ids: [String(rowId)], deletedBy: profile?.full_name || authEmail || '' });
+      if (trashed && trashed !== 'missing') { alert('Could not move it to Trash, so nothing was deleted: ' + trashed); setLoading(false); return; }
+      if (trashed === 'missing' && !window.confirm(`Trash is not set up yet (run ${TRASH_MIGRATION}). Delete this part line PERMANENTLY instead?`)) { setLoading(false); return; }
       const { error } = await supabase.from('cnc_inwards').delete().eq('id', rowId);
       if (error) throw error;
       setViewModalData((prev: any) => {
@@ -5541,7 +5546,7 @@ export function SalesPipelinePage() {
     e.stopPropagation();
     const blocked = await deletionBlocker(card);
     if (blocked) { alert(blocked); return; }
-    if (!window.confirm(`Are you sure you want to delete this ${card.type}?`)) return;
+    if (!window.confirm(`Move ${card.refNo || `this ${card.type}`} to Trash? It disappears from the board and every list; you can restore it from Trash.`)) return;
 
     // Handle virtual quotation card from enquiry without a quotation record
     const isVirtualQuote = card.type === 'quotation' && (String(card.id).startsWith('lead_quote_') || (card.raw as any)?._isDraftQuote);
@@ -5573,6 +5578,16 @@ export function SalesPipelinePage() {
         ? (card.raw as any)._groupIds.filter(Boolean)
         : [card.raw.id];
 
+      // keep a copy in Trash first (restorable); without Trash set up, only a permanent delete is possible
+      const trashed = await moveToTrash({ card, table, ids: ids.map(String), deletedBy: profile?.full_name || authEmail || '' });
+      if (trashed === 'missing') {
+        if (!window.confirm(`Trash is not set up yet (run ${TRASH_MIGRATION} in the Supabase SQL Editor).\n\nDelete ${card.refNo || 'this record'} PERMANENTLY instead?`)) { setLoading(false); return; }
+      } else if (trashed) {
+        alert('Could not move it to Trash, so nothing was deleted: ' + trashed);
+        setLoading(false);
+        return;
+      }
+
       // Clean up invoice items first if deleting an invoice
       if (card.type === 'invoice') {
         try {
@@ -5585,7 +5600,11 @@ export function SalesPipelinePage() {
       // .select() returns the rows that were actually removed, so a silent no-op (permissions) is caught.
       const del = await supabase.from(table).delete().in('id', ids).select('id');
       const error = del.error ?? ((del.data ?? []).length === 0 ? { message: 'Nothing was deleted (the record may be protected or already gone).' } : null);
-      if (error) alert("Error deleting: " + error.message);
+      if (error) {
+        // the record stays, so its Trash copy goes
+        if (!trashed) await supabase.from('pipeline_trash').delete().overlaps('record_ids', ids.map(String));
+        alert("Error deleting: " + error.message);
+      }
       else {
         // Collect all linked keys for this card (including resolving SO order_no from lead_no)
         const allKeys = new Set<string>();
@@ -6351,7 +6370,10 @@ export function SalesPipelinePage() {
   const deleteInwardRows = async (ids: string[], what: string) => {
     const real = ids.filter(Boolean);
     if (!real.length) return;
-    if (!window.confirm(`Delete ${what}? It is removed permanently and the totals are recalculated.`)) return;
+    if (!window.confirm(`Move ${what} to Trash? It is removed from the board and the totals are recalculated; you can restore it from Trash.`)) return;
+    const trashed = await moveToTrash({ card: { stage: 'Inward', type: 'inward' }, table: 'cnc_inwards', ids: real.map(String), deletedBy: profile?.full_name || authEmail || '' });
+    if (trashed && trashed !== 'missing') { alert('Could not move it to Trash, so nothing was deleted: ' + trashed); return; }
+    if (trashed === 'missing' && !window.confirm(`Trash is not set up yet (run ${TRASH_MIGRATION}). Delete ${what} PERMANENTLY instead?`)) return;
     const del = await supabase.from('cnc_inwards').delete().in('id', real).select('id');
     if (del.error) { alert('Error deleting: ' + del.error.message); return; }
     if ((del.data ?? []).length !== real.length) {
@@ -9771,6 +9793,22 @@ export function SalesPipelinePage() {
     </div>
   );
 
+  const trashButton = canView('sales-pipeline') ? (
+    <button
+      type="button"
+      onClick={() => setActiveView(activeView === 'trash' ? 'pipeline' : 'trash')}
+      title="Trash: deleted cards - view, restore or delete permanently"
+      className={`no-glass flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm font-bold rounded-lg border shadow-md transition-all cursor-pointer shrink-0 whitespace-nowrap ${
+        activeView === 'trash'
+          ? '!bg-rose-600 text-white border-rose-700 ring-2 ring-rose-400/50'
+          : '!bg-rose-500 text-white border-rose-600 hover:!bg-rose-600 shadow-rose-500/30'
+      }`}
+    >
+      <Trash2 size={14} className="text-white" />
+      <span>Trash</span>
+    </button>
+  ) : null;
+
   const addCompanyButton = canView('sales-pipeline') ? (
     <button
       type="button"
@@ -9846,6 +9884,7 @@ export function SalesPipelinePage() {
           {/* 2. Right Side: Add Company + All Companies Button + Search and Card Actions */}
           <div className="flex w-full sm:w-auto flex-wrap sm:flex-nowrap items-center ml-auto gap-2 sm:gap-2.5 min-w-0">
             <div className="flex items-center gap-2 flex-1 sm:flex-initial w-full sm:w-auto">
+              {trashButton}
               {addCompanyButton}
               {allCompaniesButton}
             </div>
@@ -9940,6 +9979,17 @@ export function SalesPipelinePage() {
       ) : activeView === 'tracking_list' ? (
         <div className="mb-2.5">
           <QuantityTrackingPage embedded />
+        </div>
+      ) : activeView === 'trash' ? (
+        <div className="mt-1">
+          <PipelineTrashBoard
+            onBack={() => setActiveView('pipeline')}
+            onChanged={() => { fetchPipeline(); setListRefresh(n => n + 1); }}
+            canManage={(type) => canDo(STAGE_MODULE[TRASH_STAGE_OF_TYPE[type] ?? ''] ?? 'sales-pipeline', 'delete')}
+            canSettings={profile?.role === 'SUPER_ADMIN' || profile?.role === 'COMPANY_ADMIN'}
+            companyId={company?.id ?? null}
+            userName={profile?.full_name || authEmail || ''}
+          />
         </div>
       ) : activeView === 'pipeline_report' ? (
         <div className="mb-2.5">
