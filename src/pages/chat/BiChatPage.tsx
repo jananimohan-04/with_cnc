@@ -86,8 +86,29 @@ export default function BiChatPage() {
   );
 }
 
+/** The chat fills exactly the visible page area (under the top bar and any banner), at every display size, so the page never scrolls. */
+function useFillMain() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    const main = el?.closest('main');
+    if (!el || !main) return;
+    const fit = () => {
+      const zoom = parseFloat(getComputedStyle(el.parentElement ?? el).zoom || '1') || 1;
+      el.style.height = `${Math.floor(main.clientHeight / zoom)}px`;
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(main);
+    window.addEventListener('resize', fit);
+    return () => { ro.disconnect(); window.removeEventListener('resize', fit); };
+  }, []);
+  return ref;
+}
+
 function BiChatInner() {
   const { user, profile, company, companies } = useAuth();
+  const fillRef = useFillMain();
 
   const currentUserId = profile?.id || user?.id || '';
   const currentUserName =
@@ -614,7 +635,7 @@ function BiChatInner() {
     : [];
 
   return (
-    <div className="flex flex-col h-[calc(100vh-4.25rem)] bg-white overflow-hidden select-none">
+    <div ref={fillRef} className="flex flex-col h-[calc(100vh-4.25rem)] bg-white overflow-hidden select-none">
       {/* Top Banner / In-App Meeting Reminder Alert */}
       {meetingAlert && (
         <div className="bg-gradient-to-r from-orange-600 via-amber-600 to-orange-700 text-white px-4 py-2.5 flex items-center justify-between shadow-lg z-50 animate-slide-down shrink-0">
