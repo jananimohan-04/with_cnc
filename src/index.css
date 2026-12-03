@@ -600,3 +600,10 @@ html.native-app :is(button, [role="button"], a, nav) { -webkit-user-select: none
   .kpi-strip .kpi-label { font-size: 8.5px !important; overflow: visible !important; }
   .kpi-strip .kpi-label .truncate { overflow: visible; text-overflow: clip; }
 }
+
+/* Pipeline Report: the header and the sales flow are one row each, so the tab tables get the rest of the window
+   (the page itself does not scroll; only the rows inside a long table do). */
+.pipeline-fit :is(.overflow-x-auto, .overflow-auto):has(> table):not(.no-height-cap) {
+  max-height: max(220px, calc(var(--table-max-h, calc(100dvh - 210px)) - 250px));
+  overflow-y: auto;
+}

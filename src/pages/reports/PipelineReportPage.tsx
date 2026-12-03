@@ -4,7 +4,7 @@
 // This Month, Last Month, This Year, All Time, Custom), company filtering,
 // search, visual conversion funnel, breakdown by company & product, and full transaction logs.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   Calendar,
@@ -934,320 +934,120 @@ export function PipelineReportPage({ embedded = false, onBack, onSwitchTab }: Pi
   ];
 
   return (
-    <div className="space-y-4">
-      {/* Top Header Card */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-3">
-            {onBack && (
-              <button
-                type="button"
-                onClick={onBack}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors"
-              >
-                ← Back
-              </button>
-            )}
-            <div className="flex items-center gap-2">
-              <div className="w-9 h-9 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-700">
-                <BarChart3 size={18} />
-              </div>
-              <div>
-                <h1 className="text-base font-bold text-slate-900 leading-tight">Pipeline Report</h1>
-                <p className="text-xs text-slate-500">
-                  Real-time sales funnel & stage conversion across Enquiries, Quotes, Sales Orders, DC, and Invoices
-                </p>
-              </div>
-            </div>
+    <div className="space-y-2 pipeline-fit">
+      {/* Header: title, period, company, search and actions in one bar */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+        {onBack && (
+          <button type="button" onClick={onBack} className="text-xs font-semibold text-slate-500 hover:text-slate-800">← Back</button>
+        )}
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="w-7 h-7 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-700">
+            <BarChart3 size={15} />
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<RefreshCcw size={13} className={loading ? 'animate-spin' : ''} />}
-              onClick={loadData}
-              disabled={loading}
-              className="text-xs h-8"
-            >
-              Refresh
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<Printer size={13} />}
-              onClick={handlePrint}
-              disabled={loading}
-              className="text-xs h-8"
-            >
-              Print
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<Upload size={13} />}
-              onClick={handleExportCSV}
-              disabled={loading}
-              className="text-xs h-8 !bg-teal-50 text-teal-800 border-teal-300 hover:!bg-teal-100"
-            >
-              Export CSV
-            </Button>
-          </div>
+          <h1 className="text-sm font-bold text-slate-900">Pipeline Report</h1>
         </div>
 
-        {/* Date Filter & Search Controls */}
-        <div className="pt-3 flex flex-wrap items-center justify-between gap-3">
-          {/* Preset Buttons */}
-          <div className="flex flex-wrap items-center gap-1">
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1.5 flex items-center gap-1">
-              <Calendar size={13} /> Period:
-            </span>
-            {presetButtons.map((b) => (
-              <button
-                key={b.id}
-                type="button"
-                onClick={() => setPreset(b.id)}
-                className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-all ${
-                  preset === b.id
-                    ? 'bg-teal-700 text-white font-bold shadow-xs'
-                    : 'bg-slate-100/80 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
-                }`}
-              >
-                {b.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Company filter & search */}
-          <div className="flex flex-wrap items-center gap-2 ml-auto">
-            {preset === 'custom' && (
-              <div className="flex items-center gap-1 text-xs bg-slate-50 border border-slate-200 rounded-lg px-2 py-1">
-                <span className="text-slate-400 font-medium">From:</span>
-                <input
-                  type="date"
-                  value={customFrom}
-                  onChange={(e) => setCustomFrom(e.target.value)}
-                  className="bg-transparent border-0 p-0 text-xs text-slate-800 focus:ring-0"
-                />
-                <span className="text-slate-400 font-medium ml-1">To:</span>
-                <input
-                  type="date"
-                  value={customTo}
-                  onChange={(e) => setCustomTo(e.target.value)}
-                  className="bg-transparent border-0 p-0 text-xs text-slate-800 focus:ring-0"
-                />
-              </div>
-            )}
-
-            <select
-              aria-label="Company Filter"
-              value={selectedCompany}
-              onChange={(e) => setSelectedCompany(e.target.value)}
-              className="h-8 px-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg shadow-2xs focus:outline-none focus:border-teal-500 max-w-[170px] truncate"
+        <div className="flex flex-wrap items-center gap-1">
+          <Calendar size={13} className="text-slate-400 mr-0.5" />
+          {presetButtons.map((b) => (
+            <button
+              key={b.id}
+              type="button"
+              onClick={() => setPreset(b.id)}
+              className={`px-2 py-0.5 text-xs font-medium rounded-md transition-all ${
+                preset === b.id ? 'bg-teal-700 text-white font-bold shadow-xs' : 'bg-slate-100/80 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
+              }`}
             >
-              <option value="">All Companies</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.name}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-
-            <div className="relative">
-              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search report…"
-                className="h-8 w-40 pl-8 pr-2.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-1 focus:ring-teal-500/30 focus:border-teal-500 placeholder:text-slate-400"
-              />
+              {b.label}
+            </button>
+          ))}
+          {preset === 'custom' && (
+            <div className="flex items-center gap-1 text-xs bg-slate-50 border border-slate-200 rounded-md px-2 py-0.5 ml-1">
+              <input type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} className="bg-transparent border-0 p-0 text-xs text-slate-800 focus:ring-0" />
+              <span className="text-slate-400">to</span>
+              <input type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)} className="bg-transparent border-0 p-0 text-xs text-slate-800 focus:ring-0" />
             </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+          <select
+            aria-label="Company Filter"
+            value={selectedCompany}
+            onChange={(e) => setSelectedCompany(e.target.value)}
+            className="h-7 px-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md focus:outline-none focus:border-teal-500 max-w-[160px] truncate"
+          >
+            <option value="">All Companies</option>
+            {customers.map((c) => (
+              <option key={c.id} value={c.name}>{c.name}</option>
+            ))}
+          </select>
+          <div className="relative">
+            <Search size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search…"
+              className="h-7 w-32 pl-7 pr-2 text-xs rounded-md border border-slate-200 bg-white focus:outline-none focus:border-teal-500 placeholder:text-slate-400"
+            />
           </div>
+          <Button variant="secondary" size="sm" icon={<RefreshCcw size={12} className={loading ? 'animate-spin' : ''} />} onClick={loadData} disabled={loading} className="text-xs h-7" title="Refresh">Refresh</Button>
+          <Button variant="secondary" size="sm" icon={<Printer size={12} />} onClick={handlePrint} disabled={loading} className="text-xs h-7" title="Print">Print</Button>
+          <Button variant="secondary" size="sm" icon={<Upload size={12} />} onClick={handleExportCSV} disabled={loading} className="text-xs h-7 !bg-teal-50 text-teal-800 border-teal-300 hover:!bg-teal-100" title="Export CSV">CSV</Button>
         </div>
       </div>
 
       {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 flex items-center gap-2">
+        <div className="rounded-xl border border-rose-200 bg-rose-50 p-2 text-xs text-rose-700 flex items-center gap-2">
           <AlertCircle size={15} />
           <span>{error}</span>
         </div>
       )}
 
-      {/* KPI 5-Stage Summary Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-        {/* 1. Enquiry */}
-        <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-3.5 shadow-2xs relative overflow-hidden">
-          <div className="flex items-center justify-between gap-1 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 flex items-center gap-1">
-              <FileText size={12} /> 1. Enquiries
-            </span>
-            <Badge variant="warning" className="text-[10px] px-1.5 py-0.5">
-              {stats.enqCount} cards
-            </Badge>
-          </div>
-          <div className="text-lg font-black tabular-nums text-slate-900 leading-tight">
-            {formatINR(stats.enqVal)}
-          </div>
-          <div className="mt-2 pt-2 border-t border-amber-100 flex items-center justify-between text-[11px] text-amber-900">
-            <span>Total Qty: <b>{stats.enqQty} pcs</b></span>
-            <span className="font-semibold text-amber-700">{stats.enqToQuoteRate}% to Quote</span>
-          </div>
-        </div>
-
-        {/* 2. Quotation */}
-        <div className="rounded-2xl border border-purple-200 bg-purple-50/50 p-3.5 shadow-2xs relative overflow-hidden">
-          <div className="flex items-center justify-between gap-1 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-purple-800 flex items-center gap-1">
-              <Receipt size={12} /> 2. Quotations
-            </span>
-            <Badge variant="purple" className="text-[10px] px-1.5 py-0.5">
-              {stats.quoCount} quotes
-            </Badge>
-          </div>
-          <div className="text-lg font-black tabular-nums text-slate-900 leading-tight">
-            {formatINR(stats.quoVal)}
-          </div>
-          <div className="mt-2 pt-2 border-t border-purple-100 flex items-center justify-between text-[11px] text-purple-900">
-            <span>Total Qty: <b>{stats.quoQty} pcs</b></span>
-            <span className="font-semibold text-purple-700">{stats.quoteToSoRate}% to Order</span>
-          </div>
-        </div>
-
-        {/* 3. Sales Order */}
-        <div className="rounded-2xl border border-blue-200 bg-blue-50/50 p-3.5 shadow-2xs relative overflow-hidden">
-          <div className="flex items-center justify-between gap-1 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-blue-800 flex items-center gap-1">
-              <CheckCircle2 size={12} /> 3. Sales Orders
-            </span>
-            <Badge variant="blue" className="text-[10px] px-1.5 py-0.5">
-              {stats.soCount} orders
-            </Badge>
-          </div>
-          <div className="text-lg font-black tabular-nums text-slate-900 leading-tight">
-            {formatINR(stats.soVal)}
-          </div>
-          <div className="mt-2 pt-2 border-t border-blue-100 flex items-center justify-between text-[11px] text-blue-900">
-            <span>Ordered: <b>{stats.soQty} pcs</b></span>
-            <span className="font-semibold text-blue-700">{stats.soToDcRate}% to Delivery</span>
-          </div>
-        </div>
-
-        {/* 4. DC (Deliveries) */}
-        <div className="rounded-2xl border border-rose-200 bg-rose-50/50 p-3.5 shadow-2xs relative overflow-hidden">
-          <div className="flex items-center justify-between gap-1 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-rose-800 flex items-center gap-1">
-              <Truck size={12} /> 4. Deliveries (DC)
-            </span>
-            <Badge variant="danger" className="text-[10px] px-1.5 py-0.5">
-              {stats.dcCount} DCs
-            </Badge>
-          </div>
-          <div className="text-lg font-black tabular-nums text-slate-900 leading-tight">
-            {formatINR(stats.dcVal)}
-          </div>
-          <div className="mt-2 pt-2 border-t border-rose-100 flex items-center justify-between text-[11px] text-rose-900">
-            <span>Dispatched: <b>{stats.dcQty} pcs</b></span>
-            <span className="font-semibold text-rose-700">{stats.dcToInvRate}% to Invoiced</span>
-          </div>
-        </div>
-
-        {/* 5. Invoices */}
-        <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-3.5 shadow-2xs relative overflow-hidden">
-          <div className="flex items-center justify-between gap-1 mb-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-800 flex items-center gap-1">
-              <DollarSign size={12} /> 5. Invoices
-            </span>
-            <Badge variant="indigo" className="text-[10px] px-1.5 py-0.5">
-              {stats.invCount} invs
-            </Badge>
-          </div>
-          <div className="text-lg font-black tabular-nums text-indigo-950 leading-tight">
-            {formatINR(stats.invTotal)}
-          </div>
-          <div className="mt-2 pt-2 border-t border-indigo-100 flex items-center justify-between text-[11px] text-indigo-900">
-            <span>Paid: <b className="text-emerald-700">{formatINR(stats.invPaid)}</b></span>
-            <span>Due: <b className="text-rose-700">{formatINR(stats.invDue)}</b></span>
-          </div>
-        </div>
-      </div>
-
-      {/* Visual Conversion Funnel Bar */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
-        <div className="flex items-center justify-between gap-2 mb-2 pb-2 border-b border-slate-100">
+      {/* The sales flow in one row: each step's count, value and quantity, and how much of it moved on to the next step */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs px-3 py-2">
+        <div className="flex items-center justify-between gap-2 mb-1.5">
           <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <TrendingUp size={14} className="text-teal-600" /> Pipeline Conversion Funnel
+            <TrendingUp size={13} className="text-teal-600" /> Sales flow — from enquiry to invoice
           </span>
-          <span className="text-xs text-slate-500">
-            Overall Enquiry → Invoiced Conversion: <b className="text-teal-700">{stats.overallConversion}%</b>
+          <span className="text-xs text-slate-600">
+            Enquiries that reached an invoice: <b className="text-teal-700">{stats.overallConversion}%</b>
           </span>
         </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-2 pt-1 items-center">
-          {/* Stage 1: Enquiry */}
-          <div className="bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-center">
-            <p className="text-[10px] uppercase font-bold text-amber-800">Enquiries</p>
-            <p className="text-base font-black text-amber-950">{stats.enqCount}</p>
-            <p className="text-[10px] text-amber-700 font-semibold">{formatINR(stats.enqVal)}</p>
-          </div>
-
-          <div className="hidden md:flex flex-col items-center justify-center text-slate-400">
-            <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 mb-1">
-              {stats.enqToQuoteRate}%
-            </span>
-            <ArrowRight size={14} />
-          </div>
-
-          {/* Stage 2: Quotation */}
-          <div className="bg-purple-50 border border-purple-200 rounded-xl p-2.5 text-center">
-            <p className="text-[10px] uppercase font-bold text-purple-800">Quotations</p>
-            <p className="text-base font-black text-purple-950">{stats.quoCount}</p>
-            <p className="text-[10px] text-purple-700 font-semibold">{formatINR(stats.quoVal)}</p>
-          </div>
-
-          <div className="hidden md:flex flex-col items-center justify-center text-slate-400">
-            <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded border border-purple-200 mb-1">
-              {stats.quoteToSoRate}%
-            </span>
-            <ArrowRight size={14} />
-          </div>
-
-          {/* Stage 3: Sales Order */}
-          <div className="bg-blue-50 border border-blue-200 rounded-xl p-2.5 text-center">
-            <p className="text-[10px] uppercase font-bold text-blue-800">Sales Orders</p>
-            <p className="text-base font-black text-blue-950">{stats.soCount}</p>
-            <p className="text-[10px] text-blue-700 font-semibold">{formatINR(stats.soVal)}</p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-2 pt-2 items-center">
-          <div className="hidden md:block col-span-2"></div>
-
-          {/* Stage 4: Delivery */}
-          <div className="bg-rose-50 border border-rose-200 rounded-xl p-2.5 text-center">
-            <p className="text-[10px] uppercase font-bold text-rose-800">Deliveries (DC)</p>
-            <p className="text-base font-black text-rose-950">{stats.dcCount} DCs</p>
-            <p className="text-[10px] text-rose-700 font-semibold">{formatINR(stats.dcVal)}</p>
-          </div>
-
-          <div className="hidden md:flex flex-col items-center justify-center text-slate-400">
-            <span className="text-[10px] font-bold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200 mb-1">
-              {stats.dcToInvRate}%
-            </span>
-            <ArrowRight size={14} />
-          </div>
-
-          {/* Stage 5: Invoiced */}
-          <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-2.5 text-center">
-            <p className="text-[10px] uppercase font-bold text-indigo-800">Invoiced</p>
-            <p className="text-base font-black text-indigo-950">{stats.invCount} Invs</p>
-            <p className="text-[10px] text-indigo-700 font-semibold">{formatINR(stats.invTotal)}</p>
-          </div>
+        <div className="flex items-stretch gap-1 overflow-x-auto">
+          {[
+            { n: 1, label: 'Enquiries', Icon: FileText, count: stats.enqCount, val: stats.enqVal, foot: <>Qty <b>{stats.enqQty}</b> pcs</>, next: stats.enqToQuoteRate, nextLabel: 'quoted', box: 'bg-amber-50 border-amber-200', text: 'text-amber-800' },
+            { n: 2, label: 'Quotations', Icon: Receipt, count: stats.quoCount, val: stats.quoVal, foot: <>Qty <b>{stats.quoQty}</b> pcs</>, next: stats.quoteToSoRate, nextLabel: 'ordered', box: 'bg-purple-50 border-purple-200', text: 'text-purple-800' },
+            { n: 3, label: 'Sales Orders', Icon: CheckCircle2, count: stats.soCount, val: stats.soVal, foot: <>Qty <b>{stats.soQty}</b> pcs</>, next: stats.soToDcRate, nextLabel: 'delivered', box: 'bg-blue-50 border-blue-200', text: 'text-blue-800' },
+            { n: 4, label: 'Deliveries (DC)', Icon: Truck, count: stats.dcCount, val: stats.dcVal, foot: <>Sent <b>{stats.dcQty}</b> pcs</>, next: stats.dcToInvRate, nextLabel: 'invoiced', box: 'bg-rose-50 border-rose-200', text: 'text-rose-800' },
+            { n: 5, label: 'Invoices', Icon: DollarSign, count: stats.invCount, val: stats.invTotal, foot: <>Paid <b className="text-emerald-700">{formatINR(stats.invPaid)}</b> · Due <b className="text-rose-700">{formatINR(stats.invDue)}</b></>, next: null as number | null, nextLabel: '', box: 'bg-indigo-50 border-indigo-200', text: 'text-indigo-800' },
+          ].map((s) => (
+            <Fragment key={s.n}>
+              <div className={`flex-1 min-w-[150px] rounded-xl border ${s.box} px-3 py-1.5`}>
+                <div className={`flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider ${s.text}`}>
+                  <s.Icon size={12} /> {s.n}. {s.label}
+                </div>
+                <div className="flex items-baseline gap-2 leading-tight">
+                  <span className="text-xl font-black text-slate-900 tabular-nums">{s.count}</span>
+                  <span className="text-sm font-bold text-slate-700 tabular-nums">{formatINR(s.val)}</span>
+                </div>
+                <div className="text-[11px] text-slate-600 truncate">{s.foot}</div>
+              </div>
+              {s.next != null && (
+                <div className="flex flex-col items-center justify-center shrink-0 px-0.5 text-slate-400" title={`${s.next}% of ${s.label.toLowerCase()} were ${s.nextLabel}`}>
+                  <span className="text-[11px] font-bold text-teal-700">{s.next}%</span>
+                  <ArrowRight size={14} />
+                  <span className="text-[9px] text-slate-500">{s.nextLabel}</span>
+                </div>
+              )}
+            </Fragment>
+          ))}
         </div>
       </div>
 
       {/* Tabs navigation */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
-        <div className="flex border-b border-slate-200 bg-slate-50/70 px-4 pt-2 gap-2 overflow-x-auto">
+        <div className="flex border-b border-slate-200 bg-slate-50/70 px-4 pt-1 gap-2 overflow-x-auto">
           <button
             type="button"
             onClick={() => setActiveTab('tracking')}
@@ -1307,7 +1107,7 @@ export function PipelineReportPage({ embedded = false, onBack, onSwitchTab }: Pi
 
         {/* Tab 0: Pipeline Tracking (From Enquiry) Table */}
         {activeTab === 'tracking' && (
-          <div className="p-4 space-y-3">
+          <div className="p-2 space-y-2">
             <div className="overflow-x-auto">
               <table className="w-full text-xs min-w-[1000px]">
                 <thead>
@@ -1413,7 +1213,7 @@ export function PipelineReportPage({ embedded = false, onBack, onSwitchTab }: Pi
 
         {/* Tab 1: Stage Overview Table */}
         {activeTab === 'overview' && (
-          <div className="p-4">
+          <div className="p-2">
             <div className="overflow-x-auto no-height-cap">
               <table className="w-full text-xs">
                 <thead>
@@ -1536,7 +1336,7 @@ export function PipelineReportPage({ embedded = false, onBack, onSwitchTab }: Pi
 
         {/* Tab 2: By Company Table */}
         {activeTab === 'companies' && (
-          <div className="p-4">
+          <div className="p-2">
             <div className="overflow-x-auto">
               <table className="w-full text-xs min-w-[800px]">
                 <thead>
@@ -1594,7 +1394,7 @@ export function PipelineReportPage({ embedded = false, onBack, onSwitchTab }: Pi
 
         {/* Tab 3: By Product Table */}
         {activeTab === 'products' && (
-          <div className="p-4">
+          <div className="p-2">
             <div className="overflow-x-auto">
               <table className="w-full text-xs min-w-[800px]">
                 <thead>
@@ -1658,7 +1458,7 @@ export function PipelineReportPage({ embedded = false, onBack, onSwitchTab }: Pi
 
         {/* Tab 4: Unified Transactions Feed */}
         {activeTab === 'transactions' && (
-          <div className="p-4 space-y-3">
+          <div className="p-2 space-y-2">
             {/* Filter buttons for transaction stage */}
             <div className="flex flex-wrap items-center gap-1.5 pb-2">
               <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1 flex items-center gap-1">
