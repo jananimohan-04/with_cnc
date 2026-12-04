@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { mailIntegrationApi as mailIntegrationService } from '@/lib/mailIntegrationService';
 import { waApi, type WaChat, type WaMessage } from '@/lib/whatsapp';
 
-export type JourneyChannel = 'sales' | 'production' | 'finance' | 'mail' | 'whatsapp' | 'call' | 'chat' | 'retail' | 'crm';
+export type JourneyChannel = 'sales' | 'production' | 'purchase' | 'finance' | 'mail' | 'whatsapp' | 'call' | 'chat' | 'retail' | 'crm';
 export type JourneyStep = 'enquiry' | 'quotation' | 'order' | 'inward' | 'production' | 'dc' | 'invoice' | 'payment';
 
 export interface JourneyEvent {
@@ -36,16 +36,16 @@ export const STEPS: { key: JourneyStep; label: string }[] = [
 // ---- names ---------------------------------------------------------------------------------------------------------
 const SUFFIX = /\b(private|pvt|limited|ltd|llp|inc|co|company|corp|corporation|the|m\/s|ms|and|&)\b/g;
 export const nameKey = (s: unknown) => String(s ?? '').toLowerCase().replace(SUFFIX, ' ').replace(/[^a-z0-9]+/g, '');
-const sameName = (a: string, b: string) => {
+export const sameName = (a: string, b: string) => {
   if (!a || !b) return false;
   if (a === b) return true;
   const [s, l] = a.length < b.length ? [a, b] : [b, a];
   return s.length >= 5 && l.includes(s);
 };
-const phoneKey = (s: unknown) => { const d = String(s ?? '').replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; };
-const iso = (v: unknown) => { const d = new Date(String(v ?? '')); return Number.isNaN(d.getTime()) ? '' : d.toISOString(); };
+export const phoneKey = (s: unknown) => { const d = String(s ?? '').replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; };
+export const iso = (v: unknown) => { const d = new Date(String(v ?? '')); return Number.isNaN(d.getTime()) ? '' : d.toISOString(); };
 /** A date-only field, with the time taken from created_at when it is the same day. */
-function when(dateField: unknown, createdAt: unknown): { at: string; dateOnly: boolean } {
+export function when(dateField: unknown, createdAt: unknown): { at: string; dateOnly: boolean } {
   const d = String(dateField ?? '').trim();
   const c = iso(createdAt);
   if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) {
@@ -56,10 +56,10 @@ function when(dateField: unknown, createdAt: unknown): { at: string; dateOnly: b
   if (full) return { at: full, dateOnly: false };
   return { at: c, dateOnly: false };
 }
-const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
-const custOf = (r: any) => r?.customer_name ?? r?.customer ?? r?.party_name ?? r?.customer_company ?? '';
+export const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+export const custOf = (r: any) => r?.customer_name ?? r?.customer ?? r?.party_name ?? r?.customer_company ?? '';
 
-async function rows(table: string, order = 'created_at', limit = 5000): Promise<any[]> {
+export async function rows(table: string, order = 'created_at', limit = 5000): Promise<any[]> {
   try {
     const { data, error } = await supabase.from(table).select('*').order(order, { ascending: false }).limit(limit);
     if (error) return [];

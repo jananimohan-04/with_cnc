@@ -1,5 +1,6 @@
 import {
   Route,
+  Milestone,
   LayoutDashboard,
   Mail,
   TrendingUp,
@@ -68,6 +69,7 @@ export const navSections: NavSection[] = [
       { label: 'BI Chat', icon: MessageSquare, page: 'bi-chat', iconClass: 'text-amber-400', module: 'bi-chat' },
       { label: 'Clarity', icon: Layers, page: 'clarity', iconClass: 'text-fuchsia-400', module: 'clarity' },
       { label: 'Customer Roadmap', icon: Route, page: 'customer-journey', iconClass: 'text-indigo-300', module: 'customer-journey' },
+      { label: 'Product Roadmap', icon: Milestone, page: 'product-roadmap', iconClass: 'text-teal-300', module: 'product-roadmap' },
       { label: 'Mind Map', icon: Network, page: 'mind-map/workspace', iconClass: 'text-cyan-400', module: 'mind-map' },
     ],
   },
@@ -159,6 +161,7 @@ export const navSections: NavSection[] = [
 
 export const pageTitles: Record<string, string> = {
   'customer-journey': 'Customer Roadmap',
+  'product-roadmap': 'Product Roadmap',
   'dashboard': 'Report',
   'bi-chat': 'BI Chat',
   'sales/archived': 'Archived',

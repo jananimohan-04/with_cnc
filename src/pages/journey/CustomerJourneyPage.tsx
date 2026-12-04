@@ -8,13 +8,14 @@ import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Route as RouteIcon, Search, RefreshCw, Inbox, FileText, ClipboardCheck, PackageOpen, Factory, Truck, Receipt, IndianRupee,
-  Mail, MessageCircle, Phone, MessagesSquare, ShoppingBag, Target, X, Building2, Sparkles, Lock, Play, ChevronLeft, ChevronRight, CheckCheck, Maximize2, Minimize2, Square, Pause, Rewind, FastForward, ArrowUp, ArrowDown,
+  Mail, MessageCircle, Phone, MessagesSquare, ShoppingBag, Target, X, Building2, Sparkles, Lock, Play, ChevronLeft, ChevronRight, CheckCheck, Maximize2, Minimize2, Square, Pause, Rewind, FastForward, ArrowUp, ArrowDown, ShoppingCart, Package,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   STEPS, listJourneyCustomers, loadJourney, nameKey,
   type JourneyChannel, type JourneyCustomer, type JourneyEvent, type JourneyStep, type JourneyResult,
 } from './journeyData';
+import { listProducts, listProductCompanies, loadProductJourney, productKey, type RoadmapProduct, type ProductCompany } from './productData';
 
 // Kanban board colours for the steps; bright colours for the conversations
 const STEP_STYLE: Record<JourneyStep, { label: string; icon: ReactNode; grad: string; ring: string; text: string }> = {
@@ -30,6 +31,7 @@ const STEP_STYLE: Record<JourneyStep, { label: string; icon: ReactNode; grad: st
 const CH_STYLE: Record<JourneyChannel, { label: string; icon: ReactNode; grad: string; ring: string; text: string }> = {
   sales:      { label: 'Sales',      icon: <FileText />,       grad: 'from-blue-400 to-blue-600',      ring: 'ring-blue-200',    text: 'text-blue-700' },
   production: { label: 'Production', icon: <Factory />,        grad: 'from-teal-400 to-cyan-600',      ring: 'ring-teal-200',    text: 'text-teal-700' },
+  purchase:   { label: 'Purchase & Service', icon: <ShoppingCart />, grad: 'from-amber-400 to-orange-600', ring: 'ring-orange-200', text: 'text-orange-700' },
   finance:    { label: 'Billing',    icon: <Receipt />,        grad: 'from-indigo-400 to-indigo-600',  ring: 'ring-indigo-200',  text: 'text-indigo-700' },
   mail:       { label: 'Mail',       icon: <Mail />,           grad: 'from-sky-400 to-sky-600',        ring: 'ring-sky-200',     text: 'text-sky-700' },
   whatsapp:   { label: 'WhatsApp',   icon: <MessageCircle />,  grad: 'from-green-400 to-green-600',    ring: 'ring-green-200',   text: 'text-green-700' },
@@ -62,9 +64,19 @@ function useFitHeight<T extends HTMLElement>(bottom = 44) {
   return [ref, h] as const;
 }
 
-export function CustomerJourneyPage() {
+export function CustomerJourneyPage() { return <RoadmapPage key="customer" mode="customer" />; }
+/** Overview → Product Roadmap: a product, the companies that ordered it, then how that product was made for one company. */
+export function ProductRoadmapPage() { return <RoadmapPage key="product" mode="product" />; }
+
+function RoadmapPage({ mode }: { mode: 'customer' | 'product' }) {
+  const isProduct = mode === 'product';
   const { company } = useAuth();
   const [params, setParams] = useSearchParams();
+  // product mode: the product picked first, then one of the companies that ordered it
+  const [product, setProduct] = useState(isProduct ? params.get('p') || '' : '');
+  const [products, setProducts] = useState<RoadmapProduct[]>([]);
+  const [prodCompanies, setProdCompanies] = useState<ProductCompany[]>([]);
+  const [prodCoLoading, setProdCoLoading] = useState(false);
   const [customers, setCustomers] = useState<JourneyCustomer[]>([]);
   const [listLoading, setListLoading] = useState(true);
   const [pick, setPick] = useState(params.get('c') || '');
@@ -106,16 +118,25 @@ export function CustomerJourneyPage() {
 
   useEffect(() => {
     setListLoading(true);
-    void listJourneyCustomers().then((c) => { setCustomers(c); setListLoading(false); });
-  }, [company?.id]);
+    if (isProduct) void listProducts().then((p) => { setProducts(p); setListLoading(false); });
+    else void listJourneyCustomers().then((c) => { setCustomers(c); setListLoading(false); });
+  }, [company?.id, isProduct]);
+  // product mode: the companies that ordered the picked product
+  useEffect(() => {
+    if (!isProduct) return;
+    setProdCompanies([]);
+    if (!product) return;
+    setProdCoLoading(true);
+    void listProductCompanies(product).then((c) => { setProdCompanies(c); setProdCoLoading(false); });
+  }, [product, isProduct, company?.id]);
 
   const load = async (name: string) => {
-    if (!name) { setData(null); return; }
+    if (!name || (isProduct && !product)) { setData(null); return; }
     setLoading(true); setData(null); setChannels(new Set()); setSelected(null); setReplayAt(null);
-    const r = await loadJourney(name, company?.id ?? null);
+    const r = isProduct ? await loadProductJourney(product, name) : await loadJourney(name, company?.id ?? null);
     setData(r); setLoading(false); setPlay((p) => p + 1);
   };
-  useEffect(() => { void load(pick); }, [pick, company?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void load(pick); }, [pick, product, company?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const close = (e: MouseEvent) => { if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false); };
@@ -129,11 +150,29 @@ export function CustomerJourneyPage() {
     if (name) p.set('c', name); else p.delete('c');
     setParams(p, { replace: true });
   };
+  const chooseProduct = (name: string) => {
+    setProduct(name); setPick(''); setQuery(''); setOpen(false); setData(null);
+    const p = new URLSearchParams(params);
+    if (name) p.set('p', name); else p.delete('p');
+    p.delete('c');
+    setParams(p, { replace: true });
+  };
 
+  // the picker lists customers, or (product mode) products until one is picked
+  const pickingProduct = isProduct && !product;
   const matches = useMemo(() => {
+    if (pickingProduct) {
+      const q = productKey(query);
+      return (q ? products.filter((p) => p.key.includes(q)) : products).slice(0, 80)
+        .map((p) => ({ key: p.key, name: p.name, note: `${p.companies} compan${p.companies === 1 ? 'y' : 'ies'}` }));
+    }
+    const list = isProduct ? prodCompanies.map((c) => ({ key: c.key, name: c.name, count: c.count })) : customers;
     const q = nameKey(query);
-    return (q ? customers.filter((c) => c.key.includes(q)) : customers).slice(0, 60);
-  }, [customers, query]);
+    return (q ? list.filter((c) => c.key.includes(q)) : list).slice(0, 60)
+      .map((c) => ({ key: c.key, name: c.name, note: `${c.count} record${c.count === 1 ? '' : 's'}` }));
+  }, [customers, products, prodCompanies, query, pickingProduct, isProduct]);
+  const pickName = pickingProduct ? '' : pick;
+  const onPick = (name: string) => (pickingProduct ? chooseProduct(name) : choose(name));
 
   const events = data?.events ?? [];
   const counts = useMemo(() => {
@@ -186,7 +225,9 @@ export function CustomerJourneyPage() {
     const talks = events.filter((e) => ['mail', 'whatsapp', 'call', 'chat', 'crm'].includes(e.channel)).length;
     const days = first ? Math.max(0, Math.round((Date.now() - new Date(first).getTime()) / 86400000)) : 0;
     const stepsDone = STEPS.filter((s) => events.some((e) => e.step === s.key)).length;
-    return { first, ordered, invoiced, received, talks, days, stepsDone };
+    const processes = events.filter((e) => e.id.startsWith('op-')).length;
+    const purchases = events.filter((e) => e.channel === 'purchase').length;
+    return { first, ordered, invoiced, received, talks, days, stepsDone, processes, purchases };
   }, [events]);
 
   const sel = selected !== null ? levels[selected] : null;
@@ -199,7 +240,13 @@ export function CustomerJourneyPage() {
         <motion.span initial={{ rotate: -20, scale: 0.6 }} animate={{ rotate: 0, scale: 1 }} className="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-500 to-fuchsia-500 text-white flex items-center justify-center shadow">
           <RouteIcon size={16} />
         </motion.span>
-        <h1 className="text-sm font-extrabold text-slate-800">Customer Roadmap</h1>
+        <h1 className="text-sm font-extrabold text-slate-800">{isProduct ? 'Product Roadmap' : 'Customer Roadmap'}</h1>
+        {isProduct && product && (
+          <span className="flex items-center gap-1 h-7 pl-2 pr-1 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-xs font-bold">
+            <Package size={13} /> {product}
+            <button type="button" onClick={() => chooseProduct('')} title="Pick another product" className="w-5 h-5 rounded-full hover:bg-teal-100 flex items-center justify-center"><X size={12} /></button>
+          </span>
+        )}
 
         {pick && data && !loading && (
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -209,7 +256,10 @@ export function CustomerJourneyPage() {
               { l: 'Ordered', v: inr(kpi.ordered), c: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
               { l: 'Invoiced', v: inr(kpi.invoiced), c: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
               { l: 'Received', v: inr(kpi.received), c: 'bg-lime-50 text-green-800 border-lime-200' },
-              { l: 'Talks', v: String(kpi.talks), c: 'bg-orange-50 text-orange-800 border-orange-200' },
+              ...(isProduct
+                ? [{ l: 'Process steps', v: String(kpi.processes), c: 'bg-teal-50 text-teal-800 border-teal-200' },
+                   { l: 'Purchase & service', v: String(kpi.purchases), c: 'bg-orange-50 text-orange-800 border-orange-200' }]
+                : [{ l: 'Talks', v: String(kpi.talks), c: 'bg-orange-50 text-orange-800 border-orange-200' }]),
             ].map((k, i) => (
               <motion.span key={k.l} initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}
                 className={`px-2 py-0.5 rounded-full border font-semibold ${k.c}`}>
@@ -220,27 +270,29 @@ export function CustomerJourneyPage() {
         )}
 
         <div ref={boxRef} className="relative ml-auto w-full sm:w-72">
-          <Building2 className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          {pickingProduct ? <Package className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" /> : <Building2 className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />}
           <input
-            value={open ? query : (pick || query)}
+            value={open ? query : (pickName || query)}
             onFocus={() => setOpen(true)}
             onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
-            placeholder={listLoading ? 'Loading customers…' : 'Pick a customer company…'}
+            placeholder={pickingProduct ? (listLoading ? 'Loading products…' : 'Pick a product…')
+              : isProduct ? (prodCoLoading ? 'Loading companies…' : 'Pick a company that ordered it…')
+              : (listLoading ? 'Loading customers…' : 'Pick a customer company…')}
             className="w-full h-8 pl-8 pr-8 text-sm border border-indigo-300 rounded-lg bg-indigo-50/50 focus:outline-none focus:border-indigo-500 focus:bg-white"
           />
-          {pick ? (
+          {pickName ? (
             <button type="button" onClick={() => choose('')} title="Clear" className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"><X size={14} /></button>
           ) : <Search className="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400" />}
           <AnimatePresence>
             {open && (
               <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }}
                 className="absolute z-30 mt-1 w-full max-h-72 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-xl">
-                {!matches.length && <p className="px-3 py-2 text-xs text-slate-400">No customer found</p>}
+                {!matches.length && <p className="px-3 py-2 text-xs text-slate-400">{pickingProduct ? 'No product found' : isProduct ? 'No company ordered this product' : 'No customer found'}</p>}
                 {matches.map((c) => (
-                  <button key={c.key} type="button" onClick={() => choose(c.name)}
-                    className={`w-full text-left px-3 py-1.5 text-sm hover:bg-indigo-50 flex justify-between gap-2 ${c.name === pick ? 'bg-indigo-50 font-semibold' : ''}`}>
+                  <button key={c.key} type="button" onClick={() => onPick(c.name)}
+                    className={`w-full text-left px-3 py-1.5 text-sm hover:bg-indigo-50 flex justify-between gap-2 ${c.name === pickName ? 'bg-indigo-50 font-semibold' : ''}`}>
                     <span className="truncate">{c.name}</span>
-                    <span className="text-[10px] text-slate-400 shrink-0">{c.count} record{c.count === 1 ? '' : 's'}</span>
+                    <span className="text-[10px] text-slate-400 shrink-0">{c.note}</span>
                   </button>
                 ))}
               </motion.div>
@@ -301,8 +353,37 @@ export function CustomerJourneyPage() {
       )}
 
       <div ref={fitRef} style={{ height: fitH }} className="flex gap-2 min-h-0">
+        {/* product mode: the products, then the companies that ordered the picked one */}
+        {isProduct && !pick && (
+          <div className="flex-1 overflow-y-auto bg-white rounded-xl border border-slate-200 shadow-sm p-3">
+            <p className="text-xs font-bold text-slate-600 mb-2 flex items-center gap-1.5">
+              <Sparkles size={14} className="text-teal-500" />
+              {product ? <>Companies that ordered <b className="text-teal-700">{product}</b>. Pick one to see how it was made for them:</> : 'Select a product to see the companies that ordered it:'}
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-2">
+              {(product
+                ? prodCompanies.map((c) => ({ key: c.key, name: c.name, note: `${c.count} record${c.count === 1 ? '' : 's'}${c.last ? ` · last ${shortDate(c.last)}` : ''}`, go: () => choose(c.name) }))
+                : products.map((p) => ({ key: p.key, name: p.name, note: p.companies ? `${p.companies} compan${p.companies === 1 ? 'y' : 'ies'} · ${p.count} record${p.count === 1 ? '' : 's'}` : 'not ordered yet', go: () => chooseProduct(p.name) }))
+              ).map((c, i) => {
+                const g = ['border-l-teal-500', 'border-l-violet-500', 'border-l-emerald-500', 'border-l-amber-500', 'border-l-blue-500', 'border-l-fuchsia-500', 'border-l-indigo-500', 'border-l-lime-500'][i % 8];
+                return (
+                  <motion.button key={c.key} type="button" onClick={c.go}
+                    initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 40) * 0.015 }}
+                    whileHover={{ y: -2 }}
+                    className={`text-left rounded-lg border border-slate-200 border-l-4 bg-white px-3 py-2 shadow-sm hover:shadow-md ${g}`}>
+                    <p className="text-xs font-semibold text-slate-800 line-clamp-2">{c.name}</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">{c.note}</p>
+                  </motion.button>
+                );
+              })}
+              {(listLoading || prodCoLoading) && <p className="text-xs text-slate-400">Loading…</p>}
+              {product && !prodCoLoading && !prodCompanies.length && <p className="text-xs text-slate-400 col-span-full">No company has ordered this product yet.</p>}
+            </div>
+          </div>
+        )}
+
         {/* no customer yet: the busiest ones */}
-        {!pick && (
+        {!isProduct && !pick && (
           <div className="flex-1 overflow-y-auto bg-white rounded-xl border border-slate-200 shadow-sm p-3">
             <p className="text-xs font-bold text-slate-600 mb-2 flex items-center gap-1.5"><Sparkles size={14} className="text-indigo-500" /> Select a customer to view its journey. Most active customers:</p>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-2">
@@ -326,7 +407,7 @@ export function CustomerJourneyPage() {
         {pick && loading && (
           <div className="flex-1 bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col items-center justify-center gap-3">
             <div className="w-7 h-7 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
-            <p className="text-xs text-slate-500">Loading {pick}'s history…</p>
+            <p className="text-xs text-slate-500">{isProduct ? `Loading how ${product} was made for ${pick}…` : `Loading ${pick}'s history…`}</p>
           </div>
         )}
 
