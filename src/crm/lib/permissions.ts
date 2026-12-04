@@ -99,6 +99,15 @@ const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     PERMISSIONS.FOLLOW_UP_UPDATE_OWN,
     PERMISSIONS.FOLLOW_UP_DELETE,
     PERMISSIONS.NOTE_UPDATE_ANY,
+    // Sales Manager: sees how campaigns and platform connections are doing, but changing them is marketing's job
+    PERMISSIONS.INTEGRATION_READ,
+    PERMISSIONS.AUTOMATION_MANAGE,
+    PERMISSIONS.INBOX_REPLY,
+  ],
+  marketing: [
+    // Marketing Manager: campaigns, platform connections, automations and the inbox; reads leads, does not work them
+    ...BASE_READ,
+    PERMISSIONS.LEAD_EXPORT,
     PERMISSIONS.INTEGRATION_READ,
     PERMISSIONS.INTEGRATION_MANAGE,
     PERMISSIONS.CAMPAIGN_MANAGE,
@@ -118,6 +127,7 @@ const ROLE_ORDER: Record<Role, number> = {
   viewer: 0,
   salesperson: 1,
   manager: 2,
+  marketing: 2,
   admin: 3,
   owner: 4,
 };
@@ -175,7 +185,8 @@ export function mayTouchFollowUp(
 export const ROLE_SUMMARIES: Record<Role, string> = {
   owner: "Full control, including deleting the company, transferring ownership and managing every member.",
   admin: "Manages members, integrations, settings and all records. Cannot delete the company or modify the owner.",
-  manager: "Full access to leads, follow-ups, notes and integrations. Cannot manage the team or company settings.",
+  manager: "Sales Manager: every lead, the pipeline, follow-ups, notes, automations and the inbox. Sees campaigns and connections but does not change them.",
+  marketing: "Marketing Manager: campaigns (drafts, sync), platform connections, automations, the inbox and analytics. Reads leads but does not edit them.",
   salesperson: "Creates and works leads assigned to them (or they created), plus their own follow-ups.",
   viewer: "Read-only access to leads, follow-ups, team and analytics.",
 };

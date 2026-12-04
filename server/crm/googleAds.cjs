@@ -16,7 +16,7 @@
 'use strict';
 const crypto = require('crypto');
 
-const SYNC_ROLES = ['owner', 'admin', 'manager'];
+const SYNC_ROLES = ['owner', 'admin', 'marketing'];   // Marketing Manager; publishing stays with owners / admins
 const PUBLISH_ROLES = ['owner', 'admin'];
 const ADS = 'https://googleads.googleapis.com';
 const digits = (v) => String(v || '').replace(/\D/g, '');

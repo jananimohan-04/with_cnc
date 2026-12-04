@@ -66,7 +66,8 @@ export function AtLeast({
 }) {
   const { role } = useAuth();
   const order: Role[] = ["viewer", "salesperson", "manager", "admin", "owner"];
+  const rank = (r: Role) => order.indexOf(r === "marketing" ? "manager" : r);   // the two managers are level
   const allowed =
-    role !== null && order.indexOf(role) >= order.indexOf(minimum);
+    role !== null && rank(role) >= rank(minimum);
   return allowed ? <>{children}</> : <>{fallback}</>;
 }

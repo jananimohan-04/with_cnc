@@ -64,7 +64,8 @@ async function me(ctx: Ctx) {
 const ROLE_TEXT: Record<Role, string> = {
   owner: 'Full control (BI Super Admin / Company Admin).',
   admin: 'Manages the team, settings and every lead.',
-  manager: 'Works on every lead and follow-up, manages integrations.',
+  manager: 'Sales Manager: every lead, the pipeline, follow-ups, automations and the inbox.',
+  marketing: 'Marketing Manager: campaigns, platform connections, automations and the inbox; reads leads.',
   salesperson: 'Creates leads and works on their own leads and follow-ups.',
   viewer: 'Read-only access.',
 };
@@ -85,6 +86,9 @@ async function setRole(ctx: Ctx, userId: string, role: string) {
   if (error) {
     if (error.code === '42501') fail(403, 'forbidden', error.message);
     if (error.code === 'P0002') fail(404, 'not_found', error.message);
+    if (role === 'marketing' && (error.code === '22023' || error.code === '23514')) {
+      fail(422, 'validation_error', 'The Marketing Manager role needs its database update first: run supabase/migrations/20261217000000_crm_marketing_role.sql in Supabase.');
+    }
     if (error.code === '22023') fail(422, 'validation_error', error.message);
     dbError(error);
   }

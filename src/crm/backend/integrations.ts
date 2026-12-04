@@ -45,10 +45,10 @@ async function serverAt<T>(url: string, method: 'GET' | 'POST', body?: unknown):
   return json as T;
 }
 
-const marketing = (ctx: Ctx) => requirePerm(ctx, PERMISSIONS.CAMPAIGN_MANAGE, 'Campaigns are managed by owners, admins and marketing managers.');
+const marketing = (ctx: Ctx) => requirePerm(ctx, PERMISSIONS.CAMPAIGN_MANAGE, 'Campaigns are managed by owners, admins and Marketing Managers.');
 const publisher = (ctx: Ctx) => requirePerm(ctx, PERMISSIONS.CAMPAIGN_PUBLISH, 'Only owners and admins can publish campaigns or change what runs on the ad platform.');
-const read = (ctx: Ctx) => requirePerm(ctx, PERMISSIONS.INTEGRATION_READ, 'Integrations are managed by owners, admins and managers.');
-const manage = (ctx: Ctx) => requirePerm(ctx, PERMISSIONS.INTEGRATION_MANAGE, 'Integrations are managed by owners, admins and managers.');
+const read = (ctx: Ctx) => requirePerm(ctx, PERMISSIONS.INTEGRATION_READ, 'Platform connections are changed by owners, admins and Marketing Managers.');
+const manage = (ctx: Ctx) => requirePerm(ctx, PERMISSIONS.INTEGRATION_MANAGE, 'Platform connections are changed by owners, admins and Marketing Managers.');
 
 export const integrationRoutes: Route[] = [
   // ---- Campaign Manager: Meta Marketing API (server/crm/metaAds.cjs). Writes are confirmed by Meta before they show.

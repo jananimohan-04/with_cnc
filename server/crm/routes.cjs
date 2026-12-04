@@ -29,7 +29,9 @@ const P = require('./providers.cjs');
 
 const { CrmError } = P;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MANAGE_ROLES = ['owner', 'admin', 'manager'];
+// read: both managers see the connections; change (connect, disconnect, sync): owners, admins, Marketing Manager
+const READ_ROLES = ['owner', 'admin', 'manager', 'marketing'];
+const MANAGE_ROLES = ['owner', 'admin', 'marketing'];
 const CONNECTION_SELECT = 'id, company_id, provider, status, external_account_id, external_account_name, page_id, ad_account_id, form_id, '
   + 'organization_id, scopes, permissions, sync_enabled, last_sync_at, last_sync_status, last_error, last_error_at, '
   + 'token_expires_at, token_revoked_at, connected_by, created_at, updated_at';
@@ -60,7 +62,7 @@ module.exports = function mountCrm(app, SB) {
     const { data: role, error } = await db().rpc('crm_role_for', { p_company_id: companyId, p_user: user.id });
     if (error) throw error;
     if (!role) throw new CrmError(403, 'forbidden', 'You do not have access to the Leads CRM in this company.');
-    if (roles && !roles.includes(role)) throw new CrmError(403, 'forbidden', 'Integrations are managed by owners, admins and managers.');
+    if (roles && !roles.includes(role)) throw new CrmError(403, 'forbidden', 'Your CRM role does not allow this.');
     return { userId: user.id, role, companyId };
   }
 
@@ -329,7 +331,7 @@ module.exports = function mountCrm(app, SB) {
 
   app.get(base, async (req, res) => {
     try {
-      const me = await caller(req, MANAGE_ROLES);
+      const me = await caller(req, READ_ROLES);
       const integrations = [];
       for (const name of P.PROVIDER_NAMES) integrations.push(await entryFor(me.companyId, name, me.userId));
       res.json({ integrations });
@@ -338,7 +340,7 @@ module.exports = function mountCrm(app, SB) {
 
   app.get(`${base}/:provider`, async (req, res) => {
     try {
-      const me = await caller(req, MANAGE_ROLES);
+      const me = await caller(req, READ_ROLES);
       providerOr404(req.params.provider);
       res.json(await entryFor(me.companyId, req.params.provider, me.userId));
     } catch (e) { send(res, e); }

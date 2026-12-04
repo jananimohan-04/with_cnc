@@ -35,7 +35,7 @@ import { formatDateTime, formatRelative } from "../lib/format";
 const SHOW_INVITATIONS = false;
 
 /** Roles a manager/admin may hand out — never `owner`. */
-const ASSIGNABLE: Role[] = ["admin", "manager", "salesperson", "viewer"];
+const ASSIGNABLE: Role[] = ["admin", "manager", "marketing", "salesperson", "viewer"];
 
 interface AddByEmailResult {
   kind: "member" | "invitation";

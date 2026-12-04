@@ -88,12 +88,30 @@ test('Sales Executive (salesperson): works leads, cannot manage campaigns, autom
   assert.equal(can('salesperson', PERMISSIONS.AUDIT_READ), false);
 });
 
-test('Manager: drafts campaigns and runs automations, but publishing / budgets and the audit log are admin only', () => {
-  assert.equal(can('manager', PERMISSIONS.CAMPAIGN_MANAGE), true);
+test('Sales Manager: works every lead and runs automations; sees campaigns and connections but cannot change them', () => {
+  assert.equal(can('manager', PERMISSIONS.LEAD_UPDATE_ANY), true);
+  assert.equal(can('manager', PERMISSIONS.FOLLOW_UP_UPDATE_ANY), true);
   assert.equal(can('manager', PERMISSIONS.AUTOMATION_MANAGE), true);
-  assert.equal(can('manager', PERMISSIONS.INTEGRATION_MANAGE), true);
+  assert.equal(can('manager', PERMISSIONS.INBOX_REPLY), true);
+  assert.equal(can('manager', PERMISSIONS.CAMPAIGN_READ), true);
+  assert.equal(can('manager', PERMISSIONS.INTEGRATION_READ), true);
+  assert.equal(can('manager', PERMISSIONS.CAMPAIGN_MANAGE), false);
+  assert.equal(can('manager', PERMISSIONS.INTEGRATION_MANAGE), false);
   assert.equal(can('manager', PERMISSIONS.CAMPAIGN_PUBLISH), false);
   assert.equal(can('manager', PERMISSIONS.AUDIT_READ), false);
+});
+
+test('Marketing Manager: drafts campaigns, connects platforms and runs automations, reads leads without editing them', () => {
+  assert.equal(can('marketing', PERMISSIONS.CAMPAIGN_MANAGE), true);
+  assert.equal(can('marketing', PERMISSIONS.INTEGRATION_MANAGE), true);
+  assert.equal(can('marketing', PERMISSIONS.AUTOMATION_MANAGE), true);
+  assert.equal(can('marketing', PERMISSIONS.INBOX_REPLY), true);
+  assert.equal(can('marketing', PERMISSIONS.LEAD_READ), true);
+  assert.equal(can('marketing', PERMISSIONS.LEAD_CREATE), false);
+  assert.equal(can('marketing', PERMISSIONS.LEAD_UPDATE_ANY), false);
+  assert.equal(can('marketing', PERMISSIONS.TEAM_MANAGE), false);
+  assert.equal(can('marketing', PERMISSIONS.CAMPAIGN_PUBLISH), false);
+  assert.equal(mayTouchLead('marketing', { assigned_to: 'u1', created_by: 'u1' }, 'u1'), false);
 });
 
 test('Organization Admin and Owner: everything in SocialHub; viewer: read only', () => {

@@ -13,7 +13,7 @@
  */
 'use strict';
 
-const SYNC_ROLES = ['owner', 'admin', 'manager'];
+const SYNC_ROLES = ['owner', 'admin', 'marketing'];   // Marketing Manager; publishing stays with owners / admins
 const PUBLISH_ROLES = ['owner', 'admin'];
 const API = 'https://api.linkedin.com/rest';
 const digits = (v) => String(v || '').replace(/\D/g, '');

@@ -12,7 +12,7 @@
  */
 'use strict';
 
-const REPLY_ROLES = ['owner', 'admin', 'manager', 'salesperson'];
+const REPLY_ROLES = ['owner', 'admin', 'manager', 'marketing', 'salesperson'];
 const WINDOW_MS = 24 * 3600 * 1000;
 
 module.exports = function mountInbox(app, h) {

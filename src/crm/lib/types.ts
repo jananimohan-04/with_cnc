@@ -6,13 +6,14 @@
  * too, because a freshly-inserted row comes back with them filled in.
  */
 
-export const ROLES = ["owner", "admin", "manager", "salesperson", "viewer"] as const;
+export const ROLES = ["owner", "admin", "manager", "marketing", "salesperson", "viewer"] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABELS: Record<Role, string> = {
   owner: "Owner (Super Admin)",
   admin: "Organization Admin",
-  manager: "Marketing / Sales Manager",
+  manager: "Sales Manager",
+  marketing: "Marketing Manager",
   salesperson: "Sales Executive",
   viewer: "Viewer",
 };
