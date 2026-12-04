@@ -202,7 +202,7 @@ async function listCampaigns(ctx: Ctx, q: URLSearchParams) {
   const ids = campaigns.map((c) => c.id);
   const [metrics, accounts, leadRows] = await Promise.all([
     ids.length ? fetchAll((a, b) => ctx.db.from(T.metrics).select('campaign_id, spend, impressions, clicks, platform_leads').in('campaign_id', ids).range(a, b)) : Promise.resolve([] as Row[]),
-    ctx.db.from(T.adAccounts).select('id, provider, kind, external_id, name, currency, status, is_selected').eq('company_id', ctx.companyId).then((r) => must(r) as Row[]),
+    ctx.db.from(T.adAccounts).select('id, provider, kind, external_id, name, currency, status, is_selected, raw').eq('company_id', ctx.companyId).then((r) => must(r) as Row[]),
     fetchAll((a, b) => ctx.db.from(T.leads).select('campaign_id, status').eq('company_id', ctx.companyId).is('deleted_at', null).not('campaign_id', 'is', null).range(a, b)),
   ]);
   const sum = new Map<string, { spend: number; impressions: number; clicks: number; platform_leads: number; days: number }>();

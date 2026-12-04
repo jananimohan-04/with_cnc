@@ -66,9 +66,10 @@ const CAPABILITY: Record<string, { title: string; points: string[] }> = {
   google_ads: {
     title: "Google Ads API",
     points: [
-      "Needs a Google Ads developer token and an OAuth connection to the customer account (Phase 3).",
-      "YouTube campaigns are read through the same Google Ads account.",
-      "Lead form assets deliver leads by webhook; website leads are attributed with UTM tags.",
+      "Campaigns, ad groups and daily cost, clicks and conversions are read from the chosen Google Ads account (YouTube campaigns included).",
+      "Needs a developer token with Basic access for real accounts; a new token only works with test accounts.",
+      "Pause / resume and daily budget changes are sent to Google and shown once Google confirms. New campaigns are made in Google Ads itself.",
+      "Lead form assets deliver leads by webhook (address and key on the Integrations card); website leads are attributed with UTM tags.",
     ],
   },
 };
@@ -102,6 +103,30 @@ export default function Campaigns() {
   const [syncing, setSyncing] = useState(false);
   const [busy, setBusy] = useState(false);
   const metaConnected = statuses.some((x) => x.provider === "facebook" && x.status === "connected");
+  const googleConnected = statuses.some((x) => x.provider === "google_ads" && x.status === "connected");
+  const [gCustomers, setGCustomers] = useState<{ id: string; name: string; currency?: string; manager?: boolean; error?: string }[] | null>(null);
+
+  async function listGoogle() {
+    setBusy(true);
+    try { const r = await api.get<{ customers: NonNullable<typeof gCustomers> }>("/google-ads/customers"); setGCustomers(r.customers); await camp.refetch(); }
+    catch (e) { toast.fromError(e, "Could not read the Google Ads accounts"); }
+    finally { setBusy(false); }
+  }
+  async function selectGoogle(id: string) {
+    setBusy(true);
+    try { await api.post("/google-ads/customers/select", { customer_id: id }); toast.success("Account chosen. Sync to load its campaigns."); setGCustomers(null); await camp.refetch(); }
+    catch (e) { toast.fromError(e, "Could not choose the account"); }
+    finally { setBusy(false); }
+  }
+  async function syncGoogle() {
+    setSyncing(true);
+    try {
+      const r = await api.post<{ campaigns: number; ad_groups: number; metric_days: number }>("/google-ads/sync", { days: 30 });
+      toast.success(`Synced from Google Ads: ${r.campaigns} campaigns, ${r.ad_groups} ad groups, ${r.metric_days} campaign-days`);
+      await camp.refetch();
+    } catch (e) { toast.fromError(e, "Google Ads sync failed"); }
+    finally { setSyncing(false); }
+  }
 
   async function syncMeta() {
     setSyncing(true);
@@ -161,9 +186,28 @@ export default function Campaigns() {
                     New campaign
                   </Button>
                 </div>
+              ) : tab === "google_ads" && canManage ? (
+                <div className="flex gap-2">
+                  <Button onClick={() => void listGoogle()} disabled={!googleConnected || busy} title={googleConnected ? "List the Google Ads accounts this sign-in can open" : "Connect Google Ads in Integrations first"}>Choose account</Button>
+                  <Button icon={<RefreshCw className={`size-4 ${syncing ? "animate-spin" : ""}`} />} onClick={() => void syncGoogle()} disabled={!googleConnected || syncing || !accounts.some((a) => a.is_selected)}
+                    title={accounts.some((a) => a.is_selected) ? "Read campaigns, ad groups and the last 30 days from Google Ads" : "Choose the account first"}>
+                    {syncing ? "Syncing…" : "Sync from Google"}
+                  </Button>
+                </div>
               ) : null
             }
           />
+          {tab === "google_ads" && gCustomers ? (
+            <div className="border-b border-line/70 bg-slate-50/60 px-5 py-3 text-sm">
+              <p className="mb-2 text-xs font-bold uppercase tracking-wider text-ink-3">Google Ads accounts this sign-in can open</p>
+              {gCustomers.length ? gCustomers.map((c) => (
+                <div key={c.id} className="flex items-center justify-between gap-2 py-1">
+                  <span>{c.name} <span className="text-xs text-ink-3">{c.id}{c.currency ? ` · ${c.currency}` : ""}{c.manager ? " · manager account" : ""}</span>{c.error ? <span className="block text-xs text-rose-600">{c.error}</span> : null}</span>
+                  {!c.error && !c.manager ? <Button size="sm" variant="primary" disabled={busy} onClick={() => void selectGoogle(c.id)}>Use</Button> : null}
+                </div>
+              )) : <p className="text-ink-3">None found for this Google sign-in.</p>}
+            </div>
+          ) : null}
           {camp.loading && !camp.data ? <TableSkeleton rows={4} columns={6} /> : camp.error && !camp.data ? (
             <ErrorState title="Couldn't load campaigns" description={camp.errorMessage} onRetry={() => void camp.refetch()} />
           ) : rows.length ? (
@@ -196,7 +240,7 @@ export default function Campaigns() {
                         </div>
                         {c.last_error ? <p className="mt-1 text-[11px] text-rose-600">{c.last_error}</p> : null}
                       </td>
-                      <td className="px-3 py-3"><Badge tone={/active/i.test(c.effective_status || c.status) ? "success" : /paused/i.test(c.effective_status || c.status) ? "warning" : "neutral"}>{c.effective_status || c.status}</Badge></td>
+                      <td className="px-3 py-3"><Badge tone={/active|enabled|serving/i.test(c.effective_status || c.status) ? "success" : /paused/i.test(c.effective_status || c.status) ? "warning" : "neutral"}>{c.effective_status || c.status}</Badge></td>
                       <td className="px-3 py-3 text-right">{c.daily_budget ? `${money(c.daily_budget, c.currency)}/day` : c.lifetime_budget ? `${money(c.lifetime_budget, c.currency)} total` : "—"}</td>
                       {c.metrics.state === "synced" ? (
                         <>
@@ -229,9 +273,7 @@ export default function Campaigns() {
             <CardHeader title="Connection" />
             <div className="space-y-2.5 p-5 text-sm">
               {!canSeeIntegrations ? <p className="text-ink-3">Ask a manager or admin to check the platform connection.</p>
-                : tab === "google_ads" ? (
-                  <div className="flex items-center justify-between"><PlatformBadge platform="google_ads" /><Badge>Not connected</Badge></div>
-                ) : conn.length ? conn.map((s) => (
+                : conn.length ? conn.map((s) => (
                   <div key={s.provider} className="flex items-center justify-between gap-2">
                     <PlatformBadge platform={s.provider} />
                     <Badge tone={s.status === "connected" ? "success" : s.status === "error" || s.status === "expired" ? "danger" : s.status === "awaiting_approval" ? "warning" : "neutral"}>
@@ -252,7 +294,8 @@ export default function Campaigns() {
                     <p className="text-[11px] text-ink-3">{a.kind.replace(/_/g, " ")} · {a.external_id}{a.currency ? ` · ${a.currency}` : ""}</p>
                   </div>
                   {a.is_selected ? <Badge tone="success">In use</Badge>
-                    : a.provider === "facebook" && a.kind === "ad_account" && canManage ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => void selectAccount(a.external_id)}>Use</Button> : null}
+                    : a.provider === "facebook" && a.kind === "ad_account" && canManage ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => void selectAccount(a.external_id)}>Use</Button>
+                    : a.provider === "google_ads" && a.kind === "customer" && canManage && !(a as AdAccount & { raw?: { manager?: boolean } }).raw?.manager ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => void selectGoogle(a.external_id)}>Use</Button> : null}
                 </div>
               )) : <p className="text-ink-3">None found yet. They are listed after the platform is connected and synced.</p>}
             </div>

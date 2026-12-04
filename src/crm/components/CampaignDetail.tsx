@@ -13,7 +13,7 @@ import { formatDateTime } from "../lib/format";
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 interface Detail { campaign: Row; ad_sets: Row[]; ads: Row[]; metrics: Row[]; leads: Row[] }
 
-const tone = (s: string | null | undefined) => (/active/i.test(s || "") ? "success" : /paused/i.test(s || "") ? "warning" : /disapproved|error|deleted/i.test(s || "") ? "danger" : "neutral");
+const tone = (s: string | null | undefined) => (/active|enabled|serving/i.test(s || "") ? "success" : /paused/i.test(s || "") ? "warning" : /disapproved|error|deleted/i.test(s || "") ? "danger" : "neutral");
 
 export function CampaignDetail({ id, canPublish, onClose, onChanged }: { id: string | null; canPublish: boolean; onClose: () => void; onChanged: () => void }) {
   const toast = useToast();
@@ -21,18 +21,23 @@ export function CampaignDetail({ id, canPublish, onClose, onChanged }: { id: str
   const [pending, setPending] = useState<null | { kind: "status"; object: Row; level: string; to: "ACTIVE" | "PAUSED" } | { kind: "budget"; object: Row; level: string; key: "daily_budget" | "lifetime_budget"; amount: string }>(null);
   const [busy, setBusy] = useState(false);
   const c = q.data?.campaign;
-  const live = !!c?.external_id && c?.provider === "facebook";
+  const isGoogle = c?.provider === "google_ads";
+  const live = !!c?.external_id && (c?.provider === "facebook" || isGoogle);
+  const platformName = isGoogle ? "Google" : "Meta";
 
   async function apply() {
     if (!pending) return;
     setBusy(true);
     try {
       if (pending.kind === "status") {
-        const r = await api.post<{ effective_status: string | null; status: string }>(`/meta/objects/${pending.object.id}/status`, { status: pending.to, confirm: true });
-        toast.success(`Meta confirmed: ${r.effective_status || r.status}`);
+        const r = isGoogle
+          ? await api.post<{ effective_status: string | null; status: string }>(`/google-ads/campaigns/${pending.object.id}/status`, { status: pending.to === "ACTIVE" ? "ENABLED" : "PAUSED", confirm: true })
+          : await api.post<{ effective_status: string | null; status: string }>(`/meta/objects/${pending.object.id}/status`, { status: pending.to, confirm: true });
+        toast.success(`${platformName} confirmed: ${r.effective_status || r.status}`);
       } else {
-        await api.post(`/meta/objects/${pending.object.id}/budget`, { [pending.key]: Number(pending.amount), confirm: true });
-        toast.success("Meta confirmed the new budget");
+        if (isGoogle) await api.post(`/google-ads/campaigns/${pending.object.id}/budget`, { amount: Number(pending.amount), confirm: true });
+        else await api.post(`/meta/objects/${pending.object.id}/budget`, { [pending.key]: Number(pending.amount), confirm: true });
+        toast.success(`${platformName} confirmed the new budget`);
       }
       setPending(null);
       await q.refetch();
@@ -43,14 +48,14 @@ export function CampaignDetail({ id, canPublish, onClose, onChanged }: { id: str
 
   const totals = (q.data?.metrics ?? []).reduce((s, m) => ({ spend: s.spend + Number(m.spend || 0), impressions: s.impressions + Number(m.impressions || 0), clicks: s.clicks + Number(m.clicks || 0), leads: s.leads + Number(m.platform_leads || 0) }), { spend: 0, impressions: 0, clicks: 0, leads: 0 });
 
-  const controls = (o: Row, level: string, status: string | null | undefined) => live && canPublish ? (
+  const controls = (o: Row, level: string, status: string | null | undefined) => live && canPublish && (!isGoogle || level === "campaign") ? (
     <div className="flex flex-wrap gap-1.5">
-      {/paused/i.test(status || "") ? (
+      {/paused/i.test(status || "") && !/removed/i.test(status || "") ? (
         <Button size="sm" variant="outline" icon={<Play className="size-3.5" />} onClick={() => setPending({ kind: "status", object: o, level, to: "ACTIVE" })}>Resume</Button>
-      ) : /active/i.test(status || "") ? (
+      ) : /active|enabled/i.test(status || "") ? (
         <Button size="sm" variant="outline" icon={<Pause className="size-3.5" />} onClick={() => setPending({ kind: "status", object: o, level, to: "PAUSED" })}>Pause</Button>
       ) : null}
-      {level !== "ad" && (o.daily_budget || o.lifetime_budget) ? (
+      {level !== "ad" && (o.daily_budget || (!isGoogle && o.lifetime_budget)) ? (
         <Button size="sm" variant="ghost" icon={<Wallet className="size-3.5" />}
           onClick={() => setPending({ kind: "budget", object: o, level, key: o.daily_budget ? "daily_budget" : "lifetime_budget", amount: String(o.daily_budget ?? o.lifetime_budget ?? "") })}>Budget</Button>
       ) : null}
@@ -87,7 +92,7 @@ export function CampaignDetail({ id, canPublish, onClose, onChanged }: { id: str
           </div>
 
           <section>
-            <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-ink-3">Ad sets</h3>
+            <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-ink-3">{isGoogle ? "Ad groups" : "Ad sets"}</h3>
             {q.data!.ad_sets.length ? q.data!.ad_sets.map((s) => (
               <div key={s.id} className="mb-2 rounded-xl border border-line/80 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -115,7 +120,7 @@ export function CampaignDetail({ id, canPublish, onClose, onChanged }: { id: str
           </section>
 
           <section>
-            <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-ink-3">Daily numbers from {c.provider === "facebook" ? "Meta" : "the platform"}</h3>
+            <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-ink-3">Daily numbers from {c.provider === "facebook" ? "Meta" : isGoogle ? "Google Ads (leads = conversions)" : "the platform"}</h3>
             {q.data!.metrics.length ? (
               <div className="max-h-56 overflow-auto">
                 <table className="w-full text-xs">
@@ -146,19 +151,19 @@ export function CampaignDetail({ id, canPublish, onClose, onChanged }: { id: str
         loading={busy}
         tone={pending?.kind === "status" && pending.to === "ACTIVE" ? "primary" : "danger"}
         title={pending?.kind === "status" ? `${pending.to === "ACTIVE" ? "Resume" : "Pause"} this ${pending.level}?` : ""}
-        description={pending?.kind === "status" ? `"${pending.object.name}" will be ${pending.to === "ACTIVE" ? "switched on in Meta and can start spending" : "paused in Meta and stop spending"}. It changes here only after Meta confirms.` : undefined}
-        confirmLabel={pending?.kind === "status" ? (pending.to === "ACTIVE" ? "Resume on Meta" : "Pause on Meta") : "Confirm"}
+        description={pending?.kind === "status" ? `"${pending.object.name}" will be ${pending.to === "ACTIVE" ? `switched on in ${platformName} and can start spending` : `paused in ${platformName} and stop spending`}. It changes here only after ${platformName} confirms.` : undefined}
+        confirmLabel={pending?.kind === "status" ? (pending.to === "ACTIVE" ? `Resume on ${platformName}` : `Pause on ${platformName}`) : "Confirm"}
       />
       <Modal open={pending?.kind === "budget"} onClose={() => setPending(null)} title={`Change the ${pending?.level ?? ""} budget`} size="sm"
-        footer={<><Button variant="secondary" onClick={() => setPending(null)} disabled={busy}>Cancel</Button><Button variant="primary" loading={busy} onClick={() => void apply()} disabled={!(pending?.kind === "budget" && Number(pending.amount) > 0)}>Change on Meta</Button></>}>
+        footer={<><Button variant="secondary" onClick={() => setPending(null)} disabled={busy}>Cancel</Button><Button variant="primary" loading={busy} onClick={() => void apply()} disabled={!(pending?.kind === "budget" && Number(pending.amount) > 0)}>Change on {platformName}</Button></>}>
         {pending?.kind === "budget" ? (
           <div className="space-y-3 text-sm">
-            <p className="text-ink-2">"{pending.object.name}" — the new amount is sent to Meta and shown here once Meta confirms it.</p>
-            <Field label="Budget type" htmlFor="b-key">
+            <p className="text-ink-2">"{pending.object.name}" — the new amount is sent to {platformName} and shown here once {platformName} confirms it.</p>
+            {isGoogle ? null : <Field label="Budget type" htmlFor="b-key">
               <Select id="b-key" value={pending.key} onChange={(e) => setPending({ ...pending, key: e.target.value as "daily_budget" | "lifetime_budget" })}>
                 <option value="daily_budget">Daily</option><option value="lifetime_budget">Lifetime</option>
               </Select>
-            </Field>
+            </Field>}
             <Field label={`Amount (${c?.currency ?? ""})`} htmlFor="b-amt"><Input id="b-amt" inputMode="decimal" value={pending.amount} onChange={(e) => setPending({ ...pending, amount: e.target.value })} /></Field>
           </div>
         ) : null}

@@ -42,6 +42,7 @@ const PROVIDER_LABELS: Record<Provider, string> = {
   facebook: "Facebook lead ads",
   instagram: "Instagram lead ads",
   linkedin: "LinkedIn",
+  google_ads: "YouTube / Google Ads",
   website_form: "Website form",
 };
 
@@ -49,6 +50,7 @@ const PROVIDER_BLURB: Record<Provider, string> = {
   facebook: "People who fill in your Facebook lead ad forms become leads automatically.",
   instagram: "People who fill in your Instagram lead ad forms become leads automatically.",
   linkedin: "People who fill in your LinkedIn lead gen forms become leads automatically.",
+  google_ads: "Google Ads lead forms (Search, YouTube, Display) send leads here by webhook; campaigns and spend are synced in Campaign Manager.",
   website_form: "Every entry from the contact form on your own website becomes a lead. Works straight away.",
 };
 
@@ -364,22 +366,24 @@ export default function Integrations() {
                   ) : null}
 
 
-                  {isForm && entry.endpoint_url ? (
+                  {entry.endpoint_url ? (
                     <div className="mt-3 space-y-3">
-                      <CopyField label="Web address for your form" value={entry.endpoint_url} />
+                      <CopyField label={isForm ? "Web address for your form" : "Webhook URL for your lead forms"} value={entry.endpoint_url} />
                       {entry.signing_secret ? (
-                        <CopyField label="Secret key (shown once — save it now)" value={entry.signing_secret} />
-                      ) : (
+                        <CopyField label={isForm ? "Secret key (shown once — save it now)" : "Key (shown once — paste it in Google Ads now)"} value={entry.signing_secret} />
+                      ) : entry.has_secret ? (
                         <p className="text-xs text-ink-3">
                           A secret key has already been issued for this company — it is kept on the
                           server and never shown again.
                         </p>
-                      )}
+                      ) : null}
                       <p className="text-xs text-ink-2">{entry.instructions}</p>
-                      <Button variant="outline" size="sm" onClick={() => setDetail(entry)}>
-                        <FileCode2 className="size-4" aria-hidden />
-                        Example request
-                      </Button>
+                      {isForm ? (
+                        <Button variant="outline" size="sm" onClick={() => setDetail(entry)}>
+                          <FileCode2 className="size-4" aria-hidden />
+                          Example request
+                        </Button>
+                      ) : null}
                     </div>
                   ) : null}
 
@@ -433,24 +437,6 @@ export default function Integrations() {
                 </Card>
               );
             })}
-        {!list.loading || list.data ? (
-          <Card className="flex flex-col p-5">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="rounded-lg bg-red-50 p-1.5 text-red-600 ring-1 ring-red-200/60"><Plug className="size-4" /></span>
-                  <h2 className="font-display text-base font-bold text-ink">YouTube / Google Ads</h2>
-                </div>
-                <p className="mt-1 text-xs text-ink-3">Google Ads lead form assets (webhook), YouTube and Search campaign reporting, and website leads tagged with UTM.</p>
-              </div>
-              <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600 ring-1 ring-inset ring-slate-200">Not Connected</span>
-            </div>
-            <ul className="mt-4 list-disc space-y-1 pl-5 text-xs text-ink-2">
-              <li>Connecting needs a Google Ads developer token and a Google OAuth client for this app. That connection is the next integration to be built (Phase 3); there is no connect button until it really works.</li>
-              <li>Website leads already carry their UTM tags (utm_source, utm_campaign, gclid...) when your landing page posts to the Website form webhook.</li>
-            </ul>
-          </Card>
-        ) : null}
       </div>
 
       {syncResult ? (

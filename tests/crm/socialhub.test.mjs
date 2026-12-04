@@ -114,3 +114,41 @@ test('A salesperson may only change leads assigned to them or created by them', 
   assert.equal(mayTouchLead('salesperson', lead, 'u3'), true);
   assert.equal(mayTouchLead('manager', lead, 'u1'), true);
 });
+
+// ------------------------------------------------------------------ Google Ads lead form webhook
+test('Google Ads lead: columns map to the lead, other answers go to the notes, the lead id is the duplicate key', () => {
+  const m = P.googleToLead({
+    lead_id: 'TeSter-123', form_id: 9, campaign_id: 77, google_key: 'k', is_test: false,
+    user_column_data: [
+      { column_id: 'FULL_NAME', string_value: 'Priya N' }, { column_id: 'EMAIL', string_value: 'priya@x.in' },
+      { column_id: 'PHONE_NUMBER', string_value: '+919840000000' }, { column_id: 'CITY', string_value: 'Coimbatore' },
+      { column_id: 'COMPANY_NAME', string_value: 'Kovai Tools' },
+    ],
+  });
+  assert.equal(m.full_name, 'Priya N');
+  assert.equal(m.email, 'priya@x.in');
+  assert.equal(m.phone, '+919840000000');
+  assert.equal(m.organization, 'Kovai Tools');
+  assert.deepEqual(m.extra, { city: 'Coimbatore' });
+  const row = P.leadRow('c', 'google_ads', m);
+  assert.equal(row.source, 'google_ads');
+  assert.equal(row.external_id, 'TeSter-123');
+});
+
+test('Google Ads lead: first + last name are joined; a payload without a lead id or any contact is ignored', () => {
+  const m = P.googleToLead({ lead_id: 'x', user_column_data: [{ column_id: 'FIRST_NAME', string_value: 'Arun' }, { column_id: 'LAST_NAME', string_value: 'K' }, { column_id: 'WORK_EMAIL', string_value: 'a@k.co' }] });
+  assert.equal(m.full_name, 'Arun K');
+  assert.equal(m.email, 'a@k.co');
+  assert.deepEqual(m.extra, {});
+  assert.equal(P.googleToLead({ user_column_data: [{ column_id: 'EMAIL', string_value: 'a@b.c' }] }), null);
+  assert.equal(P.googleToLead({ lead_id: 'y', user_column_data: [{ column_id: 'CITY', string_value: 'Madurai' }] }), null);
+});
+
+test('Google Ads OAuth asks for offline access (refresh token) with the adwords scope', () => {
+  const p = P.getProvider('google_ads');
+  const url = new URL(p.authorizeUrl({ redirect: 'https://x/cb', state: 's' }));
+  assert.equal(url.searchParams.get('access_type'), 'offline');
+  assert.equal(url.searchParams.get('prompt'), 'consent');
+  assert.match(url.searchParams.get('scope'), /auth\/adwords/);
+  assert.deepEqual(P.missingScopes(p, ['https://www.googleapis.com/auth/adwords']), []);
+});

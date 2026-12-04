@@ -6,6 +6,8 @@
  * Server settings (environment, same names as Argus Leads):
  *   META_APP_ID, META_APP_SECRET, META_WEBHOOK_VERIFY_TOKEN, META_API_VERSION (default v21.0), META_REDIRECT_URI
  *   LINKEDIN_CLIENT_ID, LINKEDIN_CLIENT_SECRET, LINKEDIN_REDIRECT_URI, LINKEDIN_ORGANIZATION_ID, LINKEDIN_WEBHOOK_KEY
+ *   GOOGLE_ADS_CLIENT_ID, GOOGLE_ADS_CLIENT_SECRET, GOOGLE_ADS_DEVELOPER_TOKEN, GOOGLE_ADS_LOGIN_CUSTOMER_ID (manager account,
+ *   optional), GOOGLE_ADS_API_VERSION (default v26), GOOGLE_ADS_REDIRECT_URI, GOOGLE_ADS_WEBHOOK_KEY (optional, all companies)
  *   TOKEN_ENCRYPTION_KEY (Fernet key: provider tokens are stored encrypted, storage fails closed without it)
  *   OAUTH_STATE_TTL_SECONDS (default 600)
  *   PUBLIC_API_URL (this server's public address, default https://with-cnc.vercel.app) and FRONTEND_URL
@@ -41,8 +43,12 @@ const FRONTEND_URL = () => (env('CRM_FRONTEND_URL') || env('FRONTEND_URL') || PU
 const STATE_TTL = () => Math.min(3600, Math.max(60, parseInt(env('OAUTH_STATE_TTL_SECONDS') || '600', 10) || 600));
 const META_VERSION = () => env('META_API_VERSION') || 'v21.0';
 
-const PROVIDER_NAMES = ['facebook', 'instagram', 'linkedin', 'website_form'];
-const OAUTH_PROVIDERS = ['facebook', 'instagram', 'linkedin'];
+const PROVIDER_NAMES = ['facebook', 'instagram', 'linkedin', 'google_ads', 'website_form'];
+const OAUTH_PROVIDERS = ['facebook', 'instagram', 'linkedin', 'google_ads'];
+const GOOGLE_ADS_VERSION = () => env('GOOGLE_ADS_API_VERSION') || 'v26';
+const GA_AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
+const GA_TOKEN = 'https://oauth2.googleapis.com/token';
+const GA_SCOPES = ['https://www.googleapis.com/auth/adwords'];
 
 const GRAPH = 'https://graph.facebook.com';
 const DIALOG = 'https://www.facebook.com';
@@ -118,6 +124,15 @@ function linkedinMissing() {
   return out;
 }
 
+function googleAdsMissing() {
+  const out = [];
+  if (!env('GOOGLE_ADS_CLIENT_ID')) out.push(req('GOOGLE_ADS_CLIENT_ID', 'Google OAuth client ID', 'Google Cloud Console → APIs & Services → Credentials → OAuth client (Web application).'));
+  if (!env('GOOGLE_ADS_CLIENT_SECRET')) out.push(req('GOOGLE_ADS_CLIENT_SECRET', 'Google OAuth client secret', 'From the same OAuth client.'));
+  if (!env('GOOGLE_ADS_DEVELOPER_TOKEN')) out.push(req('GOOGLE_ADS_DEVELOPER_TOKEN', 'Google Ads developer token', 'Google Ads manager account → Tools → API Center.'));
+  if (!env('TOKEN_ENCRYPTION_KEY')) out.push(ENCRYPTION_REQ);
+  return out;
+}
+
 // ------------------------------------------------------------------ redirect / webhook addresses
 /** The exact redirect address to register at the provider; the handshake sends the same string. */
 function redirectUri(provider) {
@@ -126,6 +141,7 @@ function redirectUri(provider) {
     return t ? t.replace('{provider}', provider) : `${PUBLIC_URL()}/api/crm/oauth/${provider}/callback`;
   }
   if (provider === 'linkedin') return env('LINKEDIN_REDIRECT_URI') || `${PUBLIC_URL()}/api/crm/oauth/linkedin/callback`;
+  if (provider === 'google_ads') return env('GOOGLE_ADS_REDIRECT_URI') || `${PUBLIC_URL()}/api/crm/oauth/google_ads/callback`;
   return '';
 }
 
@@ -134,6 +150,8 @@ function webhookUrl(provider) {
   if (provider === 'linkedin') return `${PUBLIC_URL()}/api/crm/webhooks/linkedin`;
   return '';
 }
+/** Google Ads lead form webhooks carry no company of their own: the address names it, the key proves it. */
+const googleAdsWebhookUrl = (companyId) => `${PUBLIC_URL()}/api/crm/webhooks/google-ads/${companyId}`;
 
 const websiteFormUrl = (companyId) => `${PUBLIC_URL()}/api/crm/webhooks/website-form/${companyId}`;
 
@@ -260,6 +278,69 @@ const linkedin = {
   },
 };
 
+const googleAds = {
+  name: 'google_ads',
+  label: 'Google Ads (YouTube)',
+  documentation: 'https://developers.google.com/google-ads/api/docs/oauth/overview',
+  missing: googleAdsMissing,
+  requiredScopes: GA_SCOPES,
+  authorizeUrl({ redirect, state, challenge }) {
+    const q = new URLSearchParams({
+      client_id: env('GOOGLE_ADS_CLIENT_ID'), redirect_uri: redirect, response_type: 'code', scope: GA_SCOPES.join(' '), state,
+      access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true',
+    });
+    if (challenge) { q.set('code_challenge', challenge); q.set('code_challenge_method', 'S256'); }
+    return `${GA_AUTH}?${q}`;
+  },
+  async exchange({ code, redirect, verifier }) {
+    const form = { grant_type: 'authorization_code', code, redirect_uri: redirect, client_id: env('GOOGLE_ADS_CLIENT_ID'), client_secret: env('GOOGLE_ADS_CLIENT_SECRET') };
+    if (verifier) form.code_verifier = verifier;
+    const body = await httpPostForm(GA_TOKEN, form);
+    if (!body.access_token) throw new CrmError(502, 'upstream_error', 'Google did not return an access token.');
+    if (!body.refresh_token) throw new CrmError(502, 'upstream_error', 'Google did not return a refresh token. Remove BI from your Google account permissions and connect again.');
+    const granted = splitScopes(body.scope);
+    return {
+      accessToken: body.access_token,
+      refreshToken: body.refresh_token,
+      // the access token lasts an hour and is renewed with the refresh token on every use, so the connection
+      // itself does not expire
+      expiresAt: null,
+      scopes: granted.length ? granted : [...GA_SCOPES],
+      accountId: null, accountName: null, pages: null,
+    };
+  },
+  /** A fresh access token from the stored refresh token. */
+  async refresh(refreshToken) {
+    const body = await httpPostForm(GA_TOKEN, { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: env('GOOGLE_ADS_CLIENT_ID'), client_secret: env('GOOGLE_ADS_CLIENT_SECRET') });
+    if (!body.access_token) throw new CrmError(401, 'token_expired', 'Google refused to renew the sign-in. Reconnect Google Ads.');
+    return body.access_token;
+  },
+};
+
+/** Google Ads lead form webhook (user_column_data) -> lead fields. Test leads are reported, not stored. */
+function googleToLead(payload) {
+  if (!payload || typeof payload !== 'object' || !payload.lead_id) return null;
+  const by = {};
+  for (const c of payload.user_column_data || []) {
+    const id = String((c && (c.column_id || c.column_name)) || '').toUpperCase().replace(/\s+/g, '_');
+    const v = c && (c.string_value ?? c.value);
+    if (id && v !== undefined && v !== null && String(v).trim()) by[id] = String(v).trim();
+  }
+  const out = {
+    full_name: by.FULL_NAME || [by.FIRST_NAME, by.LAST_NAME].filter(Boolean).join(' ') || null,
+    email: by.EMAIL || by.WORK_EMAIL || null,
+    phone: by.PHONE_NUMBER || by.WORK_PHONE || null,
+    organization: by.COMPANY_NAME || null,
+    job_title: by.JOB_TITLE || null,
+    external_id: String(payload.lead_id),
+  };
+  // answers that did not become a column (and a second e-mail / phone that was not used) stay in the notes
+  const shown = new Set([out.full_name, out.email, out.phone, out.organization, out.job_title, by.FIRST_NAME, by.LAST_NAME].filter(Boolean));
+  out.extra = Object.fromEntries(Object.entries(by).filter(([, v]) => !shown.has(v)).map(([k, v]) => [k.toLowerCase(), v]));
+  if (!out.full_name && !out.email && !out.phone) return null;
+  return out;
+}
+
 const websiteForm = {
   name: 'website_form', label: 'Website form', documentation: '', missing: () => [], requiredScopes: [],
 };
@@ -268,6 +349,7 @@ function getProvider(name) {
   const key = String(name || '').trim().toLowerCase();
   if (key === 'facebook' || key === 'instagram') return meta(key);
   if (key === 'linkedin') return linkedin;
+  if (key === 'google_ads') return googleAds;
   if (key === 'website_form') return websiteForm;
   return null;
 }
@@ -460,7 +542,7 @@ function formToLead(payload) {
 }
 
 module.exports = {
-  CrmError, META_OPTIONAL_SCOPES, env, setStored, fromServer, derivedKey, PUBLIC_URL, FRONTEND_URL, STATE_TTL, META_VERSION, GRAPH, PROVIDER_NAMES, OAUTH_PROVIDERS,
+  CrmError, META_OPTIONAL_SCOPES, GOOGLE_ADS_VERSION, googleAdsWebhookUrl, googleToLead, httpPostForm, env, setStored, fromServer, derivedKey, PUBLIC_URL, FRONTEND_URL, STATE_TTL, META_VERSION, GRAPH, PROVIDER_NAMES, OAUTH_PROVIDERS,
   httpGet, call, getProvider, missingScopes, isExpired, deriveStatus, redirectUri, webhookUrl, websiteFormUrl,
   pkcePair, newState, newSigningSecret, safeEqual, verifyMetaSignature, verifyFormSignature,
   leadRow, metaFields, metaToLead, metaCampaign, linkedinToLead, formToLead,

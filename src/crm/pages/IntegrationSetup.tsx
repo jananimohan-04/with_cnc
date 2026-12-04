@@ -9,7 +9,8 @@ import { useAsync } from "../lib/hooks";
 import { useToast } from "../providers/ToastProvider";
 import { Button, Card, Input } from "../components/ui/primitives";
 
-type KeyName = "META_APP_ID" | "META_APP_SECRET" | "META_WEBHOOK_VERIFY_TOKEN" | "LINKEDIN_CLIENT_ID" | "LINKEDIN_CLIENT_SECRET";
+type KeyName = "META_APP_ID" | "META_APP_SECRET" | "META_WEBHOOK_VERIFY_TOKEN" | "LINKEDIN_CLIENT_ID" | "LINKEDIN_CLIENT_SECRET"
+  | "GOOGLE_ADS_CLIENT_ID" | "GOOGLE_ADS_CLIENT_SECRET" | "GOOGLE_ADS_DEVELOPER_TOKEN" | "GOOGLE_ADS_LOGIN_CUSTOMER_ID";
 interface KeyState { set: boolean; from_server: boolean; value: string | null }
 export interface AppKeys {
   can_edit: boolean;
@@ -17,6 +18,7 @@ export interface AppKeys {
   keys: Record<KeyName, KeyState>;
   meta: { redirect_urls: string[]; webhook_url: string };
   linkedin: { redirect_url: string };
+  google_ads?: { redirect_url: string };
 }
 
 export function CopyLine({ label, value }: { label: string; value: string }) {
@@ -106,11 +108,12 @@ export function IntegrationSetup({ onSaved }: { onSaved: () => void }) {
   const data = useAsync<AppKeys>((signal) => api.get<AppKeys>("/integrations/app-keys", undefined, { signal }), []);
   const [draft, setDraft] = useState<Partial<Record<KeyName, string>>>({});
   const [saving, setSaving] = useState(false);
-  const [open, setOpen] = useState<"meta" | "linkedin" | null>(null);
+  const [open, setOpen] = useState<"meta" | "linkedin" | "google" | null>(null);
 
   const d = data.data;
   const metaReady = !!d && d.keys.META_APP_ID.set && d.keys.META_APP_SECRET.set;
   const liReady = !!d && d.keys.LINKEDIN_CLIENT_ID.set && d.keys.LINKEDIN_CLIENT_SECRET.set;
+  const gaReady = !!d && !!d.keys.GOOGLE_ADS_CLIENT_ID?.set && !!d.keys.GOOGLE_ADS_CLIENT_SECRET?.set && !!d.keys.GOOGLE_ADS_DEVELOPER_TOKEN?.set;
 
   useEffect(() => {
     if (d && open === null) setOpen(!metaReady ? "meta" : !liReady ? "linkedin" : null);
@@ -224,6 +227,34 @@ export function IntegrationSetup({ onSaved }: { onSaved: () => void }) {
             </Step>
           </ol>
         </Section>
+
+        {d.keys.GOOGLE_ADS_CLIENT_ID && d.google_ads ? (
+          <Section title="YouTube / Google Ads" ready={gaReady} open={open === "google"} onToggle={() => setOpen(open === "google" ? null : "google")}>
+            <ol>
+              <Step n={1} title="Get a developer token">
+                <p>In a Google Ads <b>manager account</b> open <Out href="https://ads.google.com/aw/apicenter">Tools → API Center</Out>, accept the terms and copy the <b>developer token</b>. A new token only works with test accounts until Google approves <b>Basic access</b> (apply on the same page).</p>
+              </Step>
+              <Step n={2} title="Make a Google OAuth client">
+                <p>In <Out href="https://console.cloud.google.com/apis/library/googleads.googleapis.com">Google Cloud Console</Out> enable the <b>Google Ads API</b>, then under <b>Credentials → Create credentials → OAuth client ID</b> choose <b>Web application</b> and add this return address:</p>
+                <CopyLine label="Authorized redirect URI" value={d.google_ads.redirect_url} />
+              </Step>
+              <Step n={3} title="Copy the keys here" done={gaReady}>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <KeyInput label="OAuth client ID" name="GOOGLE_ADS_CLIENT_ID" {...keyProps} />
+                  <KeyInput label="OAuth client secret" name="GOOGLE_ADS_CLIENT_SECRET" secret {...keyProps} />
+                  <KeyInput label="Developer token" name="GOOGLE_ADS_DEVELOPER_TOKEN" secret {...keyProps} />
+                  <KeyInput label="Manager account id (optional)" name="GOOGLE_ADS_LOGIN_CUSTOMER_ID" {...keyProps} />
+                </div>
+                {editable ? (
+                  <Button size="sm" variant="primary" loading={saving} onClick={() => void save(["GOOGLE_ADS_CLIENT_ID", "GOOGLE_ADS_CLIENT_SECRET", "GOOGLE_ADS_DEVELOPER_TOKEN", "GOOGLE_ADS_LOGIN_CUSTOMER_ID"])}>Save Google keys</Button>
+                ) : null}
+              </Step>
+              <Step n={4} title="Connect, then choose the account">
+                <p>Press <b>Connect</b> on the Google Ads card below and sign in with a Google account that can open your Google Ads account. Then in <b>Campaign Manager → YouTube / Google Ads</b> choose the account and press <b>Sync</b>.</p>
+              </Step>
+            </ol>
+          </Section>
+        ) : null}
       </div>
     </Card>
   );

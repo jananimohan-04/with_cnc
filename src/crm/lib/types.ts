@@ -115,7 +115,7 @@ export const INTEGRATION_STATUSES = [
 ] as const;
 export type IntegrationStatus = (typeof INTEGRATION_STATUSES)[number];
 
-export const PROVIDERS = ["facebook", "instagram", "linkedin", "website_form"] as const;
+export const PROVIDERS = ["facebook", "instagram", "linkedin", "google_ads", "website_form"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 
 // --------------------------------------------------------------------------- //

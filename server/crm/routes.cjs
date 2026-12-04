@@ -68,9 +68,10 @@ module.exports = function mountCrm(app, SB) {
   // Meta / LinkedIn app keys can be pasted on the Integrations page by a BI Super Admin instead of being added to the
   // server environment (the environment still wins when set). Stored encrypted in crm_app_settings (server only,
   // migration 20261204000000_crm_app_settings.sql). The Meta webhook verify token is made here automatically.
-  const APP_KEYS = ['META_APP_ID', 'META_APP_SECRET', 'META_WEBHOOK_VERIFY_TOKEN', 'LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET'];
-  const SECRET_APP_KEYS = new Set(['META_APP_SECRET', 'LINKEDIN_CLIENT_SECRET']);
-  const EDITABLE_APP_KEYS = ['META_APP_ID', 'META_APP_SECRET', 'LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET'];
+  const GOOGLE_KEYS = ['GOOGLE_ADS_CLIENT_ID', 'GOOGLE_ADS_CLIENT_SECRET', 'GOOGLE_ADS_DEVELOPER_TOKEN', 'GOOGLE_ADS_LOGIN_CUSTOMER_ID'];
+  const APP_KEYS = ['META_APP_ID', 'META_APP_SECRET', 'META_WEBHOOK_VERIFY_TOKEN', 'LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET', ...GOOGLE_KEYS];
+  const SECRET_APP_KEYS = new Set(['META_APP_SECRET', 'LINKEDIN_CLIENT_SECRET', 'GOOGLE_ADS_CLIENT_SECRET', 'GOOGLE_ADS_DEVELOPER_TOKEN']);
+  const EDITABLE_APP_KEYS = ['META_APP_ID', 'META_APP_SECRET', 'LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET', ...GOOGLE_KEYS];
   let keysLoadedAt = 0;
   let keysLoading = null;
   let keysTableReady = true;
@@ -134,6 +135,7 @@ module.exports = function mountCrm(app, SB) {
       keys,
       meta: { redirect_urls: [P.redirectUri('facebook'), P.redirectUri('instagram')], webhook_url: P.webhookUrl('facebook') },
       linkedin: { redirect_url: P.redirectUri('linkedin') },
+      google_ads: { redirect_url: P.redirectUri('google_ads') },
     };
   }
 
@@ -153,6 +155,7 @@ module.exports = function mountCrm(app, SB) {
         const v = typeof body[key] === 'string' ? body[key].trim() : '';
         if (!v) continue;   // empty = keep what is saved
         if ((key === 'META_APP_ID') && !/^\d{5,25}$/.test(v)) throw new CrmError(422, 'validation_error', 'The Meta App ID is a number (only digits).');
+        if ((key === 'GOOGLE_ADS_LOGIN_CUSTOMER_ID') && !/^\d{10}$/.test(v.replace(/-/g, ''))) throw new CrmError(422, 'validation_error', 'The manager account id has 10 digits (123-456-7890).');
         if (v.length > 300) throw new CrmError(422, 'validation_error', `${key} is too long.`);
         rows.push({ key, value: fernet.encrypt(k, v), updated_by: me.user.id, updated_at: nowIso() });
       }
@@ -308,7 +311,10 @@ module.exports = function mountCrm(app, SB) {
 
   async function entryFor(companyId, name, userId) {
     const entry = await statusFor(companyId, name);
-    if (P.OAUTH_PROVIDERS.includes(name)) {
+    if (name === 'google_ads') {
+      entry.callback_url = P.redirectUri(name);
+      Object.assign(entry, await googleAds.webhookDetails(companyId));
+    } else if (P.OAUTH_PROVIDERS.includes(name)) {
       entry.callback_url = P.redirectUri(name);
       entry.webhook_url = P.webhookUrl(name);
     } else {
@@ -637,6 +643,9 @@ module.exports = function mountCrm(app, SB) {
         // LinkedIn has no lead pull for these apps: leads arrive by webhook. Say so rather than fake an empty run.
         result = { provider: name, status: 'success', fetched: 0, created: 0, updated: 0, duplicates: 0, failed: 0, started_at: startedAt,
           messages: ['LinkedIn delivers leads by webhook; there is nothing to pull. Leads LinkedIn sends to BI appear here automatically.'] };
+      } else if (name === 'google_ads') {
+        result = { provider: name, status: 'success', fetched: 0, created: 0, updated: 0, duplicates: 0, failed: 0, started_at: startedAt,
+          messages: ['Google Ads lead forms deliver leads by webhook (address and key on this card). Campaigns and spend are synced from Campaign Manager.'] };
       } else {
         result = emptyRun(name, startedAt, `${p.label} has no pull-based sync; leads arrive by webhook.`);
       }
@@ -963,6 +972,7 @@ module.exports = function mountCrm(app, SB) {
   });
 
   // ------------------------------------------------------------------ Campaign Manager adapters
-  const helpers = { db, P, CrmError, caller, findConnection, decryptToken, encryptToken, pageToken, logEvent, send, must };
+  const helpers = { db, P, CrmError, caller, findConnection, decryptToken, encryptToken, pageToken, logEvent, send, must, storeLead, attribution, locationOf };
   require('./metaAds.cjs')(app, helpers);
+  const googleAds = require('./googleAds.cjs')(app, helpers);
 };

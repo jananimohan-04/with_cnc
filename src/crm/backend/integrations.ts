@@ -66,6 +66,18 @@ export const integrationRoutes: Route[] = [
   { method: 'POST', path: '/meta/lead-forms', handler: async (ctx, req) => { publisher(ctx); return server(ctx, 'POST', '/meta/lead-forms', req.body ?? {}); } },
   { method: 'POST', path: '/meta/media', handler: async (ctx, req) => { publisher(ctx); return server(ctx, 'POST', '/meta/media', req.body ?? {}); } },
   { method: 'POST', path: '/meta/publish', handler: async (ctx, req) => { publisher(ctx); return server(ctx, 'POST', '/meta/publish', req.body ?? {}); } },
+  // ---- Google Ads API (server/crm/googleAds.cjs)
+  { method: 'GET', path: '/google-ads/customers', handler: async (ctx) => { marketing(ctx); return server(ctx, 'GET', '/google-ads/customers'); } },
+  { method: 'POST', path: '/google-ads/customers/select', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'POST', '/google-ads/customers/select', req.body ?? {}); } },
+  { method: 'POST', path: '/google-ads/sync', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'POST', '/google-ads/sync', req.body ?? {}); } },
+  {
+    method: 'POST', path: '/google-ads/campaigns/:campaign_id/:change',
+    handler: async (ctx, req) => {
+      publisher(ctx);
+      if (!['status', 'budget'].includes(req.params.change)) fail(404, 'not_found', 'Not found.');
+      return server(ctx, 'POST', `/google-ads/campaigns/${encodeURIComponent(req.params.campaign_id)}/${req.params.change}`, req.body ?? {});
+    },
+  },
   {
     method: 'GET', path: '/integrations',
     handler: async (ctx) => { read(ctx); return server(ctx, 'GET', '/integrations'); },
