@@ -8,7 +8,7 @@ import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Route as RouteIcon, Search, RefreshCw, Inbox, FileText, ClipboardCheck, PackageOpen, Factory, Truck, Receipt, IndianRupee,
-  Mail, MessageCircle, Phone, MessagesSquare, ShoppingBag, Target, X, Building2, Sparkles, Lock, Play, ChevronLeft, ChevronRight, CheckCheck, Maximize2, Minimize2, Square,
+  Mail, MessageCircle, Phone, MessagesSquare, ShoppingBag, Target, X, Building2, Sparkles, Lock, Play, ChevronLeft, ChevronRight, CheckCheck, Maximize2, Minimize2, Square, Pause, Rewind, FastForward, ArrowUp, ArrowDown,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -77,6 +77,8 @@ export function CustomerJourneyPage() {
   const [play, setPlay] = useState(0);
   // Replay: the road is drawn again one activity at a time, from the first to the last (null = everything shown)
   const [replayAt, setReplayAt] = useState<number | null>(null);
+  const [paused, setPaused] = useState(false);
+  const [speed, setSpeed] = useState(1);   // 0.5 = slow, 1 = normal, 2 / 4 = fast forward
   const boxRef = useRef<HTMLDivElement>(null);
   // full screen: the browser's full screen on this page (falls back to filling the window)
   const rootRef = useRef<HTMLDivElement>(null);
@@ -152,24 +154,28 @@ export function CustomerJourneyPage() {
   }, [shown, events, channels]);
   const lastEvent = levels.reduce((n, l, i) => (l.kind === 'event' ? i : n), -1);
   useEffect(() => { if (selected === null && lastEvent >= 0 && replayAt === null) setSelected(lastEvent); }, [lastEvent, selected, replayAt]);
-  // the replay: the next activity every 1.2 seconds, each one opened on the right as it arrives
+  // the replay: the next activity every 1.2 seconds at normal speed, each one opened on the right as it arrives
   useEffect(() => {
-    if (replayAt === null) return;
+    if (replayAt === null || paused) return;
     if (replayAt >= levels.length - 1) { const t = setTimeout(() => setReplayAt(null), 800); return () => clearTimeout(t); }
     const t = setTimeout(() => {
       const n = replayAt + 1;
       setReplayAt(n);
       if (levels[n]?.kind === 'event') setSelected(n);
-    }, 1200);
+    }, 1200 / speed);
     return () => clearTimeout(t);
-  }, [replayAt, levels]);
+  }, [replayAt, levels, paused, speed]);
   const startReplay = () => {
     if (!levels.length) return;
     setPlay((p) => p + 1);
+    setPaused(false);
     setReplayAt(0);
     setSelected(levels[0].kind === 'event' ? 0 : null);
   };
-  const stopReplay = () => setReplayAt(null);
+  const stopReplay = () => { setReplayAt(null); setPaused(false); };
+  const SPEEDS = [0.5, 1, 2, 4];
+  const slower = () => setSpeed((v) => SPEEDS[Math.max(0, SPEEDS.indexOf(v) - 1)]);
+  const faster = () => setSpeed((v) => SPEEDS[Math.min(SPEEDS.length - 1, SPEEDS.indexOf(v) + 1)]);
   const pickLevel = (i: number) => { setReplayAt(null); setSelected(i); };
 
   const kpi = useMemo(() => {
@@ -248,9 +254,18 @@ export function CustomerJourneyPage() {
                 <Play size={13} /> Replay
               </button>
             ) : (
-              <button type="button" onClick={stopReplay} title="Stop and show everything" className="h-8 px-2.5 flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100">
-                <Square size={11} className="fill-current" /> Stop · {Math.min(replayAt + 1, levels.length)} / {levels.length}
-              </button>
+              <div className="h-8 flex items-center rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-semibold overflow-hidden">
+                <button type="button" onClick={slower} disabled={speed === SPEEDS[0]} title="Slower" className="h-full px-2 hover:bg-indigo-100 disabled:opacity-40"><Rewind size={13} /></button>
+                <button type="button" onClick={() => setPaused((p) => !p)} title={paused ? 'Play' : 'Pause'} className="h-full px-2 hover:bg-indigo-100">
+                  {paused ? <Play size={13} /> : <Pause size={13} />}
+                </button>
+                <button type="button" onClick={faster} disabled={speed === SPEEDS[SPEEDS.length - 1]} title="Fast forward" className="h-full px-2 hover:bg-indigo-100 disabled:opacity-40"><FastForward size={13} /></button>
+                <span className="px-1.5 tabular-nums" title="Speed">{speed}x</span>
+                <span className="px-1.5 tabular-nums text-indigo-500 border-l border-indigo-200">{Math.min(replayAt + 1, levels.length)} / {levels.length}</span>
+                <button type="button" onClick={stopReplay} title="Stop and show everything" className="h-full px-2 flex items-center gap-1 border-l border-indigo-200 hover:bg-indigo-100">
+                  <Square size={11} className="fill-current" /> Stop
+                </button>
+              </div>
             )}
             <button type="button" onClick={() => void load(pick)} title="Reload" className="h-8 w-8 flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600">
               <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
@@ -399,10 +414,36 @@ function JourneyMap({ levels: allLevels, selected, onSelect, play, lastEvent, cu
     el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [selected]);
 
+  // arrows to jump to the top / bottom of the road: up when not at the top, down when not at the bottom
+  const [edge, setEdge] = useState({ up: false, down: false });
+  const checkEdge = () => {
+    const el = boxRef.current;
+    if (!el) return;
+    const up = el.scrollTop > 40;
+    const down = el.scrollTop + el.clientHeight < el.scrollHeight - 40;
+    setEdge((o) => (o.up === up && o.down === down ? o : { up, down }));
+  };
+  useEffect(() => { const t = setTimeout(checkEdge, 400); return () => clearTimeout(t); });
+  const jump = (to: 'top' | 'bottom') => boxRef.current?.scrollTo({ top: to === 'top' ? 0 : boxRef.current.scrollHeight, behavior: 'smooth' });
+
   return (
-    <div className="flex-1 min-w-0 flex flex-col gap-2 min-h-0">
+    <div className="relative flex-1 min-w-0 flex flex-col gap-2 min-h-0">
+      {(edge.up || edge.down) && (
+        <div className="absolute right-4 bottom-4 z-30 flex flex-col gap-1.5">
+          {edge.up && (
+            <button type="button" onClick={() => jump('top')} title="Go to the top" className="w-9 h-9 rounded-full bg-white/95 text-slate-700 shadow-lg border border-slate-200 flex items-center justify-center hover:bg-white">
+              <ArrowUp size={16} />
+            </button>
+          )}
+          {edge.down && (
+            <button type="button" onClick={() => jump('bottom')} title="Go to the bottom" className="w-9 h-9 rounded-full bg-white/95 text-slate-700 shadow-lg border border-slate-200 flex items-center justify-center hover:bg-white">
+              <ArrowDown size={16} />
+            </button>
+          )}
+        </div>
+      )}
       {/* 2. the road: the customer's messages on the left (white), ours on the right (green), like a WhatsApp chat */}
-      <div ref={boxRef} className="flex-1 min-h-0 overflow-y-auto flex flex-col rounded-xl border border-slate-200 shadow-sm bg-[#efeae2]">
+      <div ref={boxRef} onScroll={checkEdge} className="flex-1 min-h-0 overflow-y-auto flex flex-col rounded-xl border border-slate-200 shadow-sm bg-[#efeae2]">
         <div className="sticky top-0 z-20 shrink-0 grid grid-cols-[minmax(0,1fr)_96px_minmax(0,1fr)] text-[10px] font-bold uppercase tracking-wider bg-[#efeae2]/95 backdrop-blur border-b border-slate-200">
           <span className="px-3 py-1 text-right text-slate-600 truncate">{customer || 'Customer'}</span>
           <span />
