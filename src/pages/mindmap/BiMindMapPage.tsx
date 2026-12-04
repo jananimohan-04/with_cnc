@@ -7,24 +7,30 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Loader2, Network } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { mindMapApi } from '@/lib/mindmap/api';
-import { BI_MIND_MAP_TITLE, BI_MIND_MAP_VERSION, buildProjectMapSeeds } from '@/lib/mindmap/projectMap';
+import { BI_MIND_MAP_TITLE, biMindMapStamp, buildProjectMapSeeds, type MapScope } from '@/lib/mindmap/projectMap';
+import { fetchDisabledModules, RETAIL_LINKED_MODULES } from '@/lib/moduleSwitches';
 
 export function BiMindMapPage() {
   const navigate = useNavigate();
-  const { company, profile, isSuperAdmin, isCompanyAdmin, canDo } = useAuth();
+  const { company, profile, isSuperAdmin, isCompanyAdmin, canDo, retailEnabled, attendanceEnabled, platformsReady } = useAuth();
   const [error, setError] = useState('');
   const started = useRef(false);
 
   const companyId = company?.id ?? profile?.active_company_id ?? profile?.company_id ?? null;
 
   useEffect(() => {
-    if (!profile || started.current) return;
+    if (!profile || !platformsReady || started.current) return;
     started.current = true;
     (async () => {
       try {
+        // the company's switches: Full off menus, Retail Store and AI Attendance on or off
+        const off = await fetchDisabledModules(companyId);
+        if (!retailEnabled) off.push(...RETAIL_LINKED_MODULES);
+        const scope: MapScope = { off, retail: retailEnabled, attendance: attendanceEnabled };
+        const stamp = biMindMapStamp(scope);
         const maps = await mindMapApi.listMindMaps(companyId, profile.id ?? null, isSuperAdmin || isCompanyAdmin);
         const found = maps.find((m) => m.title === BI_MIND_MAP_TITLE && m.status !== 'archived');
-        const current = !!found && (found.description ?? '').includes(BI_MIND_MAP_VERSION);
+        const current = !!found && (found.description ?? '').includes(stamp);
         const mayCreate = canDo('mind-map', 'create');
         if (found && (current || !mayCreate)) {
           navigate(`/mind-map/editor/${found.id}`, { replace: true });
@@ -39,15 +45,15 @@ export function BiMindMapPage() {
         const res = await mindMapApi.createMindMap({
           companyId,
           title: BI_MIND_MAP_TITLE,
-          description: `The whole Argus platform: Business Intelligence, Retail, BI Chat, Tele CRM, SIM Calls, WhatsApp and AI Attendance · ${BI_MIND_MAP_VERSION}`,
-          nodes: buildProjectMapSeeds(),
+          description: `The whole Argus platform: Business Intelligence, Retail, BI Chat, Tele CRM, SIM Calls, WhatsApp and AI Attendance (menus switched off are left out) · ${stamp}`,
+          nodes: buildProjectMapSeeds(scope),
         });
         navigate(`/mind-map/editor/${res.map.id}`, { replace: true });
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Could not open the BI Mind Map');
       }
     })();
-  }, [profile, companyId, isSuperAdmin, isCompanyAdmin, canDo, navigate]);
+  }, [profile, companyId, isSuperAdmin, isCompanyAdmin, canDo, navigate, retailEnabled, attendanceEnabled, platformsReady]);
 
   return (
     <div className="flex h-[60vh] flex-col items-center justify-center gap-3 text-center">

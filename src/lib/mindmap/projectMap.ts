@@ -1,7 +1,8 @@
 // The Argus project map: the whole product as one tree, opened by Mind Map → BI Mind Map as a normal mind map.
 // Each product is its own branch from the centre: Argus Business Intelligence (every menu section and page, read from
 // the live sidebar so new pages appear by themselves), Argus Retail, BI Chat, Tele CRM, SIM Calls, WhatsApp and
-// AI Attendance (each with its areas and features).
+// AI Attendance (each with its areas and features). Menus switched "Full off" for the company (Access Management),
+// and platforms switched off for it (Retail Store, AI Attendance), are left out.
 
 import { navSections } from '@/config/navigation';
 import type { NodeStyle, TemplateNodeSeed } from './types';
@@ -10,7 +11,19 @@ import { BI_PRODUCTS, type TreeItem } from './projectProducts';
 /** Title the BI Mind Map is saved under, one per company. */
 export const BI_MIND_MAP_TITLE = 'BI Mind Map - Argus CNC Platform';
 /** Bump when the tree changes: an older saved BI Mind Map is replaced by the new one on the next open. */
-export const BI_MIND_MAP_VERSION = 'map v3';
+export const BI_MIND_MAP_VERSION = 'map v4';
+
+/** What this company has switched off: Full off modules, and the Retail / AI Attendance platforms. */
+export interface MapScope { off: string[]; retail: boolean; attendance: boolean }
+
+/** Stamp kept in the saved map's description: the map is rebuilt when the layout or the company's switches change. */
+export function biMindMapStamp(scope: MapScope): string {
+  const off = [...new Set(scope.off)].sort().join(',');
+  return `${BI_MIND_MAP_VERSION} [off:${off}|retail:${scope.retail ? 1 : 0}|att:${scope.attendance ? 1 : 0}]`;
+}
+
+// the menu module of each separate product (its branch is left out when that module is Full off)
+const PRODUCT_MODULE: Record<string, string> = { 'BI Chat': 'bi-chat', 'Tele CRM': 'tele-crm', 'SIM Calls': 'sim-calls', WhatsApp: 'whatsapp' };
 
 // pages that are separate products: they have their own branch, so they are left out of the BI menu
 const PRODUCT_PAGES = new Set(['bi-chat', 'telecrm', 'sim-calls', 'whatsapp', 'attendance/dashboard']);
@@ -43,11 +56,14 @@ const PALETTES: Palette[] = [
 
 const pages = (n: number) => `${n} page${n === 1 ? '' : 's'}`;
 
-function biTree(): TreeItem {
+function biTree(scope: MapScope): TreeItem {
+  const off = new Set(scope.off);
   const menu: TreeItem[] = navSections
     .map((s) => ({
       title: s.label,
-      children: s.items.filter((i) => !PRODUCT_PAGES.has(i.page)).map((i) => ({ title: i.label, description: `Opens /${i.page}` })),
+      children: s.items
+        .filter((i) => !PRODUCT_PAGES.has(i.page) && !(i.module && off.has(i.module)) && !(i.page === 'store/home' && !scope.retail))
+        .map((i) => ({ title: i.label, description: `Opens /${i.page}` })),
     }))
     .filter((s) => s.children.length > 0)
     .map((s) => ({ ...s, description: pages(s.children.length) }));
@@ -90,9 +106,9 @@ function height(t: TreeItem, depth: number): number {
 }
 
 /** Every box of the map as Mind Map nodes, parents before their children (centre coordinates). */
-export function buildProjectMapSeeds(): TemplateNodeSeed[] {
+export function buildProjectMapSeeds(scope: MapScope): TemplateNodeSeed[] {
   const out: TemplateNodeSeed[] = [{
-    temp_id: 'root', parent_temp_id: null, title: 'Argus CNC Platform', description: `BI, Retail, BI Chat, Tele CRM, SIM Calls, WhatsApp, AI Attendance · ${BI_MIND_MAP_VERSION}`,
+    temp_id: 'root', parent_temp_id: null, title: 'Argus CNC Platform', description: 'The Argus products for this company',
     node_type: 'root', position_x: 0, position_y: 0, width: SIZE[0][0], height: SIZE[0][1], sort_order: 0, style: ROOT_STYLE,
   }];
   let next = 0;
@@ -121,21 +137,27 @@ export function buildProjectMapSeeds(): TemplateNodeSeed[] {
     return node.position_y;
   };
 
-  const product = (title: string) => BI_PRODUCTS.find((p) => p.title === title) as TreeItem;
-  type Branch = { t: TreeItem; p: Palette; multi?: boolean };
-  const left: Branch[] = [
-    { t: biTree(), p: { bg: '#eff6ff', border: '#1d4ed8', text: '#1e3a8a' }, multi: true },
+  const off = new Set(scope.off);
+  const product = (title: string): TreeItem | null =>
+    (PRODUCT_MODULE[title] && off.has(PRODUCT_MODULE[title])) || (title === 'AI Attendance' && !scope.attendance)
+      ? null
+      : (BI_PRODUCTS.find((p) => p.title === title) ?? null);
+  type Branch = { t: TreeItem | null; p: Palette; multi?: boolean };
+  const keep = (list: Branch[]) => list.filter((b): b is Branch & { t: TreeItem } => !!b.t && (b.t.children ?? []).length > 0);
+  const left = keep([
+    { t: biTree(scope), p: { bg: '#eff6ff', border: '#1d4ed8', text: '#1e3a8a' }, multi: true },
     { t: product('BI Chat'), p: { bg: '#fffbeb', border: '#d97706', text: '#78350f' } },
     { t: product('Tele CRM'), p: { bg: '#ecfdf5', border: '#059669', text: '#064e3b' } },
-  ];
-  const right: Branch[] = [
-    { t: retailTree(), p: { bg: '#fff7ed', border: '#ea580c', text: '#7c2d12' } },
+  ]);
+  const right = keep([
+    { t: scope.retail ? retailTree() : null, p: { bg: '#fff7ed', border: '#ea580c', text: '#7c2d12' } },
     { t: product('SIM Calls'), p: { bg: '#f7fee7', border: '#65a30d', text: '#365314' } },
     { t: product('WhatsApp'), p: { bg: '#f0fdf4', border: '#16a34a', text: '#14532d' } },
     { t: product('AI Attendance'), p: { bg: '#f5f3ff', border: '#7c3aed', text: '#4c1d95' } },
-  ];
+  ]);
   let sort = 0;
-  const side = (list: Branch[], dir: -1 | 1) => {
+  const side = (list: (Branch & { t: TreeItem })[], dir: -1 | 1) => {
+    if (!list.length) return;
     const total = list.reduce((h, b) => h + height(b.t, 1) + GAP[1], -GAP[1]);
     let y = -total / 2 + ROW / 2;
     list.forEach((b) => {
