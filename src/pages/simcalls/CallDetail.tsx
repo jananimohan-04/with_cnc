@@ -114,8 +114,8 @@ export function CallDetail({ call, title, who, myId, onClose }: {
 
   return (
     <div className="fixed inset-0 z-[95] bg-slate-900/50 flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
-      <div className="w-full sm:max-w-2xl max-h-[92dvh] overflow-y-auto bg-white rounded-t-2xl sm:rounded-2xl shadow-xl pb-[env(safe-area-inset-bottom)]" onClick={(e) => e.stopPropagation()}>
-        <div className="sticky top-0 bg-white border-b border-slate-100 px-4 py-3 flex items-start gap-3">
+      <div className="no-glass w-full sm:max-w-2xl max-h-[92dvh] overflow-y-auto bg-white rounded-t-2xl sm:rounded-2xl shadow-xl pb-[env(safe-area-inset-bottom)]" style={{ backgroundColor: "#ffffff" }} onClick={(e) => e.stopPropagation()}>
+        <div className="sticky top-0 z-10 bg-white border-b border-slate-100 px-4 py-3 flex items-start gap-3" style={{ backgroundColor: "#ffffff" }}>
           <div className="min-w-0 flex-1">
             <div className="text-base font-bold text-slate-800 truncate">{title}</div>
             <div className="text-xs text-slate-500">{[call.contact_name ? call.number : '', new Date(call.started_at).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }), fmtDur(call.duration_sec), who].filter(Boolean).join(' · ')}</div>
