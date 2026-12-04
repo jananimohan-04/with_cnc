@@ -10,7 +10,7 @@ type FieldError = { field: string; message: string };
 
 const MAX_ROWS_FOR_ANALYSIS = 50_000;
 const CHUNK = 1000;
-const PIPELINE_STATUSES = ['new', 'contacted', 'follow_up', 'qualified', 'proposal', 'converted'] as const;
+const PIPELINE_STATUSES = ['new', 'assigned', 'contacted', 'interested', 'qualified', 'proposal', 'negotiation', 'converted'] as const;
 const TERMINAL_STATUSES = ['converted', 'lost'];
 const GRANULARITIES = ['day', 'week', 'month', 'quarter'];
 const DAY = 86_400_000;
@@ -179,7 +179,7 @@ async function overview(ctx: Ctx, days: number, granularity: string) {
       created_this_week: createdThisWeek.length,
       team_size: members.length,
     },
-    by_status: ['new', 'contacted', 'follow_up', 'qualified', 'proposal', 'converted', 'lost']
+    by_status: ['new', 'assigned', 'contacted', 'interested', 'follow_up', 'qualified', 'proposal', 'negotiation', 'converted', 'lost']
       .map((status) => ({ status, count: byStatus.get(status) ?? 0 })),
     by_priority: ['urgent', 'high', 'medium', 'low'].map((priority) => ({ priority, count: byPriority.get(priority) ?? 0 })),
     by_source: mostCommon(bySource).map(([source, count]) => ({ source, count })),

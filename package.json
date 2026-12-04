@@ -14,7 +14,8 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "android:apk": "node scripts/build-android.mjs",
-    "android:release": "node scripts/build-android-release.mjs"
+    "android:release": "node scripts/build-android-release.mjs",
+    "test:crm": "node --test tests/crm/socialhub.test.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.3",

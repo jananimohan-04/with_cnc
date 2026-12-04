@@ -56,6 +56,10 @@
     {
       "path": "/api/simcalls/cron/retention",
       "schedule": "45 20 * * *"
+    },
+    {
+      "path": "/api/crm/cron/automations",
+      "schedule": "30 3 * * *"
     }
   ]
 }

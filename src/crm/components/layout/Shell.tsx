@@ -8,6 +8,10 @@ import {
   Check,
   ChevronsUpDown,
   Contact,
+  History,
+  Megaphone,
+  MessagesSquare,
+  Workflow,
   GitBranch,
   LayoutDashboard,
   LogOut,
@@ -179,19 +183,24 @@ export function Sidebar({
   const items: NavItem[] = [
     { to: "/crm", label: "Dashboard", icon: LayoutDashboard, end: true },
     { to: "/crm/leads", label: "Leads", icon: Contact },
-    { to: "/crm/pipeline", label: "Pipeline", icon: GitBranch },
+    { to: "/crm/pipeline", label: "Sales Pipeline", icon: GitBranch },
+    { to: "/crm/campaigns", label: "Campaign Manager", icon: Megaphone },
+    { to: "/crm/inbox", label: "Social Inbox", icon: MessagesSquare },
+    { to: "/crm/automations", label: "Automations", icon: Workflow },
     { to: "/crm/follow-ups", label: "Follow-ups", icon: CalendarClock },
-    { to: "/crm/analytics", label: "Analytics", icon: BarChart3 },
-    { to: "/crm/team", label: "Team", icon: ShieldCheck },
+    { to: "/crm/analytics", label: "Analytics & Reports", icon: BarChart3 },
+    { to: "/crm/team", label: "Team Management", icon: ShieldCheck },
     { to: "/crm/integrations", label: "Integrations", icon: Plug },
     { to: "/crm/notifications", label: "Notifications", icon: Bell },
     { to: "/crm/settings", label: "Settings", icon: Settings },
+    { to: "/crm/audit-log", label: "Audit Log", icon: History },
   ];
 
   // A viewer has no integration permissions at all — hide the entry rather
   // than show a page the role cannot read. (The route still guards itself.)
   const visible = items.filter(
-    (item) => item.to !== "/crm/integrations" || can(role, PERMISSIONS.INTEGRATION_READ),
+    (item) => (item.to !== "/crm/integrations" || can(role, PERMISSIONS.INTEGRATION_READ))
+      && (item.to !== "/crm/audit-log" || can(role, PERMISSIONS.AUDIT_READ)),
   );
 
   const name = profile?.full_name || user?.email || "Account";

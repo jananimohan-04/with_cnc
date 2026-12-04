@@ -37,6 +37,15 @@ export const PERMISSIONS = {
   COMPANY_TRANSFER: "company:transfer",
   ANALYTICS_READ: "analytics:read",
   NOTIFICATION_READ: "notification:read",
+  // SocialHub
+  CAMPAIGN_READ: "campaign:read",
+  CAMPAIGN_MANAGE: "campaign:manage",       // drafts, edits
+  CAMPAIGN_PUBLISH: "campaign:publish",     // publish, pause / resume, budgets
+  AUTOMATION_READ: "automation:read",
+  AUTOMATION_MANAGE: "automation:manage",
+  INBOX_READ: "inbox:read",
+  INBOX_REPLY: "inbox:reply",
+  AUDIT_READ: "audit:read",
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -52,6 +61,9 @@ const BASE_READ: Permission[] = [
   PERMISSIONS.SETTINGS_READ,
   PERMISSIONS.ANALYTICS_READ,
   PERMISSIONS.NOTIFICATION_READ,
+  PERMISSIONS.CAMPAIGN_READ,
+  PERMISSIONS.AUTOMATION_READ,
+  PERMISSIONS.INBOX_READ,
 ];
 
 const ALL: Permission[] = Object.values(PERMISSIONS);
@@ -69,6 +81,7 @@ const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     PERMISSIONS.NOTE_CREATE,
     PERMISSIONS.FOLLOW_UP_CREATE,
     PERMISSIONS.FOLLOW_UP_UPDATE_OWN,
+    PERMISSIONS.INBOX_REPLY,
     // No INTEGRATION_READ: integrations are owner/admin/manager only.
   ],
   manager: [
@@ -88,6 +101,9 @@ const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     PERMISSIONS.NOTE_UPDATE_ANY,
     PERMISSIONS.INTEGRATION_READ,
     PERMISSIONS.INTEGRATION_MANAGE,
+    PERMISSIONS.CAMPAIGN_MANAGE,
+    PERMISSIONS.AUTOMATION_MANAGE,
+    PERMISSIONS.INBOX_REPLY,
   ],
   admin: [
     ...BASE_READ,

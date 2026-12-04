@@ -20,6 +20,10 @@ const Analytics = lazy(() => import("./pages/Analytics"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Notifications = lazy(() => import("./pages/Notifications"));
 const ImportLeads = lazy(() => import("./pages/ImportLeads"));
+const Campaigns = lazy(() => import("./pages/Campaigns"));
+const Inbox = lazy(() => import("./pages/Inbox"));
+const Automations = lazy(() => import("./pages/Automations"));
+const AuditLog = lazy(() => import("./pages/AuditLog"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 function RoutePending() {
@@ -106,6 +110,46 @@ export function CrmApp() {
             <Lazy>
               <RequirePermission anyOf={[PERMISSIONS.TEAM_READ]}>
                 <Team />
+              </RequirePermission>
+            </Lazy>
+          }
+        />
+        <Route
+          path="campaigns"
+          element={
+            <Lazy>
+              <RequirePermission anyOf={[PERMISSIONS.CAMPAIGN_READ]}>
+                <Campaigns />
+              </RequirePermission>
+            </Lazy>
+          }
+        />
+        <Route
+          path="inbox"
+          element={
+            <Lazy>
+              <RequirePermission anyOf={[PERMISSIONS.INBOX_READ]}>
+                <Inbox />
+              </RequirePermission>
+            </Lazy>
+          }
+        />
+        <Route
+          path="automations"
+          element={
+            <Lazy>
+              <RequirePermission anyOf={[PERMISSIONS.AUTOMATION_READ]}>
+                <Automations />
+              </RequirePermission>
+            </Lazy>
+          }
+        />
+        <Route
+          path="audit-log"
+          element={
+            <Lazy>
+              <RequirePermission anyOf={[PERMISSIONS.AUDIT_READ]}>
+                <AuditLog />
               </RequirePermission>
             </Lazy>
           }

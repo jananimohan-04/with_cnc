@@ -506,8 +506,38 @@ module.exports = function mountCrm(app, SB) {
     provider, status: 'failed', fetched: 0, created: 0, updated: 0, duplicates: 0, failed: 0, messages: [message], started_at: startedAt,
   });
 
+  // SocialHub columns (20261216000000_crm_socialhub.sql): used once that SQL has been run, left out before
+  let socialReady = null;
+  let socialCheckedAt = 0;
+  async function hasSocialColumns() {
+    if (socialReady === true || (socialReady === false && Date.now() - socialCheckedAt < 60_000)) return socialReady;
+    const { error } = await db().from('crm_leads').select('lost_reason').limit(1);
+    socialReady = !error;
+    socialCheckedAt = Date.now();
+    return socialReady;
+  }
+  const cut = (v, n) => (v === null || v === undefined || String(v).trim() === '' ? null : String(v).trim().slice(0, n));
+  /** Platform attribution for a lead row: account, campaign, ad set, ad, form, time received, location, consent, UTM. */
+  function attribution(a) {
+    const out = {};
+    const text = { platform_account_id: 255, platform_account_name: 200, campaign_id: 255, ad_set_id: 255, ad_set_name: 200, ad_id: 255, ad_name: 200, form_id: 255, form_name: 200, location: 200 };
+    for (const [k, n] of Object.entries(text)) { const v = cut(a[k], n); if (v) out[k] = v; }
+    if (a.lead_received_at) { const d = new Date(a.lead_received_at); if (!Number.isNaN(d.getTime())) out.lead_received_at = d.toISOString(); }
+    if (a.consent && typeof a.consent === 'object' && Object.keys(a.consent).length) out.consent = a.consent;
+    if (a.utm && typeof a.utm === 'object' && Object.keys(a.utm).length) out.utm = a.utm;
+    return out;
+  }
+  /** City / state / country answers -> one location line. */
+  function locationOf(fields) {
+    const f = fields || {};
+    return [f.city, f.state || f.province, f.country].filter((v) => v && String(v).trim()).join(', ') || null;
+  }
+
   /** Insert one lead unless (company, source, external id) is already there. 'created' | 'duplicate' | 'failed'. */
   async function storeLead(row) {
+    const extra = row._attribution;
+    delete row._attribution;
+    if (extra && Object.keys(extra).length && await hasSocialColumns()) Object.assign(row, extra);
     if (row.external_id) {
       const { data } = await db().from('crm_leads').select('id').eq('company_id', row.company_id).eq('source', row.source)
         .eq('external_id', row.external_id).is('deleted_at', null).limit(1);
@@ -526,7 +556,15 @@ module.exports = function mountCrm(app, SB) {
     const m = P.metaToLead(P.metaFields(lead.field_data));
     m.external_id = String(lead.id || lead.leadgen_id || '');
     m.campaign = lead.campaign_name || lead.ad_name || (formName ? `form:${formName}` : null) || P.metaCampaign(lead);
-    return P.leadRow(companyId, source, m);
+    const row = P.leadRow(companyId, source, m);
+    const consent = {};
+    for (const r of lead.custom_disclaimer_responses || []) if (r && r.checkbox_key) consent[String(r.checkbox_key)] = String(r.is_checked);
+    row._attribution = attribution({
+      platform_account_id: lead.page_id || lead.ad_account_id, campaign_id: lead.campaign_id, ad_set_id: lead.adset_id, ad_set_name: lead.adset_name,
+      ad_id: lead.ad_id, ad_name: lead.ad_name, form_id: lead.form_id, form_name: formName, lead_received_at: lead.created_time,
+      location: locationOf(m.extra), consent,
+    });
+    return row;
   }
 
   async function syncMeta(companyId, name, connection, startedAt) {
@@ -551,7 +589,7 @@ module.exports = function mountCrm(app, SB) {
     let fetched = 0; let created = 0; let dupes = 0; let failed = 0;
     const messages = [];
     for (const form of formList) {
-      const params = { access_token: token, limit: '100', fields: 'id,created_time,field_data,ad_id,ad_name,campaign_name,form_id' };
+      const params = { access_token: token, limit: '100', fields: 'id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,is_organic,custom_disclaimer_responses' };
       if (since > 0) params.filtering = JSON.stringify([{ field: 'time_created', operator: 'GREATER_THAN', value: since }]);
       let url = `${P.GRAPH}/${v}/${form.id}/leads?${new URLSearchParams(params)}`;
       for (let pageNo = 0; url && pageNo < 20; pageNo++) {
@@ -560,7 +598,7 @@ module.exports = function mountCrm(app, SB) {
         for (const lead of page.data || []) {
           fetched++;
           if (!lead.id) { failed++; continue; }
-          const r = await storeLead(metaLeadRow(companyId, name, lead, form.name));
+          const r = await storeLead(metaLeadRow(companyId, name, { page_id: pageId, ...lead }, form.name));
           if (r.outcome === 'created') created++; else if (r.outcome === 'duplicate') dupes++; else failed++;
         }
         url = page.paging && page.paging.next ? page.paging.next : null;
@@ -700,11 +738,11 @@ module.exports = function mountCrm(app, SB) {
       if (!userToken) throw new Error('No stored access token for this Page — reconnect the integration.');
       const token = await pageToken(userToken, pageId);
       const fetched = await P.httpGet(`${P.GRAPH}/${P.META_VERSION()}/${externalId}`, {
-        access_token: token, fields: 'id,created_time,field_data,ad_id,ad_name,campaign_name,form_id',
+        access_token: token, fields: 'id,created_time,field_data,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,is_organic,custom_disclaimer_responses',
       });
       lead = { ...value, ...fetched, id: externalId };
     }
-    const row = metaLeadRow(target.companyId, target.provider, lead, null);
+    const row = metaLeadRow(target.companyId, target.provider, { page_id: pageId, ...lead }, null);
     row.campaign = row.campaign || P.metaCampaign(value);
     const r = await storeLead(row);
     if (r.outcome === 'failed') throw new Error(r.error || 'The lead could not be stored.');
@@ -833,7 +871,14 @@ module.exports = function mountCrm(app, SB) {
         return res.json({ received: true, ignored: true, message: 'Payload did not describe an importable lead.' });
       }
       m.external_id = eventKey;
-      const r = await storeLead(P.leadRow(companyId, 'linkedin', m));
+      const liRow = P.leadRow(companyId, 'linkedin', m);
+      liRow._attribution = attribution({
+        platform_account_id: orgId ? String(orgId) : null,
+        campaign_id: payload.campaignUrn || payload.campaign || (payload.formResponse && payload.formResponse.campaignUrn),
+        form_id: payload.leadGenFormUrn || payload.formUrn || (payload.formResponse && payload.formResponse.formUrn),
+        lead_received_at: payload.submittedAt || payload.createdAt || payload.occurredAt,
+      });
+      const r = await storeLead(liRow);
       if (r.outcome === 'duplicate') { await finishEvent(claim.id, { status: 'duplicate', companyId }); return res.json({ received: true, duplicate: true }); }
       if (r.outcome === 'failed') {
         await finishEvent(claim.id, { status: 'failed', error: r.error, companyId });
@@ -842,6 +887,18 @@ module.exports = function mountCrm(app, SB) {
       await finishEvent(claim.id, { status: 'processed', companyId });
       await logEvent(companyId, 'linkedin', 'lead_received', `LinkedIn lead from ${m.full_name || m.email}.`, { payload: { event_type: eventType } });
       res.json({ received: true, accepted: true });
+    } catch (e) { send(res, e); }
+  });
+
+  // ------------------------------------------------------------------ automations (daily, Vercel cron)
+  app.get('/api/crm/cron/automations', async (req, res) => {
+    try {
+      const secret = String(process.env.CRON_SECRET || '');
+      if (secret && req.headers.authorization !== `Bearer ${secret}`) return res.status(401).json({ error: 'unauthorized' });
+      if (!db()) return res.status(503).json({ error: 'The server is not connected to the database.' });
+      const { data, error } = await db().rpc('crm_run_scheduled_automations');
+      if (error) return res.status(/does not exist|not find/i.test(error.message || '') ? 200 : 500).json({ ran: 0, error: error.message });
+      res.json({ ran: data || 0 });
     } catch (e) { send(res, e); }
   });
 
@@ -881,7 +938,16 @@ module.exports = function mountCrm(app, SB) {
       if (submissionId) m.external_id = String(submissionId).slice(0, 255);
       if (!verified) m.notes = [m.notes, '[Unverified website submission — no signature header was supplied.]'].filter(Boolean).join('\n\n');
 
-      const r = await storeLead(P.leadRow(companyId, 'website_form', m));
+      const formRow = P.leadRow(companyId, 'website_form', m);
+      // UTM tags (and ad click ids) from the landing page tell which campaign brought the visitor
+      const flat = { ...(payload.fields || payload.data || {}), ...payload, ...(req.query || {}) };
+      const utm = {};
+      for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_id', 'gclid', 'gbraid', 'wbraid', 'fbclid', 'li_fat_id']) {
+        if (flat[k] !== undefined && typeof flat[k] !== 'object' && String(flat[k]).trim()) utm[k] = String(flat[k]).trim().slice(0, 300);
+      }
+      if (utm.utm_campaign && !formRow.campaign) formRow.campaign = utm.utm_campaign.slice(0, 200);
+      formRow._attribution = attribution({ campaign_id: utm.utm_id, location: locationOf(flat), utm });
+      const r = await storeLead(formRow);
       const redirectTo = typeof payload._redirect === 'string' ? payload._redirect : (typeof payload.redirect === 'string' ? payload.redirect : '');
       const goBack = /^https?:\/\//i.test(redirectTo) && String(req.headers['content-type'] || '').includes('application/x-www-form-urlencoded');
       if (r.outcome === 'duplicate') {

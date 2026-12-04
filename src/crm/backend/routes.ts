@@ -6,6 +6,7 @@ import { followUpRoutes } from './followUps';
 import { notificationRoutes } from './notifications';
 import { analyticsRoutes } from './analytics';
 import { integrationRoutes } from './integrations';
+import { socialHubRoutes } from './socialhub';
 
 export const routes: Route[] = [
   ...accountRoutes,
@@ -14,4 +15,5 @@ export const routes: Route[] = [
   ...notificationRoutes,
   ...analyticsRoutes,
   ...integrationRoutes,
+  ...socialHubRoutes,
 ];

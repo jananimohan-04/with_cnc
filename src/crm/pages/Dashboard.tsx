@@ -32,6 +32,7 @@ import {
 import { useAuth } from "../providers/AuthProvider";
 import { can, PERMISSIONS } from "../lib/permissions";
 import { PageHeader, StatCard } from "../components/ui/pagebits";
+import { SocialOverview } from "../components/SocialOverview";
 
 /**
  * Dashboard.
@@ -105,6 +106,10 @@ export default function Dashboard() {
         }
       />
 
+      {/* --------------------------------------------------------- SocialHub: marketing to sales */}
+      <SocialOverview companyId={currentCompany?.id} />
+
+      <h2 className="font-display text-lg font-bold text-ink">Today's work</h2>
       {/* --------------------------------------------------------- headline stats */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {loading ? (

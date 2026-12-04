@@ -148,10 +148,13 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
 
 const STATUS_CONFIG: Record<LeadStatus, { bg: string; text: string; dot: string; ring: string }> = {
   new: { bg: "bg-slate-100", text: "text-slate-700", dot: "bg-slate-500", ring: "ring-slate-300/80" },
+  assigned: { bg: "bg-blue-50", text: "text-blue-700", dot: "bg-blue-500", ring: "ring-blue-200" },
   contacted: { bg: "bg-sky-50", text: "text-sky-700", dot: "bg-sky-500", ring: "ring-sky-200" },
+  interested: { bg: "bg-amber-50", text: "text-amber-700", dot: "bg-amber-500", ring: "ring-amber-200" },
   follow_up: { bg: "bg-amber-50", text: "text-amber-700", dot: "bg-amber-500", ring: "ring-amber-200" },
   qualified: { bg: "bg-purple-50", text: "text-purple-700", dot: "bg-purple-500", ring: "ring-purple-200" },
   proposal: { bg: "bg-pink-50", text: "text-pink-700", dot: "bg-pink-500", ring: "ring-pink-200" },
+  negotiation: { bg: "bg-orange-50", text: "text-orange-700", dot: "bg-orange-500", ring: "ring-orange-200" },
   converted: { bg: "bg-emerald-50", text: "text-emerald-700", dot: "bg-emerald-500", ring: "ring-emerald-200" },
   lost: { bg: "bg-rose-50", text: "text-rose-700", dot: "bg-rose-500", ring: "ring-rose-200" },
 };

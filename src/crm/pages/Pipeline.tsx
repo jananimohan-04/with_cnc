@@ -113,10 +113,13 @@ function LeadCard({
  */
 const STAGE_TOP_ACCENTS: Record<LeadStatus, string> = {
   new: "border-t-sky-500",
+  assigned: "border-t-blue-500",
   contacted: "border-t-amber-500",
+  interested: "border-t-yellow-500",
   follow_up: "border-t-violet-500",
   qualified: "border-t-emerald-500",
   proposal: "border-t-indigo-500",
+  negotiation: "border-t-orange-500",
   converted: "border-t-teal-500",
   lost: "border-t-rose-400",
 };
@@ -287,7 +290,7 @@ export default function Pipeline() {
       ) : null}
 
       {board.loading && !board.data ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3 xl:grid-cols-6">
+        <div className="grid grid-flow-col auto-cols-[minmax(250px,1fr)] gap-4 overflow-x-auto pb-3">
           {PIPELINE_STATUSES.map((status) => (
             <div key={status} className="rounded-2xl border border-line bg-surface-2/60 p-3.5 space-y-3">
               <Skeleton className="h-5 w-24 rounded-full" />
@@ -324,7 +327,7 @@ export default function Pipeline() {
           />
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3 xl:grid-cols-6 items-start">
+        <div className="grid grid-flow-col auto-cols-[minmax(250px,1fr)] gap-4 overflow-x-auto pb-3 items-start">
           {[...PIPELINE_STATUSES, ...(showLost ? (["lost"] as LeadStatus[]) : [])].map((status) => {
             const items = columns.get(status) ?? [];
             const isDropTarget = dropTarget === status;

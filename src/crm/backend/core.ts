@@ -51,7 +51,37 @@ export const T = {
   notifications: 'crm_notifications',
   imports: 'crm_csv_imports',       // csv_imports
   settings: 'crm_settings',         // company_settings
+  adAccounts: 'crm_ad_accounts',
+  campaigns: 'crm_campaigns',
+  adSets: 'crm_ad_sets',
+  ads: 'crm_ads',
+  leadForms: 'crm_lead_forms',
+  metrics: 'crm_campaign_metrics_daily',
+  rules: 'crm_automation_rules',
+  ruleLogs: 'crm_automation_logs',
+  conversations: 'crm_conversations',
+  messages: 'crm_messages',
+  audit: 'crm_audit_logs',
 } as const;
+
+/** The lead columns added by the SocialHub SQL (20261216000000_crm_socialhub.sql). */
+export const SOCIAL_LEAD_COLUMNS = [
+  'location', 'platform_account_id', 'platform_account_name', 'campaign_id', 'ad_set_id', 'ad_set_name', 'ad_id', 'ad_name',
+  'form_id', 'form_name', 'lead_received_at', 'consent', 'utm', 'expected_value', 'won_value', 'won_at', 'lost_reason', 'duplicate_of',
+] as const;
+
+let socialProbe: Promise<boolean> | null = null;
+/** Whether the SocialHub SQL has been run (until then the CRM keeps working with the original columns). */
+export function socialHubReady(ctx: Pick<Ctx, 'db'>): Promise<boolean> {
+  if (!socialProbe) {
+    const probe: Promise<boolean> = Promise.resolve(ctx.db.from('crm_leads').select('lost_reason').limit(1))
+      .then(({ error }) => !error, () => false);
+    socialProbe = probe;
+    // not there yet: ask again a minute later (the SQL may be run while the app is open)
+    void probe.then((ok) => { if (!ok) setTimeout(() => { if (socialProbe === probe) socialProbe = null; }, 60_000); });
+  }
+  return socialProbe;
+}
 
 /** Throw the same error envelope the FastAPI app used. */
 export function fail(status: number, code: string, message: string, details?: Record<string, unknown>): never {

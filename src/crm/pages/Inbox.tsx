@@ -1,0 +1,171 @@
+// Social Inbox: conversations the platforms deliver, with the customer, the linked lead, the salesperson and internal
+// notes. Only platforms whose official API allows it can deliver messages; the panel on the right says which.
+import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { MessagesSquare, StickyNote } from "lucide-react";
+import { api } from "../lib/api";
+import { useAsync } from "../lib/hooks";
+import { useAuth } from "../providers/AuthProvider";
+import { useToast } from "../providers/ToastProvider";
+import { can, PERMISSIONS } from "../lib/permissions";
+import { PageHeader } from "../components/ui/pagebits";
+import { Badge, Button, Card, CardHeader, EmptyState, Select, Textarea } from "../components/ui/primitives";
+import { NotReadyNotice, PlatformBadge } from "../components/socialhub";
+import { formatDateTime, formatRelative } from "../lib/format";
+
+interface Conversation {
+  id: string;
+  provider: string;
+  external_id: string;
+  customer_name: string | null;
+  customer_handle: string | null;
+  lead_id: string | null;
+  assigned_to: string | null;
+  last_message_at: string | null;
+  last_message_preview: string | null;
+  unread_count: number;
+  internal_notes: string | null;
+}
+interface Message { id: string; direction: "in" | "out"; body: string | null; sent_at: string }
+interface Member { user_id: string; role: string; profile?: { full_name?: string | null; email?: string | null } | null }
+
+const SUPPORT: { platform: string; state: "planned" | "unsupported"; text: string }[] = [
+  { platform: "facebook", state: "planned", text: "Page Messenger chats, through the Messenger Platform. Needs the pages_messaging permission (Meta app review)." },
+  { platform: "instagram", state: "planned", text: "Instagram Direct for a Professional account linked to a Page. Needs instagram_manage_messages (Meta app review)." },
+  { platform: "linkedin", state: "unsupported", text: "LinkedIn has no public API for member messages, so LinkedIn chats cannot be shown here." },
+  { platform: "google_ads", state: "unsupported", text: "Google Ads and YouTube have no customer messaging API. Their leads arrive as leads, not chats." },
+];
+
+export default function Inbox() {
+  const { currentCompany, role } = useAuth();
+  const toast = useToast();
+  const canReply = can(role, PERMISSIONS.INBOX_REPLY);
+  const [provider, setProvider] = useState("");
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [notes, setNotes] = useState("");
+
+  const list = useAsync<{ ready: boolean; data: Conversation[] }>(
+    (signal) => api.get("/inbox/conversations", { ...(provider ? { provider } : {}), ...(unreadOnly ? { unread: "true" } : {}) }, { signal }),
+    [currentCompany?.id, provider, unreadOnly],
+  );
+  const open = useMemo(() => list.data?.data.find((c) => c.id === openId) ?? null, [list.data, openId]);
+  const msgs = useAsync<{ data: Message[] }>(
+    (signal) => api.get(`/inbox/conversations/${openId}/messages`, undefined, { signal }),
+    [openId],
+    { enabled: !!openId },
+  );
+  const members = useAsync<{ data: Member[] }>((signal) => api.get("/members", undefined, { signal }), [currentCompany?.id], { enabled: canReply });
+
+  useEffect(() => { setNotes(open?.internal_notes ?? ""); }, [open?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const patch = async (body: Partial<Conversation>, done?: string) => {
+    if (!open) return;
+    try { await api.patch(`/inbox/conversations/${open.id}`, body); if (done) toast.success(done); await list.refetch(); }
+    catch (e) { toast.fromError(e, "Could not save"); }
+  };
+
+  const rows = list.data?.data ?? [];
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-5 animate-in">
+      <PageHeader title="Social Inbox" subtitle="Customer conversations from the connected platforms, linked to their leads." />
+      {list.data && !list.data.ready ? <NotReadyNotice /> : null}
+
+      <div className="grid gap-5 lg:grid-cols-[320px_minmax(0,1fr)_280px]">
+        <Card className="flex max-h-[70vh] flex-col">
+          <div className="flex gap-2 border-b border-line/70 p-3">
+            <Select value={provider} onChange={(e) => setProvider(e.target.value)} className="h-9" aria-label="Platform">
+              <option value="">All platforms</option>
+              <option value="facebook">Facebook</option>
+              <option value="instagram">Instagram</option>
+            </Select>
+            <Button size="sm" variant={unreadOnly ? "primary" : "secondary"} onClick={() => setUnreadOnly((v) => !v)}>Unread</Button>
+          </div>
+          <div className="flex-1 overflow-y-auto">
+            {rows.length ? rows.map((c) => (
+              <button key={c.id} type="button" onClick={() => setOpenId(c.id)}
+                className={`flex w-full items-start gap-3 border-b border-line/60 px-4 py-3 text-left hover:bg-slate-50 ${openId === c.id ? "bg-brand-50/60" : ""}`}>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="truncate text-sm font-semibold text-ink">{c.customer_name || c.customer_handle || "Customer"}</p>
+                    <span className="shrink-0 text-[10px] text-ink-3">{formatRelative(c.last_message_at)}</span>
+                  </div>
+                  <p className="truncate text-xs text-ink-3">{c.last_message_preview}</p>
+                  <div className="mt-1 flex items-center gap-1.5"><PlatformBadge platform={c.provider} />{c.lead_id ? <Badge tone="info">Lead</Badge> : null}</div>
+                </div>
+                {c.unread_count > 0 ? <span className="mt-1 flex size-5 items-center justify-center rounded-full bg-brand-600 text-[10px] font-bold text-white">{c.unread_count}</span> : null}
+              </button>
+            )) : (
+              <EmptyState icon={<MessagesSquare className="size-6" />} title="No conversations"
+                description="Chats appear here once a platform that allows messaging is connected and approved." className="py-10" />
+            )}
+          </div>
+        </Card>
+
+        <Card className="flex max-h-[70vh] flex-col">
+          {open ? (
+            <>
+              <CardHeader title={open.customer_name || open.customer_handle || "Customer"} subtitle={<PlatformBadge platform={open.provider} />}
+                actions={open.lead_id ? <Link to={`/crm/leads/${open.lead_id}`} className="text-xs font-semibold text-brand-600 hover:underline">Open lead</Link> : null} />
+              <div className="flex-1 space-y-2 overflow-y-auto bg-slate-50/60 p-4">
+                {(msgs.data?.data ?? []).map((m) => (
+                  <div key={m.id} className={`flex ${m.direction === "out" ? "justify-end" : "justify-start"}`}>
+                    <div className={`max-w-[75%] rounded-2xl px-3 py-2 text-sm shadow-sm ${m.direction === "out" ? "bg-brand-600 text-white" : "bg-white text-ink"}`}>
+                      <p className="whitespace-pre-wrap">{m.body}</p>
+                      <p className={`mt-1 text-[10px] ${m.direction === "out" ? "text-white/70" : "text-ink-3"}`}>{formatDateTime(m.sent_at)}</p>
+                    </div>
+                  </div>
+                ))}
+                {msgs.data && !msgs.data.data.length ? <p className="text-center text-xs text-ink-3">No messages stored for this conversation.</p> : null}
+              </div>
+              <div className="border-t border-line/70 p-3 text-xs text-ink-3">
+                Replying is switched on per platform once its messaging permission is approved; until then answer in the platform's own app.
+              </div>
+            </>
+          ) : <EmptyState icon={<MessagesSquare className="size-6" />} title="Choose a conversation" className="my-auto" />}
+        </Card>
+
+        <div className="space-y-5">
+          {open ? (
+            <Card>
+              <CardHeader title="Details" />
+              <div className="space-y-3 p-4 text-sm">
+                <div><p className="text-[11px] text-ink-3">Customer</p><p className="font-semibold">{open.customer_name || "—"}</p>{open.customer_handle ? <p className="text-xs text-ink-3">{open.customer_handle}</p> : null}</div>
+                {canReply ? (
+                  <div>
+                    <p className="mb-1 text-[11px] text-ink-3">Salesperson</p>
+                    <Select value={open.assigned_to ?? ""} onChange={(e) => void patch({ assigned_to: e.target.value || null }, "Salesperson saved")} className="h-9">
+                      <option value="">Nobody</option>
+                      {(members.data?.data ?? []).filter((m) => m.role !== "viewer").map((m) => <option key={m.user_id} value={m.user_id}>{m.profile?.full_name || m.profile?.email}</option>)}
+                    </Select>
+                  </div>
+                ) : null}
+                <div>
+                  <p className="mb-1 flex items-center gap-1 text-[11px] text-ink-3"><StickyNote className="size-3" /> Internal notes (not sent to the customer)</p>
+                  <Textarea rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} disabled={!canReply} />
+                  {canReply ? <Button size="sm" className="mt-2" onClick={() => void patch({ internal_notes: notes }, "Notes saved")}>Save notes</Button> : null}
+                </div>
+                {open.unread_count > 0 && canReply ? <Button size="sm" variant="ghost" onClick={() => void patch({ unread_count: 0 })}>Mark as read</Button> : null}
+              </div>
+            </Card>
+          ) : null}
+          <Card>
+            <CardHeader title="What each platform allows" />
+            <ul className="space-y-3 p-4">
+              {SUPPORT.map((s) => (
+                <li key={s.platform} className="text-xs text-ink-2">
+                  <div className="mb-1 flex items-center gap-2">
+                    <PlatformBadge platform={s.platform} />
+                    <Badge tone={s.state === "planned" ? "warning" : "neutral"}>{s.state === "planned" ? "Needs approval" : "Not offered"}</Badge>
+                  </div>
+                  {s.text}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}

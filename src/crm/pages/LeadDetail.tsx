@@ -72,6 +72,10 @@ const FIELD_LABELS: Record<string, string> = {
   tags: "Tags",
   next_follow_up_at: "Next follow-up",
   notes: "Notes",
+  location: "Location",
+  expected_value: "Expected value",
+  won_value: "Won value",
+  lost_reason: "Lost reason",
 };
 
 interface EditState {
@@ -88,7 +92,14 @@ interface EditState {
   assigned_to: string;
   tags: string;
   next_follow_up_at: string;
+  location: string;
+  expected_value: string;
+  won_value: string;
+  lost_reason: string;
 }
+
+/** The SocialHub fields exist on the lead once its database update has been run. */
+const hasSocial = (lead: Lead) => "lost_reason" in lead;
 
 function toEditState(lead: Lead): EditState {
   return {
@@ -105,6 +116,10 @@ function toEditState(lead: Lead): EditState {
     assigned_to: lead.assigned_to ?? "",
     tags: (lead.tags ?? []).join(", "),
     next_follow_up_at: toLocalInputValue(lead.next_follow_up_at),
+    location: lead.location ?? "",
+    expected_value: lead.expected_value != null ? String(lead.expected_value) : "",
+    won_value: lead.won_value != null ? String(lead.won_value) : "",
+    lost_reason: lead.lost_reason ?? "",
   };
 }
 
@@ -229,6 +244,14 @@ export default function LeadDetail() {
             .map((tag) => tag.trim().toLowerCase())
             .filter(Boolean),
           next_follow_up_at: fromLocalInputValue(edit.next_follow_up_at),
+          ...(lead.data && hasSocial(lead.data)
+            ? {
+                location: edit.location.trim() || null,
+                expected_value: edit.expected_value.trim() === "" ? null : Number(edit.expected_value.replace(/[,\s\u20b9]/g, "")),
+                won_value: edit.won_value.trim() === "" ? null : Number(edit.won_value.replace(/[,\s\u20b9]/g, "")),
+                lost_reason: edit.lost_reason.trim() || null,
+              }
+            : {}),
         };
 
         const updated = await api.patch<Lead>(`/leads/${leadId}`, payload);
@@ -531,6 +554,46 @@ export default function LeadDetail() {
                 placeholder="e.g. spring-sale"
               />
             </Field>
+
+            {hasSocial(record) ? (
+              <>
+                <Field label="Location" htmlFor="location">
+                  <Input id="location" value={edit.location} disabled={!canEdit} onChange={(e) => setField("location", e.target.value)} placeholder="City / state" />
+                </Field>
+                <Field label="Expected value (₹)" htmlFor="expected_value" hint="Your estimate of the deal size">
+                  <Input id="expected_value" inputMode="decimal" value={edit.expected_value} disabled={!canEdit} onChange={(e) => setField("expected_value", e.target.value)} placeholder="0" />
+                </Field>
+                {edit.status === "converted" ? (
+                  <Field label="Won value (₹)" htmlFor="won_value" hint="The real amount won — counted as revenue">
+                    <Input id="won_value" inputMode="decimal" value={edit.won_value} disabled={!canEdit} onChange={(e) => setField("won_value", e.target.value)} placeholder="0" />
+                  </Field>
+                ) : null}
+                {edit.status === "lost" ? (
+                  <Field label="Lost reason" htmlFor="lost_reason">
+                    <Input id="lost_reason" value={edit.lost_reason} disabled={!canEdit} onChange={(e) => setField("lost_reason", e.target.value)} placeholder="e.g. price, chose a competitor" />
+                  </Field>
+                ) : null}
+                {record.platform_account_name || record.campaign_id || record.ad_name || record.form_name || record.ad_set_name ? (
+                  <div className="rounded-xl border border-line/80 bg-slate-50/70 p-3 text-xs sm:col-span-2">
+                    <p className="mb-1.5 font-bold uppercase tracking-wider text-ink-3">Where this lead came from</p>
+                    <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
+                      {([
+                        ["Account", record.platform_account_name ?? record.platform_account_id],
+                        ["Campaign", record.campaign ?? record.campaign_id],
+                        ["Ad set", record.ad_set_name ?? record.ad_set_id],
+                        ["Ad", record.ad_name ?? record.ad_id],
+                        ["Lead form", record.form_name ?? record.form_id],
+                        ["Received", record.lead_received_at ? new Date(record.lead_received_at).toLocaleString("en-IN") : null],
+                        ["Platform lead id", record.external_id],
+                        ["Consent", record.consent ? Object.entries(record.consent).map(([k, v]) => `${k}: ${String(v)}`).join(", ") : null],
+                      ] as [string, string | null | undefined][]).filter(([, v]) => v).map(([k, v]) => (
+                        <div key={k} className="min-w-0"><dt className="text-ink-3">{k}</dt><dd className="truncate font-semibold text-ink" title={String(v)}>{v}</dd></div>
+                      ))}
+                    </dl>
+                  </div>
+                ) : null}
+              </>
+            ) : null}
 
             <Field label="Assignee" htmlFor="assigned_to">
               <Select

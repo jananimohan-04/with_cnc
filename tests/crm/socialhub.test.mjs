@@ -1,0 +1,116 @@
+// Leads CRM / SocialHub tests: webhook signature checks, platform lead mapping, duplicate keys and role permissions.
+// Run: npm run test:crm   (Node's own test runner; permissions.ts is loaded with Node's TypeScript type stripping)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const P = require('../../server/crm/providers.cjs');
+const { can, PERMISSIONS, mayTouchLead } = await import('../../src/crm/lib/permissions.ts');
+
+const hmac = (secret, body) => crypto.createHmac('sha256', secret).update(body).digest('hex');
+
+// ------------------------------------------------------------------ webhook verification
+test('Meta webhook: a correct X-Hub-Signature-256 is accepted', () => {
+  const body = Buffer.from('{"object":"page","entry":[]}');
+  assert.equal(P.verifyMetaSignature(body, `sha256=${hmac('app-secret', body)}`, 'app-secret'), true);
+});
+
+test('Meta webhook: wrong secret, changed body, missing prefix or no header are rejected', () => {
+  const body = Buffer.from('{"object":"page"}');
+  const good = hmac('app-secret', body);
+  assert.equal(P.verifyMetaSignature(body, `sha256=${hmac('other', body)}`, 'app-secret'), false);
+  assert.equal(P.verifyMetaSignature(Buffer.from('{"object":"PAGE"}'), `sha256=${good}`, 'app-secret'), false);
+  assert.equal(P.verifyMetaSignature(body, good, 'app-secret'), false);
+  assert.equal(P.verifyMetaSignature(body, undefined, 'app-secret'), false);
+  assert.equal(P.verifyMetaSignature(body, `sha256=${good}`, ''), false);
+});
+
+test('Website form webhook: X-Argus-Signature is checked against the company secret', () => {
+  const body = Buffer.from('{"email":"a@b.co"}');
+  assert.equal(P.verifyFormSignature('s3cret', body, `sha256=${hmac('s3cret', body)}`), true);
+  assert.equal(P.verifyFormSignature('s3cret', body, `sha256=${hmac('nope', body)}`), false);
+  assert.equal(P.verifyFormSignature('', body, `sha256=${hmac('', body)}`), false);
+});
+
+// ------------------------------------------------------------------ lead mapping and duplicate keys
+test('Meta lead: answers map to lead columns, other answers are kept in the notes', () => {
+  const m = P.metaToLead(P.metaFields([
+    { name: 'full_name', values: ['Asha Kumar'] }, { name: 'email', values: ['asha@x.in'] },
+    { name: 'phone_number', values: ['+91 98400 12345'] }, { name: 'city', values: ['Chennai'] },
+  ]));
+  assert.equal(m.full_name, 'Asha Kumar');
+  assert.equal(m.email, 'asha@x.in');
+  assert.equal(m.phone, '+91 98400 12345');
+  assert.deepEqual(m.extra, { city: 'Chennai' });
+  m.external_id = '1234567890';
+  const row = P.leadRow('company-1', 'facebook', m);
+  assert.equal(row.source, 'facebook');
+  assert.equal(row.status, 'new');
+  assert.equal(row.external_id, '1234567890', 'the platform lead id is the duplicate key (with company and source)');
+  assert.match(row.notes, /city=Chennai/);
+});
+
+test('Lead row: a lead without a name uses the e-mail, values are trimmed to the column limits', () => {
+  const row = P.leadRow('c', 'linkedin', { email: 'x@y.com', job_title: 'a'.repeat(500), external_id: 'e'.repeat(400) });
+  assert.equal(row.full_name, 'x@y.com');
+  assert.equal(row.job_title.length, 200);
+  assert.equal(row.external_id.length, 255);
+});
+
+test('LinkedIn: only lead events become leads', () => {
+  assert.equal(P.linkedinToLead({ eventType: 'SOMETHING_ELSE' }), null);
+  const m = P.linkedinToLead({ eventType: 'LEAD_GEN_NEW_LEAD', formResponse: { fields: [{ name: 'email', value: 'p@q.com' }, { name: 'first-name', value: 'Ravi' }, { name: 'last-name', value: 'S' }] } });
+  assert.equal(m.email, 'p@q.com');
+  assert.equal(m.full_name, 'Ravi S');
+});
+
+test('Website form: a posted status / owner / external id is ignored (cannot place a lead where it did not earn)', () => {
+  const m = P.formToLead({ name: 'Meena', email: 'm@n.com', status: 'converted', assigned_to: 'someone', external_id: 'x', priority: 'urgent' });
+  assert.equal(m.full_name, 'Meena');
+  assert.equal(m.status, undefined);
+  assert.equal(m.assigned_to, undefined);
+  assert.equal(m.external_id, undefined);
+  assert.equal(m.priority, undefined);
+  assert.equal(P.formToLead({ message: 'no name or mail' }), null);
+});
+
+// ------------------------------------------------------------------ permissions
+test('Sales Executive (salesperson): works leads, cannot manage campaigns, automations, integrations or read the audit log', () => {
+  assert.equal(can('salesperson', PERMISSIONS.LEAD_CREATE), true);
+  assert.equal(can('salesperson', PERMISSIONS.INBOX_REPLY), true);
+  assert.equal(can('salesperson', PERMISSIONS.CAMPAIGN_READ), true);
+  assert.equal(can('salesperson', PERMISSIONS.CAMPAIGN_MANAGE), false);
+  assert.equal(can('salesperson', PERMISSIONS.CAMPAIGN_PUBLISH), false);
+  assert.equal(can('salesperson', PERMISSIONS.AUTOMATION_MANAGE), false);
+  assert.equal(can('salesperson', PERMISSIONS.INTEGRATION_MANAGE), false);
+  assert.equal(can('salesperson', PERMISSIONS.AUDIT_READ), false);
+});
+
+test('Manager: drafts campaigns and runs automations, but publishing / budgets and the audit log are admin only', () => {
+  assert.equal(can('manager', PERMISSIONS.CAMPAIGN_MANAGE), true);
+  assert.equal(can('manager', PERMISSIONS.AUTOMATION_MANAGE), true);
+  assert.equal(can('manager', PERMISSIONS.INTEGRATION_MANAGE), true);
+  assert.equal(can('manager', PERMISSIONS.CAMPAIGN_PUBLISH), false);
+  assert.equal(can('manager', PERMISSIONS.AUDIT_READ), false);
+});
+
+test('Organization Admin and Owner: everything in SocialHub; viewer: read only', () => {
+  for (const role of ['admin', 'owner']) {
+    assert.equal(can(role, PERMISSIONS.CAMPAIGN_PUBLISH), true, role);
+    assert.equal(can(role, PERMISSIONS.AUDIT_READ), true, role);
+  }
+  assert.equal(can('viewer', PERMISSIONS.LEAD_READ), true);
+  assert.equal(can('viewer', PERMISSIONS.LEAD_CREATE), false);
+  assert.equal(can('viewer', PERMISSIONS.INBOX_REPLY), false);
+  assert.equal(can(null, PERMISSIONS.LEAD_READ), false);
+});
+
+test('A salesperson may only change leads assigned to them or created by them', () => {
+  const lead = { assigned_to: 'u2', created_by: 'u3' };
+  assert.equal(mayTouchLead('salesperson', lead, 'u1'), false);
+  assert.equal(mayTouchLead('salesperson', lead, 'u2'), true);
+  assert.equal(mayTouchLead('salesperson', lead, 'u3'), true);
+  assert.equal(mayTouchLead('manager', lead, 'u1'), true);
+});

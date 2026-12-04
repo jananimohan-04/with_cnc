@@ -7,7 +7,7 @@
 
 import { can, PERMISSIONS, type Permission } from '../lib/permissions';
 import {
-  dbError, fail, nowIso, pageResult, personMap, isMember, T,
+  dbError, fail, nowIso, pageResult, personMap, isMember, T, SOCIAL_LEAD_COLUMNS, socialHubReady,
   type Ctx, type Req, type Route,
 } from './core';
 
@@ -22,6 +22,9 @@ const LEAD_COLUMNS =
   'source, campaign, external_id, status, priority, assigned_to, created_by, ' +
   'tags, notes, sort_order, next_follow_up_at, archived_at, deleted_at, ' +
   'created_at, updated_at';
+const SOCIAL_COLUMNS = LEAD_COLUMNS + ', ' + SOCIAL_LEAD_COLUMNS.join(', ');
+/** The columns to read: the SocialHub ones too once its SQL has been run. */
+const leadCols = async (ctx: Ctx) => ((await socialHubReady(ctx)) ? SOCIAL_COLUMNS : LEAD_COLUMNS);
 
 const SORTABLE = [
   'created_at', 'updated_at', 'full_name', 'status', 'priority',
@@ -29,10 +32,10 @@ const SORTABLE = [
 ];
 
 const LEAD_SOURCES = [
-  'facebook', 'instagram', 'linkedin', 'website_form', 'csv_import',
+  'facebook', 'instagram', 'linkedin', 'google_ads', 'youtube', 'website_form', 'csv_import',
   'manual', 'referral', 'email', 'phone', 'event', 'other',
 ] as const;
-const LEAD_STATUSES = ['new', 'contacted', 'follow_up', 'qualified', 'proposal', 'converted', 'lost'] as const;
+const LEAD_STATUSES = ['new', 'assigned', 'contacted', 'interested', 'follow_up', 'qualified', 'proposal', 'negotiation', 'converted', 'lost'] as const;
 const LEAD_PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const;
 const BULK_ACTIONS = ['status', 'assign', 'unassign', 'priority', 'archive', 'unarchive', 'delete', 'tag', 'untag'] as const;
 
@@ -334,7 +337,7 @@ function makePagination(page: number, pageSize: number, sort: string, order: str
 /** fetch_leads */
 async function fetchLeads(ctx: Ctx, f: LeadFilters, p: Paging): Promise<{ rows: Row[]; total: number }> {
   const from = (p.page - 1) * p.page_size;
-  const res = await applyLeadFilters(ctx, leadSelect(ctx, LEAD_COLUMNS, true), f)
+  const res = await applyLeadFilters(ctx, leadSelect(ctx, await leadCols(ctx), true), f)
     .order(p.sort, { ascending: p.order === 'asc' })
     .order('id', { ascending: true }) // deterministic tie-breaker so paging never skips or repeats a row
     .range(from, Math.max(from + p.page_size - 1, 0));
@@ -348,7 +351,7 @@ async function fetchAllLeads(ctx: Ctx, f: LeadFilters, limit: number): Promise<R
   const batch = 500;
   let offset = 0;
   while (out.length < Math.min(limit, CSV_MAX_ROWS)) {
-    const res = await applyLeadFilters(ctx, leadSelect(ctx, LEAD_COLUMNS, false), f)
+    const res = await applyLeadFilters(ctx, leadSelect(ctx, await leadCols(ctx), false), f)
       .order('created_at', { ascending: true })
       .range(offset, offset + batch - 1);
     if (res.error) dbFail(res.error);
@@ -371,7 +374,7 @@ async function findExistingDuplicates(
   if (o.external_id) conditions.push(`external_id.eq.${pgQuote(o.external_id)}`);
   if (o.phone && o.full_name) conditions.push(`and(full_name.ilike.${pgQuote(o.full_name)},phone.eq.${pgQuote(o.phone)})`);
   if (!conditions.length) return [];
-  let q = ctx.db.from(T.leads).select(LEAD_COLUMNS).eq('company_id', ctx.companyId).is('deleted_at', null);
+  let q = ctx.db.from(T.leads).select(await leadCols(ctx)).eq('company_id', ctx.companyId).is('deleted_at', null);
   if (o.exclude_lead_id) q = q.neq('id', o.exclude_lead_id);
   const res = await q.or(conditions.join(',')).limit(50);
   if (res.error) dbFail(res.error);
@@ -426,7 +429,7 @@ function leadOut(r: Row): Row {
 
 /** _get_lead: RLS decides visibility. */
 async function getLead(ctx: Ctx, leadId: string, includeDeleted = false): Promise<Row> {
-  let q = ctx.db.from(T.leads).select(LEAD_COLUMNS).eq('company_id', ctx.companyId).eq('id', leadId);
+  let q = ctx.db.from(T.leads).select(await leadCols(ctx)).eq('company_id', ctx.companyId).eq('id', leadId);
   if (!includeDeleted) q = q.is('deleted_at', null);
   const rows = run(await q.limit(1)) as unknown as Row[] | null;
   const lead = rows?.[0];
@@ -444,7 +447,7 @@ async function validateAssignedTo(ctx: Ctx, userId: string | null | undefined): 
 
 /** update ... returning the lead row (or undefined when RLS / filters matched nothing). */
 async function updateLead(ctx: Ctx, leadId: string, values: Row): Promise<Row | undefined> {
-  const rows = run(await ctx.db.from(T.leads).update(values).eq('id', leadId).eq('company_id', ctx.companyId).select(LEAD_COLUMNS)) as unknown as Row[] | null;
+  const rows = run(await ctx.db.from(T.leads).update(values).eq('id', leadId).eq('company_id', ctx.companyId).select(await leadCols(ctx))) as unknown as Row[] | null;
   return rows?.[0];
 }
 
@@ -492,6 +495,8 @@ function parseLeadCreate(raw: unknown): { body: Row; notes: string | null } {
 const UPDATE_FIELDS = [
   'full_name', 'email', 'phone', 'organization', 'job_title', 'website', 'source', 'campaign',
   'external_id', 'status', 'priority', 'assigned_to', 'tags', 'notes', 'next_follow_up_at',
+  // SocialHub (saved once its SQL has been run)
+  'location', 'expected_value', 'won_value', 'lost_reason', 'campaign_id', 'ad_set_name', 'ad_name', 'form_name',
 ];
 
 /** LeadUpdate (exclude_unset): only supplied fields; extra fields are rejected. */
@@ -516,6 +521,16 @@ function parseLeadUpdate(raw: unknown): Row {
       case 'assigned_to': out[key] = vStr(c, key, v, { nullable: true }); break;
       case 'tags': out[key] = v === null ? null : vTags(c, key, v); break;
       case 'next_follow_up_at': out[key] = vDateTime(c, key, v); break;
+      case 'location': case 'ad_set_name': case 'ad_name': case 'form_name': out[key] = vStr(c, key, v, { max: 200, nullable: true }); break;
+      case 'campaign_id': out[key] = vStr(c, key, v, { max: 255, nullable: true }); break;
+      case 'lost_reason': out[key] = vStr(c, key, v, { max: 500, nullable: true }); break;
+      case 'expected_value': case 'won_value': {
+        if (v === null || v === '') { out[key] = null; break; }
+        const n = typeof v === 'number' ? v : Number(String(v).replace(/[,\s₹]/g, ''));
+        if (!Number.isFinite(n) || n < 0) c.add(key, 'Enter an amount of 0 or more');
+        else out[key] = Math.round(n * 100) / 100;
+        break;
+      }
     }
   }
   c.done();
@@ -554,6 +569,7 @@ const SOURCE_ALIASES: Record<string, string> = {
   fb: 'facebook', meta: 'facebook', 'facebook lead ads': 'facebook',
   ig: 'instagram', 'meta instagram': 'instagram',
   li: 'linkedin', 'linkedin ads': 'linkedin',
+  google: 'google_ads', 'google ads': 'google_ads', adwords: 'google_ads', yt: 'youtube', 'youtube ads': 'youtube',
   web: 'website_form', website: 'website_form', webform: 'website_form',
   'website form': 'website_form', form: 'website_form', 'landing page': 'website_form',
   csv: 'csv_import', import: 'csv_import',
@@ -563,10 +579,12 @@ const SOURCE_ALIASES: Record<string, string> = {
 const VALID_STATUSES = new Set<string>(LEAD_STATUSES);
 const STATUS_ALIASES: Record<string, string> = {
   contacted: 'contacted', contact: 'contacted',
-  'follow up': 'follow_up', 'follow-up': 'follow_up', followup: 'follow_up',
-  follow_up: 'follow_up', 'in progress': 'follow_up',
+  assigned: 'assigned',
+  'follow up': 'interested', 'follow-up': 'interested', followup: 'interested',
+  follow_up: 'interested', 'in progress': 'interested', interested: 'interested', warm: 'interested',
   qualified: 'qualified', qualify: 'qualified',
-  proposal: 'proposal', proposed: 'proposal',
+  proposal: 'proposal', proposed: 'proposal', 'proposal sent': 'proposal', quotation: 'proposal', quote: 'proposal',
+  negotiation: 'negotiation', negotiating: 'negotiation',
   converted: 'converted', won: 'converted', closed: 'converted',
   'closed won': 'converted', customer: 'converted',
   lost: 'lost', dead: 'lost', unqualified: 'lost', 'closed lost': 'lost',
@@ -1229,7 +1247,7 @@ async function createLead(ctx: Ctx, req: Req) {
   body.created_by = ctx.userId;
   body.sort_order = await nextSortOrder(ctx, String(body.status ?? 'new'));
 
-  const rows = run(await ctx.db.from(T.leads).insert(body).select(LEAD_COLUMNS)) as unknown as Row[] | null;
+  const rows = run(await ctx.db.from(T.leads).insert(body).select(await leadCols(ctx))) as unknown as Row[] | null;
   const lead = rows?.[0];
   if (!lead) return fail(409, 'conflict', 'The lead could not be saved.');
 
@@ -1251,6 +1269,9 @@ async function getLeadRoute(ctx: Ctx, req: Req) {
 async function patchLead(ctx: Ctx, req: Req) {
   const leadId = req.params.lead_id;
   const body = parseLeadUpdate(req.body);
+  if (!(await socialHubReady(ctx)) && Object.keys(body).some((k) => (SOCIAL_LEAD_COLUMNS as readonly string[]).includes(k))) {
+    fail(422, 'validation_error', 'These fields need the SocialHub database update first (supabase/migrations/20261216000000_crm_socialhub.sql).');
+  }
   const existing = await getLead(ctx, leadId);
   checkCanTouch(ctx, existing);
 

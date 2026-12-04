@@ -10,41 +10,50 @@ export const ROLES = ["owner", "admin", "manager", "salesperson", "viewer"] as c
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABELS: Record<Role, string> = {
-  owner: "Owner",
-  admin: "Admin",
-  manager: "Manager",
-  salesperson: "Salesperson",
+  owner: "Owner (Super Admin)",
+  admin: "Organization Admin",
+  manager: "Marketing / Sales Manager",
+  salesperson: "Sales Executive",
   viewer: "Viewer",
 };
 
 export const LEAD_STATUSES = [
   "new",
+  "assigned",
   "contacted",
+  "interested",
   "follow_up",
   "qualified",
   "proposal",
+  "negotiation",
   "converted",
   "lost",
 ] as const;
 export type LeadStatus = (typeof LEAD_STATUSES)[number];
 
-/** The six kanban columns, in board order. `lost` is filterable but not a column. */
+/** The kanban columns, in board order (SocialHub stages). `lost` is shown with "Show lost"; `follow_up` is the old
+ *  stage (the SocialHub SQL moves those leads to Interested). */
 export const PIPELINE_STATUSES: LeadStatus[] = [
   "new",
+  "assigned",
   "contacted",
-  "follow_up",
+  "interested",
   "qualified",
   "proposal",
+  "negotiation",
   "converted",
 ];
 
 export const STATUS_LABELS: Record<LeadStatus, string> = {
   new: "New",
+  assigned: "Assigned",
   contacted: "Contacted",
+  interested: "Interested",
   follow_up: "Follow-up",
   qualified: "Qualified",
-  proposal: "Proposal",
-  converted: "Converted",
+  proposal: "Proposal Sent",
+  negotiation: "Negotiation",
+  converted: "Won",
   lost: "Lost",
 };
 
@@ -62,6 +71,8 @@ export const LEAD_SOURCES = [
   "facebook",
   "instagram",
   "linkedin",
+  "google_ads",
+  "youtube",
   "website_form",
   "csv_import",
   "manual",
@@ -77,6 +88,8 @@ export const SOURCE_LABELS: Record<LeadSource, string> = {
   facebook: "Facebook",
   instagram: "Instagram",
   linkedin: "LinkedIn",
+  google_ads: "Google Ads",
+  youtube: "YouTube",
   website_form: "Website form",
   csv_import: "CSV import",
   manual: "Manual",
@@ -169,6 +182,25 @@ export interface Lead {
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
+  // SocialHub (present once its SQL has been run)
+  location?: string | null;
+  platform_account_id?: string | null;
+  platform_account_name?: string | null;
+  campaign_id?: string | null;
+  ad_set_id?: string | null;
+  ad_set_name?: string | null;
+  ad_id?: string | null;
+  ad_name?: string | null;
+  form_id?: string | null;
+  form_name?: string | null;
+  lead_received_at?: string | null;
+  consent?: Record<string, unknown> | null;
+  utm?: Record<string, string> | null;
+  expected_value?: number | null;
+  won_value?: number | null;
+  won_at?: string | null;
+  lost_reason?: string | null;
+  duplicate_of?: string | null;
   assignee?: PersonRef | null;
   creator?: PersonRef | null;
 }

@@ -433,6 +433,24 @@ export default function Integrations() {
                 </Card>
               );
             })}
+        {!list.loading || list.data ? (
+          <Card className="flex flex-col p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="rounded-lg bg-red-50 p-1.5 text-red-600 ring-1 ring-red-200/60"><Plug className="size-4" /></span>
+                  <h2 className="font-display text-base font-bold text-ink">YouTube / Google Ads</h2>
+                </div>
+                <p className="mt-1 text-xs text-ink-3">Google Ads lead form assets (webhook), YouTube and Search campaign reporting, and website leads tagged with UTM.</p>
+              </div>
+              <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600 ring-1 ring-inset ring-slate-200">Not Connected</span>
+            </div>
+            <ul className="mt-4 list-disc space-y-1 pl-5 text-xs text-ink-2">
+              <li>Connecting needs a Google Ads developer token and a Google OAuth client for this app. That connection is the next integration to be built (Phase 3); there is no connect button until it really works.</li>
+              <li>Website leads already carry their UTM tags (utm_source, utm_campaign, gclid...) when your landing page posts to the Website form webhook.</li>
+            </ul>
+          </Card>
+        ) : null}
       </div>
 
       {syncResult ? (
