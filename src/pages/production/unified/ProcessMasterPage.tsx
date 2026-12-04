@@ -65,7 +65,9 @@ function mapRow(r: any): ProcessMaster {
 }
 
 export function ProcessMasterPage() {
-  const { setHeader, setHeaderCenter, setTabActions } = useHeaderKpis();
+  const { setHeader, setHeaderCenter, setTabActions, setTabs } = useHeaderKpis();
+  // In-House and Outsource processes are two tabs in the top bar (like Scheduling), one table at a time
+  const [tab, setTab] = useState<'inhouse' | 'outsource'>('inhouse');
   const [processes, setProcesses] = useState<ProcessMaster[]>([]);
   const [loading, setLoading] = useState(true);
   const [tableMissing, setTableMissing] = useState(false);
@@ -127,6 +129,18 @@ export function ProcessMasterPage() {
       setTabActions(null);
     };
   }, [openAdd, setHeader, setHeaderCenter, setTabActions]);
+
+  const inHouse = processes.filter((p) => !isOutsource(p));
+  const outsource = processes.filter(isOutsource);
+  const tabList: { id: 'inhouse' | 'outsource'; label: string }[] = [
+    { id: 'inhouse', label: `In-House Processes (${inHouse.length})` },
+    { id: 'outsource', label: `Outsource Processes (${outsource.length})` },
+  ];
+  useEffect(() => {
+    setTabs(tabList.map((t) => ({ label: t.label, active: t.id === tab, onClick: () => setTab(t.id) })));
+    return () => setTabs([]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, inHouse.length, outsource.length, setTabs]);
 
   const openEdit = (row: ProcessMaster) => {
     setEditId(row.id);
@@ -359,7 +373,7 @@ export function ProcessMasterPage() {
         <PageHeader
           title="Process Master"
           actions={
-            <Button icon={<Plus size={15} />} onClick={openAdd}>
+            <Button icon={<Plus size={15} />} onClick={() => openAdd(tab === 'outsource' ? 'Outsource Process' : undefined)}>
               Add Process
             </Button>
           }
@@ -383,27 +397,38 @@ export function ProcessMasterPage() {
           </div>
         </div>
       ) : (
-        <div className="space-y-5">
+        <div className="space-y-4">
+          <div className="flex lg:hidden gap-1 border-b border-slate-200 overflow-x-auto pb-1" role="tablist">
+            {tabList.map((t) => (
+              <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
+                className={`px-4 py-2 text-sm font-semibold border-b-2 -mb-px whitespace-nowrap transition-colors ${tab === t.id ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>{t.label}</button>
+            ))}
+          </div>
+          {tab === 'inhouse' ? (
           <DataTable<ProcessMaster>
-            data={processes.filter((p) => !isOutsource(p))}
+            key="inhouse"
+            data={inHouse}
             columns={columns}
-            title={`In-House Processes (${processes.filter((p) => !isOutsource(p)).length})`}
+            title={`In-House Processes (${inHouse.length})`}
             onAdd={() => openAdd()}
             addLabel="Add In-House Process"
             inlineAdd
             searchKeys={['processCode', 'processName', 'processCategory', 'description']}
             emptyMessage={tableMissing ? 'Process table not provisioned yet' : 'No in-house processes'}
           />
+          ) : (
           <DataTable<ProcessMaster>
-            data={processes.filter(isOutsource)}
+            key="outsource"
+            data={outsource}
             columns={columns}
-            title={`Outsource Processes (${processes.filter(isOutsource).length})`}
+            title={`Outsource Processes (${outsource.length})`}
             onAdd={() => openAdd('Outsource Process')}
             addLabel="Add Outsource Process"
             inlineAdd
             searchKeys={['processCode', 'processName', 'processCategory', 'description']}
             emptyMessage={tableMissing ? 'Process table not provisioned yet' : 'No outsource processes'}
           />
+          )}
         </div>
       )}
 
