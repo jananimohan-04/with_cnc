@@ -330,7 +330,13 @@ const WEB_ORIGIN = 'https://with-cnc.vercel.app';
 async function netFetch(input: string, init?: RequestInit): Promise<Response> {
   if (isTauri()) {
     const { fetch: desktopFetch } = await import('@tauri-apps/plugin-http');
-    return desktopFetch(input, init);
+    try {
+      return await desktopFetch(input, init);
+    } catch (e) {
+      // the desktop app may only reach its own server: a blocked or failed call comes back as a bare string, so make it
+      // a network error, which sends the request through the Argus server instead
+      throw new Error(`Failed to fetch: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
   return window.fetch(input, init);
 }
@@ -605,6 +611,7 @@ export async function testProviderConnection(input: {
     if (!reply) return { ok: false, error: 'Provider connected but returned an empty response.' };
     return { ok: true, reply };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : 'Connection failed.' };
+    const msg = e instanceof Error ? e.message : String(e ?? '');
+    return { ok: false, error: msg.trim() || 'Connection failed.' };
   }
 }
