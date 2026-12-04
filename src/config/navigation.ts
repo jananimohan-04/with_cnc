@@ -171,6 +171,7 @@ export const pageTitles: Record<string, string> = {
   'crm': 'Leads CRM',
   'mind-map': 'Project Mind Map',
   'mind-map/workspace': 'Mind Map',
+  'mind-map/bi': 'BI Mind Map',
   'mind-map/create': 'Create Mind Map',
   'mind-map/editor': 'Mind Map Editor',
   'admin/jd-build': 'JD Build',

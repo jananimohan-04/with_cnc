@@ -1,11 +1,29 @@
-// The Argus project map: the whole product as one mind map. Argus Business Intelligence (the ERP: every menu
-// section and its pages, read from the live sidebar so new pages appear by themselves) on the left; the Retail
-// store app and the apps / services around both on the right. Offered as a template in Mind Map.
+// The Argus project map: the whole product as one mind map, shown by Mind Map → BI Mind Map.
+// Argus Business Intelligence (every menu section and its pages, read from the live sidebar so new pages appear by
+// themselves) on the left; the Retail store app and the apps / services around both on the right.
 
 import { navSections } from '@/config/navigation';
-import type { MindMapTemplate, NodeStyle, TemplateNodeSeed } from './types';
 
-interface Branch { title: string; description?: string; sections: { title: string; items: string[] }[] }
+export interface ProjectMapNode {
+  id: string;
+  parent: string | null;
+  level: 0 | 1 | 2 | 3;       // centre, app, menu section, page
+  title: string;
+  description?: string;
+  /** centre of the box */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  side: -1 | 0 | 1;
+  color: string;              // border / line colour
+  bg: string;
+  text: string;
+  /** a BI page this box opens */
+  link?: string;
+}
+
+interface Branch { title: string; description?: string; sections: { title: string; items: { title: string; link?: string }[] }[] }
 interface Palette { bg: string; border: string; text: string }
 
 // Retail store app (src/retail/menuCatalog.js), by menu section
@@ -22,7 +40,7 @@ const RETAIL: Branch = {
     { title: 'Publishing', items: ['Content Writer', 'Finance Review'] },
     { title: 'Storefront', items: ['Store Home / Live', 'All Products', 'Digital Store (3D)', 'My Cart', 'My Quotations', 'My Orders', 'Invoice History', 'My Profile'] },
     { title: 'Browse Categories', items: ['CNC Machines', 'Cutting Tools', 'Machine Spare Parts', 'Workholding & Accessories', 'Control & Electrical', 'Raw Materials', 'Industrial Consumables', 'Measuring & Inspection', 'Safety & Maintenance'] },
-  ],
+  ].map((s) => ({ title: s.title, items: s.items.map((title) => ({ title })) })),
 };
 
 // what runs around both apps
@@ -33,7 +51,7 @@ const PLATFORM: Branch = {
     { title: 'Apps', items: ['Web app (with-cnc.vercel.app)', 'Windows desktop app (auto-update)', 'Android app (Play Store)'] },
     { title: 'Data & Server', items: ['Supabase database (per-company access)', 'Vercel server (API, cron jobs)', 'Retail sync (BI ↔ Retail)'] },
     { title: 'Integrations', items: ['WhatsApp (OpenWA gateway)', 'Mail (send & receive)', 'SIM call recordings', 'AI: Groq / Gemini / Sarvam', 'AI Attendance (face)'] },
-  ],
+  ].map((s) => ({ title: s.title, items: s.items.map((title) => ({ title })) })),
 };
 
 const BI_PALETTES: Palette[] = [
@@ -43,75 +61,56 @@ const BI_PALETTES: Palette[] = [
   { bg: '#f5f3ff', border: '#8b5cf6', text: '#4c1d95' },
   { bg: '#fdf2f8', border: '#ec4899', text: '#831843' },
   { bg: '#f0fdfa', border: '#14b8a6', text: '#134e4a' },
-  { bg: '#fefce8', border: '#eab308', text: '#713f12' },
+  { bg: '#fefce8', border: '#ca8a04', text: '#713f12' },
   { bg: '#f1f5f9', border: '#64748b', text: '#1e293b' },
   { bg: '#eef2ff', border: '#6366f1', text: '#312e81' },
 ];
 
-const box = (p: Palette, size: number, weight: 'bold' | 'semibold', shape: 'rounded' | 'pill', align: 'left' | 'center' = 'left'): NodeStyle => ({
-  backgroundColor: shape === 'pill' ? '#ffffff' : p.bg,
-  borderColor: p.border,
-  borderWidth: shape === 'pill' ? 1.5 : 2,
-  shape,
-  fontSize: size,
-  fontColor: shape === 'pill' ? '#1e293b' : p.text,
-  fontWeight: weight,
-  textAlign: align,
-  lineColor: p.border,
-});
+const ROW = 44;          // one page row
+const SECTION_GAP = 24;  // extra space between sections
+const BRANCH_GAP = 70;   // extra space between apps on one side
 
-const ROW = 46;        // height of one page row
-const SECTION_GAP = 26; // extra space between sections
-const BRANCH_GAP = 60;  // extra space between top branches on one side
-
-function buildProjectMap(): TemplateNodeSeed[] {
+/** Every box of the map, parents before their children. */
+export function buildProjectMap(): ProjectMapNode[] {
   const bi: Branch = {
     title: 'Argus Business Intelligence',
     description: 'The ERP: sales, production, logistics, finance, inventory, admin, reports',
-    sections: navSections.map((s) => ({ title: s.label, items: s.items.map((i) => i.label) })),
+    sections: navSections.map((s) => ({ title: s.label, items: s.items.map((i) => ({ title: i.label, link: `/${i.page}` })) })),
   };
 
-  const nodes: TemplateNodeSeed[] = [{
-    temp_id: 'root', parent_temp_id: null, title: 'Argus CNC Platform',
-    description: 'Argus Business Intelligence and Argus Retail, and the apps and services around them',
-    node_type: 'root', position_x: 0, position_y: 0, width: 240, height: 80, sort_order: 0,
-    style: { backgroundColor: '#0f172a', borderColor: '#f97316', borderWidth: 2, shape: 'rounded', fontSize: 18, fontColor: '#ffffff', fontWeight: 'bold', textAlign: 'center', lineColor: '#f97316' },
+  const out: ProjectMapNode[] = [{
+    id: 'root', parent: null, level: 0, title: 'Argus CNC Platform',
+    description: 'Business Intelligence + Retail', x: 0, y: 0, w: 230, h: 76, side: 0,
+    color: '#f97316', bg: '#0f172a', text: '#ffffff',
   }];
 
-  // lay one side out: branch -> sections -> pages, every page on its own row, parents centred on their children
   const placeSide = (branches: { b: Branch; pal: Palette | null }[], dir: -1 | 1) => {
     const total = branches.reduce((h, { b }) => h + b.sections.reduce((n, s) => n + Math.max(1, s.items.length) * ROW + SECTION_GAP, 0) + BRANCH_GAP, -BRANCH_GAP);
     let y = -total / 2;
     branches.forEach(({ b, pal }, bi) => {
       const bId = `${dir < 0 ? 'l' : 'r'}${bi}`;
+      const head: ProjectMapNode = {
+        id: bId, parent: 'root', level: 1, title: b.title, description: b.description, x: dir * 330, y: 0, w: 230, h: 64, side: dir,
+        color: pal?.border ?? '#3b82f6', bg: pal?.border ?? '#1e3a8a', text: '#ffffff',
+      };
+      out.push(head);
       const sectionYs: number[] = [];
       b.sections.forEach((s, si) => {
         const p = pal ?? BI_PALETTES[si % BI_PALETTES.length];
         const sId = `${bId}_s${si}`;
         const rows = Math.max(1, s.items.length);
         const top = y;
-        s.items.forEach((title, ii) => {
-          nodes.push({
-            temp_id: `${sId}_i${ii}`, parent_temp_id: sId, title, node_type: 'subtopic',
-            position_x: dir * 860, position_y: Math.round(top + ii * ROW), width: 210, height: 38, sort_order: ii,
-            style: box(p, 12, 'semibold', 'pill'),
-          });
-        });
         const sy = Math.round(top + ((rows - 1) * ROW) / 2);
         sectionYs.push(sy);
-        nodes.push({
-          temp_id: sId, parent_temp_id: bId, title: s.title, description: `${s.items.length} page${s.items.length === 1 ? '' : 's'}`,
-          node_type: 'topic', position_x: dir * 590, position_y: sy, width: 200, height: 52, sort_order: si,
-          style: box(p, 14, 'bold', 'rounded'),
+        out.push({ id: sId, parent: bId, level: 2, title: s.title, description: `${s.items.length} page${s.items.length === 1 ? '' : 's'}`,
+          x: dir * 620, y: sy, w: 200, h: 50, side: dir, color: p.border, bg: p.bg, text: p.text });
+        s.items.forEach((it, ii) => {
+          out.push({ id: `${sId}_i${ii}`, parent: sId, level: 3, title: it.title, link: it.link,
+            x: dir * 890, y: Math.round(top + ii * ROW), w: 220, h: 34, side: dir, color: p.border, bg: '#ffffff', text: '#1e293b' });
         });
         y += rows * ROW + SECTION_GAP;
       });
-      const head = pal ?? { bg: '#1e3a8a', border: '#3b82f6', text: '#ffffff' };
-      nodes.push({
-        temp_id: bId, parent_temp_id: 'root', title: b.title, description: b.description, node_type: 'topic',
-        position_x: dir * 320, position_y: Math.round((sectionYs[0] + sectionYs[sectionYs.length - 1]) / 2), width: 220, height: 66, sort_order: bi,
-        style: { ...box(head, 16, 'bold', 'rounded', 'center'), backgroundColor: pal ? head.border : '#1e3a8a', fontColor: '#ffffff' },
-      });
+      head.y = Math.round((sectionYs[0] + sectionYs[sectionYs.length - 1]) / 2);
       y += BRANCH_GAP;
     });
   };
@@ -121,15 +120,5 @@ function buildProjectMap(): TemplateNodeSeed[] {
     { b: RETAIL, pal: { bg: '#fff7ed', border: '#ea580c', text: '#7c2d12' } },
     { b: PLATFORM, pal: { bg: '#f0fdf4', border: '#16a34a', text: '#14532d' } },
   ], 1);
-  return nodes;
+  return out;
 }
-
-export const PROJECT_MAP_TEMPLATE: MindMapTemplate = {
-  id: 'argus-project-map',
-  name: 'Argus Project Map',
-  category: 'Argus',
-  description: 'The whole Argus platform: every BI menu and page, the Retail store app, and the apps and services around them.',
-  accent: '#f97316',
-  defaultTitle: 'Argus CNC Platform - Project Map',
-  nodes: buildProjectMap(),
-};

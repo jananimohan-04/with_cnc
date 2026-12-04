@@ -254,6 +254,15 @@ export function MindMapWorkspacePage() {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate('/mind-map/bi')}
+              title="The whole Argus platform as one mind map: BI, Retail, apps and services"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:opacity-90 cursor-pointer"
+            >
+              <Network className="h-4 w-4" />
+              BI Mind Map
+            </button>
             {canCreate && (
               <button
                 type="button"
