@@ -1,4 +1,5 @@
 import type { MindMapTemplate, NodeStyle, TemplateNodeSeed } from './types';
+import { PROJECT_MAP_TEMPLATE } from './projectMap';
 
 const ROOT_STYLE: NodeStyle = {
   backgroundColor: '#0f172a',
@@ -143,6 +144,7 @@ export const MIND_MAP_TEMPLATES: MindMapTemplate[] = [
       },
     ],
   },
+  PROJECT_MAP_TEMPLATE,
   {
     id: 'project-planning',
     name: 'Project Planning',
