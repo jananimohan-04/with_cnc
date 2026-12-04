@@ -1,13 +1,13 @@
 // Mind Map → BI Mind Map: opens the Argus project map (BI, Retail, Apps & Services) as a normal mind map in the
 // Mind Map editor, so it looks and works like every other map (drag, edit, colours, autosave, share, export).
-// The first visit creates the map for the company; later visits open the same map.
+// The first visit creates the map for the company; later visits open the same map (an older version is replaced).
 
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Loader2, Network } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { mindMapApi } from '@/lib/mindmap/api';
-import { BI_MIND_MAP_TITLE, buildProjectMapSeeds } from '@/lib/mindmap/projectMap';
+import { BI_MIND_MAP_TITLE, BI_MIND_MAP_VERSION, buildProjectMapSeeds } from '@/lib/mindmap/projectMap';
 
 export function BiMindMapPage() {
   const navigate = useNavigate();
@@ -24,18 +24,22 @@ export function BiMindMapPage() {
       try {
         const maps = await mindMapApi.listMindMaps(companyId, profile.id ?? null, isSuperAdmin || isCompanyAdmin);
         const found = maps.find((m) => m.title === BI_MIND_MAP_TITLE && m.status !== 'archived');
-        if (found) {
+        const current = !!found && (found.description ?? '').includes(BI_MIND_MAP_VERSION);
+        const mayCreate = canDo('mind-map', 'create');
+        if (found && (current || !mayCreate)) {
           navigate(`/mind-map/editor/${found.id}`, { replace: true });
           return;
         }
-        if (!canDo('mind-map', 'create')) {
+        if (!mayCreate) {
           setError('The BI Mind Map has not been created for this company yet, and you do not have permission to create mind maps.');
           return;
         }
+        // an older layout of the BI Mind Map is replaced by the current one
+        if (found) await mindMapApi.softDeleteMindMap(found.id);
         const res = await mindMapApi.createMindMap({
           companyId,
           title: BI_MIND_MAP_TITLE,
-          description: 'The whole Argus platform: Business Intelligence (every menu section and page), Retail, Apps & Services',
+          description: `The whole Argus platform: Business Intelligence (ERP menu and the products inside it) and Retail · ${BI_MIND_MAP_VERSION}`,
           nodes: buildProjectMapSeeds(),
         });
         navigate(`/mind-map/editor/${res.map.id}`, { replace: true });

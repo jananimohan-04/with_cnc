@@ -1,61 +1,35 @@
-// The Argus project map: the whole product as one mind map, shown by Mind Map → BI Mind Map.
-// Argus Business Intelligence (every menu section and its pages, read from the live sidebar so new pages appear by
-// themselves) on the left; the Retail store app and the apps / services around both on the right.
+// The Argus project map: the whole product as one tree, opened by Mind Map → BI Mind Map as a normal mind map.
+// Argus Business Intelligence on the left: its ERP menu (every section and page, read from the live sidebar so new
+// pages appear by themselves) and the separate products that run inside BI (BI Chat, Tele CRM, SIM Calls, WhatsApp,
+// AI Attendance), each with its own areas and features. Argus Retail (the online store) on the right.
 
 import { navSections } from '@/config/navigation';
 import type { NodeStyle, TemplateNodeSeed } from './types';
+import { BI_PRODUCTS, type TreeItem } from './projectProducts';
 
-export interface ProjectMapNode {
-  id: string;
-  parent: string | null;
-  level: 0 | 1 | 2 | 3;       // centre, app, menu section, page
-  title: string;
-  description?: string;
-  /** centre of the box */
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  side: -1 | 0 | 1;
-  color: string;              // border / line colour
-  bg: string;
-  text: string;
-  /** a BI page this box opens */
-  link?: string;
-}
+/** Title the BI Mind Map is saved under, one per company. */
+export const BI_MIND_MAP_TITLE = 'BI Mind Map - Argus CNC Platform';
+/** Bump when the tree changes: an older saved BI Mind Map is replaced by the new one on the next open. */
+export const BI_MIND_MAP_VERSION = 'map v2';
 
-interface Branch { title: string; description?: string; sections: { title: string; items: { title: string; link?: string }[] }[] }
-interface Palette { bg: string; border: string; text: string }
+// pages that are separate products: shown under "Products inside BI", not again in the ERP menu
+const PRODUCT_PAGES = new Set(['bi-chat', 'telecrm', 'sim-calls', 'whatsapp', 'attendance/dashboard']);
 
 // Retail store app (src/retail/menuCatalog.js), by menu section
-const RETAIL: Branch = {
-  title: 'Argus Retail',
-  description: 'Online store for CNC products: catalog, orders, RFQs, storefront',
-  sections: [
-    { title: 'Overview', items: ['Platform Dashboard', 'Company Dashboard'] },
-    { title: 'Organizations', items: ['Company Hub'] },
-    { title: 'Global Catalog', items: ['Master Catalog', 'Categories', 'Product Media'] },
-    { title: 'Operations', items: ['Stock Library', 'Custom Categories', 'Business Development Executive', 'Invoice & QR Profile', 'Store Settings'] },
-    { title: 'Commerce', items: ['Platform Orders', 'RFQ Quotations', 'Customer Orders', 'RFQ Inquiries'] },
-    { title: 'Governance', items: ['Menu Access Control', 'Invoice & QR Profiles', 'Global Settings', 'Audit Logs'] },
-    { title: 'Publishing', items: ['Content Writer', 'Finance Review'] },
-    { title: 'Storefront', items: ['Store Home / Live', 'All Products', 'Digital Store (3D)', 'My Cart', 'My Quotations', 'My Orders', 'Invoice History', 'My Profile'] },
-    { title: 'Browse Categories', items: ['CNC Machines', 'Cutting Tools', 'Machine Spare Parts', 'Workholding & Accessories', 'Control & Electrical', 'Raw Materials', 'Industrial Consumables', 'Measuring & Inspection', 'Safety & Maintenance'] },
-  ].map((s) => ({ title: s.title, items: s.items.map((title) => ({ title })) })),
-};
+const RETAIL_SECTIONS: [string, string[]][] = [
+  ['Overview', ['Platform Dashboard', 'Company Dashboard']],
+  ['Organizations', ['Company Hub']],
+  ['Global Catalog', ['Master Catalog', 'Categories', 'Product Media']],
+  ['Operations', ['Stock Library', 'Custom Categories', 'Business Development Executive', 'Invoice & QR Profile', 'Store Settings']],
+  ['Commerce', ['Platform Orders', 'RFQ Quotations', 'Customer Orders', 'RFQ Inquiries']],
+  ['Governance', ['Menu Access Control', 'Invoice & QR Profiles', 'Global Settings', 'Audit Logs']],
+  ['Publishing', ['Content Writer', 'Finance Review']],
+  ['Storefront', ['Store Home / Live', 'All Products', 'Digital Store (3D)', 'My Cart', 'My Quotations', 'My Orders', 'Invoice History', 'My Profile']],
+  ['Browse Categories', ['CNC Machines', 'Cutting Tools', 'Machine Spare Parts', 'Workholding & Accessories', 'Control & Electrical', 'Raw Materials', 'Industrial Consumables', 'Measuring & Inspection', 'Safety & Maintenance']],
+];
 
-// what runs around both apps
-const PLATFORM: Branch = {
-  title: 'Apps & Services',
-  description: 'Where Argus runs and what it connects to',
-  sections: [
-    { title: 'Apps', items: ['Web app (with-cnc.vercel.app)', 'Windows desktop app (auto-update)', 'Android app (Play Store)'] },
-    { title: 'Data & Server', items: ['Supabase database (per-company access)', 'Vercel server (API, cron jobs)', 'Retail sync (BI ↔ Retail)'] },
-    { title: 'Integrations', items: ['WhatsApp (OpenWA gateway)', 'Mail (send & receive)', 'SIM call recordings', 'AI: Groq / Gemini / Sarvam', 'AI Attendance (face)'] },
-  ].map((s) => ({ title: s.title, items: s.items.map((title) => ({ title })) })),
-};
-
-const BI_PALETTES: Palette[] = [
+interface Palette { bg: string; border: string; text: string }
+const PALETTES: Palette[] = [
   { bg: '#eff6ff', border: '#3b82f6', text: '#1e3a8a' },
   { bg: '#ecfdf5', border: '#10b981', text: '#065f46' },
   { bg: '#fff7ed', border: '#f97316', text: '#9a3412' },
@@ -67,93 +41,90 @@ const BI_PALETTES: Palette[] = [
   { bg: '#eef2ff', border: '#6366f1', text: '#312e81' },
 ];
 
-const ROW = 54;          // one page row
-const SECTION_GAP = 24;  // extra space between sections
-const BRANCH_GAP = 70;   // extra space between apps on one side
+const pages = (n: number) => `${n} page${n === 1 ? '' : 's'}`;
 
-/** Every box of the map, parents before their children. */
-export function buildProjectMap(): ProjectMapNode[] {
-  const bi: Branch = {
+function biTree(): TreeItem {
+  const menu: TreeItem[] = navSections
+    .map((s) => ({
+      title: s.label,
+      children: s.items.filter((i) => !PRODUCT_PAGES.has(i.page)).map((i) => ({ title: i.label, description: `Opens /${i.page}` })),
+    }))
+    .filter((s) => s.children.length > 0)
+    .map((s) => ({ ...s, description: pages(s.children.length) }));
+  return {
     title: 'Argus Business Intelligence',
-    description: 'The ERP: sales, production, logistics, finance, inventory, admin, reports',
-    sections: navSections.map((s) => ({ title: s.label, items: s.items.map((i) => ({ title: i.label, link: `/${i.page}` })) })),
+    description: 'The ERP for CNC companies, with its own products inside',
+    children: [
+      { title: 'ERP Menu', description: 'Sales to finance: every menu section and page', children: menu },
+      { title: 'Products inside BI', description: 'Separate products that run inside BI', children: BI_PRODUCTS },
+    ],
   };
-
-  const out: ProjectMapNode[] = [{
-    id: 'root', parent: null, level: 0, title: 'Argus CNC Platform',
-    description: 'Business Intelligence + Retail', x: 0, y: 0, w: 230, h: 76, side: 0,
-    color: '#f97316', bg: '#0f172a', text: '#ffffff',
-  }];
-
-  const placeSide = (branches: { b: Branch; pal: Palette | null }[], dir: -1 | 1) => {
-    const total = branches.reduce((h, { b }) => h + b.sections.reduce((n, s) => n + Math.max(1, s.items.length) * ROW + SECTION_GAP, 0) + BRANCH_GAP, -BRANCH_GAP);
-    let y = -total / 2;
-    branches.forEach(({ b, pal }, bi) => {
-      const bId = `${dir < 0 ? 'l' : 'r'}${bi}`;
-      const head: ProjectMapNode = {
-        id: bId, parent: 'root', level: 1, title: b.title, description: b.description, x: dir * 330, y: 0, w: 230, h: 64, side: dir,
-        color: pal?.border ?? '#3b82f6', bg: pal?.border ?? '#1e3a8a', text: '#ffffff',
-      };
-      out.push(head);
-      const sectionYs: number[] = [];
-      b.sections.forEach((s, si) => {
-        const p = pal ?? BI_PALETTES[si % BI_PALETTES.length];
-        const sId = `${bId}_s${si}`;
-        const rows = Math.max(1, s.items.length);
-        const top = y;
-        const sy = Math.round(top + ((rows - 1) * ROW) / 2);
-        sectionYs.push(sy);
-        out.push({ id: sId, parent: bId, level: 2, title: s.title, description: `${s.items.length} page${s.items.length === 1 ? '' : 's'}`,
-          x: dir * 620, y: sy, w: 200, h: 50, side: dir, color: p.border, bg: p.bg, text: p.text });
-        s.items.forEach((it, ii) => {
-          out.push({ id: `${sId}_i${ii}`, parent: sId, level: 3, title: it.title, link: it.link,
-            x: dir * 890, y: Math.round(top + ii * ROW), w: 230, h: 42, side: dir, color: p.border, bg: '#ffffff', text: '#1e293b' });
-        });
-        y += rows * ROW + SECTION_GAP;
-      });
-      head.y = Math.round((sectionYs[0] + sectionYs[sectionYs.length - 1]) / 2);
-      y += BRANCH_GAP;
-    });
-  };
-
-  placeSide([{ b: bi, pal: null }], -1);
-  placeSide([
-    { b: RETAIL, pal: { bg: '#fff7ed', border: '#ea580c', text: '#7c2d12' } },
-    { b: PLATFORM, pal: { bg: '#f0fdf4', border: '#16a34a', text: '#14532d' } },
-  ], 1);
-  return out;
 }
 
-/** Title the BI Mind Map is saved under, one per company. */
-export const BI_MIND_MAP_TITLE = 'BI Mind Map - Argus CNC Platform';
+function retailTree(): TreeItem {
+  return {
+    title: 'Argus Retail',
+    description: 'Online store for CNC products: catalog, orders, RFQs, storefront',
+    children: RETAIL_SECTIONS.map(([title, items]) => ({ title, description: pages(items.length), children: items.map((t) => ({ title: t })) })),
+  };
+}
 
-/** The project map as nodes for a normal Mind Map (same boxes and styles as the editor's templates). */
+// layout: one column per depth, one row per leaf
+const COL_X = [0, 330, 620, 900, 1180, 1460];
+const SIZE: [number, number][] = [[240, 78], [240, 64], [210, 52], [220, 46], [230, 42], [230, 40]];
+const ROW = 54;
+const GAP = [0, 80, 40, 16, 6, 0]; // extra space between neighbours at this depth
+
+const ROOT_STYLE: NodeStyle = { backgroundColor: '#0f172a', borderColor: '#3b82f6', borderWidth: 2, shape: 'rounded', fontSize: 17, fontColor: '#ffffff', fontWeight: 'bold', textAlign: 'center', lineColor: '#3b82f6' };
+
+function styleFor(depth: number, p: Palette, leaf: boolean): NodeStyle {
+  if (depth === 1) return { backgroundColor: p.border, borderColor: p.border, borderWidth: 2, shape: 'rounded', fontSize: 16, fontColor: '#ffffff', fontWeight: 'bold', textAlign: 'center', lineColor: p.border };
+  if (!leaf) return { backgroundColor: p.bg, borderColor: p.border, borderWidth: 2, shape: 'rounded', fontSize: depth === 2 ? 15 : 13, fontColor: p.text, fontWeight: 'bold', textAlign: 'left', lineColor: p.border };
+  return { backgroundColor: '#ffffff', borderColor: p.border, borderWidth: 1.5, shape: 'pill', fontSize: 12, fontColor: '#1e293b', fontWeight: 'semibold', textAlign: 'left', lineColor: p.border };
+}
+
+const at = <T,>(list: T[], depth: number) => list[Math.min(depth, list.length - 1)];
+
+function height(t: TreeItem, depth: number): number {
+  const kids = t.children ?? [];
+  if (!kids.length) return ROW;
+  const g = at(GAP, depth + 1);
+  return kids.reduce((h, k) => h + height(k, depth + 1) + g, -g);
+}
+
+/** Every box of the map as Mind Map nodes, parents before their children (centre coordinates). */
 export function buildProjectMapSeeds(): TemplateNodeSeed[] {
-  const all = buildProjectMap();
-  const order = new Map<string, number>();
-  return all.map((n) => {
-    const key = n.parent ?? '';
-    const sort = order.get(key) ?? 0;
-    order.set(key, sort + 1);
-    const style: NodeStyle = n.level === 0
-      ? { backgroundColor: '#0f172a', borderColor: '#3b82f6', borderWidth: 2, shape: 'rounded', fontSize: 17, fontColor: '#ffffff', fontWeight: 'bold', textAlign: 'center', lineColor: '#3b82f6' }
-      : n.level === 1
-        ? { backgroundColor: n.bg, borderColor: n.color, borderWidth: 2, shape: 'rounded', fontSize: 16, fontColor: n.text, fontWeight: 'bold', textAlign: 'center', lineColor: n.color }
-        : n.level === 2
-          ? { backgroundColor: n.bg, borderColor: n.color, borderWidth: 2, shape: 'rounded', fontSize: 14, fontColor: n.text, fontWeight: 'bold', textAlign: 'left', lineColor: n.color }
-          : { backgroundColor: '#ffffff', borderColor: n.color, borderWidth: 1.5, shape: 'pill', fontSize: 12, fontColor: '#1e293b', fontWeight: 'semibold', textAlign: 'left', lineColor: n.color };
-    return {
-      temp_id: n.id,
-      parent_temp_id: n.parent,
-      title: n.title,
-      description: n.description ?? (n.link ? `Open: ${n.link}` : undefined),
-      node_type: n.level === 0 ? 'root' : n.level === 3 ? 'subtopic' : 'topic',
-      position_x: n.x,
-      position_y: n.y,
-      width: n.w,
-      height: n.h,
-      sort_order: sort,
-      style,
+  const out: TemplateNodeSeed[] = [{
+    temp_id: 'root', parent_temp_id: null, title: 'Argus CNC Platform', description: `Business Intelligence + Retail · ${BI_MIND_MAP_VERSION}`,
+    node_type: 'root', position_x: 0, position_y: 0, width: SIZE[0][0], height: SIZE[0][1], sort_order: 0, style: ROOT_STYLE,
+  }];
+  let next = 0;
+
+  // places t and its subtree from `top` down; returns its centre y.
+  // multi: each box at depth 3 (a BI menu section or product) gets its own colour, kept by everything under it
+  const place = (t: TreeItem, id: string, parent: string, depth: number, dir: -1 | 1, top: number, sort: number, p: Palette, multi: boolean): number => {
+    const kids = t.children ?? [];
+    const node: TemplateNodeSeed = {
+      temp_id: id, parent_temp_id: parent, title: t.title, description: t.description,
+      node_type: depth <= 2 ? 'topic' : 'subtopic',
+      position_x: dir * at(COL_X, depth), position_y: Math.round(top),
+      width: at(SIZE, depth)[0], height: at(SIZE, depth)[1], sort_order: sort, style: styleFor(depth, p, !kids.length),
     };
-  });
+    out.push(node);
+    if (!kids.length) return node.position_y;
+    let y = top;
+    const g = at(GAP, depth + 1);
+    const ys = kids.map((k, i) => {
+      const kp = multi && depth + 1 === 3 ? PALETTES[next++ % PALETTES.length] : p;
+      const cy = place(k, `${id}_${i}`, id, depth + 1, dir, y, i, kp, multi);
+      y += height(k, depth + 1) + g;
+      return cy;
+    });
+    node.position_y = Math.round((ys[0] + ys[ys.length - 1]) / 2);
+    return node.position_y;
+  };
+
+  place(biTree(), 'l0', 'root', 1, -1, -height(biTree(), 1) / 2 + ROW / 2, 0, { bg: '#eff6ff', border: '#1d4ed8', text: '#1e3a8a' }, true);
+  place(retailTree(), 'r0', 'root', 1, 1, -height(retailTree(), 1) / 2 + ROW / 2, 1, { bg: '#fff7ed', border: '#ea580c', text: '#7c2d12' }, false);
+  return out;
 }
