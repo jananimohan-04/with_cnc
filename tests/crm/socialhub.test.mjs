@@ -180,3 +180,82 @@ test('LinkedIn: advertising scopes are asked for only after the Advertising API 
   try { assert.match(scopeOf(), /r_ads_reporting/); assert.match(scopeOf(), /rw_ads/); }
   finally { delete process.env.LINKEDIN_ADS_API; }
 });
+
+// ------------------------------------------------------------------ duplicate prevention
+/**
+ * A tiny stand-in for the database: crm_leads with the same unique index as the real one
+ * (company_id, source, external_id) where external_id is not blank and deleted_at is null.
+ * `blindReads` makes the pre-check miss existing rows, like two webhook deliveries arriving at the same moment.
+ */
+function fakeDb({ blindReads = false } = {}) {
+  const rows = [];
+  const key = (r) => (r.external_id && String(r.external_id).trim() && !r.deleted_at ? `${r.company_id}|${r.source}|${r.external_id}` : null);
+  return {
+    rows,
+    from() {
+      const filters = [];
+      const q = {
+        select() { return q; },
+        eq(col, val) { filters.push((r) => r[col] === val); return q; },
+        is(col, val) { filters.push((r) => (r[col] ?? null) === val); return q; },
+        async limit() { return { data: blindReads ? [] : rows.filter((r) => filters.every((f) => f(r))), error: null }; },
+        insert(row) {
+          return {
+            async select() {
+              const k = key(row);
+              if (k && rows.some((r) => key(r) === k)) return { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "crm_leads_company_source_external_id_key"' } };
+              const saved = { id: `lead-${rows.length + 1}`, ...row };
+              rows.push(saved);
+              return { data: [saved], error: null };
+            },
+          };
+        },
+      };
+      return q;
+    },
+  };
+}
+const metaLead = (id, extra = {}) => P.leadRow('company-1', 'facebook', { full_name: 'Asha', email: 'asha@x.in', external_id: id, ...extra });
+
+test('Duplicates: the same platform lead delivered twice is stored once', async () => {
+  const db = fakeDb();
+  assert.equal((await P.insertLeadOnce(db, metaLead('111'))).outcome, 'created');
+  assert.equal((await P.insertLeadOnce(db, metaLead('111'))).outcome, 'duplicate');
+  assert.equal(db.rows.length, 1);
+});
+
+test('Duplicates: two deliveries at the same moment still give one lead (the unique index decides)', async () => {
+  const db = fakeDb({ blindReads: true });
+  const [a, b] = await Promise.all([P.insertLeadOnce(db, metaLead('222')), P.insertLeadOnce(db, metaLead('222'))]);
+  assert.deepEqual([a.outcome, b.outcome].sort(), ['created', 'duplicate']);
+  assert.equal(db.rows.length, 1);
+});
+
+test('Duplicates: the key is company + source + platform id, so other companies, other sources and other ids are separate leads', async () => {
+  const db = fakeDb();
+  assert.equal((await P.insertLeadOnce(db, metaLead('333'))).outcome, 'created');
+  assert.equal((await P.insertLeadOnce(db, P.leadRow('company-2', 'facebook', { full_name: 'Asha', external_id: '333' }))).outcome, 'created');
+  assert.equal((await P.insertLeadOnce(db, P.leadRow('company-1', 'instagram', { full_name: 'Asha', external_id: '333' }))).outcome, 'created');
+  assert.equal((await P.insertLeadOnce(db, metaLead('334'))).outcome, 'created');
+  assert.equal(db.rows.length, 4);
+});
+
+test('Duplicates: leads without a platform id (typed in, imported) are never merged by this rule', async () => {
+  const db = fakeDb();
+  const typed = () => P.leadRow('company-1', 'manual', { full_name: 'Walk-in', phone: '9840000000' });
+  assert.equal((await P.insertLeadOnce(db, typed())).outcome, 'created');
+  assert.equal((await P.insertLeadOnce(db, typed())).outcome, 'created');
+  assert.equal(db.rows.length, 2, 'same-person matching for these is the duplicate_lead automation, not a silent skip');
+});
+
+test('Duplicates: a lead that was deleted can arrive again; any other database error is reported, not hidden', async () => {
+  const db = fakeDb();
+  await P.insertLeadOnce(db, metaLead('444'));
+  db.rows[0].deleted_at = '2026-12-01T00:00:00Z';
+  assert.equal((await P.insertLeadOnce(db, metaLead('444'))).outcome, 'created');
+  const broken = { from: () => ({ select() { return this; }, eq() { return this; }, is() { return this; }, limit: async () => ({ data: [], error: null }),
+    insert: () => ({ select: async () => ({ data: null, error: { code: '23514', message: 'new row violates check constraint "crm_leads_source_check"' } }) }) }) };
+  const r = await P.insertLeadOnce(broken, metaLead('555'));
+  assert.equal(r.outcome, 'failed');
+  assert.match(r.error, /check constraint/);
+});

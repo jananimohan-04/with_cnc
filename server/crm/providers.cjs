@@ -416,6 +416,25 @@ function leadRow(companyId, source, m) {
   };
 }
 
+/**
+ * Insert one lead unless (company, source, platform lead id) is already there — the duplicate rule for every
+ * webhook and sync. The database's unique index is the final word: a race between two deliveries ends in
+ * 'duplicate', never in two leads. Returns { outcome: 'created' | 'duplicate' | 'failed', lead?, error? }.
+ */
+async function insertLeadOnce(client, row) {
+  if (row.external_id) {
+    const { data } = await client.from('crm_leads').select('id').eq('company_id', row.company_id).eq('source', row.source)
+      .eq('external_id', row.external_id).is('deleted_at', null).limit(1);
+    if (data && data.length) return { outcome: 'duplicate' };
+  }
+  const { data, error } = await client.from('crm_leads').insert(row).select('id, full_name, email, status');
+  if (error) {
+    if (error.code === '23505' || /duplicate/i.test(error.message || '')) return { outcome: 'duplicate' };
+    return { outcome: 'failed', error: error.message };
+  }
+  return { outcome: 'created', lead: data && data[0] };
+}
+
 /** [{name:'email', values:['a@b.c']}] -> {email:'a@b.c'} */
 function metaFields(fieldData) {
   const out = {};
@@ -548,5 +567,5 @@ module.exports = {
   CrmError, META_OPTIONAL_SCOPES, GOOGLE_ADS_VERSION, googleAdsWebhookUrl, googleToLead, httpPostForm, env, setStored, fromServer, derivedKey, PUBLIC_URL, FRONTEND_URL, STATE_TTL, META_VERSION, GRAPH, PROVIDER_NAMES, OAUTH_PROVIDERS,
   httpGet, call, getProvider, missingScopes, isExpired, deriveStatus, redirectUri, webhookUrl, websiteFormUrl,
   pkcePair, newState, newSigningSecret, safeEqual, verifyMetaSignature, verifyFormSignature,
-  leadRow, metaFields, metaToLead, metaCampaign, linkedinToLead, formToLead,
+  leadRow, insertLeadOnce, metaFields, metaToLead, metaCampaign, linkedinToLead, formToLead,
 };

@@ -556,17 +556,7 @@ module.exports = function mountCrm(app, SB) {
     const extra = row._attribution;
     delete row._attribution;
     if (extra && Object.keys(extra).length && await hasSocialColumns()) Object.assign(row, extra);
-    if (row.external_id) {
-      const { data } = await db().from('crm_leads').select('id').eq('company_id', row.company_id).eq('source', row.source)
-        .eq('external_id', row.external_id).is('deleted_at', null).limit(1);
-      if (data && data.length) return { outcome: 'duplicate' };
-    }
-    const { data, error } = await db().from('crm_leads').insert(row).select('id, full_name, email, status');
-    if (error) {
-      if (error.code === '23505' || /duplicate/i.test(error.message || '')) return { outcome: 'duplicate' };
-      return { outcome: 'failed', error: error.message };
-    }
-    return { outcome: 'created', lead: data && data[0] };
+    return P.insertLeadOnce(db(), row);
   }
 
   /** A Meta lead (Graph /{lead-id} shape) -> crm_leads row. */
