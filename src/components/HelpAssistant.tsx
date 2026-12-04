@@ -1444,6 +1444,14 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     window.setTimeout(() => { if (activeRef.current && recRef.current === r) { try { r.start(); } catch { recRef.current = null; setPhase('ready'); } } }, 500);
   }, [SR, ask, clearVoiceDraft, endSession, flashVoiceHint, stopListening, syncVoiceDraft, undoVoiceDraft]);
   listenRef.current = listen;
+  // The language changed while the microphone is open: the open microphone still hears the old language (Tamil words
+  // typed while English is chosen), so open it again in the new language. What was already typed stays.
+  useEffect(() => {
+    const r = recRef.current;
+    if (!r || !activeRef.current) return;
+    if (r.lang === (lang === 'ta' ? 'ta-IN' : 'en-IN')) return;
+    listenRef.current();
+  }, [lang]);
   const beginRef = useRef<() => void>(() => {});
 
   // ------------------------------------------------ the three modes and their keyboard shortcuts
