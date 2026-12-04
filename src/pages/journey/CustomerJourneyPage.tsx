@@ -403,18 +403,21 @@ function JourneyMap({ levels: allLevels, selected, onSelect, play, lastEvent, cu
     <div className="flex-1 min-w-0 flex flex-col gap-2 min-h-0">
       {/* 2. the road: the customer's messages on the left (white), ours on the right (green), like a WhatsApp chat */}
       <div ref={boxRef} className="flex-1 min-h-0 overflow-y-auto rounded-xl border border-slate-200 shadow-sm bg-[#efeae2]">
-        <div className="sticky top-0 z-20 grid grid-cols-[minmax(0,1fr)_200px_minmax(0,1fr)] text-[10px] font-bold uppercase tracking-wider bg-[#efeae2]/95 backdrop-blur border-b border-slate-200">
+        <div className="sticky top-0 z-20 grid grid-cols-[minmax(0,1fr)_300px_minmax(0,1fr)] text-[10px] font-bold uppercase tracking-wider bg-[#efeae2]/95 backdrop-blur border-b border-slate-200">
           <span className="px-3 py-1 text-right text-slate-600 truncate">{customer || 'Customer'}</span>
           <span />
           <span className="px-3 py-1 text-emerald-700">Our side</span>
         </div>
         {!evLevels.length && <p className="py-10 text-center text-sm text-slate-500">No activity found for this customer.</p>}
         <div key={`l${play}`} className="relative px-2 pb-3">
-          {/* the road: asphalt with white edges and a dashed yellow centre line */}
-          <motion.div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[200px] origin-top bg-slate-600 border-x-[6px] border-white shadow-[0_0_0_4px_rgba(148,163,184,0.35)]"
+          {/* the road: asphalt with white edges and lane lines */}
+          <motion.div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[300px] origin-top bg-slate-600 border-x-[6px] border-white shadow-[0_0_0_4px_rgba(148,163,184,0.35)]"
             initial={{ scaleY: 0 }} animate={{ scaleY: 1 }} transition={{ duration: 0.9, ease: 'easeOut' }}>
-            <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[3px]"
-              style={{ backgroundImage: 'repeating-linear-gradient(to bottom, #facc15 0 18px, transparent 18px 34px)' }} />
+            {/* lane lines: white dashes between the lanes, a double yellow line in the middle */}
+            {['25%', '75%'].map((x) => (
+              <div key={x} className="absolute inset-y-0 -translate-x-1/2 w-[3px]" style={{ left: x, backgroundImage: 'repeating-linear-gradient(to bottom, rgba(255,255,255,0.9) 0 22px, transparent 22px 44px)' }} />
+            ))}
+            <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[11px] border-x-[3px] border-yellow-400" />
           </motion.div>
           {levels.map((lv, i) => {
             const prevEv = i > 0 && levels[i - 1].kind === 'event' ? (levels[i - 1] as any).ev as JourneyEvent : null;
@@ -445,7 +448,7 @@ function JourneyMap({ levels: allLevels, selected, onSelect, play, lastEvent, cu
                     </span>
                   </div>
                 )}
-                <div className="relative grid grid-cols-[minmax(0,1fr)_200px_minmax(0,1fr)] items-center py-0.5">
+                <div className="relative grid grid-cols-[minmax(0,1fr)_300px_minmax(0,1fr)] items-center py-0.5">
                   {/* the marker on the road */}
                   <motion.span className={`col-start-2 row-start-1 justify-self-center z-10 w-9 h-9 rounded-full border-[3px] border-white shadow bg-gradient-to-br ${s.grad} text-white flex items-center justify-center [&_svg]:w-4 [&_svg]:h-4 ${isSel ? 'ring-2 ring-amber-300' : ''}`}
                     initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: delay + 0.05, type: 'spring', stiffness: 400, damping: 20 }}>{s.icon}</motion.span>
