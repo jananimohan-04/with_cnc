@@ -234,6 +234,62 @@ async function listCampaigns(ctx: Ctx, q: URLSearchParams) {
   };
 }
 
+/** One campaign with its ad sets, ads, daily numbers and the CRM leads it brought in. */
+async function campaignDetail(ctx: Ctx, id: string) {
+  requirePerm(ctx, PERMISSIONS.CAMPAIGN_READ);
+  if (!(await socialHubReady(ctx))) notReady();
+  const rows = must(await ctx.db.from(T.campaigns).select('*').eq('company_id', ctx.companyId).eq('id', id).limit(1)) as Row[];
+  if (!rows.length) fail(404, 'not_found', 'Campaign not found.');
+  const c = rows[0];
+  const [adSets, ads, metrics, leads] = await Promise.all([
+    ctx.db.from(T.adSets).select('*').eq('company_id', ctx.companyId).eq('campaign_id', id).order('created_at').then((r) => must(r) as Row[]),
+    ctx.db.from(T.ads).select('*').eq('company_id', ctx.companyId).eq('campaign_id', id).order('created_at').then((r) => must(r) as Row[]),
+    ctx.db.from(T.metrics).select('day, spend, impressions, clicks, reach, platform_leads, currency').eq('campaign_id', id).order('day').limit(400).then((r) => must(r) as Row[]),
+    c.external_id
+      ? ctx.db.from(T.leads).select('id, full_name, status, created_at, ad_set_name, ad_name').eq('company_id', ctx.companyId).eq('campaign_id', c.external_id)
+        .is('deleted_at', null).order('created_at', { ascending: false }).limit(50).then((r) => must(r) as Row[])
+      : Promise.resolve([] as Row[]),
+  ]);
+  return { campaign: c, ad_sets: adSets, ads, metrics, leads };
+}
+
+async function listLeadForms(ctx: Ctx) {
+  requirePerm(ctx, PERMISSIONS.CAMPAIGN_READ);
+  if (!(await socialHubReady(ctx))) return { ready: false, data: [] };
+  const data = must(await ctx.db.from(T.leadForms).select('id, provider, page_or_account_id, external_id, name, status, questions, leads_count, last_synced_at')
+    .eq('company_id', ctx.companyId).order('name')) as Row[];
+  return { ready: true, data };
+}
+
+// drafts: the wizard's settings, kept in the CRM only (no external id) until a publish succeeds on the platform
+function draftBody(b: Row): Row {
+  const draft = b && typeof b.draft === 'object' && b.draft ? b.draft : null;
+  const name = String(b?.name ?? draft?.campaign?.name ?? '').trim();
+  if (!name) fail(422, 'validation_error', 'Give the campaign a name before saving the draft.');
+  if (JSON.stringify(draft ?? {}).length > 100_000) fail(422, 'validation_error', 'The draft is too large.');
+  return { name: name.slice(0, 200), objective: draft?.campaign?.objective ?? null, draft };
+}
+async function createDraft(ctx: Ctx, b: Row) {
+  requirePerm(ctx, PERMISSIONS.CAMPAIGN_MANAGE);
+  if (!(await socialHubReady(ctx))) notReady();
+  const provider = ['facebook', 'linkedin', 'google_ads'].includes(b?.provider) ? b.provider : 'facebook';
+  const row = must(await ctx.db.from(T.campaigns).insert({ ...draftBody(b), company_id: ctx.companyId, provider, status: 'draft', created_by: ctx.userId }).select('*').single());
+  return row;
+}
+async function updateDraft(ctx: Ctx, id: string, b: Row) {
+  requirePerm(ctx, PERMISSIONS.CAMPAIGN_MANAGE);
+  const rows = must(await ctx.db.from(T.campaigns).update({ ...draftBody(b), last_error: null }).eq('company_id', ctx.companyId).eq('id', id)
+    .is('external_id', null).select('*')) as Row[];
+  if (!rows.length) fail(404, 'not_found', 'Draft not found (a published campaign cannot be edited as a draft).');
+  return rows[0];
+}
+async function deleteDraft(ctx: Ctx, id: string) {
+  requirePerm(ctx, PERMISSIONS.CAMPAIGN_MANAGE);
+  const rows = must(await ctx.db.from(T.campaigns).delete().eq('company_id', ctx.companyId).eq('id', id).is('external_id', null).select('id')) as Row[];
+  if (!rows.length) fail(404, 'not_found', 'Draft not found. Campaigns already on the platform are removed in the platform itself.');
+  return { ok: true };
+}
+
 // ------------------------------------------------------------------ automations
 const TRIGGERS = ['lead_created', 'status_changed', 'lead_uncontacted', 'duplicate_lead'];
 const ACTIONS = ['assign_to', 'assign_round_robin', 'create_follow_up', 'notify_assignee', 'notify_managers', 'set_priority', 'add_tag', 'record_revenue'];
@@ -341,6 +397,11 @@ async function auditLog(ctx: Ctx) {
 export const socialHubRoutes: Route[] = [
   { method: 'GET', path: '/socialhub/overview', handler: (ctx, req) => overview(ctx, req.query) },
   { method: 'GET', path: '/campaigns', handler: (ctx, req) => listCampaigns(ctx, req.query) },
+  { method: 'POST', path: '/campaigns/drafts', handler: (ctx, req) => createDraft(ctx, req.body as Row) },
+  { method: 'PATCH', path: '/campaigns/drafts/:campaign_id', handler: (ctx, req) => updateDraft(ctx, req.params.campaign_id, req.body as Row) },
+  { method: 'DELETE', path: '/campaigns/drafts/:campaign_id', handler: (ctx, req) => deleteDraft(ctx, req.params.campaign_id) },
+  { method: 'GET', path: '/campaigns/:campaign_id', handler: (ctx, req) => campaignDetail(ctx, req.params.campaign_id) },
+  { method: 'GET', path: '/lead-forms', handler: (ctx) => listLeadForms(ctx) },
   { method: 'GET', path: '/automations', handler: (ctx) => listRules(ctx) },
   { method: 'POST', path: '/automations', handler: (ctx, req) => createRule(ctx, req.body) },
   { method: 'GET', path: '/automations/logs', handler: (ctx, req) => ruleLogs(ctx, req.query) },

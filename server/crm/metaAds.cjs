@@ -1,0 +1,522 @@
+/**
+ * Leads CRM → Campaign Manager: Meta (Facebook / Instagram) advertising through the official Marketing API.
+ * A separate adapter so it can be built and tested on its own. Uses the company's stored Meta connection
+ * (crm_social_connections, token encrypted). Tables: 20261216000000_crm_socialhub.sql.
+ *
+ * Signed in (Authorization: Bearer <BI token>):
+ *   GET  /api/crm/companies/:companyId/meta/assets                 pages + ad accounts the connection can use (live from Meta)
+ *   POST /api/crm/companies/:companyId/meta/sync-ads               ad accounts, campaigns, ad sets, ads, lead forms, daily insights
+ *   POST /api/crm/companies/:companyId/meta/ad-accounts/select     { ad_account_id } the account the CRM works with
+ *   POST /api/crm/companies/:companyId/meta/objects/:objectId/status   { status: ACTIVE|PAUSED, confirm: true }  campaign / ad set / ad
+ *   POST /api/crm/companies/:companyId/meta/objects/:objectId/budget   { daily_budget | lifetime_budget, confirm: true } campaign / ad set
+ *   POST /api/crm/companies/:companyId/meta/lead-forms             { page_id, name, questions, privacy_policy_url, ... } new instant form
+ *   POST /api/crm/companies/:companyId/meta/media                  { kind: image|video, storage_path } upload to the ad account
+ *   POST /api/crm/companies/:companyId/meta/publish                { draft_id, confirm: true, ... } campaign -> ad set -> creative -> ad
+ *
+ * Nothing is shown as published / paused / changed until Meta answers with success: the CRM row is written from
+ * Meta's own read-back. Writes to Meta (publish, status, budget, forms, media) are for owners and admins only;
+ * syncing is also open to managers. Every write is recorded in crm_integration_logs (and crm_audit_logs by trigger).
+ */
+'use strict';
+
+const ZERO_DECIMAL = new Set(['BIF', 'CLP', 'CRC', 'HUF', 'ISK', 'IDR', 'JPY', 'KRW', 'PYG', 'TWD', 'VND', 'COP']);
+const PUBLISH_ROLES = ['owner', 'admin'];
+const SYNC_ROLES = ['owner', 'admin', 'manager'];
+const OBJECTIVES = ['OUTCOME_LEADS', 'OUTCOME_TRAFFIC', 'OUTCOME_AWARENESS', 'OUTCOME_ENGAGEMENT', 'OUTCOME_SALES', 'OUTCOME_APP_PROMOTION'];
+const CTAS = ['SIGN_UP', 'LEARN_MORE', 'APPLY_NOW', 'GET_QUOTE', 'SUBSCRIBE', 'CONTACT_US', 'BOOK_TRAVEL', 'DOWNLOAD', 'GET_OFFER', 'SHOP_NOW', 'ORDER_NOW', 'REQUEST_TIME', 'SEE_MORE'];
+const QUESTION_TYPES = ['FULL_NAME', 'FIRST_NAME', 'LAST_NAME', 'EMAIL', 'PHONE', 'CITY', 'STATE', 'COUNTRY', 'ZIP', 'COMPANY_NAME', 'JOB_TITLE', 'WORK_EMAIL', 'WORK_PHONE_NUMBER'];
+const MEDIA_BUCKET = 'crm-ad-media';
+
+module.exports = function mountMetaAds(app, h) {
+  const { db, P, CrmError, caller, findConnection, decryptToken, pageToken, logEvent, send } = h;
+  const base = '/api/crm/companies/:companyId/meta';
+  const v = () => P.META_VERSION();
+  const G = () => `${P.GRAPH}/${v()}`;
+
+  const minor = (amount, currency) => Math.round(Number(amount) * (ZERO_DECIMAL.has(String(currency || '').toUpperCase()) ? 1 : 100));
+  const major = (value, currency) => (value === null || value === undefined || value === '' ? null
+    : Number(value) / (ZERO_DECIMAL.has(String(currency || '').toUpperCase()) ? 1 : 100));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  /** Meta's rate limits (codes 4, 17, 32, 613, 80000-80014) and brief outages are retried with a growing wait. */
+  async function graph(method, path, params, attempt = 0) {
+    try {
+      if (method === 'GET') return await P.httpGet(path.startsWith('http') ? path : `${G()}/${path}`, params);
+      return await P.call(`${G()}/${path}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams(Object.fromEntries(Object.entries(params).filter(([, x]) => x !== undefined && x !== null)
+          .map(([k, x]) => [k, typeof x === 'object' ? JSON.stringify(x) : String(x)]))).toString(),
+      });
+    } catch (e) {
+      const code = Number(e && e.details && e.details.provider_code);
+      const limited = [4, 17, 32, 613].includes(code) || (code >= 80000 && code <= 80014) || e.code === 'upstream_timeout';
+      if (limited && attempt < 3) { await sleep(1500 * 2 ** attempt); return graph(method, path, params, attempt + 1); }
+      throw e;
+    }
+  }
+
+  /** Every page of a list (paging.next), up to a safe maximum. */
+  async function graphAll(path, params, max = 2000) {
+    const out = [];
+    let page = await graph('GET', path, { limit: '200', ...params });
+    for (let i = 0; i < 50; i++) {
+      out.push(...(page.data || []));
+      if (out.length >= max || !page.paging || !page.paging.next) break;
+      page = await graph('GET', page.paging.next);
+    }
+    return out;
+  }
+
+  async function metaToken(companyId) {
+    const conn = await findConnection(companyId, 'facebook', 'id, status, page_id, ad_account_id, access_token, scopes');
+    if (!conn || !conn.access_token) throw new CrmError(409, 'not_connected', 'Facebook is not connected. Connect it in Integrations first.');
+    const token = decryptToken(conn.access_token);
+    if (!token) throw new CrmError(409, 'not_connected', 'No stored Meta token. Reconnect Facebook in Integrations.');
+    return { conn, token };
+  }
+
+  /** Turns Meta's permission errors into a plain next step. */
+  function explain(e) {
+    const code = Number(e && e.details && e.details.provider_code);
+    if (code === 200 || code === 10 || /permission|ads_management|ads_read/i.test(e && e.message)) {
+      return new CrmError(403, 'permission_required', `Meta refused: ${e.message}. The connection needs the ads_read / ads_management permissions (reconnect Facebook, and Meta app review for ads_management).`, e.details);
+    }
+    if (code === 190) return new CrmError(401, 'token_expired', 'The Meta sign-in has expired or was removed. Reconnect Facebook in Integrations.', e.details);
+    return e;
+  }
+
+  const need = (b, ok, message) => { if (!ok) throw new CrmError(422, 'validation_error', message); };
+  const confirmed = (b) => need(b, b && b.confirm === true, 'Confirm the change first (confirm: true).');
+
+  // ---------------------------------------------------------------- upserts (partial unique indexes: select then write)
+  async function upsertBy(table, companyId, provider, externalId, row) {
+    const { data: ex, error } = await db().from(table).select('id').eq('company_id', companyId).eq('provider', provider).eq('external_id', externalId).limit(1);
+    if (error) throw error;
+    if (ex && ex.length) {
+      const r = await db().from(table).update(row).eq('id', ex[0].id).select('id');
+      if (r.error) throw r.error;
+      return ex[0].id;
+    }
+    const r = await db().from(table).insert({ ...row, company_id: companyId, provider, external_id: externalId }).select('id');
+    if (r.error) throw r.error;
+    return r.data[0].id;
+  }
+
+  function campaignRow(c, currency, adAccountUuid) {
+    return {
+      ad_account_id: adAccountUuid, name: c.name || c.id, objective: c.objective || null, buying_type: c.buying_type || null,
+      status: c.status || 'UNKNOWN', effective_status: c.effective_status || null,
+      daily_budget: major(c.daily_budget, currency), lifetime_budget: major(c.lifetime_budget, currency), currency,
+      start_time: c.start_time || null, stop_time: c.stop_time || null, last_synced_at: new Date().toISOString(), last_error: null,
+    };
+  }
+
+  // ---------------------------------------------------------------- read: pages + ad accounts
+  app.get(`${base}/assets`, async (req, res) => {
+    try {
+      const me = await caller(req, SYNC_ROLES);
+      const { token } = await metaToken(me.companyId);
+      const [pages, accounts] = await Promise.all([
+        graphAll('me/accounts', { access_token: token, fields: 'id,name,instagram_business_account{id,username}' }).catch((e) => { throw explain(e); }),
+        graphAll('me/adaccounts', { access_token: token, fields: 'id,account_id,name,currency,timezone_name,account_status' }).catch((e) => ({ error: explain(e).message })),
+      ]);
+      res.json({
+        pages: pages.map((p) => ({ id: p.id, name: p.name, instagram: p.instagram_business_account || null })),
+        ad_accounts: Array.isArray(accounts) ? accounts.map((a) => ({ id: a.id, name: a.name, currency: a.currency, timezone: a.timezone_name, status: a.account_status })) : [],
+        ad_accounts_error: Array.isArray(accounts) ? null : accounts.error,
+      });
+    } catch (e) { send(res, explain(e)); }
+  });
+
+  // ---------------------------------------------------------------- sync
+  app.post(`${base}/sync-ads`, async (req, res) => {
+    const started = Date.now();
+    try {
+      const me = await caller(req, SYNC_ROLES);
+      const { conn, token } = await metaToken(me.companyId);
+      const days = Math.min(90, Math.max(1, parseInt((req.body && req.body.days) || '30', 10) || 30));
+      const counts = { ad_accounts: 0, campaigns: 0, ad_sets: 0, ads: 0, lead_forms: 0, metric_days: 0 };
+      const messages = [];
+
+      // ad accounts
+      let accounts;
+      try { accounts = await graphAll('me/adaccounts', { access_token: token, fields: 'id,account_id,name,currency,timezone_name,account_status' }); }
+      catch (e) { throw explain(e); }
+      const { data: selectedRows } = await db().from('crm_ad_accounts').select('external_id').eq('company_id', me.companyId).eq('provider', 'facebook').eq('is_selected', true);
+      const selected = new Set((selectedRows || []).map((r) => r.external_id));
+      if (!selected.size && conn.ad_account_id) selected.add(conn.ad_account_id.startsWith('act_') ? conn.ad_account_id : `act_${conn.ad_account_id}`);
+      if (!selected.size && accounts.length === 1) selected.add(accounts[0].id);
+      const accountUuid = new Map();
+      for (const a of accounts) {
+        const r = await db().from('crm_ad_accounts').upsert({
+          company_id: me.companyId, connection_id: conn.id, provider: 'facebook', kind: 'ad_account', external_id: a.id,
+          name: a.name || a.account_id, currency: a.currency || null, timezone: a.timezone_name || null, status: String(a.account_status ?? ''),
+          is_selected: selected.has(a.id), raw: a,
+        }, { onConflict: 'company_id,provider,kind,external_id' }).select('id');
+        if (r.error) throw r.error;
+        accountUuid.set(a.id, { id: r.data[0].id, currency: a.currency });
+        counts.ad_accounts++;
+      }
+      const work = accounts.filter((a) => selected.has(a.id));
+      if (!work.length) messages.push(accounts.length ? 'Choose which ad account the CRM works with, then sync again.' : 'This Meta login has no ad accounts.');
+
+      const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+      const until = new Date().toISOString().slice(0, 10);
+      for (const a of work) {
+        const acc = accountUuid.get(a.id);
+        const campaignUuid = new Map();
+        const camps = await graphAll(`${a.id}/campaigns`, { access_token: token, fields: 'id,name,objective,status,effective_status,buying_type,daily_budget,lifetime_budget,start_time,stop_time' });
+        for (const c of camps) {
+          campaignUuid.set(c.id, await upsertBy('crm_campaigns', me.companyId, 'facebook', c.id, campaignRow(c, a.currency, acc.id)));
+          counts.campaigns++;
+        }
+        const adsetUuid = new Map();
+        const adsets = await graphAll(`${a.id}/adsets`, { access_token: token, fields: 'id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget,targeting,start_time,end_time' });
+        for (const s of adsets) {
+          if (!campaignUuid.has(s.campaign_id)) continue;
+          adsetUuid.set(s.id, await upsertBy('crm_ad_sets', me.companyId, 'facebook', s.id, {
+            campaign_id: campaignUuid.get(s.campaign_id), name: s.name || s.id, status: s.effective_status || s.status || null,
+            daily_budget: major(s.daily_budget, a.currency), lifetime_budget: major(s.lifetime_budget, a.currency),
+            targeting: s.targeting || null, start_time: s.start_time || null, end_time: s.end_time || null,
+          }));
+          counts.ad_sets++;
+        }
+        const ads = await graphAll(`${a.id}/ads`, { access_token: token, fields: 'id,name,adset_id,campaign_id,status,effective_status,creative{id,title,body,call_to_action_type,image_url,thumbnail_url,object_story_spec}' });
+        for (const ad of ads) {
+          if (!campaignUuid.has(ad.campaign_id)) continue;
+          await upsertBy('crm_ads', me.companyId, 'facebook', ad.id, {
+            campaign_id: campaignUuid.get(ad.campaign_id), ad_set_id: adsetUuid.get(ad.adset_id) || null,
+            name: ad.name || ad.id, status: ad.effective_status || ad.status || null, creative: ad.creative || null,
+          });
+          counts.ads++;
+        }
+        // daily numbers per campaign, exactly as Meta reports them
+        const insights = await graphAll(`${a.id}/insights`, {
+          access_token: token, level: 'campaign', time_increment: '1', time_range: JSON.stringify({ since, until }),
+          fields: 'campaign_id,spend,impressions,clicks,reach,actions,account_currency,date_start',
+        }, 20000);
+        const rows = [];
+        for (const i of insights) {
+          const cu = campaignUuid.get(i.campaign_id);
+          if (!cu) continue;
+          const leads = (i.actions || []).filter((x) => ['lead', 'onsite_conversion.lead_grouped', 'leadgen_grouped'].includes(x.action_type))
+            .reduce((s, x) => Math.max(s, Number(x.value) || 0), 0);
+          rows.push({
+            company_id: me.companyId, campaign_id: cu, provider: 'facebook', day: i.date_start,
+            spend: Number(i.spend || 0), currency: i.account_currency || a.currency || null,
+            impressions: Number(i.impressions || 0), clicks: Number(i.clicks || 0), reach: i.reach !== undefined ? Number(i.reach) : null,
+            platform_leads: leads, synced_at: new Date().toISOString(),
+          });
+        }
+        for (let k = 0; k < rows.length; k += 500) {
+          const r = await db().from('crm_campaign_metrics_daily').upsert(rows.slice(k, k + 500), { onConflict: 'campaign_id,day' });
+          if (r.error) throw r.error;
+        }
+        counts.metric_days += rows.length;
+      }
+
+      // lead forms of the connected page
+      if (conn.page_id) {
+        try {
+          const pt = await pageToken(token, conn.page_id);
+          const forms = await graphAll(`${conn.page_id}/leadgen_forms`, { access_token: pt, fields: 'id,name,status,leads_count,questions,privacy_policy_url' });
+          for (const f of forms) {
+            const r = await db().from('crm_lead_forms').upsert({
+              company_id: me.companyId, provider: 'facebook', page_or_account_id: conn.page_id, external_id: f.id, name: f.name || f.id,
+              status: f.status || null, questions: f.questions || null, privacy_policy_url: (f.privacy_policy_url && f.privacy_policy_url.url) || f.privacy_policy_url || null,
+              leads_count: f.leads_count !== undefined ? Number(f.leads_count) : null, last_synced_at: new Date().toISOString(),
+            }, { onConflict: 'company_id,provider,external_id' });
+            if (r.error) throw r.error;
+            counts.lead_forms++;
+          }
+        } catch (e) { messages.push(`Lead forms: ${explain(e).message}`); }
+      }
+
+      await logEvent(me.companyId, 'facebook', 'ads_synced',
+        `Ads sync: ${counts.campaigns} campaigns, ${counts.ad_sets} ad sets, ${counts.ads} ads, ${counts.metric_days} campaign-days, ${counts.lead_forms} lead forms.`,
+        { connectionId: conn.id, createdBy: me.userId, durationMs: Date.now() - started, payload: counts });
+      res.json({ ok: true, ...counts, messages });
+    } catch (e) {
+      const err = explain(e);
+      try { const me2 = String(req.params.companyId || ''); await logEvent(me2, 'facebook', 'ads_sync_failed', err.message || String(err), { level: 'error' }); } catch { /* logging only */ }
+      send(res, err);
+    }
+  });
+
+  app.post(`${base}/ad-accounts/select`, async (req, res) => {
+    try {
+      const me = await caller(req, SYNC_ROLES);
+      const id = String((req.body && req.body.ad_account_id) || '');
+      need(req.body, /^act_\d+$/.test(id), 'Choose an ad account.');
+      let r = await db().from('crm_ad_accounts').update({ is_selected: false }).eq('company_id', me.companyId).eq('provider', 'facebook');
+      if (r.error) throw r.error;
+      r = await db().from('crm_ad_accounts').update({ is_selected: true }).eq('company_id', me.companyId).eq('provider', 'facebook').eq('external_id', id).select('id');
+      if (r.error) throw r.error;
+      if (!r.data.length) throw new CrmError(404, 'not_found', 'That ad account has not been synced yet. Sync first.');
+      res.json({ ok: true });
+    } catch (e) { send(res, e); }
+  });
+
+  // ---------------------------------------------------------------- pause / resume and budgets
+  async function findObject(companyId, objectId) {
+    for (const table of ['crm_campaigns', 'crm_ad_sets', 'crm_ads']) {
+      const { data, error } = await db().from(table).select('*').eq('company_id', companyId).eq('id', objectId).limit(1);
+      if (error) throw error;
+      if (data && data.length) return { table, row: data[0] };
+    }
+    throw new CrmError(404, 'not_found', 'Not found.');
+  }
+  async function currencyOf(companyId, table, row) {
+    if (table === 'crm_campaigns') return row.currency;
+    const { data } = await db().from('crm_campaigns').select('currency').eq('company_id', companyId).eq('id', row.campaign_id).limit(1);
+    return data && data[0] ? data[0].currency : null;
+  }
+
+  app.post(`${base}/objects/:objectId/status`, async (req, res) => {
+    try {
+      const me = await caller(req, PUBLISH_ROLES);
+      confirmed(req.body);
+      const status = String(req.body.status || '');
+      need(req.body, ['ACTIVE', 'PAUSED'].includes(status), 'Status must be ACTIVE or PAUSED.');
+      const { token } = await metaToken(me.companyId);
+      const { table, row } = await findObject(me.companyId, req.params.objectId);
+      need(req.body, row.external_id, 'This campaign is a draft and is not on Meta yet.');
+      try { await graph('POST', row.external_id, { access_token: token, status }); } catch (e) { throw explain(e); }
+      const back = await graph('GET', row.external_id, { access_token: token, fields: 'status,effective_status' });
+      const patch = table === 'crm_campaigns'
+        ? { status: back.status, effective_status: back.effective_status || null, last_synced_at: new Date().toISOString(), last_error: null }
+        : { status: back.effective_status || back.status };
+      const r = await db().from(table).update(patch).eq('id', row.id);
+      if (r.error) throw r.error;
+      await logEvent(me.companyId, 'facebook', status === 'PAUSED' ? 'ad_paused' : 'ad_resumed', `${row.name}: ${back.effective_status || back.status} (confirmed by Meta).`, { createdBy: me.userId });
+      res.json({ ok: true, status: back.status, effective_status: back.effective_status || null });
+    } catch (e) { send(res, explain(e)); }
+  });
+
+  app.post(`${base}/objects/:objectId/budget`, async (req, res) => {
+    try {
+      const me = await caller(req, PUBLISH_ROLES);
+      confirmed(req.body);
+      const { token } = await metaToken(me.companyId);
+      const { table, row } = await findObject(me.companyId, req.params.objectId);
+      need(req.body, table !== 'crm_ads', 'Budgets are set on a campaign or an ad set.');
+      need(req.body, row.external_id, 'This campaign is a draft and is not on Meta yet.');
+      const key = req.body.daily_budget !== undefined ? 'daily_budget' : req.body.lifetime_budget !== undefined ? 'lifetime_budget' : null;
+      need(req.body, key, 'Give daily_budget or lifetime_budget.');
+      const amount = Number(req.body[key]);
+      need(req.body, Number.isFinite(amount) && amount > 0, 'The budget must be more than 0.');
+      const currency = await currencyOf(me.companyId, table, row);
+      try { await graph('POST', row.external_id, { access_token: token, [key]: minor(amount, currency) }); } catch (e) { throw explain(e); }
+      const back = await graph('GET', row.external_id, { access_token: token, fields: 'daily_budget,lifetime_budget' });
+      const r = await db().from(table).update({ daily_budget: major(back.daily_budget, currency), lifetime_budget: major(back.lifetime_budget, currency) }).eq('id', row.id);
+      if (r.error) throw r.error;
+      await logEvent(me.companyId, 'facebook', 'budget_changed', `${row.name}: ${key.replace('_', ' ')} ${amount} ${currency || ''} (confirmed by Meta).`, { createdBy: me.userId });
+      res.json({ ok: true, daily_budget: major(back.daily_budget, currency), lifetime_budget: major(back.lifetime_budget, currency) });
+    } catch (e) { send(res, explain(e)); }
+  });
+
+  // ---------------------------------------------------------------- lead form
+  async function createLeadForm(companyId, token, f) {
+    need(f, f && f.page_id, 'Choose the Facebook Page for the form.');
+    need(f, f.name && String(f.name).trim(), 'Give the form a name.');
+    need(f, /^https:\/\//i.test(String(f.privacy_policy_url || '')), 'A privacy policy link (https://...) is required by Meta.');
+    const questions = (Array.isArray(f.questions) ? f.questions : ['FULL_NAME', 'EMAIL', 'PHONE']).filter((q) => QUESTION_TYPES.includes(q));
+    need(f, questions.length, 'Pick at least one question.');
+    const pt = await pageToken(token, f.page_id);
+    let made;
+    try {
+      made = await graph('POST', `${f.page_id}/leadgen_forms`, {
+        access_token: pt, name: String(f.name).trim().slice(0, 200),
+        questions: questions.map((type) => ({ type })),
+        privacy_policy: { url: f.privacy_policy_url, link_text: String(f.privacy_link_text || 'Privacy policy').slice(0, 70) },
+        follow_up_action_url: /^https:\/\//i.test(String(f.thank_you_url || '')) ? f.thank_you_url : undefined,
+        locale: 'en_US',
+      });
+    } catch (e) { throw explain(e); }
+    const back = await graph('GET', made.id, { access_token: pt, fields: 'id,name,status,questions,privacy_policy_url' });
+    const r = await db().from('crm_lead_forms').upsert({
+      company_id: companyId, provider: 'facebook', page_or_account_id: f.page_id, external_id: back.id, name: back.name, status: back.status || null,
+      questions: back.questions || null, privacy_policy_url: f.privacy_policy_url, last_synced_at: new Date().toISOString(),
+    }, { onConflict: 'company_id,provider,external_id' });
+    if (r.error) throw r.error;
+    return back;
+  }
+
+  app.post(`${base}/lead-forms`, async (req, res) => {
+    try {
+      const me = await caller(req, PUBLISH_ROLES);
+      confirmed(req.body);
+      const { token } = await metaToken(me.companyId);
+      const form = await createLeadForm(me.companyId, token, req.body);
+      await logEvent(me.companyId, 'facebook', 'lead_form_created', `Lead form "${form.name}" created on Meta.`, { createdBy: me.userId });
+      res.json({ ok: true, form });
+    } catch (e) { send(res, explain(e)); }
+  });
+
+  // ---------------------------------------------------------------- media: browser uploads to storage, server hands Meta a short link
+  async function uploadMedia(companyId, token, adAccount, kind, path) {
+    need(null, String(path || '').startsWith(`${companyId}/`), 'Upload the file again.');
+    const { data, error } = await db().storage.from(MEDIA_BUCKET).createSignedUrl(path, 900);
+    if (error || !data) throw new CrmError(422, 'validation_error', `The uploaded file could not be read (${error ? error.message : 'no link'}).`);
+    try {
+      if (kind === 'image') {
+        const file = await fetch(data.signedUrl);
+        if (!file.ok) throw new CrmError(422, 'validation_error', 'The uploaded image could not be read.');
+        const bytes = Buffer.from(await file.arrayBuffer()).toString('base64');
+        const r = await graph('POST', `${adAccount}/adimages`, { access_token: token, bytes });
+        const first = r.images && Object.values(r.images)[0];
+        if (!first || !first.hash) throw new CrmError(502, 'upstream_error', 'Meta did not return an image hash.');
+        return { image_hash: first.hash, url: first.url || null };
+      }
+      const r = await graph('POST', `${adAccount}/advideos`, { access_token: token, file_url: data.signedUrl, name: path.split('/').pop() });
+      if (!r.id) throw new CrmError(502, 'upstream_error', 'Meta did not return a video id.');
+      return { video_id: r.id };
+    } catch (e) { throw explain(e); }
+  }
+
+  app.post(`${base}/media`, async (req, res) => {
+    try {
+      const me = await caller(req, PUBLISH_ROLES);
+      const { token } = await metaToken(me.companyId);
+      const b = req.body || {};
+      need(b, /^act_\d+$/.test(String(b.ad_account_id || '')), 'Choose the ad account first.');
+      need(b, ['image', 'video'].includes(b.kind), 'kind must be image or video.');
+      res.json(await uploadMedia(me.companyId, token, b.ad_account_id, b.kind, b.storage_path));
+    } catch (e) { send(res, explain(e)); }
+  });
+
+  // ---------------------------------------------------------------- publish (campaign -> ad set -> creative -> ad)
+  app.post(`${base}/publish`, async (req, res) => {
+    const made = {};
+    let me;
+    let draftId = null;
+    try {
+      me = await caller(req, PUBLISH_ROLES);
+      const b = req.body || {};
+      confirmed(b);
+      draftId = b.draft_id || null;
+      const { token } = await metaToken(me.companyId);
+      const acct = String(b.ad_account_id || '');
+      need(b, /^act_\d+$/.test(acct), 'Choose an ad account.');
+      const { data: accRows } = await db().from('crm_ad_accounts').select('id, currency').eq('company_id', me.companyId).eq('provider', 'facebook').eq('external_id', acct).limit(1);
+      const currency = (accRows && accRows[0] && accRows[0].currency) || b.currency || 'INR';
+      const c = b.campaign || {};
+      const s = b.adset || {};
+      const cr = b.creative || {};
+      need(b, String(c.name || '').trim(), 'Give the campaign a name.');
+      need(b, OBJECTIVES.includes(c.objective), 'Choose a campaign objective.');
+      need(b, String(s.name || '').trim(), 'Give the ad set a name.');
+      need(b, cr.page_id, 'Choose the Facebook Page that runs the ad.');
+      need(b, String(cr.primary_text || '').trim(), 'Write the primary text.');
+      need(b, cr.image_hash || cr.video_id, 'Upload an image or a video.');
+      need(b, !cr.video_id || cr.image_hash || cr.thumbnail_url, 'A video ad needs a thumbnail image too.');
+      const isLeads = c.objective === 'OUTCOME_LEADS';
+      need(b, !isLeads || b.lead_form_id || b.new_lead_form, 'A lead ad needs a lead form: pick one or create one.');
+      need(b, isLeads || /^https?:\/\//i.test(String(cr.link || '')), 'Give the destination URL.');
+      const cta = CTAS.includes(cr.call_to_action) ? cr.call_to_action : (isLeads ? 'SIGN_UP' : 'LEARN_MORE');
+      const budgetAt = c.budget_level === 'campaign' ? 'campaign' : 'adset';
+      const budgetKey = s.budget_type === 'lifetime' ? 'lifetime_budget' : 'daily_budget';
+      const budget = Number(budgetAt === 'campaign' ? c.budget : s.budget);
+      need(b, Number.isFinite(budget) && budget > 0, 'Give a budget of more than 0.');
+      need(b, budgetKey !== 'lifetime_budget' || s.end_time, 'A lifetime budget needs an end date.');
+      const go = b.start_active === true ? 'ACTIVE' : 'PAUSED';
+
+      // lead form (existing or new)
+      let formId = b.lead_form_id || null;
+      if (isLeads && !formId) { const f = await createLeadForm(me.companyId, token, { ...b.new_lead_form, page_id: cr.page_id }); formId = f.id; made.lead_form = f.id; }
+
+      // 1. campaign (always made paused; switched on at the end only when asked and everything else worked)
+      const camp = await graph('POST', `${acct}/campaigns`, {
+        access_token: token, name: String(c.name).trim(), objective: c.objective, status: 'PAUSED',
+        special_ad_categories: Array.isArray(c.special_ad_categories) ? c.special_ad_categories : [],
+        buying_type: c.buying_type === 'RESERVED' ? 'RESERVED' : 'AUCTION',
+        ...(budgetAt === 'campaign' ? { [budgetKey]: minor(budget, currency), bid_strategy: 'LOWEST_COST_WITHOUT_CAP' } : {}),
+      });
+      made.campaign = camp.id;
+
+      // 2. ad set
+      const t = s.targeting || {};
+      const targeting = {
+        geo_locations: t.geo_locations && Object.keys(t.geo_locations).length ? t.geo_locations : { countries: ['IN'] },
+        age_min: Math.max(13, Math.min(65, Number(t.age_min) || 18)),
+        age_max: Math.max(13, Math.min(65, Number(t.age_max) || 65)),
+        ...(Array.isArray(t.genders) && t.genders.length ? { genders: t.genders } : {}),
+        ...(s.placements && s.placements !== 'automatic' && Array.isArray(s.publisher_platforms) && s.publisher_platforms.length
+          ? { publisher_platforms: s.publisher_platforms, ...(s.facebook_positions ? { facebook_positions: s.facebook_positions } : {}), ...(s.instagram_positions ? { instagram_positions: s.instagram_positions } : {}) }
+          : {}),
+      };
+      const adset = await graph('POST', `${acct}/adsets`, {
+        access_token: token, name: String(s.name).trim(), campaign_id: camp.id, status: 'PAUSED', targeting,
+        billing_event: 'IMPRESSIONS',
+        optimization_goal: isLeads ? 'LEAD_GENERATION' : c.objective === 'OUTCOME_TRAFFIC' ? 'LINK_CLICKS' : c.objective === 'OUTCOME_AWARENESS' ? 'REACH' : 'IMPRESSIONS',
+        ...(isLeads ? { destination_type: 'ON_AD', promoted_object: { page_id: cr.page_id } } : {}),
+        ...(budgetAt === 'adset' ? { [budgetKey]: minor(budget, currency), bid_strategy: 'LOWEST_COST_WITHOUT_CAP' } : {}),
+        ...(s.start_time ? { start_time: new Date(s.start_time).toISOString() } : {}),
+        ...(s.end_time ? { end_time: new Date(s.end_time).toISOString() } : {}),
+      });
+      made.adset = adset.id;
+
+      // 3. creative
+      const ctaValue = isLeads ? { lead_gen_form_id: formId } : { link: cr.link };
+      const story = { page_id: cr.page_id, ...(cr.instagram_actor_id ? { instagram_actor_id: cr.instagram_actor_id } : {}) };
+      if (cr.video_id) {
+        story.video_data = {
+          video_id: cr.video_id, message: cr.primary_text, title: cr.headline || undefined, link_description: cr.description || undefined,
+          ...(cr.image_hash ? { image_hash: cr.image_hash } : { image_url: cr.thumbnail_url }),
+          call_to_action: { type: cta, value: ctaValue },
+        };
+      } else {
+        story.link_data = {
+          message: cr.primary_text, name: cr.headline || undefined, description: cr.description || undefined, image_hash: cr.image_hash,
+          link: isLeads ? (cr.link || 'https://fb.me/') : cr.link, call_to_action: { type: cta, value: ctaValue },
+        };
+      }
+      const creative = await graph('POST', `${acct}/adcreatives`, { access_token: token, name: `${String(c.name).trim()} creative`, object_story_spec: story });
+      made.creative = creative.id;
+
+      // 4. ad
+      const ad = await graph('POST', `${acct}/ads`, { access_token: token, name: String(cr.ad_name || c.name).trim(), adset_id: adset.id, creative: { creative_id: creative.id }, status: 'PAUSED' });
+      made.ad = ad.id;
+
+      // 5. switch on only when asked
+      if (go === 'ACTIVE') {
+        await graph('POST', ad.id, { access_token: token, status: 'ACTIVE' });
+        await graph('POST', adset.id, { access_token: token, status: 'ACTIVE' });
+        await graph('POST', camp.id, { access_token: token, status: 'ACTIVE' });
+      }
+
+      // 6. what Meta says it now has
+      const back = await graph('GET', camp.id, { access_token: token, fields: 'id,name,objective,status,effective_status,buying_type,daily_budget,lifetime_budget,start_time,stop_time' });
+      const row = { ...campaignRow(back, currency, accRows && accRows[0] ? accRows[0].id : null), draft: null, created_by: me.userId };
+      let campaignUuid;
+      if (draftId) {
+        const r = await db().from('crm_campaigns').update({ ...row, external_id: back.id, provider: 'facebook' }).eq('id', draftId).eq('company_id', me.companyId).select('id');
+        if (r.error) throw r.error;
+        campaignUuid = r.data && r.data[0] ? r.data[0].id : await upsertBy('crm_campaigns', me.companyId, 'facebook', back.id, row);
+      } else {
+        campaignUuid = await upsertBy('crm_campaigns', me.companyId, 'facebook', back.id, row);
+      }
+      const asBack = await graph('GET', adset.id, { access_token: token, fields: 'id,name,status,effective_status,daily_budget,lifetime_budget,targeting,start_time,end_time' });
+      const adsetUuid = await upsertBy('crm_ad_sets', me.companyId, 'facebook', adset.id, {
+        campaign_id: campaignUuid, name: asBack.name, status: asBack.effective_status || asBack.status,
+        daily_budget: major(asBack.daily_budget, currency), lifetime_budget: major(asBack.lifetime_budget, currency),
+        targeting: asBack.targeting || null, start_time: asBack.start_time || null, end_time: asBack.end_time || null,
+      });
+      const adBack = await graph('GET', ad.id, { access_token: token, fields: 'id,name,status,effective_status' });
+      await upsertBy('crm_ads', me.companyId, 'facebook', ad.id, {
+        campaign_id: campaignUuid, ad_set_id: adsetUuid, name: adBack.name, status: adBack.effective_status || adBack.status,
+        creative: { creative_id: creative.id, ...cr, lead_gen_form_id: formId || null },
+      });
+      await logEvent(me.companyId, 'facebook', 'campaign_published', `Campaign "${back.name}" created on Meta (${back.effective_status || back.status}).`, { createdBy: me.userId, payload: made });
+      res.json({ ok: true, campaign: { id: campaignUuid, external_id: back.id, status: back.status, effective_status: back.effective_status }, created: made });
+    } catch (e) {
+      const err = explain(e);
+      // say exactly how far it got: whatever was made on Meta stays paused, nothing is switched on
+      const partial = Object.keys(made).length ? ` Already made on Meta (paused, not running): ${Object.entries(made).map(([k, x]) => `${k} ${x}`).join(', ')}. Delete them in Meta Ads Manager or publish again.` : '';
+      if (draftId && me) { try { await db().from('crm_campaigns').update({ last_error: `${err.message}${partial}`.slice(0, 1000) }).eq('id', draftId).eq('company_id', me.companyId); } catch { /* keep the error */ } }
+      if (me) await logEvent(me.companyId, 'facebook', 'campaign_publish_failed', `${err.message}${partial}`, { level: 'error', createdBy: me.userId, payload: made });
+      if (err instanceof CrmError) { err.message = `${err.message}${partial}`; err.details = { ...(err.details || {}), created: made }; }
+      send(res, err);
+    }
+  });
+};

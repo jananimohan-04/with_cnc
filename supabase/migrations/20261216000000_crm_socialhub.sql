@@ -550,3 +550,26 @@ begin
     execute format('create trigger trg_%s_audit after insert or update or delete on public.%I for each row execute function public.crm_audit()', t, t);
   end loop;
 end $$;
+
+-- ---------------------------------------------------------------- ad media (Campaign Manager uploads)
+-- Images / videos for ads are uploaded by owners and admins into crm-ad-media/<company id>/...; the server hands Meta
+-- a short-lived signed link. Private bucket: nobody reads it publicly.
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('crm-ad-media', 'crm-ad-media', false, 1073741824)
+on conflict (id) do nothing;
+
+drop policy if exists crm_ad_media_insert on storage.objects;
+create policy crm_ad_media_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'crm-ad-media'
+    and (storage.foldername(name))[1] ~ '^[0-9a-f-]{36}$'
+    and public.crm_role_for(((storage.foldername(name))[1])::uuid, auth.uid()) in ('owner', 'admin'));
+drop policy if exists crm_ad_media_select on storage.objects;
+create policy crm_ad_media_select on storage.objects for select to authenticated
+  using (bucket_id = 'crm-ad-media'
+    and (storage.foldername(name))[1] ~ '^[0-9a-f-]{36}$'
+    and public.crm_role_for(((storage.foldername(name))[1])::uuid, auth.uid()) is not null);
+drop policy if exists crm_ad_media_delete on storage.objects;
+create policy crm_ad_media_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'crm-ad-media'
+    and (storage.foldername(name))[1] ~ '^[0-9a-f-]{36}$'
+    and public.crm_role_for(((storage.foldername(name))[1])::uuid, auth.uid()) in ('owner', 'admin'));

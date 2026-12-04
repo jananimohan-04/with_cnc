@@ -45,10 +45,27 @@ async function serverAt<T>(url: string, method: 'GET' | 'POST', body?: unknown):
   return json as T;
 }
 
+const marketing = (ctx: Ctx) => requirePerm(ctx, PERMISSIONS.CAMPAIGN_MANAGE, 'Campaigns are managed by owners, admins and marketing managers.');
+const publisher = (ctx: Ctx) => requirePerm(ctx, PERMISSIONS.CAMPAIGN_PUBLISH, 'Only owners and admins can publish campaigns or change what runs on the ad platform.');
 const read = (ctx: Ctx) => requirePerm(ctx, PERMISSIONS.INTEGRATION_READ, 'Integrations are managed by owners, admins and managers.');
 const manage = (ctx: Ctx) => requirePerm(ctx, PERMISSIONS.INTEGRATION_MANAGE, 'Integrations are managed by owners, admins and managers.');
 
 export const integrationRoutes: Route[] = [
+  // ---- Campaign Manager: Meta Marketing API (server/crm/metaAds.cjs). Writes are confirmed by Meta before they show.
+  { method: 'GET', path: '/meta/assets', handler: async (ctx) => { marketing(ctx); return server(ctx, 'GET', '/meta/assets'); } },
+  { method: 'POST', path: '/meta/sync-ads', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'POST', '/meta/sync-ads', req.body ?? {}); } },
+  { method: 'POST', path: '/meta/ad-accounts/select', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'POST', '/meta/ad-accounts/select', req.body ?? {}); } },
+  {
+    method: 'POST', path: '/meta/objects/:object_id/:change',
+    handler: async (ctx, req) => {
+      publisher(ctx);
+      if (!['status', 'budget'].includes(req.params.change)) fail(404, 'not_found', 'Not found.');
+      return server(ctx, 'POST', `/meta/objects/${encodeURIComponent(req.params.object_id)}/${req.params.change}`, req.body ?? {});
+    },
+  },
+  { method: 'POST', path: '/meta/lead-forms', handler: async (ctx, req) => { publisher(ctx); return server(ctx, 'POST', '/meta/lead-forms', req.body ?? {}); } },
+  { method: 'POST', path: '/meta/media', handler: async (ctx, req) => { publisher(ctx); return server(ctx, 'POST', '/meta/media', req.body ?? {}); } },
+  { method: 'POST', path: '/meta/publish', handler: async (ctx, req) => { publisher(ctx); return server(ctx, 'POST', '/meta/publish', req.body ?? {}); } },
   {
     method: 'GET', path: '/integrations',
     handler: async (ctx) => { read(ctx); return server(ctx, 'GET', '/integrations'); },

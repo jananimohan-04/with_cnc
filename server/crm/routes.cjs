@@ -961,4 +961,8 @@ module.exports = function mountCrm(app, SB) {
       res.json({ received: true, accepted: true, verified, lead_id: r.lead ? r.lead.id : null });
     } catch (e) { send(res, e); }
   });
+
+  // ------------------------------------------------------------------ Campaign Manager adapters
+  const helpers = { db, P, CrmError, caller, findConnection, decryptToken, encryptToken, pageToken, logEvent, send, must };
+  require('./metaAds.cjs')(app, helpers);
 };

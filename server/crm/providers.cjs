@@ -47,6 +47,9 @@ const OAUTH_PROVIDERS = ['facebook', 'instagram', 'linkedin'];
 const GRAPH = 'https://graph.facebook.com';
 const DIALOG = 'https://www.facebook.com';
 const META_SCOPES = ['pages_show_list', 'pages_manage_metadata', 'pages_manage_ads', 'leads_retrieval', 'instagram_basic', 'instagram_manage_messages'];
+// Asked for too, but not required for lead capture: Campaign Manager (ads_read / ads_management, which need Meta app
+// review) and the Social Inbox (pages_messaging). Features that need them explain what is missing when Meta refuses.
+const META_OPTIONAL_SCOPES = ['ads_read', 'ads_management', 'business_management', 'pages_messaging', 'pages_read_engagement'];
 
 const LI_AUTH = 'https://www.linkedin.com/oauth/v2/authorization';
 const LI_TOKEN = 'https://www.linkedin.com/oauth/v2/accessToken';
@@ -176,7 +179,7 @@ function meta(name) {
     requiredScopes: META_SCOPES,
     authorizeUrl({ redirect, state }) {
       const q = new URLSearchParams({
-        client_id: env('META_APP_ID'), redirect_uri: redirect, scope: META_SCOPES.join(','), state, response_type: 'code', auth_type: 'rerequest',
+        client_id: env('META_APP_ID'), redirect_uri: redirect, scope: [...META_SCOPES, ...META_OPTIONAL_SCOPES].join(','), state, response_type: 'code', auth_type: 'rerequest',
       });
       return `${DIALOG}/${META_VERSION()}/dialog/oauth?${q}`;
     },
@@ -457,7 +460,7 @@ function formToLead(payload) {
 }
 
 module.exports = {
-  CrmError, env, setStored, fromServer, derivedKey, PUBLIC_URL, FRONTEND_URL, STATE_TTL, META_VERSION, GRAPH, PROVIDER_NAMES, OAUTH_PROVIDERS,
+  CrmError, META_OPTIONAL_SCOPES, env, setStored, fromServer, derivedKey, PUBLIC_URL, FRONTEND_URL, STATE_TTL, META_VERSION, GRAPH, PROVIDER_NAMES, OAUTH_PROVIDERS,
   httpGet, call, getProvider, missingScopes, isExpired, deriveStatus, redirectUri, webhookUrl, websiteFormUrl,
   pkcePair, newState, newSigningSecret, safeEqual, verifyMetaSignature, verifyFormSignature,
   leadRow, metaFields, metaToLead, metaCampaign, linkedinToLead, formToLead,

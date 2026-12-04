@@ -3,7 +3,7 @@
 // here). Publishing, pausing and budget changes go through the platform's own API and are confirmed by it first.
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Facebook, Linkedin, Megaphone, Plug, Youtube } from "lucide-react";
+import { Facebook, Linkedin, Megaphone, Plug, Plus, RefreshCw, Trash2, Youtube } from "lucide-react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useAuth } from "../providers/AuthProvider";
@@ -13,6 +13,10 @@ import { PageHeader } from "../components/ui/pagebits";
 import { Badge, Button, Card, CardHeader, EmptyState, ErrorState, TableSkeleton } from "../components/ui/primitives";
 import { NotReadyNotice, PlatformBadge, money } from "../components/socialhub";
 import { formatRelative } from "../lib/format";
+import { useToast } from "../providers/ToastProvider";
+import { MetaCampaignWizard, type WizardDraft } from "../components/MetaCampaignWizard";
+import { CampaignDetail } from "../components/CampaignDetail";
+import { ConfirmDialog } from "../components/ui/Modal";
 
 interface CampaignRow {
   id: string;
@@ -28,6 +32,7 @@ interface CampaignRow {
   last_synced_at: string | null;
   last_error: string | null;
   updated_at: string;
+  draft: WizardDraft | null;
   metrics: { state: "synced"; spend: number; impressions: number; clicks: number; platform_leads: number; days: number } | { state: "unavailable" };
   crm_leads: number;
   crm_won: number;
@@ -45,7 +50,8 @@ const CAPABILITY: Record<string, { title: string; points: string[] }> = {
     title: "Meta Marketing API",
     points: [
       "Campaigns, ad sets, ads and their daily spend are read from the connected ad account.",
-      "Creating, publishing, pausing and changing budgets needs the ads_management permission (Meta app review).",
+      "Sync reads them with the ads_read permission; creating, pausing and changing budgets needs ads_management (Meta app review).",
+      "New campaigns are created paused unless you choose to start them; pausing and budget changes are confirmed by Meta first.",
       "A campaign is shown as published only after Meta returns its campaign id and status.",
     ],
   },
@@ -87,6 +93,39 @@ export default function Campaigns() {
   const accounts = (camp.data?.accounts ?? []).filter((a) => (current.providers as readonly string[]).includes(a.provider));
   const conn = statuses.filter((s) => (current.providers as readonly string[]).includes(s.provider));
   const connected = conn.some((s) => s.status === "connected");
+  const toast = useToast();
+  const canManage = can(role, PERMISSIONS.CAMPAIGN_MANAGE);
+  const canPublish = can(role, PERMISSIONS.CAMPAIGN_PUBLISH);
+  const [wizard, setWizard] = useState<{ open: boolean; initial: { id: string; draft: WizardDraft | null } | null }>({ open: false, initial: null });
+  const [detail, setDetail] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<CampaignRow | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const metaConnected = statuses.some((x) => x.provider === "facebook" && x.status === "connected");
+
+  async function syncMeta() {
+    setSyncing(true);
+    try {
+      const r = await api.post<{ campaigns: number; ad_sets: number; ads: number; metric_days: number; lead_forms: number; messages: string[] }>("/meta/sync-ads", { days: 30 });
+      toast.success(`Synced from Meta: ${r.campaigns} campaigns, ${r.ad_sets} ad sets, ${r.ads} ads, ${r.lead_forms} lead forms`);
+      for (const m of r.messages ?? []) toast.info?.(m);
+      await camp.refetch();
+    } catch (e) { toast.fromError(e, "Meta sync failed"); }
+    finally { setSyncing(false); }
+  }
+  async function selectAccount(externalId: string) {
+    setBusy(true);
+    try { await api.post("/meta/ad-accounts/select", { ad_account_id: externalId }); toast.success("Ad account chosen. Sync to load its campaigns."); await camp.refetch(); }
+    catch (e) { toast.fromError(e, "Could not choose the ad account"); }
+    finally { setBusy(false); }
+  }
+  async function removeDraft() {
+    if (!removing) return;
+    setBusy(true);
+    try { await api.delete(`/campaigns/drafts/${removing.id}`); toast.success("Draft deleted"); setRemoving(null); await camp.refetch(); }
+    catch (e) { toast.fromError(e, "Could not delete the draft"); }
+    finally { setBusy(false); }
+  }
 
   return (
     <div className="mx-auto max-w-7xl space-y-5 animate-in">
@@ -111,10 +150,17 @@ export default function Campaigns() {
             title="Campaigns"
             subtitle={rows.length ? `${rows.length} campaign${rows.length === 1 ? "" : "s"}` : undefined}
             actions={
-              tab === "meta" && can(role, PERMISSIONS.CAMPAIGN_MANAGE) ? (
-                <Button variant="primary" disabled title="The Meta campaign wizard is the next build step: it needs a connected Meta ad account with the ads_management permission.">
-                  New campaign
-                </Button>
+              tab === "meta" && canManage ? (
+                <div className="flex gap-2">
+                  <Button icon={<RefreshCw className={`size-4 ${syncing ? "animate-spin" : ""}`} />} onClick={() => void syncMeta()} disabled={!metaConnected || syncing}
+                    title={metaConnected ? "Read ad accounts, campaigns, ad sets, ads, lead forms and the last 30 days of spend from Meta" : "Connect Facebook in Integrations first"}>
+                    {syncing ? "Syncing…" : "Sync from Meta"}
+                  </Button>
+                  <Button variant="primary" icon={<Plus className="size-4" />} disabled={!metaConnected} onClick={() => setWizard({ open: true, initial: null })}
+                    title={metaConnected ? undefined : "Connect Facebook in Integrations first"}>
+                    New campaign
+                  </Button>
+                </div>
               ) : null
             }
           />
@@ -132,9 +178,17 @@ export default function Campaigns() {
                 </thead>
                 <tbody>
                   {rows.map((c) => (
-                    <tr key={c.id} className="border-t border-line/70 align-top">
+                    <tr key={c.id} className="cursor-pointer border-t border-line/70 align-top hover:bg-slate-50/70"
+                      onClick={() => (c.external_id ? setDetail(c.id) : canManage && c.provider === "facebook" ? setWizard({ open: true, initial: { id: c.id, draft: c.draft } }) : setDetail(c.id))}>
                       <td className="px-5 py-3">
-                        <p className="font-semibold text-ink">{c.name}</p>
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="font-semibold text-ink">{c.name}</p>
+                          {!c.external_id && canManage ? (
+                            <button type="button" className="text-ink-3 hover:text-rose-600" title="Delete draft" onClick={(e) => { e.stopPropagation(); setRemoving(c); }}>
+                              <Trash2 className="size-4" />
+                            </button>
+                          ) : null}
+                        </div>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-3">
                           <PlatformBadge platform={c.provider} />
                           {c.objective ? <span>{c.objective}</span> : null}
@@ -197,11 +251,15 @@ export default function Campaigns() {
                     <p className="truncate font-semibold text-ink">{a.name || a.external_id}</p>
                     <p className="text-[11px] text-ink-3">{a.kind.replace(/_/g, " ")} · {a.external_id}{a.currency ? ` · ${a.currency}` : ""}</p>
                   </div>
-                  {a.is_selected ? <Badge tone="success">In use</Badge> : null}
+                  {a.is_selected ? <Badge tone="success">In use</Badge>
+                    : a.provider === "facebook" && a.kind === "ad_account" && canManage ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => void selectAccount(a.external_id)}>Use</Button> : null}
                 </div>
               )) : <p className="text-ink-3">None found yet. They are listed after the platform is connected and synced.</p>}
             </div>
           </Card>
+          {tab === "meta" && !canPublish && canManage ? (
+            <p className="rounded-xl bg-slate-50 p-3 text-xs text-ink-2">You can sync and prepare drafts. Publishing, pausing and budget changes on Meta are for owners and admins.</p>
+          ) : null}
           <Card>
             <CardHeader title={CAPABILITY[tab].title} subtitle="What works and what it needs" />
             <ul className="list-disc space-y-1.5 px-9 py-4 text-xs text-ink-2">
@@ -210,6 +268,11 @@ export default function Campaigns() {
           </Card>
         </div>
       </div>
+
+      <MetaCampaignWizard open={wizard.open} initial={wizard.initial} onClose={() => setWizard({ open: false, initial: null })} onDone={() => void camp.refetch()} />
+      <CampaignDetail id={detail} canPublish={canPublish} onClose={() => setDetail(null)} onChanged={() => void camp.refetch()} />
+      <ConfirmDialog open={!!removing} onClose={() => setRemoving(null)} onConfirm={removeDraft} loading={busy}
+        title="Delete this draft?" description={`"${removing?.name ?? ""}" is only a draft in the CRM; nothing on Meta changes.`} confirmLabel="Delete draft" />
     </div>
   );
 }
