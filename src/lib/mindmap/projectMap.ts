@@ -3,6 +3,7 @@
 // themselves) on the left; the Retail store app and the apps / services around both on the right.
 
 import { navSections } from '@/config/navigation';
+import type { NodeStyle, TemplateNodeSeed } from './types';
 
 export interface ProjectMapNode {
   id: string;
@@ -66,7 +67,7 @@ const BI_PALETTES: Palette[] = [
   { bg: '#eef2ff', border: '#6366f1', text: '#312e81' },
 ];
 
-const ROW = 44;          // one page row
+const ROW = 54;          // one page row
 const SECTION_GAP = 24;  // extra space between sections
 const BRANCH_GAP = 70;   // extra space between apps on one side
 
@@ -106,7 +107,7 @@ export function buildProjectMap(): ProjectMapNode[] {
           x: dir * 620, y: sy, w: 200, h: 50, side: dir, color: p.border, bg: p.bg, text: p.text });
         s.items.forEach((it, ii) => {
           out.push({ id: `${sId}_i${ii}`, parent: sId, level: 3, title: it.title, link: it.link,
-            x: dir * 890, y: Math.round(top + ii * ROW), w: 220, h: 34, side: dir, color: p.border, bg: '#ffffff', text: '#1e293b' });
+            x: dir * 890, y: Math.round(top + ii * ROW), w: 230, h: 42, side: dir, color: p.border, bg: '#ffffff', text: '#1e293b' });
         });
         y += rows * ROW + SECTION_GAP;
       });
@@ -121,4 +122,38 @@ export function buildProjectMap(): ProjectMapNode[] {
     { b: PLATFORM, pal: { bg: '#f0fdf4', border: '#16a34a', text: '#14532d' } },
   ], 1);
   return out;
+}
+
+/** Title the BI Mind Map is saved under, one per company. */
+export const BI_MIND_MAP_TITLE = 'BI Mind Map - Argus CNC Platform';
+
+/** The project map as nodes for a normal Mind Map (same boxes and styles as the editor's templates). */
+export function buildProjectMapSeeds(): TemplateNodeSeed[] {
+  const all = buildProjectMap();
+  const order = new Map<string, number>();
+  return all.map((n) => {
+    const key = n.parent ?? '';
+    const sort = order.get(key) ?? 0;
+    order.set(key, sort + 1);
+    const style: NodeStyle = n.level === 0
+      ? { backgroundColor: '#0f172a', borderColor: '#3b82f6', borderWidth: 2, shape: 'rounded', fontSize: 17, fontColor: '#ffffff', fontWeight: 'bold', textAlign: 'center', lineColor: '#3b82f6' }
+      : n.level === 1
+        ? { backgroundColor: n.bg, borderColor: n.color, borderWidth: 2, shape: 'rounded', fontSize: 16, fontColor: n.text, fontWeight: 'bold', textAlign: 'center', lineColor: n.color }
+        : n.level === 2
+          ? { backgroundColor: n.bg, borderColor: n.color, borderWidth: 2, shape: 'rounded', fontSize: 14, fontColor: n.text, fontWeight: 'bold', textAlign: 'left', lineColor: n.color }
+          : { backgroundColor: '#ffffff', borderColor: n.color, borderWidth: 1.5, shape: 'pill', fontSize: 12, fontColor: '#1e293b', fontWeight: 'semibold', textAlign: 'left', lineColor: n.color };
+    return {
+      temp_id: n.id,
+      parent_temp_id: n.parent,
+      title: n.title,
+      description: n.description ?? (n.link ? `Open: ${n.link}` : undefined),
+      node_type: n.level === 0 ? 'root' : n.level === 3 ? 'subtopic' : 'topic',
+      position_x: n.x,
+      position_y: n.y,
+      width: n.w,
+      height: n.h,
+      sort_order: sort,
+      style,
+    };
+  });
 }
