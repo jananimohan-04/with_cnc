@@ -1,7 +1,7 @@
 // The Argus project map: the whole product as one tree, opened by Mind Map → BI Mind Map as a normal mind map.
-// Argus Business Intelligence on the left: its ERP menu (every section and page, read from the live sidebar so new
-// pages appear by themselves) and the separate products that run inside BI (BI Chat, Tele CRM, SIM Calls, WhatsApp,
-// AI Attendance), each with its own areas and features. Argus Retail (the online store) on the right.
+// Each product is its own branch from the centre: Argus Business Intelligence (every menu section and page, read from
+// the live sidebar so new pages appear by themselves), Argus Retail, BI Chat, Tele CRM, SIM Calls, WhatsApp and
+// AI Attendance (each with its areas and features).
 
 import { navSections } from '@/config/navigation';
 import type { NodeStyle, TemplateNodeSeed } from './types';
@@ -10,9 +10,9 @@ import { BI_PRODUCTS, type TreeItem } from './projectProducts';
 /** Title the BI Mind Map is saved under, one per company. */
 export const BI_MIND_MAP_TITLE = 'BI Mind Map - Argus CNC Platform';
 /** Bump when the tree changes: an older saved BI Mind Map is replaced by the new one on the next open. */
-export const BI_MIND_MAP_VERSION = 'map v2';
+export const BI_MIND_MAP_VERSION = 'map v3';
 
-// pages that are separate products: shown under "Products inside BI", not again in the ERP menu
+// pages that are separate products: they have their own branch, so they are left out of the BI menu
 const PRODUCT_PAGES = new Set(['bi-chat', 'telecrm', 'sim-calls', 'whatsapp', 'attendance/dashboard']);
 
 // Retail store app (src/retail/menuCatalog.js), by menu section
@@ -53,11 +53,8 @@ function biTree(): TreeItem {
     .map((s) => ({ ...s, description: pages(s.children.length) }));
   return {
     title: 'Argus Business Intelligence',
-    description: 'The ERP for CNC companies, with its own products inside',
-    children: [
-      { title: 'ERP Menu', description: 'Sales to finance: every menu section and page', children: menu },
-      { title: 'Products inside BI', description: 'Separate products that run inside BI', children: BI_PRODUCTS },
-    ],
+    description: 'The ERP for CNC companies: sales to finance, every menu section and page',
+    children: menu,
   };
 }
 
@@ -95,13 +92,13 @@ function height(t: TreeItem, depth: number): number {
 /** Every box of the map as Mind Map nodes, parents before their children (centre coordinates). */
 export function buildProjectMapSeeds(): TemplateNodeSeed[] {
   const out: TemplateNodeSeed[] = [{
-    temp_id: 'root', parent_temp_id: null, title: 'Argus CNC Platform', description: `Business Intelligence + Retail · ${BI_MIND_MAP_VERSION}`,
+    temp_id: 'root', parent_temp_id: null, title: 'Argus CNC Platform', description: `BI, Retail, BI Chat, Tele CRM, SIM Calls, WhatsApp, AI Attendance · ${BI_MIND_MAP_VERSION}`,
     node_type: 'root', position_x: 0, position_y: 0, width: SIZE[0][0], height: SIZE[0][1], sort_order: 0, style: ROOT_STYLE,
   }];
   let next = 0;
 
   // places t and its subtree from `top` down; returns its centre y.
-  // multi: each box at depth 3 (a BI menu section or product) gets its own colour, kept by everything under it
+  // multi: each box at depth 2 (a BI menu section) gets its own colour, kept by everything under it
   const place = (t: TreeItem, id: string, parent: string, depth: number, dir: -1 | 1, top: number, sort: number, p: Palette, multi: boolean): number => {
     const kids = t.children ?? [];
     const node: TemplateNodeSeed = {
@@ -115,7 +112,7 @@ export function buildProjectMapSeeds(): TemplateNodeSeed[] {
     let y = top;
     const g = at(GAP, depth + 1);
     const ys = kids.map((k, i) => {
-      const kp = multi && depth + 1 === 3 ? PALETTES[next++ % PALETTES.length] : p;
+      const kp = multi && depth + 1 === 2 ? PALETTES[next++ % PALETTES.length] : p;
       const cy = place(k, `${id}_${i}`, id, depth + 1, dir, y, i, kp, multi);
       y += height(k, depth + 1) + g;
       return cy;
@@ -124,7 +121,30 @@ export function buildProjectMapSeeds(): TemplateNodeSeed[] {
     return node.position_y;
   };
 
-  place(biTree(), 'l0', 'root', 1, -1, -height(biTree(), 1) / 2 + ROW / 2, 0, { bg: '#eff6ff', border: '#1d4ed8', text: '#1e3a8a' }, true);
-  place(retailTree(), 'r0', 'root', 1, 1, -height(retailTree(), 1) / 2 + ROW / 2, 1, { bg: '#fff7ed', border: '#ea580c', text: '#7c2d12' }, false);
+  const product = (title: string) => BI_PRODUCTS.find((p) => p.title === title) as TreeItem;
+  type Branch = { t: TreeItem; p: Palette; multi?: boolean };
+  const left: Branch[] = [
+    { t: biTree(), p: { bg: '#eff6ff', border: '#1d4ed8', text: '#1e3a8a' }, multi: true },
+    { t: product('BI Chat'), p: { bg: '#fffbeb', border: '#d97706', text: '#78350f' } },
+    { t: product('Tele CRM'), p: { bg: '#ecfdf5', border: '#059669', text: '#064e3b' } },
+  ];
+  const right: Branch[] = [
+    { t: retailTree(), p: { bg: '#fff7ed', border: '#ea580c', text: '#7c2d12' } },
+    { t: product('SIM Calls'), p: { bg: '#f7fee7', border: '#65a30d', text: '#365314' } },
+    { t: product('WhatsApp'), p: { bg: '#f0fdf4', border: '#16a34a', text: '#14532d' } },
+    { t: product('AI Attendance'), p: { bg: '#f5f3ff', border: '#7c3aed', text: '#4c1d95' } },
+  ];
+  let sort = 0;
+  const side = (list: Branch[], dir: -1 | 1) => {
+    const total = list.reduce((h, b) => h + height(b.t, 1) + GAP[1], -GAP[1]);
+    let y = -total / 2 + ROW / 2;
+    list.forEach((b) => {
+      place(b.t, `b${sort}`, 'root', 1, dir, y, sort, b.p, !!b.multi);
+      sort += 1;
+      y += height(b.t, 1) + GAP[1];
+    });
+  };
+  side(left, -1);
+  side(right, 1);
   return out;
 }

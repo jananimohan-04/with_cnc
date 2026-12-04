@@ -1,4 +1,4 @@
-// The separate products that run inside Argus BI, with their areas and features, for the BI Mind Map
+// The separate Argus products (each its own branch, like Retail), with their areas and features, for the BI Mind Map
 // (read from each product's screens: src/pages/chat, telecrm, simcalls, whatsapp and src/modules/ai-attendance).
 
 export interface TreeItem { title: string; description?: string; children?: TreeItem[] }

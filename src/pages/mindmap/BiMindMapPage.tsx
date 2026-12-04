@@ -1,4 +1,4 @@
-// Mind Map → BI Mind Map: opens the Argus project map (BI, Retail, Apps & Services) as a normal mind map in the
+// Mind Map → BI Mind Map: opens the Argus project map (BI, Retail and the separate products) as a normal mind map in the
 // Mind Map editor, so it looks and works like every other map (drag, edit, colours, autosave, share, export).
 // The first visit creates the map for the company; later visits open the same map (an older version is replaced).
 
@@ -39,7 +39,7 @@ export function BiMindMapPage() {
         const res = await mindMapApi.createMindMap({
           companyId,
           title: BI_MIND_MAP_TITLE,
-          description: `The whole Argus platform: Business Intelligence (ERP menu and the products inside it) and Retail · ${BI_MIND_MAP_VERSION}`,
+          description: `The whole Argus platform: Business Intelligence, Retail, BI Chat, Tele CRM, SIM Calls, WhatsApp and AI Attendance · ${BI_MIND_MAP_VERSION}`,
           nodes: buildProjectMapSeeds(),
         });
         navigate(`/mind-map/editor/${res.map.id}`, { replace: true });
