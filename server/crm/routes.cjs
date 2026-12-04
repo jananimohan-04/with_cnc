@@ -68,10 +68,11 @@ module.exports = function mountCrm(app, SB) {
   // Meta / LinkedIn app keys can be pasted on the Integrations page by a BI Super Admin instead of being added to the
   // server environment (the environment still wins when set). Stored encrypted in crm_app_settings (server only,
   // migration 20261204000000_crm_app_settings.sql). The Meta webhook verify token is made here automatically.
+  const LINKEDIN_EXTRA = ['LINKEDIN_ADS_API'];
   const GOOGLE_KEYS = ['GOOGLE_ADS_CLIENT_ID', 'GOOGLE_ADS_CLIENT_SECRET', 'GOOGLE_ADS_DEVELOPER_TOKEN', 'GOOGLE_ADS_LOGIN_CUSTOMER_ID'];
-  const APP_KEYS = ['META_APP_ID', 'META_APP_SECRET', 'META_WEBHOOK_VERIFY_TOKEN', 'LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET', ...GOOGLE_KEYS];
+  const APP_KEYS = ['META_APP_ID', 'META_APP_SECRET', 'META_WEBHOOK_VERIFY_TOKEN', 'LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET', ...LINKEDIN_EXTRA, ...GOOGLE_KEYS];
   const SECRET_APP_KEYS = new Set(['META_APP_SECRET', 'LINKEDIN_CLIENT_SECRET', 'GOOGLE_ADS_CLIENT_SECRET', 'GOOGLE_ADS_DEVELOPER_TOKEN']);
-  const EDITABLE_APP_KEYS = ['META_APP_ID', 'META_APP_SECRET', 'LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET', ...GOOGLE_KEYS];
+  const EDITABLE_APP_KEYS = ['META_APP_ID', 'META_APP_SECRET', 'LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET', ...LINKEDIN_EXTRA, ...GOOGLE_KEYS];
   let keysLoadedAt = 0;
   let keysLoading = null;
   let keysTableReady = true;
@@ -155,6 +156,7 @@ module.exports = function mountCrm(app, SB) {
         const v = typeof body[key] === 'string' ? body[key].trim() : '';
         if (!v) continue;   // empty = keep what is saved
         if ((key === 'META_APP_ID') && !/^\d{5,25}$/.test(v)) throw new CrmError(422, 'validation_error', 'The Meta App ID is a number (only digits).');
+        if ((key === 'LINKEDIN_ADS_API') && !/^(yes|no)$/.test(v)) throw new CrmError(422, 'validation_error', 'LINKEDIN_ADS_API is yes or no.');
         if ((key === 'GOOGLE_ADS_LOGIN_CUSTOMER_ID') && !/^\d{10}$/.test(v.replace(/-/g, ''))) throw new CrmError(422, 'validation_error', 'The manager account id has 10 digits (123-456-7890).');
         if (v.length > 300) throw new CrmError(422, 'validation_error', `${key} is too long.`);
         rows.push({ key, value: fernet.encrypt(k, v), updated_by: me.user.id, updated_at: nowIso() });
@@ -483,6 +485,14 @@ module.exports = function mountCrm(app, SB) {
         } catch (e) {
           await logEvent(companyId, name, 'page_subscribe_failed', `Could not subscribe the Page to lead updates: ${e.message}`, { level: 'warn', connectionId: connection && connection.id });
         }
+        // Social Inbox: messages too, separately, so a missing pages_messaging approval never stops lead delivery
+        try {
+          const pt = await pageToken(token.accessToken, token.accountId);
+          await P.call(`${P.GRAPH}/${P.META_VERSION()}/${token.accountId}/subscribed_apps?${new URLSearchParams({ subscribed_fields: 'leadgen,messages,message_echoes', access_token: pt })}`, { method: 'POST' });
+          await logEvent(companyId, name, 'page_subscribed_messages', 'The Page also sends Messenger messages to the Social Inbox.', { connectionId: connection && connection.id });
+        } catch (e) {
+          await logEvent(companyId, name, 'page_subscribe_messages_failed', `Messenger messages are not delivered to the Social Inbox: ${e.message}`, { level: 'warn', connectionId: connection && connection.id });
+        }
       }
       return res.redirect(302, back(origin, { provider: name, status, account }));
     } catch (e) {
@@ -778,6 +788,10 @@ module.exports = function mountCrm(app, SB) {
       }
       const entries = Array.isArray(payload.entry) ? payload.entry : [];
       if (!entries.length) return res.json({ received: true, ignored: true, message: 'No entries in payload.' });
+      let messages = 0;
+      if (entries.some((en) => en && Array.isArray(en.messaging) && en.messaging.length)) {
+        try { messages = await inbox.ingest(payload); } catch (e) { console.warn('crm inbox ingest:', e && e.message); }
+      }
 
       let accepted = 0; let duplicates = 0; let ignored = 0; let failed = 0;
       const details = [];
@@ -818,7 +832,7 @@ module.exports = function mountCrm(app, SB) {
           level: t.failed ? 'warn' : 'info', payload: { trace, accepted: t.accepted },
         });
       }
-      res.json({ received: true, accepted, duplicates, ignored, failed, details: details.slice(0, 50) });
+      res.json({ received: true, accepted, duplicates, ignored, failed, messages, details: details.slice(0, 50) });
     } catch (e) { send(res, e); }
   });
 
@@ -975,4 +989,6 @@ module.exports = function mountCrm(app, SB) {
   const helpers = { db, P, CrmError, caller, findConnection, decryptToken, encryptToken, pageToken, logEvent, send, must, storeLead, attribution, locationOf };
   require('./metaAds.cjs')(app, helpers);
   const googleAds = require('./googleAds.cjs')(app, helpers);
+  require('./linkedinAds.cjs')(app, helpers);
+  const inbox = require('./inbox.cjs')(app, helpers);
 };

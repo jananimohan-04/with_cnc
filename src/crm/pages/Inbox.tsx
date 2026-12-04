@@ -2,7 +2,7 @@
 // notes. Only platforms whose official API allows it can deliver messages; the panel on the right says which.
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { MessagesSquare, StickyNote } from "lucide-react";
+import { MessagesSquare, Send, StickyNote } from "lucide-react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useAuth } from "../providers/AuthProvider";
@@ -30,8 +30,8 @@ interface Message { id: string; direction: "in" | "out"; body: string | null; se
 interface Member { user_id: string; role: string; profile?: { full_name?: string | null; email?: string | null } | null }
 
 const SUPPORT: { platform: string; state: "planned" | "unsupported"; text: string }[] = [
-  { platform: "facebook", state: "planned", text: "Page Messenger chats, through the Messenger Platform. Needs the pages_messaging permission (Meta app review)." },
-  { platform: "instagram", state: "planned", text: "Instagram Direct for a Professional account linked to a Page. Needs instagram_manage_messages (Meta app review)." },
+  { platform: "facebook", state: "planned", text: "Page Messenger chats arrive by the Meta webhook and can be answered here within 24 hours of the customer's last message. Needs pages_messaging (Meta app review)." },
+  { platform: "instagram", state: "planned", text: "Instagram Direct for a Professional account linked to the Page, same 24-hour rule. Needs instagram_manage_messages (Meta app review) and the app's Instagram webhook \"messages\" field." },
   { platform: "linkedin", state: "unsupported", text: "LinkedIn has no public API for member messages, so LinkedIn chats cannot be shown here." },
   { platform: "google_ads", state: "unsupported", text: "Google Ads and YouTube have no customer messaging API. Their leads arrive as leads, not chats." },
 ];
@@ -44,6 +44,8 @@ export default function Inbox() {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
+  const [reply, setReply] = useState("");
+  const [sending, setSending] = useState(false);
 
   const list = useAsync<{ ready: boolean; data: Conversation[] }>(
     (signal) => api.get("/inbox/conversations", { ...(provider ? { provider } : {}), ...(unreadOnly ? { unread: "true" } : {}) }, { signal }),
@@ -66,6 +68,21 @@ export default function Inbox() {
   };
 
   const rows = list.data?.data ?? [];
+  const lastIn = [...(msgs.data?.data ?? [])].reverse().find((m) => m.direction === "in");
+  const windowOpen = !!lastIn && Date.now() - new Date(lastIn.sent_at).getTime() < 24 * 3600 * 1000;
+  const canAnswer = canReply && !!open && ["facebook", "instagram"].includes(open.provider);
+
+  const sendReply = async () => {
+    if (!open || !reply.trim()) return;
+    setSending(true);
+    try {
+      await api.post(`/inbox/conversations/${open.id}/reply`, { text: reply.trim() });
+      setReply("");
+      toast.success("Sent — Meta confirmed the message");
+      await Promise.all([msgs.refetch(), list.refetch()]);
+    } catch (e) { toast.fromError(e, "Not sent"); }
+    finally { setSending(false); }
+  };
 
   return (
     <div className="mx-auto max-w-7xl space-y-5 animate-in">
@@ -119,9 +136,23 @@ export default function Inbox() {
                 ))}
                 {msgs.data && !msgs.data.data.length ? <p className="text-center text-xs text-ink-3">No messages stored for this conversation.</p> : null}
               </div>
-              <div className="border-t border-line/70 p-3 text-xs text-ink-3">
-                Replying is switched on per platform once its messaging permission is approved; until then answer in the platform's own app.
-              </div>
+              {canAnswer ? (
+                <div className="border-t border-line/70 p-3">
+                  {windowOpen ? (
+                    <div className="flex items-end gap-2">
+                      <Textarea rows={2} value={reply} maxLength={2000} placeholder="Write a reply…" onChange={(e) => setReply(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void sendReply(); }} />
+                      <Button variant="primary" icon={<Send className="size-4" />} loading={sending} disabled={!reply.trim()} onClick={() => void sendReply()}>Send</Button>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-ink-3">Meta allows a reply only within 24 hours of the customer's last message. Answer in Meta Business Suite, or wait for the customer to write again.</p>
+                  )}
+                </div>
+              ) : (
+                <div className="border-t border-line/70 p-3 text-xs text-ink-3">
+                  {canReply ? "This platform does not allow replies through its API." : "Viewers can read conversations but not reply."}
+                </div>
+              )}
             </>
           ) : <EmptyState icon={<MessagesSquare className="size-6" />} title="Choose a conversation" className="my-auto" />}
         </Card>

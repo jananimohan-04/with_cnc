@@ -59,7 +59,8 @@ const CAPABILITY: Record<string, { title: string; points: string[] }> = {
     title: "LinkedIn Marketing API",
     points: [
       "Leads arrive from Lead Gen Forms through the Lead Sync webhook once LinkedIn is connected.",
-      "Campaign reporting and management need LinkedIn's Advertising API access for your developer app.",
+      "Campaigns and daily cost, impressions, clicks and lead-form opens need LinkedIn's Advertising API approved for your app; then tick it in the LinkedIn setup and reconnect.",
+      "Pause / resume and daily budgets are sent to LinkedIn and shown once LinkedIn confirms. New campaigns are made in LinkedIn Campaign Manager.",
       "LinkedIn campaigns use their own structure (campaign groups, campaigns, creatives), not Meta's.",
     ],
   },
@@ -104,6 +105,30 @@ export default function Campaigns() {
   const [busy, setBusy] = useState(false);
   const metaConnected = statuses.some((x) => x.provider === "facebook" && x.status === "connected");
   const googleConnected = statuses.some((x) => x.provider === "google_ads" && x.status === "connected");
+  const linkedinConnected = statuses.some((x) => x.provider === "linkedin" && x.status === "connected");
+  const [liAccounts, setLiAccounts] = useState<{ id: string; name: string; currency?: string; error?: string }[] | null>(null);
+
+  async function listLinkedin() {
+    setBusy(true);
+    try { const r = await api.get<{ accounts: NonNullable<typeof liAccounts> }>("/linkedin-ads/accounts"); setLiAccounts(r.accounts); await camp.refetch(); }
+    catch (e) { toast.fromError(e, "Could not read the LinkedIn ad accounts"); }
+    finally { setBusy(false); }
+  }
+  async function selectLinkedin(id: string) {
+    setBusy(true);
+    try { await api.post("/linkedin-ads/accounts/select", { account_id: id }); toast.success("Ad account chosen. Sync to load its campaigns."); setLiAccounts(null); await camp.refetch(); }
+    catch (e) { toast.fromError(e, "Could not choose the ad account"); }
+    finally { setBusy(false); }
+  }
+  async function syncLinkedin() {
+    setSyncing(true);
+    try {
+      const r = await api.post<{ campaigns: number; metric_days: number }>("/linkedin-ads/sync", { days: 30 });
+      toast.success(`Synced from LinkedIn: ${r.campaigns} campaigns, ${r.metric_days} campaign-days`);
+      await camp.refetch();
+    } catch (e) { toast.fromError(e, "LinkedIn sync failed"); }
+    finally { setSyncing(false); }
+  }
   const [gCustomers, setGCustomers] = useState<{ id: string; name: string; currency?: string; manager?: boolean; error?: string }[] | null>(null);
 
   async function listGoogle() {
@@ -186,6 +211,14 @@ export default function Campaigns() {
                     New campaign
                   </Button>
                 </div>
+              ) : tab === "linkedin" && canManage ? (
+                <div className="flex gap-2">
+                  <Button onClick={() => void listLinkedin()} disabled={!linkedinConnected || busy} title={linkedinConnected ? "List the LinkedIn ad accounts this sign-in can use" : "Connect LinkedIn in Integrations first"}>Choose account</Button>
+                  <Button icon={<RefreshCw className={`size-4 ${syncing ? "animate-spin" : ""}`} />} onClick={() => void syncLinkedin()} disabled={!linkedinConnected || syncing || !accounts.some((a) => a.is_selected)}
+                    title={accounts.some((a) => a.is_selected) ? "Read campaigns and the last 30 days from LinkedIn" : "Choose the ad account first"}>
+                    {syncing ? "Syncing…" : "Sync from LinkedIn"}
+                  </Button>
+                </div>
               ) : tab === "google_ads" && canManage ? (
                 <div className="flex gap-2">
                   <Button onClick={() => void listGoogle()} disabled={!googleConnected || busy} title={googleConnected ? "List the Google Ads accounts this sign-in can open" : "Connect Google Ads in Integrations first"}>Choose account</Button>
@@ -197,6 +230,17 @@ export default function Campaigns() {
               ) : null
             }
           />
+          {tab === "linkedin" && liAccounts ? (
+            <div className="border-b border-line/70 bg-slate-50/60 px-5 py-3 text-sm">
+              <p className="mb-2 text-xs font-bold uppercase tracking-wider text-ink-3">LinkedIn ad accounts this sign-in can use</p>
+              {liAccounts.length ? liAccounts.map((a) => (
+                <div key={a.id} className="flex items-center justify-between gap-2 py-1">
+                  <span>{a.name} <span className="text-xs text-ink-3">{a.id}{a.currency ? ` · ${a.currency}` : ""}</span>{a.error ? <span className="block text-xs text-rose-600">{a.error}</span> : null}</span>
+                  {!a.error ? <Button size="sm" variant="primary" disabled={busy} onClick={() => void selectLinkedin(a.id)}>Use</Button> : null}
+                </div>
+              )) : <p className="text-ink-3">None found for this LinkedIn sign-in.</p>}
+            </div>
+          ) : null}
           {tab === "google_ads" && gCustomers ? (
             <div className="border-b border-line/70 bg-slate-50/60 px-5 py-3 text-sm">
               <p className="mb-2 text-xs font-bold uppercase tracking-wider text-ink-3">Google Ads accounts this sign-in can open</p>
@@ -295,6 +339,7 @@ export default function Campaigns() {
                   </div>
                   {a.is_selected ? <Badge tone="success">In use</Badge>
                     : a.provider === "facebook" && a.kind === "ad_account" && canManage ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => void selectAccount(a.external_id)}>Use</Button>
+                    : a.provider === "linkedin" && canManage ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => void selectLinkedin(a.external_id)}>Use</Button>
                     : a.provider === "google_ads" && a.kind === "customer" && canManage && !(a as AdAccount & { raw?: { manager?: boolean } }).raw?.manager ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => void selectGoogle(a.external_id)}>Use</Button> : null}
                 </div>
               )) : <p className="text-ink-3">None found yet. They are listed after the platform is connected and synced.</p>}

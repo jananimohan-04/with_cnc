@@ -152,3 +152,13 @@ test('Google Ads OAuth asks for offline access (refresh token) with the adwords 
   assert.match(url.searchParams.get('scope'), /auth\/adwords/);
   assert.deepEqual(P.missingScopes(p, ['https://www.googleapis.com/auth/adwords']), []);
 });
+
+test('LinkedIn: advertising scopes are asked for only after the Advertising API is switched on (LinkedIn refuses the sign-in otherwise)', () => {
+  const li = P.getProvider('linkedin');
+  const scopeOf = () => new URL(li.authorizeUrl({ redirect: 'https://x/cb', state: 's' })).searchParams.get('scope');
+  delete process.env.LINKEDIN_ADS_API;
+  assert.doesNotMatch(scopeOf(), /r_ads/);
+  process.env.LINKEDIN_ADS_API = 'yes';
+  try { assert.match(scopeOf(), /r_ads_reporting/); assert.match(scopeOf(), /rw_ads/); }
+  finally { delete process.env.LINKEDIN_ADS_API; }
+});

@@ -9,7 +9,7 @@ import { useAsync } from "../lib/hooks";
 import { useToast } from "../providers/ToastProvider";
 import { Button, Card, Input } from "../components/ui/primitives";
 
-type KeyName = "META_APP_ID" | "META_APP_SECRET" | "META_WEBHOOK_VERIFY_TOKEN" | "LINKEDIN_CLIENT_ID" | "LINKEDIN_CLIENT_SECRET"
+type KeyName = "META_APP_ID" | "META_APP_SECRET" | "META_WEBHOOK_VERIFY_TOKEN" | "LINKEDIN_CLIENT_ID" | "LINKEDIN_CLIENT_SECRET" | "LINKEDIN_ADS_API"
   | "GOOGLE_ADS_CLIENT_ID" | "GOOGLE_ADS_CLIENT_SECRET" | "GOOGLE_ADS_DEVELOPER_TOKEN" | "GOOGLE_ADS_LOGIN_CUSTOMER_ID";
 interface KeyState { set: boolean; from_server: boolean; value: string | null }
 export interface AppKeys {
@@ -125,6 +125,18 @@ export function IntegrationSetup({ onSaved }: { onSaved: () => void }) {
   if (!d) return null;
 
   const editable = d.can_edit && d.table_ready;
+  /** Save fixed values (switches), not pasted keys. */
+  const saveValues = async (body: Partial<Record<KeyName, string>>) => {
+    setSaving(true);
+    try {
+      await api.post("/integrations/app-keys", body);
+      toast.success("Saved");
+      await data.refetch();
+      onSaved();
+    } catch (e) {
+      toast.fromError(e, "Could not save.");
+    } finally { setSaving(false); }
+  };
   const save = async (names: KeyName[]) => {
     const body = Object.fromEntries(names.map((n) => [n, draft[n] ?? ""]).filter(([, v]) => String(v).trim()));
     if (!Object.keys(body).length) { toast.info("Nothing to save", "Paste a key first."); return; }
@@ -225,6 +237,17 @@ export function IntegrationSetup({ onSaved }: { onSaved: () => void }) {
             <Step n={5} title="Connect">
               <p>Press <b>Connect</b> on the LinkedIn card below and sign in with a LinkedIn account that is an admin of your company Page.</p>
             </Step>
+            {d.keys.LINKEDIN_ADS_API ? (
+              <Step n={6} title="Campaign reporting (optional)" done={d.keys.LINKEDIN_ADS_API.value === "yes"}>
+                <p>To see LinkedIn campaigns and spend in Campaign Manager, request the <b>Advertising API</b> product for the app. Only after LinkedIn approves it, switch this on and press <b>Reconnect</b> (asking for it earlier makes LinkedIn refuse the sign-in).</p>
+                {editable ? (
+                  <Button size="sm" variant={d.keys.LINKEDIN_ADS_API.value === "yes" ? "secondary" : "primary"} loading={saving}
+                    onClick={() => void saveValues({ LINKEDIN_ADS_API: d.keys.LINKEDIN_ADS_API.value === "yes" ? "no" : "yes" })}>
+                    {d.keys.LINKEDIN_ADS_API.value === "yes" ? "Advertising API: on (turn off)" : "Advertising API is approved — turn on"}
+                  </Button>
+                ) : <p className="text-xs text-ink-3">{d.keys.LINKEDIN_ADS_API.value === "yes" ? "On." : "Off."}</p>}
+              </Step>
+            ) : null}
           </ol>
         </Section>
 

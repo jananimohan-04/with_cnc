@@ -61,6 +61,9 @@ const LI_AUTH = 'https://www.linkedin.com/oauth/v2/authorization';
 const LI_TOKEN = 'https://www.linkedin.com/oauth/v2/accessToken';
 const LI_USERINFO = 'https://api.linkedin.com/v2/userinfo';
 const LI_SCOPES = ['openid', 'profile', 'email', 'w_organization_social', 'rw_organization_admin', 'w_member_social'];
+// Only asked for once the Advertising API is approved for the app (LinkedIn refuses the whole sign-in otherwise).
+const LI_ADS_SCOPES = ['r_ads', 'r_ads_reporting', 'rw_ads'];
+const liScopes = () => (/^(yes|true|1|on)$/i.test(env('LINKEDIN_ADS_API')) ? [...LI_SCOPES, ...LI_ADS_SCOPES] : LI_SCOPES);
 
 /** An error with an HTTP status and a code, in the envelope the CRM pages understand. */
 class CrmError extends Error {
@@ -244,7 +247,7 @@ const linkedin = {
   missing: linkedinMissing,
   requiredScopes: LI_SCOPES,
   authorizeUrl({ redirect, state, challenge }) {
-    const q = new URLSearchParams({ response_type: 'code', client_id: env('LINKEDIN_CLIENT_ID'), redirect_uri: redirect, scope: LI_SCOPES.join(' '), state });
+    const q = new URLSearchParams({ response_type: 'code', client_id: env('LINKEDIN_CLIENT_ID'), redirect_uri: redirect, scope: liScopes().join(' '), state });
     if (challenge) { q.set('code_challenge', challenge); q.set('code_challenge_method', 'S256'); }
     return `${LI_AUTH}?${q}`;
   },
@@ -272,7 +275,7 @@ const linkedin = {
       accessToken: body.access_token,
       refreshToken: body.refresh_token || null,
       expiresAt: body.expires_in ? new Date(Date.now() + Number(body.expires_in) * 1000).toISOString() : null,
-      scopes: granted.length ? granted : [...LI_SCOPES],
+      scopes: granted.length ? granted : liScopes(),
       accountId, accountName, pages: null,
     };
   },

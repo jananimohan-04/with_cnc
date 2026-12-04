@@ -66,6 +66,26 @@ export const integrationRoutes: Route[] = [
   { method: 'POST', path: '/meta/lead-forms', handler: async (ctx, req) => { publisher(ctx); return server(ctx, 'POST', '/meta/lead-forms', req.body ?? {}); } },
   { method: 'POST', path: '/meta/media', handler: async (ctx, req) => { publisher(ctx); return server(ctx, 'POST', '/meta/media', req.body ?? {}); } },
   { method: 'POST', path: '/meta/publish', handler: async (ctx, req) => { publisher(ctx); return server(ctx, 'POST', '/meta/publish', req.body ?? {}); } },
+  // ---- LinkedIn Marketing API (server/crm/linkedinAds.cjs)
+  { method: 'GET', path: '/linkedin-ads/accounts', handler: async (ctx) => { marketing(ctx); return server(ctx, 'GET', '/linkedin-ads/accounts'); } },
+  { method: 'POST', path: '/linkedin-ads/accounts/select', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'POST', '/linkedin-ads/accounts/select', req.body ?? {}); } },
+  { method: 'POST', path: '/linkedin-ads/sync', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'POST', '/linkedin-ads/sync', req.body ?? {}); } },
+  {
+    method: 'POST', path: '/linkedin-ads/campaigns/:campaign_id/:change',
+    handler: async (ctx, req) => {
+      publisher(ctx);
+      if (!['status', 'budget'].includes(req.params.change)) fail(404, 'not_found', 'Not found.');
+      return server(ctx, 'POST', `/linkedin-ads/campaigns/${encodeURIComponent(req.params.campaign_id)}/${req.params.change}`, req.body ?? {});
+    },
+  },
+  // ---- Social Inbox replies (server/crm/inbox.cjs): sent through Meta, stored once Meta confirms
+  {
+    method: 'POST', path: '/inbox/conversations/:conversation_id/reply',
+    handler: async (ctx, req) => {
+      requirePerm(ctx, PERMISSIONS.INBOX_REPLY, 'Viewers cannot reply to customers.');
+      return server(ctx, 'POST', `/inbox/conversations/${encodeURIComponent(req.params.conversation_id)}/reply`, req.body ?? {});
+    },
+  },
   // ---- Google Ads API (server/crm/googleAds.cjs)
   { method: 'GET', path: '/google-ads/customers', handler: async (ctx) => { marketing(ctx); return server(ctx, 'GET', '/google-ads/customers'); } },
   { method: 'POST', path: '/google-ads/customers/select', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'POST', '/google-ads/customers/select', req.body ?? {}); } },
