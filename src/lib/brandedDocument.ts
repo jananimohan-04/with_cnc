@@ -1087,6 +1087,39 @@ export function amountInWords(total: number): string {
   return `${inWordsIndian(rupees)} Rupees${paise ? ' and ' + wordsTwo(paise) + ' Paise' : ''} Only`;
 }
 
+/**
+ * Lines saved without an HSN / SAC code take the code recorded for the same product elsewhere, so a known HSN
+ * always prints: first the delivery challan(s) of this invoice (same part), then the parts master (by part name or
+ * part number). A code already on the line is never changed; a product with no code anywhere stays blank.
+ */
+async function fillMissingHsn(items: SalesInvoiceItem[], dcNos: string | undefined): Promise<SalesInvoiceItem[]> {
+  const key = (v: unknown) => String(v ?? '').replace(/\s*\(edited\)\s*$/i, '').trim().toLowerCase();
+  const missing = items.filter((i) => !String(i.hsn ?? '').trim() && key(i.description));
+  if (!missing.length) return items;
+  const found = new Map<string, string>();
+  try {
+    const { supabase } = await import('@/lib/supabase');
+    const list = String(dcNos ?? '').split(/[,;/]+/).map((x) => x.trim()).filter(Boolean);
+    if (list.length) {
+      const d = await supabase.from('cnc_deliveries').select('part_name,hsn').in('delivery_no', list);
+      for (const r of (d.data ?? []) as { part_name: string | null; hsn: string | null }[]) {
+        const h = String(r.hsn ?? '').trim();
+        if (h && !found.has(key(r.part_name))) found.set(key(r.part_name), h);
+      }
+    }
+    if (missing.some((i) => !found.has(key(i.description)))) {
+      const p = await supabase.from('cnc_parts').select('part_name,part_no,hsn').not('hsn', 'is', null);
+      for (const r of (p.data ?? []) as { part_name: string | null; part_no: string | null; hsn: string | null }[]) {
+        const h = String(r.hsn ?? '').trim();
+        if (!h) continue;
+        for (const k of [key(r.part_name), key(r.part_no)]) if (k && !found.has(k)) found.set(k, h);
+      }
+    }
+  } catch { /* print with what the lines have */ }
+  if (!found.size) return items;
+  return items.map((i) => (String(i.hsn ?? '').trim() ? i : { ...i, hsn: found.get(key(i.description)) || found.get(key(productOnly(i.description))) || i.hsn }));
+}
+
 /** The "Party DC No." entered on the inward(s) of the sales order(s) these delivery challans belong to. Empty when none was entered. */
 async function fetchPartyDcNos(dcNos: string | undefined): Promise<string> {
   try {
@@ -1181,6 +1214,7 @@ export async function buildSalesInvoiceDocument(input: SalesInvoiceInput, docIns
     template: pick,
     seller: await sellerFor(input, 'invoice'),
     partyDcNos: input.partyDcNos ?? await fetchPartyDcNos(input.dcNo),
+    items: await fillMissingHsn(input.items || [], input.dcNo),
   };
   const items = (input.items || []).length;
   if (input.minRows != null || items >= 10) return buildSalesInvoiceOnce({ ...base, minRows: input.minRows ?? 0 }, docInstance);
