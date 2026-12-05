@@ -8,6 +8,10 @@
  *   POST /api/crm/companies/:companyId/linkedin-ads/sync                  campaigns + 30 days of daily cost / impressions / clicks / leads
  *   POST /api/crm/companies/:companyId/linkedin-ads/campaigns/:id/status  { status: ACTIVE|PAUSED, confirm: true }
  *   POST /api/crm/companies/:companyId/linkedin-ads/campaigns/:id/budget  { amount, confirm: true }  daily budget
+ *   GET  /api/crm/companies/:companyId/linkedin-ads/setup                 campaign groups, Pages you administer, lead forms
+ *   GET  /api/crm/companies/:companyId/linkedin-ads/geo?q=                locations to target
+ *   POST /api/crm/companies/:companyId/linkedin-ads/publish               campaign group -> campaign -> image -> sponsored-only
+ *                                                                         post -> creative; made paused unless asked to start
  *
  * LinkedIn's structure stays its own (campaign groups → campaigns → creatives); it is not forced into Meta's shape.
  */
@@ -21,6 +25,7 @@ const ymd = (d) => `(year:${d.getUTCFullYear()},month:${d.getUTCMonth() + 1},day
 
 module.exports = function mountLinkedinAds(app, h) {
   const { db, P, CrmError, caller, findConnection, decryptToken, logEvent, send } = h;
+  const MEDIA_BUCKET = 'crm-ad-media';
   const base = '/api/crm/companies/:companyId/linkedin-ads';
   const need = (ok, message) => { if (!ok) throw new CrmError(422, 'validation_error', message); };
   const version = () => P.env('LINKEDIN_API_VERSION') || '202610';
@@ -53,6 +58,8 @@ module.exports = function mountLinkedinAds(app, h) {
       if (r.status === 426 || /version/i.test(msg)) throw new CrmError(502, 'upstream_error', `LinkedIn: ${msg} Set LINKEDIN_API_VERSION to a current month (YYYYMM).`);
       throw new CrmError(502, 'upstream_error', `LinkedIn: ${msg}`, { status: r.status });
     }
+    const made = r.headers.get('x-restli-id') || r.headers.get('x-linkedin-id');
+    if (made && json && typeof json === 'object') json._id = made;
     return json;
   }
 
@@ -172,6 +179,184 @@ module.exports = function mountLinkedinAds(app, h) {
     if (!data || !data.length || !data[0].external_id) throw new CrmError(404, 'not_found', 'Campaign not found.');
     return data[0];
   }
+  // ---------------------------------------------------------------- new campaign
+  const urnOf = (kind, id) => (String(id).startsWith('urn:') ? String(id) : `urn:li:${kind}:${digits(id)}`);
+
+  app.get(`${base}/setup`, async (req, res) => {
+    try {
+      const me = await caller(req, SYNC_ROLES.concat(PUBLISH_ROLES));
+      const { conn, access } = await token(me.companyId);
+      const acc = await selectedAccount(me.companyId);
+      if (!acc) throw new CrmError(422, 'validation_error', 'Choose the LinkedIn ad account first (Choose account).');
+      const accUrn = urnOf('sponsoredAccount', acc.external_id);
+      const [groups, orgs, forms] = await Promise.all([
+        li(access, 'GET', `adAccounts/${acc.external_id}/adCampaignGroups`, 'q=search&pageSize=100').then((r) => r.elements || []).catch(() => []),
+        li(access, 'GET', 'organizationAcls', 'q=roleAssignee&role=ADMINISTRATOR&state=APPROVED').then((r) => r.elements || []).catch(() => []),
+        li(access, 'GET', 'leadForms', `q=owner&owner=(sponsoredAccount:${encodeURIComponent(accUrn)})&count=100`).then((r) => ({ list: r.elements || [] })).catch((e) => ({ list: [], error: e.message })),
+      ]);
+      const pages = [];
+      for (const o of orgs.slice(0, 20)) {
+        const id = digits(o.organization || o.organizationTarget);
+        if (!id) continue;
+        let name = id;
+        try { const org = await li(access, 'GET', `organizations/${id}`); name = org.localizedName || (org.name && org.name.localized && Object.values(org.name.localized)[0]) || id; } catch { /* keep the id */ }
+        pages.push({ id, name });
+      }
+      if (!pages.length && conn.organization_id) pages.push({ id: digits(conn.organization_id), name: digits(conn.organization_id) });
+      res.json({
+        account: { id: acc.external_id, currency: acc.currency },
+        groups: groups.filter((g) => !['ARCHIVED', 'CANCELED', 'REMOVED'].includes(g.status)).map((g) => ({ id: String(g.id), name: g.name, status: g.status })),
+        pages,
+        lead_forms: (forms.list || []).map((f) => ({ id: String(f.id || digits(f.urn || '')), name: (f.name || (f.content && f.content.headline) || String(f.id)), status: f.state || f.status || null })),
+        lead_forms_error: forms.error || null,
+      });
+    } catch (e) { send(res, e); }
+  });
+
+  app.get(`${base}/geo`, async (req, res) => {
+    try {
+      const me = await caller(req, SYNC_ROLES.concat(PUBLISH_ROLES));
+      const q = String((req.query && req.query.q) || '').trim().slice(0, 60);
+      if (q.length < 2) return res.json({ places: [] });
+      const { access } = await token(me.companyId);
+      const r = await li(access, 'GET', 'adTargetingEntities', `q=typeahead&facet=${encodeURIComponent('urn:li:adTargetingFacet:locations')}&query=${encodeURIComponent(q)}`);
+      res.json({ places: (r.elements || []).slice(0, 15).map((x) => ({ id: x.urn, name: x.name })) });
+    } catch (e) { send(res, e); }
+  });
+
+  /** Image from the CRM's private storage -> LinkedIn image owned by the Page. */
+  async function uploadImage(access, companyId, orgUrn, path) {
+    if (!String(path || '').startsWith(`${companyId}/`)) throw new CrmError(422, 'validation_error', 'Upload the image again.');
+    const { data, error } = await db().storage.from(MEDIA_BUCKET).createSignedUrl(path, 900);
+    if (error || !data) throw new CrmError(422, 'validation_error', 'The uploaded image could not be read.');
+    const init = await li(access, 'POST', 'images', 'action=initializeUpload', { initializeUploadRequest: { owner: orgUrn } });
+    const v = init.value || {};
+    if (!v.uploadUrl || !v.image) throw new CrmError(502, 'upstream_error', 'LinkedIn did not give an upload address for the image.');
+    const file = await fetch(data.signedUrl);
+    if (!file.ok) throw new CrmError(422, 'validation_error', 'The uploaded image could not be read.');
+    const put = await fetch(v.uploadUrl, { method: 'PUT', headers: { Authorization: `Bearer ${access}` }, body: Buffer.from(await file.arrayBuffer()), signal: AbortSignal.timeout(60000) });
+    if (!put.ok) throw new CrmError(502, 'upstream_error', `LinkedIn refused the image upload (${put.status}).`);
+    return v.image;
+  }
+
+  const OBJECTIVES = { LEAD_GENERATION: 'CPC', WEBSITE_VISIT: 'CPC', BRAND_AWARENESS: 'CPM', ENGAGEMENT: 'CPC' };
+  const LI_CTAS = ['APPLY', 'DOWNLOAD', 'VIEW_QUOTE', 'LEARN_MORE', 'SIGN_UP', 'SUBSCRIBE', 'REGISTER', 'REQUEST_DEMO', 'JOIN', 'ATTEND'];
+
+  app.post(`${base}/publish`, async (req, res) => {
+    const made = {};
+    let me;
+    const b = req.body || {};
+    const draftId = b.draft_id || null;
+    try {
+      me = await caller(req, PUBLISH_ROLES);
+      need(b.confirm === true, 'Confirm the campaign first (confirm: true).');
+      const acc = await selectedAccount(me.companyId);
+      need(acc, 'Choose the LinkedIn ad account first (Choose account on the Campaign Manager).');
+      need(acc.currency, 'Sync the ad account once so its currency is known.');
+      const accUrn = urnOf('sponsoredAccount', acc.external_id);
+      const name = String(b.name || '').trim();
+      need(name && name.length <= 255, 'Give the campaign a name.');
+      const objective = OBJECTIVES[b.objective] ? b.objective : 'LEAD_GENERATION';
+      const isLead = objective === 'LEAD_GENERATION';
+      const budget = Number(b.daily_budget);
+      need(Number.isFinite(budget) && budget > 0, 'Give a daily budget of more than 0.');
+      const bid = Number(b.bid);
+      need(Number.isFinite(bid) && bid > 0, OBJECTIVES[objective] === 'CPM' ? 'Give the maximum cost per 1,000 impressions.' : 'Give the maximum cost per click.');
+      const places = (Array.isArray(b.locations) ? b.locations : []).map(String).filter((x) => /^urn:li:geo:\d+$/.test(x));
+      need(places.length, 'Choose at least one location.');
+      const org = digits(b.organization_id);
+      need(org, 'Choose the LinkedIn Page that runs the ad.');
+      const orgUrn = urnOf('organization', org);
+      const text = String(b.intro_text || '').trim();
+      need(text && text.length <= 600, 'Write the introductory text (up to 600 characters).');
+      const headline = String(b.headline || '').trim().slice(0, 200);
+      need(headline, 'Write the headline.');
+      need(b.image_path, 'Upload the ad image.');
+      const link = String(b.link || '').trim();
+      need(isLead || /^https?:\/\//i.test(link), 'Give the landing page link (https://...).');
+      const formId = digits(b.lead_form_id);
+      need(!isLead || formId, 'A lead generation campaign needs a lead form: pick one (forms are made in LinkedIn Campaign Manager).');
+      const cta = LI_CTAS.includes(b.call_to_action) ? b.call_to_action : 'LEARN_MORE';
+      const money = (n) => ({ amount: n.toFixed(2), currencyCode: acc.currency });
+
+      const { access } = await token(me.companyId);
+
+      // 1. campaign group (existing or new)
+      let groupUrn = b.campaign_group_id ? urnOf('sponsoredCampaignGroup', b.campaign_group_id) : null;
+      if (!groupUrn) {
+        const g = await li(access, 'POST', `adAccounts/${acc.external_id}/adCampaignGroups`, null, {
+          account: accUrn, name: String(b.campaign_group_name || '').trim() || name, status: 'ACTIVE', runSchedule: { start: Date.now() },
+        });
+        groupUrn = urnOf('sponsoredCampaignGroup', g._id);
+        made.campaign_group = digits(g._id);
+      }
+
+      // 2. campaign, paused
+      const c = await li(access, 'POST', `adAccounts/${acc.external_id}/adCampaigns`, null, {
+        account: accUrn, campaignGroup: groupUrn, name, type: 'SPONSORED_UPDATES', objectiveType: objective,
+        costType: OBJECTIVES[objective], unitCost: money(bid), dailyBudget: money(budget),
+        locale: { country: 'US', language: 'en' }, offsiteDeliveryEnabled: false, politicalIntent: 'NOT_POLITICAL',
+        targetingCriteria: { include: { and: [
+          { or: { 'urn:li:adTargetingFacet:locations': places } },
+          { or: { 'urn:li:adTargetingFacet:interfaceLocales': ['urn:li:locale:en_US'] } },
+        ] } },
+        runSchedule: { start: Date.now() + 60000 }, status: 'PAUSED',
+      });
+      const campaignId = digits(c._id);
+      if (!campaignId) throw new CrmError(502, 'upstream_error', 'LinkedIn did not confirm the campaign.');
+      made.campaign = campaignId;
+
+      // 3. image, 4. a sponsored-only post on the Page (not shown on the Page's feed), 5. the ad
+      const image = await uploadImage(access, me.companyId, orgUrn, b.image_path);
+      made.image = image;
+      const post = await li(access, 'POST', 'posts', null, {
+        author: orgUrn, commentary: text, visibility: 'PUBLIC', lifecycleState: 'PUBLISHED', isReshareDisabledByAuthor: false,
+        distribution: { feedDistribution: 'NONE', targetEntities: [], thirdPartyDistributionChannels: [] },
+        adContext: { dscAdAccount: accUrn, dscStatus: 'ACTIVE' },
+        content: isLead ? { media: { id: image, title: headline } } : { article: { source: link, title: headline, thumbnail: image, ...(b.description ? { description: String(b.description).slice(0, 250) } : {}) } },
+      });
+      if (!post._id) throw new CrmError(502, 'upstream_error', 'LinkedIn did not confirm the ad post.');
+      made.post = post._id;
+      const creative = await li(access, 'POST', `adAccounts/${acc.external_id}/creatives`, null, {
+        campaign: urnOf('sponsoredCampaign', campaignId), content: { reference: post._id }, intendedStatus: 'ACTIVE',
+        ...(isLead ? { leadgenCallToAction: { destination: urnOf('adForm', formId), label: cta } } : {}),
+      });
+      made.creative = creative._id || null;
+
+      // 6. switch on only when asked
+      if (b.start_active === true) {
+        await li(access, 'POST', `adAccounts/${acc.external_id}/adCampaigns/${campaignId}`, null, { patch: { $set: { status: 'ACTIVE' } } }, { 'X-RestLi-Method': 'PARTIAL_UPDATE' });
+      }
+
+      // 7. what LinkedIn now has
+      const back = await li(access, 'GET', `adAccounts/${acc.external_id}/adCampaigns/${campaignId}`);
+      const fields = { ...campaignFields(back, acc), created_by: me.userId };
+      let uuid = null;
+      if (draftId) {
+        const r = await db().from('crm_campaigns').update({ ...fields, external_id: campaignId }).eq('id', draftId).eq('company_id', me.companyId).is('external_id', null).select('id');
+        if (r.error) throw r.error;
+        uuid = r.data && r.data[0] ? r.data[0].id : null;
+      }
+      if (!uuid) uuid = await upsertBy(me.companyId, campaignId, fields);
+      if (made.creative) {
+        const ex = await db().from('crm_ads').select('id').eq('company_id', me.companyId).eq('provider', 'linkedin').eq('external_id', String(made.creative)).limit(1);
+        if (!(ex.data && ex.data.length)) {
+          await db().from('crm_ads').insert({ company_id: me.companyId, provider: 'linkedin', external_id: String(made.creative), campaign_id: uuid, name: headline, status: back.status, creative: { text, headline, link, cta, post: post._id, lead_form: formId || null } });
+        }
+      }
+      await logEvent(me.companyId, 'linkedin', 'campaign_published', `Campaign "${back.name}" created on LinkedIn (${back.status}).`, { createdBy: me.userId, payload: made });
+      res.json({ ok: true, campaign: { id: uuid, external_id: campaignId, status: back.status, effective_status: fields.effective_status }, created: made });
+    } catch (e) {
+      const partial = Object.keys(made).length ? ` Already made on LinkedIn (paused, not running): ${Object.entries(made).map(([k, x]) => `${k.replace('_', ' ')} ${x}`).join(', ')}. Remove them in LinkedIn Campaign Manager or publish again.` : ' Nothing was created on LinkedIn.';
+      if (me) {
+        await logEvent(me.companyId, 'linkedin', 'campaign_publish_failed', `${e.message}${partial}`, { level: 'error', createdBy: me.userId, payload: made });
+        if (draftId) await db().from('crm_campaigns').update({ last_error: `${e.message}${partial}`.slice(0, 1000) }).eq('id', draftId).eq('company_id', me.companyId);
+      }
+      if (e instanceof CrmError) { e.message = `${e.message}${partial}`; e.details = { ...(e.details || {}), created: made }; }
+      send(res, e);
+    }
+  });
+
   async function change(req, res, build, event, describe) {
     try {
       const me = await caller(req, PUBLISH_ROLES);

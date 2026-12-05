@@ -8,6 +8,10 @@
  *   POST /api/crm/companies/:companyId/google-ads/sync                 campaigns, ad groups and daily cost / clicks / conversions
  *   POST /api/crm/companies/:companyId/google-ads/campaigns/:id/status { status: ENABLED|PAUSED, confirm: true }
  *   POST /api/crm/companies/:companyId/google-ads/campaigns/:id/budget { amount, confirm: true }  daily budget
+ *   POST /api/crm/companies/:companyId/google-ads/geo-suggest          { query, country_code } cities / regions to target
+ *   POST /api/crm/companies/:companyId/google-ads/publish              new Search campaign (one atomic request: budget,
+ *                                                                      campaign, locations, languages, ad group, responsive
+ *                                                                      search ad, keywords — all made, or nothing)
  * Public (Google calls it):
  *   POST /api/crm/webhooks/google-ads/:companyId                       lead form extension webhook (google_key checked)
  *
@@ -253,6 +257,155 @@ module.exports = function mountGoogleAds(app, h) {
       await logEvent(me.companyId, 'google_ads', 'budget_changed', `${row.name}: daily budget ${daily} ${row.currency || ''} (confirmed by Google).`, { createdBy: me.userId });
       res.json({ ok: true, daily_budget: daily });
     } catch (e) { send(res, e); }
+  });
+
+  // ---------------------------------------------------------------- new Search campaign
+  const BIDDING = {
+    MAXIMIZE_CONVERSIONS: () => ({ maximizeConversions: {} }),
+    MAXIMIZE_CLICKS: () => ({ targetSpend: {} }),
+    MANUAL_CPC: () => ({ manualCpc: {} }),
+  };
+  const micros = (amount) => String(Math.round(Number(amount) * 100) * 10000);   // whole cents, as Google requires
+  const quote = (v) => `'${String(v).replace(/[^A-Za-z0-9_-]/g, '')}'`;
+
+  app.post(`${base}/geo-suggest`, async (req, res) => {
+    try {
+      const me = await caller(req, SYNC_ROLES.concat(PUBLISH_ROLES));
+      const q = String((req.body && req.body.query) || '').trim().slice(0, 80);
+      need(q.length >= 2, 'Type at least two letters.');
+      const { access } = await session(me.companyId);
+      const r = await ads(access, 'POST', 'geoTargetConstants:suggest', {
+        locale: 'en', countryCode: String((req.body && req.body.country_code) || '').toUpperCase().slice(0, 2) || undefined,
+        locationNames: { names: [q] },
+      });
+      res.json({
+        places: (r.geoTargetConstantSuggestions || []).slice(0, 15).map((x) => x.geoTargetConstant).filter(Boolean)
+          .map((g) => ({ id: g.resourceName, name: g.canonicalName || g.name, type: g.targetType, country: g.countryCode })),
+      });
+    } catch (e) { send(res, e); }
+  });
+
+  app.post(`${base}/publish`, async (req, res) => {
+    let me;
+    const b = req.body || {};
+    const draftId = b.draft_id || null;
+    try {
+      me = await caller(req, PUBLISH_ROLES);
+      need(b.confirm === true, 'Confirm the campaign first (confirm: true).');
+      const cust = await selectedCustomer(me.companyId);
+      need(cust, 'Choose the Google Ads account first (Choose account on the Campaign Manager).');
+      const cid = digits(cust.external_id);
+      const login = cust.raw && cust.raw.manager ? cid : undefined;
+
+      const name = String(b.name || '').trim();
+      need(name && name.length <= 255, 'Give the campaign a name.');
+      const budget = Number(b.daily_budget);
+      need(Number.isFinite(budget) && budget > 0, 'Give a daily budget of more than 0.');
+      const bidding = BIDDING[b.bidding] ? b.bidding : 'MAXIMIZE_CONVERSIONS';
+      const maxCpc = Number(b.max_cpc);
+      need(bidding !== 'MANUAL_CPC' || (Number.isFinite(maxCpc) && maxCpc > 0), 'Manual bidding needs a maximum cost per click.');
+      const finalUrl = String(b.final_url || '').trim();
+      need(/^https?:\/\/[^\s]+\.[^\s]+/i.test(finalUrl), 'Give the landing page link (https://...).');
+      const clean = (list) => (Array.isArray(list) ? list : []).map((x) => String(x || '').trim()).filter(Boolean);
+      const headlines = [...new Set(clean(b.headlines))];
+      const descriptions = [...new Set(clean(b.descriptions))];
+      need(headlines.length >= 3 && headlines.length <= 15, 'Write 3 to 15 different headlines.');
+      need(headlines.every((x) => x.length <= 30), 'Each headline can have up to 30 characters.');
+      need(descriptions.length >= 2 && descriptions.length <= 4, 'Write 2 to 4 different descriptions.');
+      need(descriptions.every((x) => x.length <= 90), 'Each description can have up to 90 characters.');
+      const matchType = ['BROAD', 'PHRASE', 'EXACT'].includes(b.match_type) ? b.match_type : 'PHRASE';
+      const keywords = [...new Set(clean(b.keywords).map((k) => k.replace(/^["[]+|["\]]+$/g, '').trim().toLowerCase()).filter(Boolean))];
+      need(keywords.length >= 1 && keywords.length <= 200, 'Add at least one keyword.');
+      need(keywords.every((k) => k.length <= 80 && k.split(/\s+/).length <= 10), 'A keyword can have up to 80 characters and 10 words.');
+      const path1 = String(b.path1 || '').trim().slice(0, 15);
+      const path2 = path1 ? String(b.path2 || '').trim().slice(0, 15) : '';
+      const places = clean(b.locations).filter((x) => /^geoTargetConstants\/\d+$/.test(x));
+      const countries = clean(b.countries).map((c) => c.toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c));
+      need(places.length || countries.length, 'Choose at least one country or city.');
+      const langCodes = clean(b.languages).map((c) => c.toLowerCase()).filter((c) => /^[a-z]{2,3}(_[a-z]{2})?$/.test(c));
+
+      const { access } = await session(me.companyId);
+      // countries and languages by their codes, as Google lists them (no guessed ids)
+      const geo = [...places];
+      if (countries.length) {
+        const rows = await gaql(access, cid, `SELECT geo_target_constant.resource_name, geo_target_constant.country_code FROM geo_target_constant
+          WHERE geo_target_constant.target_type = 'Country' AND geo_target_constant.country_code IN (${countries.map(quote).join(', ')})`, login);
+        for (const r of rows) geo.push(r.geoTargetConstant.resourceName);
+        need(rows.length === countries.length, 'Google does not know one of the chosen countries.');
+      }
+      let langs = [];
+      if (langCodes.length) {
+        const rows = await gaql(access, cid, `SELECT language_constant.resource_name, language_constant.code FROM language_constant
+          WHERE language_constant.code IN (${langCodes.map(quote).join(', ')})`, login);
+        langs = rows.map((r) => r.languageConstant.resourceName);
+      }
+
+      const C = `customers/${cid}`;
+      const camp = `${C}/campaigns/-2`;
+      const group = `${C}/adGroups/-3`;
+      const ops = [
+        { campaignBudgetOperation: { create: { resourceName: `${C}/campaignBudgets/-1`, name: `${name} — daily budget ${Date.now()}`, amountMicros: micros(budget), deliveryMethod: 'STANDARD', explicitlyShared: false } } },
+        { campaignOperation: { create: {
+          resourceName: camp, name, status: b.start_active === true ? 'ENABLED' : 'PAUSED', advertisingChannelType: 'SEARCH',
+          campaignBudget: `${C}/campaignBudgets/-1`, ...BIDDING[bidding](),
+          networkSettings: { targetGoogleSearch: true, targetSearchNetwork: b.search_partners === true, targetContentNetwork: false, targetPartnerSearchNetwork: false },
+          containsEuPoliticalAdvertising: 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
+        } } },
+        ...geo.map((g) => ({ campaignCriterionOperation: { create: { campaign: camp, location: { geoTargetConstant: g } } } })),
+        ...langs.map((l) => ({ campaignCriterionOperation: { create: { campaign: camp, language: { languageConstant: l } } } })),
+        { adGroupOperation: { create: {
+          resourceName: group, campaign: camp, name: String(b.ad_group_name || '').trim() || `${name} — ad group`, status: 'ENABLED', type: 'SEARCH_STANDARD',
+          ...(bidding === 'MANUAL_CPC' ? { cpcBidMicros: micros(maxCpc) } : {}),
+        } } },
+        { adGroupAdOperation: { create: { adGroup: group, status: 'ENABLED', ad: {
+          finalUrls: [finalUrl],
+          responsiveSearchAd: { headlines: headlines.map((text) => ({ text })), descriptions: descriptions.map((text) => ({ text })), ...(path1 ? { path1 } : {}), ...(path2 ? { path2 } : {}) },
+        } } } },
+        ...keywords.map((text) => ({ adGroupCriterionOperation: { create: { adGroup: group, status: 'ENABLED', keyword: { text, matchType } } } })),
+      ];
+      let made;
+      try { made = await ads(access, 'POST', `${C}/googleAds:mutate`, { mutateOperations: ops }, login); }
+      catch (e) { e.message = `${e.message} Nothing was created in Google Ads.`; throw e; }
+      const results = made.mutateOperationResponses || [];
+      const campRn = results[1] && results[1].campaignResult && results[1].campaignResult.resourceName;
+      if (!campRn) throw new CrmError(502, 'upstream_error', 'Google did not confirm the campaign.');
+      const campaignId = campRn.split('/').pop();
+
+      // what Google now has
+      const back = (await gaql(access, cid, `SELECT campaign.id, campaign.name, campaign.status, campaign.serving_status, campaign.advertising_channel_type,
+        campaign_budget.id, campaign_budget.amount_micros FROM campaign WHERE campaign.id = ${digits(campaignId)}`, login))[0];
+      const row = {
+        ad_account_id: cust.id, name: back.campaign.name, objective: back.campaign.advertisingChannelType || 'SEARCH', status: back.campaign.status,
+        effective_status: back.campaign.servingStatus || null, daily_budget: Number(back.campaignBudget.amountMicros) / 1e6, lifetime_budget: null,
+        currency: cust.currency, draft: { budget_resource: `${C}/campaignBudgets/${back.campaignBudget.id}` },
+        last_synced_at: new Date().toISOString(), last_error: null, created_by: me.userId,
+      };
+      let uuid = null;
+      if (draftId) {
+        const r = await db().from('crm_campaigns').update({ ...row, external_id: String(back.campaign.id) }).eq('id', draftId).eq('company_id', me.companyId).is('external_id', null).select('id');
+        if (r.error) throw r.error;
+        uuid = r.data && r.data[0] ? r.data[0].id : null;
+      }
+      if (!uuid) uuid = await upsertBy('crm_campaigns', me.companyId, String(back.campaign.id), row);
+      const groupRes = results.find((x) => x.adGroupResult);
+      const adRes = results.find((x) => x.adGroupAdResult);
+      const setUuid = groupRes ? await upsertBy('crm_ad_sets', me.companyId, groupRes.adGroupResult.resourceName.split('/').pop(), {
+        campaign_id: uuid, name: String(b.ad_group_name || '').trim() || `${name} — ad group`, status: 'ENABLED', targeting: { type: 'SEARCH_STANDARD', keywords, match_type: matchType },
+      }) : null;
+      if (adRes) {
+        await upsertBy('crm_ads', me.companyId, adRes.adGroupAdResult.resourceName.split('~').pop(), {
+          campaign_id: uuid, ad_set_id: setUuid, name: headlines[0], status: 'ENABLED', creative: { headlines, descriptions, final_url: finalUrl, path1, path2 },
+        });
+      }
+      await logEvent(me.companyId, 'google_ads', 'campaign_published', `Campaign "${back.campaign.name}" created in Google Ads (${back.campaign.status}).`, { createdBy: me.userId, payload: { campaign_id: campaignId, keywords: keywords.length } });
+      res.json({ ok: true, campaign: { id: uuid, external_id: String(back.campaign.id), status: back.campaign.status, effective_status: back.campaign.servingStatus || null } });
+    } catch (e) {
+      if (me) {
+        await logEvent(me.companyId, 'google_ads', 'campaign_publish_failed', e.message || String(e), { level: 'error', createdBy: me.userId });
+        if (draftId) await db().from('crm_campaigns').update({ last_error: String(e.message || e).slice(0, 1000) }).eq('id', draftId).eq('company_id', me.companyId);
+      }
+      send(res, e);
+    }
   });
 
   // ---------------------------------------------------------------- lead form webhook

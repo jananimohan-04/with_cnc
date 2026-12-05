@@ -70,6 +70,9 @@ export const integrationRoutes: Route[] = [
   { method: 'GET', path: '/linkedin-ads/accounts', handler: async (ctx) => { marketing(ctx); return server(ctx, 'GET', '/linkedin-ads/accounts'); } },
   { method: 'POST', path: '/linkedin-ads/accounts/select', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'POST', '/linkedin-ads/accounts/select', req.body ?? {}); } },
   { method: 'POST', path: '/linkedin-ads/sync', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'POST', '/linkedin-ads/sync', req.body ?? {}); } },
+  { method: 'GET', path: '/linkedin-ads/setup', handler: async (ctx) => { marketing(ctx); return server(ctx, 'GET', '/linkedin-ads/setup'); } },
+  { method: 'GET', path: '/linkedin-ads/geo', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'GET', `/linkedin-ads/geo?q=${encodeURIComponent(req.query.get('q') ?? '')}`); } },
+  { method: 'POST', path: '/linkedin-ads/publish', handler: async (ctx, req) => { publisher(ctx); return server(ctx, 'POST', '/linkedin-ads/publish', req.body ?? {}); } },
   {
     method: 'POST', path: '/linkedin-ads/campaigns/:campaign_id/:change',
     handler: async (ctx, req) => {
@@ -90,6 +93,8 @@ export const integrationRoutes: Route[] = [
   { method: 'GET', path: '/google-ads/customers', handler: async (ctx) => { marketing(ctx); return server(ctx, 'GET', '/google-ads/customers'); } },
   { method: 'POST', path: '/google-ads/customers/select', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'POST', '/google-ads/customers/select', req.body ?? {}); } },
   { method: 'POST', path: '/google-ads/sync', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'POST', '/google-ads/sync', req.body ?? {}); } },
+  { method: 'POST', path: '/google-ads/geo-suggest', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'POST', '/google-ads/geo-suggest', req.body ?? {}); } },
+  { method: 'POST', path: '/google-ads/publish', handler: async (ctx, req) => { publisher(ctx); return server(ctx, 'POST', '/google-ads/publish', req.body ?? {}); } },
   {
     method: 'POST', path: '/google-ads/campaigns/:campaign_id/:change',
     handler: async (ctx, req) => {

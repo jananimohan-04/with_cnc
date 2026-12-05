@@ -15,6 +15,8 @@ import { NotReadyNotice, PlatformBadge, money } from "../components/socialhub";
 import { formatRelative } from "../lib/format";
 import { useToast } from "../providers/ToastProvider";
 import { MetaCampaignWizard, type WizardDraft } from "../components/MetaCampaignWizard";
+import { GoogleCampaignWizard, type GoogleDraft } from "../components/GoogleCampaignWizard";
+import { LinkedinCampaignWizard, type LinkedinDraft } from "../components/LinkedinCampaignWizard";
 import { CampaignDetail } from "../components/CampaignDetail";
 import { ConfirmDialog } from "../components/ui/Modal";
 
@@ -60,7 +62,7 @@ const CAPABILITY: Record<string, { title: string; points: string[] }> = {
     points: [
       "Leads arrive from Lead Gen Forms through the Lead Sync webhook once LinkedIn is connected.",
       "Campaigns and daily cost, impressions, clicks and lead-form opens need LinkedIn's Advertising API approved for your app; then tick it in the LinkedIn setup and reconnect.",
-      "Pause / resume and daily budgets are sent to LinkedIn and shown once LinkedIn confirms. New campaigns are made in LinkedIn Campaign Manager.",
+      "Pause / resume and daily budgets are sent to LinkedIn and shown once LinkedIn confirms. New campaigns (single image ad, lead generation, website visits or awareness) can be made here; they start paused unless you choose otherwise.",
       "LinkedIn campaigns use their own structure (campaign groups, campaigns, creatives), not Meta's.",
     ],
   },
@@ -69,7 +71,7 @@ const CAPABILITY: Record<string, { title: string; points: string[] }> = {
     points: [
       "Campaigns, ad groups and daily cost, clicks and conversions are read from the chosen Google Ads account (YouTube campaigns included).",
       "Needs a developer token with Basic access for real accounts; a new token only works with test accounts.",
-      "Pause / resume and daily budget changes are sent to Google and shown once Google confirms. New campaigns are made in Google Ads itself.",
+      "Pause / resume and daily budget changes are sent to Google and shown once Google confirms. New Search campaigns (keywords, responsive search ad, places, languages) can be made here in one step: Google creates all of it or nothing.",
       "Lead form assets deliver leads by webhook (address and key on the Integrations card); website leads are attributed with UTM tags.",
     ],
   },
@@ -99,6 +101,8 @@ export default function Campaigns() {
   const canManage = can(role, PERMISSIONS.CAMPAIGN_MANAGE);
   const canPublish = can(role, PERMISSIONS.CAMPAIGN_PUBLISH);
   const [wizard, setWizard] = useState<{ open: boolean; initial: { id: string; draft: WizardDraft | null } | null }>({ open: false, initial: null });
+  const [gWizard, setGWizard] = useState<{ open: boolean; initial: { id: string; draft: Partial<GoogleDraft> | null } | null }>({ open: false, initial: null });
+  const [liWizard, setLiWizard] = useState<{ open: boolean; initial: { id: string; draft: Partial<LinkedinDraft> | null } | null }>({ open: false, initial: null });
   const [detail, setDetail] = useState<string | null>(null);
   const [removing, setRemoving] = useState<CampaignRow | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -169,6 +173,15 @@ export default function Campaigns() {
     catch (e) { toast.fromError(e, "Could not choose the ad account"); }
     finally { setBusy(false); }
   }
+  /** A platform campaign opens its detail; a draft opens the wizard of its platform (for those who may edit drafts). */
+  function openRow(c: CampaignRow) {
+    if (c.external_id || !canManage) { setDetail(c.id); return; }
+    const draft = c.draft as unknown;
+    if (c.provider === "facebook") setWizard({ open: true, initial: { id: c.id, draft: draft as WizardDraft | null } });
+    else if (c.provider === "google_ads") setGWizard({ open: true, initial: { id: c.id, draft: draft as Partial<GoogleDraft> | null } });
+    else if (c.provider === "linkedin") setLiWizard({ open: true, initial: { id: c.id, draft: draft as Partial<LinkedinDraft> | null } });
+    else setDetail(c.id);
+  }
   async function removeDraft() {
     if (!removing) return;
     setBusy(true);
@@ -218,6 +231,10 @@ export default function Campaigns() {
                     title={accounts.some((a) => a.is_selected) ? "Read campaigns and the last 30 days from LinkedIn" : "Choose the ad account first"}>
                     {syncing ? "Syncing…" : "Sync from LinkedIn"}
                   </Button>
+                  <Button variant="primary" icon={<Plus className="size-4" />} disabled={!linkedinConnected || !accounts.some((a) => a.is_selected)} onClick={() => setLiWizard({ open: true, initial: null })}
+                    title={!linkedinConnected ? "Connect LinkedIn in Integrations first" : accounts.some((a) => a.is_selected) ? undefined : "Choose the ad account first"}>
+                    New campaign
+                  </Button>
                 </div>
               ) : tab === "google_ads" && canManage ? (
                 <div className="flex gap-2">
@@ -225,6 +242,10 @@ export default function Campaigns() {
                   <Button icon={<RefreshCw className={`size-4 ${syncing ? "animate-spin" : ""}`} />} onClick={() => void syncGoogle()} disabled={!googleConnected || syncing || !accounts.some((a) => a.is_selected)}
                     title={accounts.some((a) => a.is_selected) ? "Read campaigns, ad groups and the last 30 days from Google Ads" : "Choose the account first"}>
                     {syncing ? "Syncing…" : "Sync from Google"}
+                  </Button>
+                  <Button variant="primary" icon={<Plus className="size-4" />} disabled={!googleConnected || !accounts.some((a) => a.is_selected)} onClick={() => setGWizard({ open: true, initial: null })}
+                    title={!googleConnected ? "Connect Google Ads in Integrations first" : accounts.some((a) => a.is_selected) ? undefined : "Choose the account first"}>
+                    New campaign
                   </Button>
                 </div>
               ) : null
@@ -267,7 +288,7 @@ export default function Campaigns() {
                 <tbody>
                   {rows.map((c) => (
                     <tr key={c.id} className="cursor-pointer border-t border-line/70 align-top hover:bg-slate-50/70"
-                      onClick={() => (c.external_id ? setDetail(c.id) : canManage && c.provider === "facebook" ? setWizard({ open: true, initial: { id: c.id, draft: c.draft } }) : setDetail(c.id))}>
+                      onClick={() => openRow(c)}>
                       <td className="px-5 py-3">
                         <div className="flex items-start justify-between gap-2">
                           <p className="font-semibold text-ink">{c.name}</p>
@@ -357,10 +378,13 @@ export default function Campaigns() {
         </div>
       </div>
 
+      <GoogleCampaignWizard open={gWizard.open} initial={gWizard.initial} onClose={() => setGWizard({ open: false, initial: null })} onDone={() => void camp.refetch()}
+        account={accounts.find((a) => a.provider === "google_ads" && a.is_selected) ?? null} />
+      <LinkedinCampaignWizard open={liWizard.open} initial={liWizard.initial} onClose={() => setLiWizard({ open: false, initial: null })} onDone={() => void camp.refetch()} />
       <MetaCampaignWizard open={wizard.open} initial={wizard.initial} onClose={() => setWizard({ open: false, initial: null })} onDone={() => void camp.refetch()} />
       <CampaignDetail id={detail} canPublish={canPublish} onClose={() => setDetail(null)} onChanged={() => void camp.refetch()} />
       <ConfirmDialog open={!!removing} onClose={() => setRemoving(null)} onConfirm={removeDraft} loading={busy}
-        title="Delete this draft?" description={`"${removing?.name ?? ""}" is only a draft in the CRM; nothing on Meta changes.`} confirmLabel="Delete draft" />
+        title="Delete this draft?" description={`"${removing?.name ?? ""}" is only a draft in the CRM; nothing on the ad platform changes.`} confirmLabel="Delete draft" />
     </div>
   );
 }
