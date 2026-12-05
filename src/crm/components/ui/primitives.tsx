@@ -115,7 +115,10 @@ const CONTROL =
   "disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-ink-3 shadow-xs";
 
 function controlClass(error: boolean, className: string): string {
-  return [CONTROL, error ? "border-danger/80 focus:border-danger focus:ring-danger/15 text-danger" : "", className]
+  // A width given by the caller (w-auto, w-40 ...) replaces the default full width; both in one class list
+  // would let w-full win, because it comes later in the built CSS.
+  const base = /(^|\s)w-/.test(className) ? CONTROL.replace(/^w-full /, '') : CONTROL;
+  return [base, error ? "border-danger/80 focus:border-danger focus:ring-danger/15 text-danger" : "", className]
     .filter(Boolean)
     .join(" ");
 }

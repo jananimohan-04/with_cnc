@@ -450,7 +450,7 @@ export default function Leads() {
       {/* ------------------------------------------------------------ view tabs */}
       {/* ------------------------------------------------------------ view tabs & search/filters */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="inline-flex rounded-xl border border-line bg-surface-2/70 p-1 shadow-xs">
+        <div className="inline-flex shrink-0 self-start rounded-xl border border-line bg-surface-2/70 p-1 shadow-xs lg:self-auto">
           {VIEW_TABS.map((tab) => (
             <button
               key={tab.key}
@@ -468,8 +468,8 @@ export default function Leads() {
           ))}
         </div>
 
-        <div className="flex flex-1 flex-wrap items-center gap-2 lg:justify-end">
-          <div className="relative min-w-0 flex-1 sm:max-w-xs">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 lg:flex-nowrap lg:justify-end">
+          <div className="relative min-w-44 flex-1 sm:max-w-xs">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-4"
               aria-hidden
@@ -498,7 +498,7 @@ export default function Leads() {
             aria-label="Filter by status"
             value={statusFilter[0] ?? ""}
             onChange={(event) => patchParams({ status: event.target.value ? [event.target.value] : null })}
-            className="h-9 w-auto min-w-32 text-xs"
+            className="h-9 w-auto shrink-0 min-w-32 text-xs"
           >
             <option value="">Status: All</option>
             {LEAD_STATUSES.map((status) => (
@@ -512,7 +512,7 @@ export default function Leads() {
             aria-label="Filter by priority"
             value={priorityFilter[0] ?? ""}
             onChange={(event) => patchParams({ priority: event.target.value ? [event.target.value] : null })}
-            className="h-9 w-auto min-w-28 text-xs"
+            className="h-9 w-auto shrink-0 min-w-28 text-xs"
           >
             <option value="">Priority: All</option>
             {LEAD_PRIORITIES.map((priority) => (
@@ -526,7 +526,7 @@ export default function Leads() {
             aria-label="Filter by source"
             value={sourceFilter[0] ?? ""}
             onChange={(event) => patchParams({ source: event.target.value ? [event.target.value] : null })}
-            className="h-9 w-auto min-w-32 text-xs"
+            className="h-9 w-auto shrink-0 min-w-32 text-xs"
           >
             <option value="">Source: All</option>
             {LEAD_SOURCES.map((source) => (
@@ -540,7 +540,7 @@ export default function Leads() {
             aria-label="Filter by follow-up"
             value={followUpWindow}
             onChange={(event) => patchParams({ follow_up: event.target.value || null })}
-            className="h-9 w-auto min-w-32 text-xs"
+            className="h-9 w-auto shrink-0 min-w-32 text-xs"
           >
             <option value="">Follow-up: All</option>
             <option value="overdue">Overdue</option>
@@ -553,7 +553,7 @@ export default function Leads() {
             aria-label="Filter by assignee"
             value={assignedFilter[0] ?? ""}
             onChange={(event) => patchParams({ assigned_to: event.target.value ? [event.target.value] : null })}
-            className="h-9 w-auto min-w-36 text-xs"
+            className="h-9 w-auto shrink-0 min-w-36 text-xs"
           >
             <option value="">Assignee: All</option>
             <option value="__me">Assigned to me</option>
