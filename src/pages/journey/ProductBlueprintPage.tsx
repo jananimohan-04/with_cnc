@@ -23,6 +23,12 @@ export const KIND_STYLE: Record<PlanKind, { icon: ReactNode; grad: string; borde
   other:      { icon: <Circle />,       grad: 'from-slate-400 to-slate-600',    border: 'border-l-slate-500',   text: 'text-slate-700',   bg: 'bg-slate-50' },
 };
 const KINDS = Object.keys(KIND_LABEL) as PlanKind[];
+// bright product tiles, a different colour for each (same colours as the roadmap pickers)
+const TILE_COLORS = [
+  'from-rose-500 to-pink-600', 'from-orange-500 to-amber-500', 'from-amber-400 to-yellow-500', 'from-lime-500 to-green-600',
+  'from-emerald-500 to-teal-600', 'from-cyan-500 to-sky-600', 'from-blue-500 to-indigo-600', 'from-violet-500 to-purple-600',
+  'from-fuchsia-500 to-pink-600', 'from-red-500 to-rose-600', 'from-teal-400 to-cyan-600', 'from-indigo-500 to-violet-600',
+];
 const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 const numOrNull = (v: string) => (v.trim() === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 
@@ -166,15 +172,15 @@ export function ProductBlueprintPage() {
             </div>
           </div>
           <div className="flex-1 overflow-y-auto p-1.5 space-y-1">
-            {list.map((p) => {
+            {list.map((p, i) => {
               const pl = planByKey.get(p.key);
               const on = plan?.product_key === p.key;
               return (
                 <button key={p.key} type="button" onClick={() => open(p)}
-                  className={`w-full text-left rounded-lg px-2.5 py-1.5 border transition ${on ? 'bg-teal-50 border-teal-300' : 'bg-white border-transparent hover:bg-slate-50'}`}>
-                  <p className="text-xs font-semibold text-slate-800 truncate" title={p.name}>{p.name}</p>
-                  <p className="text-[10px] text-slate-500 flex items-center gap-1.5">
-                    {pl ? <span className="font-bold text-teal-700">✓ Plan · {(pl.steps ?? []).length} steps</span> : <span>No plan yet</span>}
+                  className={`w-full text-left rounded-lg px-2.5 py-1.5 bg-gradient-to-br ${TILE_COLORS[i % TILE_COLORS.length]} shadow-sm transition hover:brightness-110 hover:shadow-md ${on ? 'ring-[3px] ring-slate-800 ring-offset-1' : ''}`}>
+                  <p className="text-xs font-bold text-white truncate drop-shadow-sm" title={p.name}>{p.name}</p>
+                  <p className="text-[10px] text-white/85 flex items-center gap-1.5">
+                    {pl ? <span className="font-bold text-white px-1 rounded bg-white/25">✓ Plan · {(pl.steps ?? []).length} steps</span> : <span>No plan yet</span>}
                     {p.companies ? <span>· {p.companies} compan{p.companies === 1 ? 'y' : 'ies'}</span> : null}
                   </p>
                 </button>
