@@ -13,8 +13,27 @@ export default {
       fontFamily: {
         sans: ['"Exo 2"', '"Montserrat"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
         mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+        display: ['"Exo 2"', '"Montserrat"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
       colors: {
+        // Leads CRM design tokens (same values as src/crm/crm.css). Without these the CRM's panels, menus and dialogs
+        // (bg-surface, text-ink, border-line ...) had no colour at all and showed the page behind them.
+        surface: { DEFAULT: '#ffffff', 2: '#f1f5f9', hover: '#f8fafc' },
+        canvas: '#f8fafc',
+        line: { DEFAULT: '#e2e8f0', strong: '#cbd5e1', subtle: '#f1f5f9' },
+        ink: { DEFAULT: '#0f172a', 1: '#0f172a', 2: '#475569', 3: '#94a3b8', 4: '#cbd5e1', muted: '#64748b' },
+        new: '#64748b',
+        contacted: '#0284c7',
+        follow_up: '#d97706',
+        qualified: '#7c3aed',
+        proposal: '#db2777',
+        converted: '#059669',
+        lost: '#e11d48',
+        priority: { low: '#64748b', medium: '#0284c7', high: '#d97706', urgent: '#e11d48' },
+        success: '#10b981',
+        warning: '#f59e0b',
+        danger: '#ef4444',
+        info: '#0ea5e9',
         brand: {
           50: '#fff5ec',
           100: '#ffe8d3',
@@ -79,6 +98,8 @@ export default {
         'glow-orange': '0 0 15px -3px rgba(255, 102, 0, 0.4)',
         card: '0 2px 4px rgba(0,0,0,0.02), 0 1px 2px rgba(0,0,0,0.02)',
         'card-hover': '0 12px 24px -6px rgba(0, 0, 0, 0.08), 0 4px 12px -4px rgba(0, 0, 0, 0.05)',
+        pop: '0 20px 25px -5px rgb(15 23 42 / 0.15), 0 8px 10px -6px rgb(15 23 42 / 0.08)',
+        dropdown: '0 10px 25px -5px rgb(15 23 42 / 0.12), 0 8px 10px -6px rgb(15 23 42 / 0.06)',
       },
       keyframes: {
         'fade-in': {

@@ -17,7 +17,6 @@ import {
   LogOut,
   PanelLeft,
   Plug,
-  Plus,
   Search,
   Settings,
   ShieldCheck,
@@ -104,9 +103,9 @@ export function CompanySwitcher() {
       {open ? (
         <div
           role="menu"
-          className="animate-scale-in absolute right-0 sm:left-0 sm:right-auto top-full z-50 mt-2 w-64 overflow-hidden rounded-2xl border border-line/90 bg-surface shadow-pop"
+          className="animate-scale-in absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-line bg-white shadow-pop"
         >
-          <div className="border-b border-line/80 px-3.5 py-2.5 bg-slate-50/70">
+          <div className="border-b border-line px-4 py-2.5 bg-slate-50">
             <p className="text-[10px] font-bold uppercase tracking-wider text-ink-3">
               Your Workspaces
             </p>
@@ -123,16 +122,16 @@ export function CompanySwitcher() {
                       selectCompany(company.id);
                       setOpen(false);
                     }}
-                    className={`flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs transition cursor-pointer ${
+                    className={`flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition cursor-pointer ${
                       active
                         ? "bg-brand-50/80 font-bold text-brand-700"
                         : "text-ink hover:bg-slate-50"
                     }`}
                   >
-                    <Avatar name={company.name} email={company.slug} size="xs" />
-                    <span className="min-w-0 flex-1 truncate">{company.name}</span>
-                    <span className="text-[10px] uppercase font-semibold text-ink-3">
-                      {ROLE_LABELS[company.role]}
+                    <Avatar name={company.name} email={company.slug} size="sm" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate" title={company.name}>{company.name}</span>
+                      <span className="block text-[10px] font-semibold uppercase tracking-wider text-ink-3">{ROLE_LABELS[company.role]}</span>
                     </span>
                     {active && <Check className="size-3.5 text-brand-600 shrink-0" />}
                   </button>
@@ -144,9 +143,9 @@ export function CompanySwitcher() {
             href="/dashboard"
             role="menuitem"
             onClick={() => setOpen(false)}
-            className="flex items-center gap-2 border-t border-line/80 px-3.5 py-2.5 text-xs font-bold text-brand-600 hover:bg-brand-50/50 transition cursor-pointer"
+            className="flex items-center gap-2 border-t border-line px-4 py-3 text-sm font-bold text-brand-600 hover:bg-brand-50 transition cursor-pointer"
           >
-            <Plus className="size-3.5" aria-hidden />
+            <ArrowLeft className="size-4" aria-hidden />
             Back to Business Intelligence
           </a>
         </div>
