@@ -1515,7 +1515,7 @@ export async function moveStageRecord(
         delivery_id: dcId,
         sales_order_id: raw.sales_order_id || null,
         notes: 'Raised by the Co-worker',
-      }, [{ description: sourceCard.part || 'Item', quantity: qty, unit: raw.unit || 'Nos', rate, gst_rate: gst }]);
+      }, [{ description: sourceCard.part || 'Item', hsn: String(raw.hsn || raw.hsn_code || ''), quantity: qty, unit: raw.unit || 'Nos', rate, gst_rate: gst }]);
     } catch (e) {
       return { ok: false, message: `Could not save the invoice: ${e instanceof Error ? e.message : String(e)}. Nothing was created.` };
     }

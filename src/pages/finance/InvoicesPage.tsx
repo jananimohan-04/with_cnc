@@ -24,6 +24,8 @@ import { splitProductAndRef, combineProductAndRef, formatFullReference } from '@
 import { loadTerms } from '@/lib/termsLibrary';
 import { HeaderSelect } from '../../components/ui/HeaderFilter';
 import { isNonSalesDoc, isSalesInvoiceType, invoiceDocTitle } from '@/lib/invoiceTypes';
+import { HsnDatalist } from '@/components/HsnDatalist';
+import { HSN_LIST_ID } from '@/lib/hsnMaster';
 
 const PAGE_SIZE_OPTIONS: { value: number; label: string }[] = [
   { value: 10, label: '10' },
@@ -122,7 +124,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
   const [payOpen, setPayOpen] = useState(false);
   const [editId, setEditId] = useState('');
   const [form, setForm] = useState<any>({ invoice_type: 'Sales Invoice', invoice_date: todayISO(), customer_name: '', customer_id: '', due_days: '', po_no: '', dc_no: '', delivery_id: '', payment_terms: '' });
-  const [lines, setLines] = useState<any[]>([{ description: '', quantity: '', unit: '', rate: '', gst_rate: '', discount_pct: '0' }]);
+  const [lines, setLines] = useState<any[]>([{ description: '', hsn: '', quantity: '', unit: '', rate: '', gst_rate: '', discount_pct: '0' }]);
   const [payment, setPayment] = useState<any>({ account_id: '', amount: '', txn_date: todayISO(), mode: '', reference_no: '' });
   const [partsList, setPartsList] = useState<any[]>([]);
   const [quotesList, setQuotesList] = useState<any[]>([]);
@@ -333,7 +335,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
     setDcSearch('');
     setShowAllCompaniesDc(false);
     setForm({ invoice_type: tabDocType(tab), invoice_date: todayISO(), customer_name: '', customer_id: '', due_days: '', po_no: '', dc_no: '', delivery_id: '', payment_terms: '' });
-    setLines([{ description: '', quantity: '', unit: '', rate: '', gst_rate: '', discount_pct: '0' }]);
+    setLines([{ description: '', hsn: '', quantity: '', unit: '', rate: '', gst_rate: '', discount_pct: '0' }]);
     setFormOpen(true);
   };
   const handleEditRow = async (r: InvoiceRow) => {
@@ -363,6 +365,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
       setLines(detail.items?.length
         ? detail.items.map(item => ({
             description: item.description,
+            hsn: item.hsn || '',
             quantity: String(item.quantity ?? ''),
             unit: item.unit || '',
             rate: String(item.rate ?? ''),
@@ -371,6 +374,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
           }))
         : [{
             description: detail.part_name || '',
+            hsn: '',
             quantity: String(quantity),
             unit: '',
             rate: String(taxable / quantity),
@@ -424,7 +428,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
     const quantity = Math.max(1, Number(selected.quantity || 1));
     const taxable = Number(selected.taxable_value || selected.basic_value || 0);
     const taxRate = taxable > 0 ? (Number(selected.cgst || 0) + Number(selected.sgst || 0) + Number(selected.igst || 0)) * 100 / taxable : 0;
-    setLines(selected.items?.length ? selected.items.map(item => ({ description: item.description, quantity: item.quantity, unit: item.unit || '', rate: item.rate, gst_rate: item.gst_rate, discount_pct: item.discount_pct || '0' })) : [{ description: selected.part_name || '', quantity: String(quantity), unit: '', rate: String(taxable / quantity), gst_rate: String(taxRate), discount_pct: '0' }]);
+    setLines(selected.items?.length ? selected.items.map(item => ({ description: item.description, hsn: item.hsn || '', quantity: item.quantity, unit: item.unit || '', rate: item.rate, gst_rate: item.gst_rate, discount_pct: item.discount_pct || '0' })) : [{ description: selected.part_name || '', hsn: '', quantity: String(quantity), unit: '', rate: String(taxable / quantity), gst_rate: String(taxRate), discount_pct: '0' }]);
     setFormOpen(true);
   };
   const save = async (printAfter: boolean | unknown = false) => {
@@ -475,10 +479,18 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
     try {
       const items = lines.map(line => {
         const desc = String(line.originalName || line.description || line.reference || '').trim();
+        // HSN: whatever is on the line wins; otherwise look the part up in the parts master
+        // (the reference text carries the company / date / qty suffix, so match on the product name).
+        const nameKey = String(line.originalName || splitProductAndRef(desc, allCompanies, form.customer_name).original || desc).trim().toLowerCase();
+        const partMatch = nameKey ? partsList.find(p =>
+          String(p.part_name || '').trim().toLowerCase() === nameKey ||
+          String(p.part_code || '').trim().toLowerCase() === nameKey
+        ) : undefined;
         return {
           ...line,
           description: desc,
           part_name: desc,
+          hsn: String(line.hsn || partMatch?.hsn || '').trim(),
           quantity: Number(line.quantity),
           rate: Number(line.rate),
           gst_rate: line.gst_rate === '' || line.gst_rate == null ? null : Number(line.gst_rate),
@@ -832,14 +844,14 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
         };
       }));
 
-      setLines(allLines.length > 0 ? allLines : [{ description: '', quantity: '', unit: '', rate: '', gst_rate: '', discount_pct: '0' }]);
+      setLines(allLines.length > 0 ? allLines : [{ description: '', hsn: '', quantity: '', unit: '', rate: '', gst_rate: '', discount_pct: '0' }]);
     } else {
       setForm((prev: any) => ({
         ...prev,
         dc_no: '',
         delivery_id: '',
       }));
-      setLines([{ description: '', quantity: '', unit: '', rate: '', gst_rate: '', discount_pct: '0' }]);
+      setLines([{ description: '', hsn: '', quantity: '', unit: '', rate: '', gst_rate: '', discount_pct: '0' }]);
     }
   };
 
@@ -850,7 +862,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
       dc_no: '',
       delivery_id: '',
     }));
-    setLines([{ description: '', quantity: '', unit: '', rate: '', gst_rate: '', discount_pct: '0' }]);
+    setLines([{ description: '', hsn: '', quantity: '', unit: '', rate: '', gst_rate: '', discount_pct: '0' }]);
   };
 
   const chooseDelivery = (id: string) => {
@@ -1429,8 +1441,24 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
                   const orig = e.target.value;
                   const ref = line.reference || (splitProductAndRef(line.description || '', allCompanies, form.customer_name, line.quantity).reference || '');
                   const combined = combineProductAndRef(orig, ref);
-                  setLines(lines.map((x, i) => i === index ? { ...x, originalName: orig, description: combined } : x));
+                  // Pick the HSN up from the parts master as soon as the part is known.
+                  const key = orig.trim().toLowerCase();
+                  const pm = key ? partsList.find(p =>
+                    String(p.part_name || '').trim().toLowerCase() === key ||
+                    String(p.part_code || '').trim().toLowerCase() === key
+                  ) : undefined;
+                  setLines(lines.map((x, i) => i === index ? { ...x, originalName: orig, description: combined, hsn: pm?.hsn || x.hsn || '' } : x));
                 }}
+              />
+              <span className={invLbl}>HSN/SAC:</span>
+              <input
+                autoComplete="off"
+                className={`${invInput} w-[4.5rem]`}
+                list={HSN_LIST_ID}
+                placeholder="HSN"
+                title="HSN / SAC code (printed on the invoice)"
+                value={line.hsn || ''}
+                onChange={e => setLines(lines.map((x, i) => i === index ? { ...x, hsn: e.target.value } : x))}
               />
               <span className={invLbl}>Qty:</span>
               <input type="number" min="0" className={`${invInput} w-[3.75rem]`} placeholder="Qty" value={line.quantity} onChange={e=>setLines(lines.map((x,i)=>i===index?{...x,quantity:e.target.value}:x))}/>
@@ -1468,13 +1496,14 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
           <option key={`prt-${p.id}`} value={p.part_name}>{`In stock: ${Number(p.stock_qty)} ${p.unit || ''} · ${p.kind}`}</option>
         ))}
       </datalist>
+      <HsnDatalist />
 
       {/* Row 3: Action Controls */}
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-slate-200/50 pt-1">
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={()=>setLines([...lines,{description:'',quantity:'',unit:'',rate:'',gst_rate:'',discount_pct:'0'}])}
+            onClick={()=>setLines([...lines,{description:'',hsn:'',quantity:'',unit:'',rate:'',gst_rate:'',discount_pct:'0'}])}
             className="inline-flex items-center gap-0.5 rounded border border-brand-200 bg-brand-50/70 px-1.5 py-0.5 text-[10px] font-bold text-brand-600 hover:bg-brand-100 hover:text-brand-800 transition-colors shrink-0"
           >
             <span className="text-xs leading-none">+</span> Add Product
