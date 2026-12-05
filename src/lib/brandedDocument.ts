@@ -1092,7 +1092,7 @@ export function amountInWords(total: number): string {
  * always prints: first the delivery challan(s) of this invoice (same part), then the parts master (by part name or
  * part number). A code already on the line is never changed; a product with no code anywhere stays blank.
  */
-async function fillMissingHsn(items: SalesInvoiceItem[], dcNos: string | undefined): Promise<SalesInvoiceItem[]> {
+export async function fillMissingHsn<T extends { description: string; hsn: string }>(items: T[], dcNos: string | undefined): Promise<T[]> {
   const key = (v: unknown) => String(v ?? '').replace(/\s*\(edited\)\s*$/i, '').trim().toLowerCase();
   const missing = items.filter((i) => !String(i.hsn ?? '').trim() && key(i.description));
   if (!missing.length) return items;

@@ -55,7 +55,7 @@ import { SalesOrderSection } from './SalesOrderSection';
 import { InvoiceTemplateButton } from '@/components/InvoiceTemplateButton';
 import { WhatsAppSendButton } from '@/components/WhatsAppSendButton';
 import { copyLabels, printBuilt, printPdfSource } from '@/lib/printCopies';
-import { buildDeliveryChallanDocument, buildSalesInvoiceDocument } from '@/lib/brandedDocument';
+import { buildDeliveryChallanDocument, buildSalesInvoiceDocument, fillMissingHsn } from '@/lib/brandedDocument';
 import { downloadBrandedDocument, viewBrandedDocument, downloadDeliveryChallan, viewDeliveryChallan, downloadSalesInvoice, fetchCompanyPrintDetails, viewSalesInvoice, deliveryChallanPreviewUrl, salesInvoicePreviewUrl, combinedInvoiceAndDcPreviewUrl, downloadCombinedInvoiceAndDc, viewCombinedInvoiceAndDc } from '@/lib/brandedDocument';
 import { buildQuotePdf, downloadQuotePdf, type PdfThemeId, type QuoteDoc } from '@/lib/quotationDocument';
 import { quoteFromDb, loadQuotes } from '@/lib/quotationStore';
@@ -6285,10 +6285,15 @@ export function SalesPipelinePage() {
         try {
           const { data: invItems } = await supabase.from('cnc_invoice_items').select('id,description,quantity,unit,rate,hsn,gst_rate,amount').eq('invoice_id', card.raw.id).order('line_no');
           if (invItems && invItems.length) {
+            // a line saved without HSN shows the code the PDF prints (same part on the DC, else the parts master)
+            const withHsn = await fillMissingHsn(
+              invItems.map((r: any) => ({ ...r, description: String(r.description || ''), hsn: String(r.hsn || '') })),
+              String(card.raw?.dc_no || card.raw?.delivery_no || ''),
+            );
             aggregated.invoice = {
               ...card.raw,
               invoice_no: aggregated.invoice.invoice_no || card.raw.invoice_no || '',
-              items: invItems.map((r: any) => ({
+              items: withHsn.map((r: any) => ({
                 id: r.id, partName: r.description, quantity: r.quantity, unit: r.unit,
                 unitPrice: r.rate, rate: r.rate, hsn: r.hsn, gst_rate: r.gst_rate, amount: r.amount,
               })),
