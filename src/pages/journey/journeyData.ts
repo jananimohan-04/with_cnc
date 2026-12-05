@@ -23,6 +23,7 @@ export interface JourneyEvent {
   status?: string;
   who?: string;
   direction?: 'in' | 'out';
+  minutes?: number;           // machine minutes recorded (process steps)
 }
 
 export interface JourneyCustomer { name: string; key: string; count: number }

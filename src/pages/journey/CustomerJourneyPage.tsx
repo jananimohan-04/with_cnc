@@ -16,6 +16,10 @@ import {
   type JourneyChannel, type JourneyCustomer, type JourneyEvent, type JourneyStep, type JourneyResult,
 } from './journeyData';
 import { listProducts, listProductCompanies, loadProductJourney, productKey, type RoadmapProduct, type ProductCompany } from './productData';
+import { KIND_LABEL, loadPlan, matchPlan, planHours, type PlanMatch, type PlanStep, type ProductPlan } from './planData';
+import { KIND_STYLE } from './ProductBlueprintPage';
+import { Link } from 'react-router-dom';
+import { ClipboardList } from 'lucide-react';
 
 // Kanban board colours for the steps; bright colours for the conversations
 const STEP_STYLE: Record<JourneyStep, { label: string; icon: ReactNode; grad: string; ring: string; text: string }> = {
@@ -48,7 +52,17 @@ const fullDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { we
 const timeOf = (e: JourneyEvent) => (e.dateOnly ? '' : new Date(e.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }));
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-type Level = { kind: 'event'; ev: JourneyEvent; n: number } | { kind: 'locked'; step: JourneyStep; n: number };
+type Level = { kind: 'event'; ev: JourneyEvent; n: number } | { kind: 'locked'; step: JourneyStep; n: number }
+  | { kind: 'plan'; step: PlanStep; m: PlanMatch; at: string; n: number };
+const levelAt = (l: Level) => (l.kind === 'event' ? l.ev.at : l.kind === 'plan' ? l.at : '');
+const PLAN_STATE: Record<PlanMatch['state'], { label: string; cls: string }> = {
+  done:     { label: 'Done on time', cls: 'bg-emerald-100 text-emerald-800' },
+  late:     { label: 'Done late',    cls: 'bg-amber-100 text-amber-800' },
+  overdue:  { label: 'Overdue',      cls: 'bg-rose-100 text-rose-700' },
+  due:      { label: 'Due now',      cls: 'bg-sky-100 text-sky-800' },
+  upcoming: { label: 'Upcoming',     cls: 'bg-slate-100 text-slate-600' },
+};
+const hrs = (min: number) => `${+(min / 60).toFixed(1)} h`;
 
 /** Fill the window below the element (the page fits the screen; the map scrolls inside). */
 function useFitHeight<T extends HTMLElement>(bottom = 44) {
@@ -78,6 +92,14 @@ function RoadmapPage({ mode }: { mode: 'customer' | 'product' }) {
   const [prodCompanies, setProdCompanies] = useState<ProductCompany[]>([]);
   const [prodCoLoading, setProdCoLoading] = useState(false);
   const [customers, setCustomers] = useState<JourneyCustomer[]>([]);
+  // product mode: the product's blueprint (Overview > Product Blueprint), shown on the left of the road against what happened
+  const [plan, setPlan] = useState<ProductPlan | null>(null);
+  const [planOn, setPlanOn] = useState(true);
+  useEffect(() => {
+    setPlan(null);
+    if (!isProduct || !product) return;
+    void loadPlan(product).then(setPlan).catch(() => setPlan(null));
+  }, [isProduct, product, company?.id]);
   const [listLoading, setListLoading] = useState(true);
   const [pick, setPick] = useState(params.get('c') || '');
   const [query, setQuery] = useState('');
@@ -183,15 +205,31 @@ function RoadmapPage({ mode }: { mode: 'customer' | 'product' }) {
   const shown = useMemo(() => (channels.size ? events.filter((e) => channels.has(e.channel)) : events), [events, channels]);
 
   // the levels: every event in date order, then the steps not reached yet, locked
+  const planMatch = useMemo(() => (plan && plan.steps.length ? matchPlan(plan, events) : null), [plan, events]);
+  const planMode = !!(isProduct && planOn && plan && planMatch && planMatch.size);
   const levels = useMemo<Level[]>(() => {
+    if (planMode && plan && planMatch) {
+      // the plan (left) and what happened (right) together, in date order; a planned step comes before what happened that day
+      const all: Level[] = [
+        ...plan.steps.filter((st) => planMatch.has(st.id)).map((st) => ({ kind: 'plan' as const, step: st, m: planMatch.get(st.id)!, at: planMatch.get(st.id)!.plannedAt, n: 0 })),
+        ...shown.map((ev) => ({ kind: 'event' as const, ev, n: 0 })),
+      ];
+      all.sort((a, b) => { const x = levelAt(a); const y = levelAt(b); return x < y ? -1 : x > y ? 1 : a.kind === 'plan' ? -1 : 1; });
+      return all.map((l, i) => ({ ...l, n: i + 1 }));
+    }
     const out: Level[] = shown.map((ev, i) => ({ kind: 'event', ev, n: i + 1 }));
     if (!channels.size || channels.has('sales') || channels.has('production') || channels.has('finance')) {
       const reached = STEPS.reduce((n, s, i) => (events.some((e) => e.step === s.key) ? i : n), -1);
       STEPS.slice(reached + 1).forEach((s) => out.push({ kind: 'locked', step: s.key, n: out.length + 1 }));
     }
     return out;
-  }, [shown, events, channels]);
-  const lastEvent = levels.reduce((n, l, i) => (l.kind === 'event' ? i : n), -1);
+  }, [shown, events, channels, planMode, plan, planMatch]);
+  const lastEvent = levels.reduce((n, l, i) => (l.kind !== 'locked' ? i : n), -1);
+  const planKpi = useMemo(() => {
+    if (!planMatch) return null;
+    const v = Array.from(planMatch.values());
+    return { total: v.length, done: v.filter((m) => m.state === 'done' || m.state === 'late').length, late: v.filter((m) => m.state === 'late').length, overdue: v.filter((m) => m.state === 'overdue').length };
+  }, [planMatch]);
   useEffect(() => { if (selected === null && lastEvent >= 0 && replayAt === null) setSelected(lastEvent); }, [lastEvent, selected, replayAt]);
   // the replay: the next activity every 1.2 seconds at normal speed, each one opened on the right as it arrives
   useEffect(() => {
@@ -200,7 +238,7 @@ function RoadmapPage({ mode }: { mode: 'customer' | 'product' }) {
     const t = setTimeout(() => {
       const n = replayAt + 1;
       setReplayAt(n);
-      if (levels[n]?.kind === 'event') setSelected(n);
+      if (levels[n]?.kind !== 'locked') setSelected(n);
     }, 1200 / speed);
     return () => clearTimeout(t);
   }, [replayAt, levels, paused, speed]);
@@ -209,7 +247,7 @@ function RoadmapPage({ mode }: { mode: 'customer' | 'product' }) {
     setPlay((p) => p + 1);
     setPaused(false);
     setReplayAt(0);
-    setSelected(levels[0].kind === 'event' ? 0 : null);
+    setSelected(levels[0].kind !== 'locked' ? 0 : null);
   };
   const stopReplay = () => { setReplayAt(null); setPaused(false); };
   const SPEEDS = [0.5, 1, 2, 4];
@@ -268,6 +306,21 @@ function RoadmapPage({ mode }: { mode: 'customer' | 'product' }) {
             ))}
           </div>
         )}
+
+        {isProduct && product && pick && data && !loading && (plan && planKpi ? (
+          <span className="flex items-center gap-1 text-[11px]">
+            <button type="button" onClick={() => { setPlanOn((v) => !v); setSelected(null); setReplayAt(null); setPlay((p) => p + 1); }}
+              title={planOn ? 'Show only what happened' : 'Show the blueprint on the left of the road'}
+              className={`h-6 px-2 rounded-full border font-bold flex items-center gap-1 ${planOn ? 'bg-lime-600 text-white border-lime-600' : 'bg-white text-lime-700 border-lime-300'}`}>
+              <ClipboardList size={12} /> Plan vs actual
+            </button>
+            <span className="px-2 py-0.5 rounded-full border font-semibold bg-lime-50 text-lime-800 border-lime-200">Plan <b>{planKpi.done}/{planKpi.total}</b> done{planKpi.late ? ` · ${planKpi.late} late` : ''}{planKpi.overdue ? <b className="text-rose-600"> · {planKpi.overdue} overdue</b> : ''}</span>
+          </span>
+        ) : (
+          <Link to="/product-blueprint" className="h-6 px-2 rounded-full border border-dashed border-lime-400 text-[11px] font-bold text-lime-700 flex items-center gap-1 hover:bg-lime-50" title="Plan how this product is made, to compare with what happened">
+            <ClipboardList size={12} /> Add a blueprint
+          </Link>
+        ))}
 
         <div ref={boxRef} className="relative ml-auto w-full sm:w-72">
           {pickingProduct ? <Package className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" /> : <Building2 className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />}
@@ -414,7 +467,7 @@ function RoadmapPage({ mode }: { mode: 'customer' | 'product' }) {
         {pick && data && !loading && (
           <>
             {/* stage tracker + timeline */}
-            <JourneyMap levels={levels} selected={selected} onSelect={pickLevel} play={play} lastEvent={lastEvent} customer={pick} shown={replayAt} />
+            <JourneyMap levels={levels} selected={selected} onSelect={pickLevel} play={play} lastEvent={lastEvent} customer={pick} shown={replayAt} planMode={planMode} />
 
             {/* the level card */}
             <div className="w-64 xl:w-72 shrink-0 bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col overflow-hidden">
@@ -441,6 +494,48 @@ function RoadmapPage({ mode }: { mode: 'customer' | 'product' }) {
                         {e.direction && <p className={`font-bold ${e.direction === 'in' ? 'text-sky-600' : 'text-emerald-600'}`}>{e.direction === 'in' ? '← From the customer' : '→ To the customer'}</p>}
                         {e.detail && <p className="text-slate-700 leading-relaxed whitespace-pre-line">{e.detail}</p>}
                         {e.who && <p className="text-[11px] text-slate-400">{e.who}</p>}
+                      </div>
+                      <div className="flex items-center justify-between px-2 py-1.5 border-t border-slate-100">
+                        <button type="button" disabled={selected === 0} onClick={() => { setReplayAt(null); setSelected((v) => Math.max(0, (v ?? 0) - 1)); }}
+                          className="h-7 px-2 rounded-md text-xs font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-30 flex items-center"><ChevronLeft size={14} /> Back</button>
+                        <span className="text-[10px] text-slate-400">{sel.n} of {lastEvent + 1}</span>
+                        <button type="button" disabled={selected === null || selected >= lastEvent} onClick={() => { setReplayAt(null); setSelected((v) => Math.min(lastEvent, (v ?? 0) + 1)); }}
+                          className="h-7 px-2 rounded-md text-xs font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-30 flex items-center">Next <ChevronRight size={14} /></button>
+                      </div>
+                    </motion.div>
+                  );
+                })() : sel && sel.kind === 'plan' ? (() => {
+                  const st = sel.step; const m = sel.m; const ks = KIND_STYLE[st.kind]; const ps = PLAN_STATE[m.state];
+                  return (
+                    <motion.div key={`plan-${st.id}`} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="flex flex-col h-full">
+                      <div className={`bg-gradient-to-br ${ks.grad} text-white px-3 py-2.5`}>
+                        <div className="flex items-center gap-2">
+                          <span className="w-9 h-9 rounded-full bg-white/25 flex items-center justify-center [&_svg]:w-5 [&_svg]:h-5">{ks.icon}</span>
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-white/80">Plan · {KIND_LABEL[st.kind]}</p>
+                            <p className="text-sm font-extrabold leading-tight">{st.title || st.item}</p>
+                          </div>
+                        </div>
+                        <p className="mt-1.5 text-[11px] text-white/90">Planned {fullDate(m.plannedAt)} → {shortDate(m.plannedEnd)} (day {st.day}, {st.days} day{st.days === 1 ? '' : 's'})</p>
+                      </div>
+                      <div className="flex-1 overflow-y-auto px-3 py-2 space-y-2 text-xs">
+                        <p><b className={`px-1.5 py-0.5 rounded ${ps.cls}`}>{ps.label}</b>{m.lateDays && m.lateDays > 0 ? <span className="ml-1.5 text-rose-600 font-semibold">{m.lateDays} day{m.lateDays === 1 ? '' : 's'} {m.state === 'late' ? 'late' : 'past the plan'}</span> : null}</p>
+                        <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1">
+                          {st.item ? <><dt className="text-slate-400">{st.kind === 'purchase' ? 'Buy' : 'Process'}</dt><dd className="font-semibold text-slate-700">{st.item}</dd></> : null}
+                          {st.qty ? <><dt className="text-slate-400">Quantity</dt><dd className="font-semibold text-slate-700">{st.qty} {st.unit}</dd></> : null}
+                          {st.supplier ? <><dt className="text-slate-400">{st.kind === 'purchase' ? 'Supplier' : 'Vendor'}</dt><dd className="font-semibold text-slate-700">{st.supplier}</dd></> : null}
+                          {st.machine ? <><dt className="text-slate-400">Machine</dt><dd className="font-semibold text-slate-700">{st.machine}</dd></> : null}
+                          {planHours(st) ? <><dt className="text-slate-400">Hours</dt><dd className="font-semibold text-slate-700">{+planHours(st).toFixed(2)} h planned{m.actualMinutes ? <span className={m.actualMinutes / 60 > planHours(st) ? 'text-rose-600' : 'text-emerald-700'}> · {hrs(m.actualMinutes)} actual</span> : ''}</dd></> : null}
+                          {st.cost ? <><dt className="text-slate-400">Cost</dt><dd className="font-semibold text-slate-700">{inr(Number(st.cost))} planned</dd></> : null}
+                          {st.owner ? <><dt className="text-slate-400">By</dt><dd className="font-semibold text-slate-700">{st.owner}</dd></> : null}
+                        </dl>
+                        {st.notes && <p className="text-slate-600 whitespace-pre-line">{st.notes}</p>}
+                        <div className="pt-1 border-t border-slate-100">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">What happened</p>
+                          {m.actual && m.actual.length ? m.actual.slice(0, 8).map((e) => (
+                            <p key={e.id} className="text-[11px] text-slate-700"><span className="text-slate-400">{shortDate(e.at)}</span> · {e.title}{e.status ? ` · ${e.status}` : ''}</p>
+                          )) : <p className="text-[11px] text-slate-400">Nothing recorded for this step yet.</p>}
+                        </div>
                       </div>
                       <div className="flex items-center justify-between px-2 py-1.5 border-t border-slate-100">
                         <button type="button" disabled={selected === 0} onClick={() => { setReplayAt(null); setSelected((v) => Math.max(0, (v ?? 0) - 1)); }}
@@ -479,8 +574,8 @@ const CUSTOMER_STEPS = new Set<JourneyStep>(['enquiry', 'order', 'inward', 'paym
 const fromCustomer = (e: JourneyEvent) => (e.direction ? e.direction === 'in'
   : e.step ? CUSTOMER_STEPS.has(e.step) : e.channel === 'retail' || /^lead\b/i.test(e.title));
 
-function JourneyMap({ levels: allLevels, selected, onSelect, play, lastEvent, customer, shown }: {
-  levels: Level[]; selected: number | null; onSelect: (i: number) => void; play: number; lastEvent: number; customer: string; shown: number | null;
+function JourneyMap({ levels: allLevels, selected, onSelect, play, lastEvent, customer, shown, planMode = false }: {
+  levels: Level[]; selected: number | null; onSelect: (i: number) => void; play: number; lastEvent: number; customer: string; shown: number | null; planMode?: boolean;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
   // during a replay only the activities reached so far are on the road (and in the stage tracker)
@@ -526,9 +621,9 @@ function JourneyMap({ levels: allLevels, selected, onSelect, play, lastEvent, cu
       {/* 2. the road: the customer's messages on the left (white), ours on the right (green), like a WhatsApp chat */}
       <div ref={boxRef} onScroll={checkEdge} className="flex-1 min-h-0 overflow-y-auto flex flex-col rounded-xl border border-slate-200 shadow-sm bg-[#efeae2]">
         <div className="sticky top-0 z-20 shrink-0 grid grid-cols-[minmax(0,1fr)_96px_minmax(0,1fr)] text-[10px] font-bold uppercase tracking-wider bg-[#efeae2]/95 backdrop-blur border-b border-slate-200">
-          <span className="px-3 py-1 text-right text-slate-600 truncate">{customer || 'Customer'}</span>
+          <span className={`px-3 py-1 text-right truncate ${planMode ? 'text-lime-700' : 'text-slate-600'}`}>{planMode ? 'The plan (blueprint)' : customer || 'Customer'}</span>
           <span />
-          <span className="px-3 py-1 text-emerald-700">Our side</span>
+          <span className="px-3 py-1 text-emerald-700">{planMode ? `What actually happened · ${customer}` : 'Our side'}</span>
         </div>
         {!evLevels.length && <p className="py-10 text-center text-sm text-slate-500">No activity found for this customer.</p>}
         <div key={`l${play}`} className="relative flex-1 shrink-0 px-2 pb-3">
@@ -542,7 +637,7 @@ function JourneyMap({ levels: allLevels, selected, onSelect, play, lastEvent, cu
             <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[11px] border-x-[3px] border-yellow-400" />
           </motion.div>
           {levels.map((lv, i) => {
-            const prevEv = i > 0 && levels[i - 1].kind === 'event' ? (levels[i - 1] as any).ev as JourneyEvent : null;
+            const prevAt = i > 0 ? levelAt(levels[i - 1]) : '';
             const delay = replaying ? 0.05 : 0.2 + Math.min(i, 30) * 0.05;
             if (lv.kind === 'locked') {
               const st = STEP_STYLE[lv.step];
@@ -555,21 +650,51 @@ function JourneyMap({ levels: allLevels, selected, onSelect, play, lastEvent, cu
                 </motion.div>
               );
             }
+            const lvAt = levelAt(lv);
+            const newDay = !prevAt || dayDiff(prevAt, lvAt) !== 0;
+            const gap = prevAt ? dayDiff(prevAt, lvAt) : 0;
+            const dayBadge = newDay && (
+              <div className="relative flex justify-center pt-1 pb-0.5">
+                <span className="relative z-10 text-[10px] font-semibold text-slate-600 bg-white rounded-md px-2.5 py-0.5 shadow-sm">
+                  {fullDate(lvAt).replace(/^\w+, /, '')}{gap > 0 ? ` · ${gapText(gap)}` : ''}
+                </span>
+              </div>
+            );
+            if (lv.kind === 'plan') {
+              const st = lv.step; const ks = KIND_STYLE[st.kind]; const ps = PLAN_STATE[lv.m.state];
+              const isSelP = selected === i;
+              return (
+                <div key={`plan-${st.id}`} data-lv={i}>
+                  {dayBadge}
+                  <div className="relative grid grid-cols-[minmax(0,1fr)_96px_minmax(0,1fr)] items-center py-0.5">
+                    <motion.span className={`col-start-2 row-start-1 justify-self-center z-10 w-7 h-7 rounded-md rotate-45 border-[3px] border-white shadow bg-gradient-to-br ${ks.grad} text-white flex items-center justify-center [&_svg]:w-3.5 [&_svg]:h-3.5 [&_svg]:-rotate-45 ${isSelP ? 'ring-2 ring-amber-300' : ''}`}
+                      initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: delay + 0.05, type: 'spring', stiffness: 400, damping: 20 }}>{ks.icon}</motion.span>
+                    <motion.button type="button" onClick={() => onSelect(i)}
+                      initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} transition={{ delay, duration: 0.35, ease: 'easeOut' }}
+                      className={`row-start-1 col-start-1 justify-self-end mr-2 relative max-w-[96%] text-left rounded-lg rounded-tr-none px-2 py-1 shadow-sm border border-dashed border-lime-400 bg-lime-50/95 hover:shadow-md ${isSelP ? 'ring-2 ring-indigo-400' : ''}`}>
+                      <div className="flex items-baseline gap-1.5 min-w-0">
+                        <span className={`text-[10px] font-bold shrink-0 ${ks.text}`}>Plan · {KIND_LABEL[st.kind]}</span>
+                        <span className="text-xs font-semibold text-slate-800 min-w-0 truncate">{st.title || st.item}</span>
+                        <span className={`text-[9px] font-bold px-1 rounded shrink-0 ${ps.cls}`}>{ps.label}</span>
+                      </div>
+                      <div className="text-[10px] text-slate-600 truncate">
+                        {[st.item && st.item !== st.title ? st.item : '', st.qty ? `${st.qty} ${st.unit ?? ''}`.trim() : '', st.supplier, st.machine && `on ${st.machine}`,
+                          planHours(st) ? `${+planHours(st).toFixed(2)} h planned${lv.m.actualMinutes ? ` · ${hrs(lv.m.actualMinutes)} actual` : ''}` : '',
+                          `day ${st.day}–${(Number(st.day) || 0) + (Number(st.days) || 0)}`,
+                          lv.m.actualAt ? `done ${shortDate(lv.m.actualAt)}${lv.m.lateDays && lv.m.lateDays > 0 ? ` (+${lv.m.lateDays}d)` : ''}` : ''].filter(Boolean).join(' · ')}
+                      </div>
+                    </motion.button>
+                  </div>
+                </div>
+              );
+            }
             const e = lv.ev;
             const s = styleOf(e);
-            const theirs = fromCustomer(e);
+            const theirs = planMode ? false : fromCustomer(e);
             const isSel = selected === i;
-            const newDay = !prevEv || dayDiff(prevEv.at, e.at) !== 0;
-            const gap = prevEv ? dayDiff(prevEv.at, e.at) : 0;
             return (
               <div key={e.id} data-lv={i}>
-                {newDay && (
-                  <div className="relative flex justify-center pt-1 pb-0.5">
-                    <span className="relative z-10 text-[10px] font-semibold text-slate-600 bg-white rounded-md px-2.5 py-0.5 shadow-sm">
-                      {fullDate(e.at).replace(/^\w+, /, '')}{gap > 0 ? ` · ${gapText(gap)}` : ''}
-                    </span>
-                  </div>
-                )}
+                {dayBadge}
                 <div className="relative grid grid-cols-[minmax(0,1fr)_96px_minmax(0,1fr)] items-center py-0.5">
                   {/* the marker on the road */}
                   <motion.span className={`col-start-2 row-start-1 justify-self-center z-10 w-9 h-9 rounded-full border-[3px] border-white shadow bg-gradient-to-br ${s.grad} text-white flex items-center justify-center [&_svg]:w-4 [&_svg]:h-4 ${isSel ? 'ring-2 ring-amber-300' : ''}`}

@@ -159,7 +159,7 @@ export async function loadProductJourney(product: string, company: string): Prom
         title: `${outsourced ? 'Outsourced' : 'Process'} ${o.operation_sequence ? `${o.operation_sequence}. ` : ''}${o.process_name || o.process_code || 'step'}`,
         detail: [o.machine && `on ${o.machine}`, o.operator && `by ${o.operator}`, `${num(o.completed_qty)} of ${num(o.planned_qty)} done`,
           num(o.actual_minutes) ? `${Math.round(num(o.actual_minutes))} min` : '', o.actual_finish && `finished ${new Date(o.actual_finish).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}`, o.notes].filter(Boolean).join(' · '),
-        qty: o.planned_qty, status: o.status, who: o.operator || undefined });
+        qty: o.planned_qty, status: o.status, who: o.operator || undefined, minutes: num(o.actual_minutes) || undefined });
     });
   }
   mreqs.filter((m) => woIds.has(String(m.work_order_id)) || woNos.has(String(m.work_order_no || '').trim())).forEach((m) => {

@@ -111,6 +111,7 @@ import { JdBuildPage } from '@/pages/admin/JdBuildPage';
 import { SupportCenterPage } from './pages/support/SupportCenterPage';
 import { ClarityPage } from './pages/clarity/ClarityPage';
 import { CustomerJourneyPage, ProductRoadmapPage } from './pages/journey/CustomerJourneyPage';
+import { ProductBlueprintPage } from './pages/journey/ProductBlueprintPage';
 import { TeleCrmPage } from './pages/telecrm/TeleCrmPage';
 import { TelePhoneProvider } from './lib/telecrm/phone';
 import { SimCallsPage } from './pages/simcalls/SimCallsPage';
@@ -274,6 +275,7 @@ function MainLayout() {
             <Route path="/clarity" element={<ClarityPage />} />
             <Route path="/customer-journey" element={<CustomerJourneyPage />} />
             <Route path="/product-roadmap" element={<ProductRoadmapPage />} />
+            <Route path="/product-blueprint" element={<ProductBlueprintPage />} />
             <Route path="/telecrm" element={<TeleCrmPage />} />
             <Route path="/sim-calls" element={<SimCallsPage />} />
             <Route path="/whatsapp" element={<WhatsAppPage />} />
