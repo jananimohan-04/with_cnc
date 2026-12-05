@@ -3016,6 +3016,31 @@ export function SalesPipelinePage() {
        return { ok: true };
   };
 
+  /** HSN / SAC of a single invoice line, saved the moment the box is left.
+      The line table is not updatable from the browser, so the write goes through the RPC. */
+  const saveInvoiceItemHsn = async (raw: any, itemIndex: number, hsn: string) => {
+    const item = Array.isArray(raw?.items) ? raw.items[itemIndex] : null;
+    if (!raw?.id || !item) return;
+    const next = String(hsn ?? '').trim();
+    const before = String(item.hsn ?? '').trim();
+    if (next === before) return;
+    const patchLine = (val: string) => (prev: any) => {
+      if (!prev?.invoice || !Array.isArray(prev.invoice.items) || !prev.invoice.items[itemIndex]) return prev;
+      const items = [...prev.invoice.items];
+      items[itemIndex] = { ...items[itemIndex], hsn: val };
+      return { ...prev, invoice: { ...prev.invoice, items } };
+    };
+    setViewModalData(patchLine(next));
+    if (!item.id) return;   // header-only fallback: nothing stored to write to
+    const { error } = await supabase.rpc('erp_set_invoice_item_hsn', { p_item_id: item.id, p_hsn: next });
+    if (error) {
+      setViewModalData(patchLine(before));
+      alert('Could not save the HSN code: ' + error.message);
+      return;
+    }
+    fetchPipeline();
+  };
+
   const updateInwardGroup = async (groupRows: any[], patch: Record<string, any> | ((row: any, index: number) => Record<string, any>)) => {
     const ids = groupRows.map(r => r.id).filter(Boolean);
     if (!ids.length) return;
@@ -3618,6 +3643,7 @@ export function SalesPipelinePage() {
                 <thead className="text-[10px] text-slate-500 bg-slate-50 uppercase border-b border-slate-200">
                   <tr>
                     <th className="px-4 py-2">Product Name</th>
+                    {title === 'Invoice' && <th className="px-4 py-2">HSN/SAC</th>}
                     <th className="px-4 py-2">Qty</th>
                     <th className="px-4 py-2">Unit Price</th>
                     <th className="px-4 py-2">Total</th>
@@ -3657,6 +3683,21 @@ export function SalesPipelinePage() {
                           </div>
                         )}
                       </td>
+                      {title === 'Invoice' && (
+                        <td className="px-4 py-3">
+                          <input
+                            key={`hsn-${i}-${String(item.hsn ?? '')}`}
+                            aria-label={`HSN / SAC code for ${item.partName || item.productName || `item ${i + 1}`}`}
+                            list={HSN_LIST_ID}
+                            placeholder="HSN / SAC"
+                            title="HSN / SAC code — printed on the invoice"
+                            defaultValue={String(item.hsn ?? '')}
+                            onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+                            onBlur={(e) => void saveInvoiceItemHsn(raw, i, e.target.value)}
+                            className="w-24 rounded border border-slate-300 bg-white px-2 py-1 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none"
+                          />
+                        </td>
+                      )}
                       <td className="px-4 py-3">{item.quantity}</td>
                       <td className="px-4 py-3">{formatINR(item.unitPrice || 0)}</td>
                       <td className="px-4 py-3 font-bold text-brand-600">{formatINR((item.quantity||0) * (item.unitPrice||0))}</td>
@@ -6242,13 +6283,13 @@ export function SalesPipelinePage() {
           registerInvoiceSeries(autoNo, compName);
         }
         try {
-          const { data: invItems } = await supabase.from('cnc_invoice_items').select('description,quantity,unit,rate,hsn,gst_rate,amount').eq('invoice_id', card.raw.id).order('line_no');
+          const { data: invItems } = await supabase.from('cnc_invoice_items').select('id,description,quantity,unit,rate,hsn,gst_rate,amount').eq('invoice_id', card.raw.id).order('line_no');
           if (invItems && invItems.length) {
             aggregated.invoice = {
               ...card.raw,
               invoice_no: aggregated.invoice.invoice_no || card.raw.invoice_no || '',
               items: invItems.map((r: any) => ({
-                partName: r.description, quantity: r.quantity, unit: r.unit,
+                id: r.id, partName: r.description, quantity: r.quantity, unit: r.unit,
                 unitPrice: r.rate, rate: r.rate, hsn: r.hsn, gst_rate: r.gst_rate, amount: r.amount,
               })),
             };
