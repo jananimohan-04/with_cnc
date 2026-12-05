@@ -5205,8 +5205,9 @@ export function SalesPipelinePage() {
       if (c.type === 'order' && orderInwarded(c.raw)) return false;
       // "Finished Goods - ready for delivery": once every finished piece has gone out on a challan nothing is left to deliver,
       // so the card leaves the board (it stays in List View). It comes back by itself if a challan is deleted.
-      if (c.type === 'finished_goods' && c.qtyTrack && c.qtyTrack.good > 0 && c.qtyTrack.fgAvailable <= 0
-        && (c.qtyTrack.products ?? []).every((p) => (p.available ?? 0) <= 0)) return false;
+      // The card's own total decides (the "Finished / Available" figure): a per-product line can still show pieces when the
+      // challan line was saved under another name (e.g. several products in one line), which kept fully delivered cards on the board.
+      if (c.type === 'finished_goods' && c.qtyTrack && c.qtyTrack.good > 0 && c.qtyTrack.fgAvailable <= 0) return false;
       // The order is achieved once what went out on challans plus what was rejected reaches the ordered quantity (a rejected piece
       // is counted against the order, the same rule as "Remaining"). Pieces still shown as available are then only the rejected
       // ones counted a second time inside the finished total, so there is nothing left to deliver and the card leaves the board.
