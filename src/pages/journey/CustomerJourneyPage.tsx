@@ -52,6 +52,14 @@ const fullDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { we
 const timeOf = (e: JourneyEvent) => (e.dateOnly ? '' : new Date(e.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }));
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
+// bright tiles for the product / customer pickers, a different colour for each tile
+const TILE_COLORS = [
+  'from-rose-500 to-pink-600', 'from-orange-500 to-amber-500', 'from-amber-400 to-yellow-500', 'from-lime-500 to-green-600',
+  'from-emerald-500 to-teal-600', 'from-cyan-500 to-sky-600', 'from-blue-500 to-indigo-600', 'from-violet-500 to-purple-600',
+  'from-fuchsia-500 to-pink-600', 'from-red-500 to-rose-600', 'from-teal-400 to-cyan-600', 'from-indigo-500 to-violet-600',
+];
+const tileCls = (i: number) => `text-left rounded-xl bg-gradient-to-br ${TILE_COLORS[i % TILE_COLORS.length]} px-3 py-2 shadow-md hover:shadow-lg hover:brightness-110 transition`;
+
 type Level = { kind: 'event'; ev: JourneyEvent; n: number } | { kind: 'locked'; step: JourneyStep; n: number }
   | { kind: 'plan'; step: PlanStep; m: PlanMatch; at: string; n: number };
 const levelAt = (l: Level) => (l.kind === 'event' ? l.ev.at : l.kind === 'plan' ? l.at : '');
@@ -418,14 +426,13 @@ function RoadmapPage({ mode }: { mode: 'customer' | 'product' }) {
                 ? prodCompanies.map((c) => ({ key: c.key, name: c.name, note: `${c.count} record${c.count === 1 ? '' : 's'}${c.last ? ` · last ${shortDate(c.last)}` : ''}`, go: () => choose(c.name) }))
                 : products.map((p) => ({ key: p.key, name: p.name, note: p.companies ? `${p.companies} compan${p.companies === 1 ? 'y' : 'ies'} · ${p.count} record${p.count === 1 ? '' : 's'}` : 'not ordered yet', go: () => chooseProduct(p.name) }))
               ).map((c, i) => {
-                const g = ['border-l-teal-500', 'border-l-violet-500', 'border-l-emerald-500', 'border-l-amber-500', 'border-l-blue-500', 'border-l-fuchsia-500', 'border-l-indigo-500', 'border-l-lime-500'][i % 8];
                 return (
                   <motion.button key={c.key} type="button" onClick={c.go}
                     initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 40) * 0.015 }}
                     whileHover={{ y: -2 }}
-                    className={`text-left rounded-lg border border-slate-200 border-l-4 bg-white px-3 py-2 shadow-sm hover:shadow-md ${g}`}>
-                    <p className="text-xs font-semibold text-slate-800 line-clamp-2">{c.name}</p>
-                    <p className="text-[10px] text-slate-500 mt-0.5">{c.note}</p>
+                    className={tileCls(i)}>
+                    <p className="text-xs font-bold text-white line-clamp-2 drop-shadow-sm">{c.name}</p>
+                    <p className="text-[10px] text-white/85 mt-0.5">{c.note}</p>
                   </motion.button>
                 );
               })}
@@ -441,14 +448,13 @@ function RoadmapPage({ mode }: { mode: 'customer' | 'product' }) {
             <p className="text-xs font-bold text-slate-600 mb-2 flex items-center gap-1.5"><Sparkles size={14} className="text-indigo-500" /> Select a customer to view its journey. Most active customers:</p>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-2">
               {customers.slice(0, 30).map((c, i) => {
-                const g = ['border-l-blue-500', 'border-l-violet-500', 'border-l-emerald-500', 'border-l-amber-500', 'border-l-teal-500', 'border-l-fuchsia-500', 'border-l-indigo-500', 'border-l-lime-500'][i % 8];
                 return (
                   <motion.button key={c.key} type="button" onClick={() => choose(c.name)}
                     initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.02 }}
                     whileHover={{ y: -2 }}
-                    className={`text-left rounded-lg border border-slate-200 border-l-4 bg-white px-3 py-2 shadow-sm hover:shadow-md ${g}`}>
-                    <p className="text-xs font-semibold text-slate-800 line-clamp-2">{c.name}</p>
-                    <p className="text-[10px] text-slate-500 mt-0.5">{c.count} record{c.count === 1 ? '' : 's'}</p>
+                    className={tileCls(i)}>
+                    <p className="text-xs font-bold text-white line-clamp-2 drop-shadow-sm">{c.name}</p>
+                    <p className="text-[10px] text-white/85 mt-0.5">{c.count} record{c.count === 1 ? '' : 's'}</p>
                   </motion.button>
                 );
               })}
