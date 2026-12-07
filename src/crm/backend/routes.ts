@@ -7,6 +7,7 @@ import { notificationRoutes } from './notifications';
 import { analyticsRoutes } from './analytics';
 import { integrationRoutes } from './integrations';
 import { socialHubRoutes } from './socialhub';
+import { additionalChannelRoutes } from '../integrations/additional/routes';
 
 export const routes: Route[] = [
   ...accountRoutes,
@@ -16,4 +17,5 @@ export const routes: Route[] = [
   ...analyticsRoutes,
   ...integrationRoutes,
   ...socialHubRoutes,
+  ...additionalChannelRoutes,
 ];

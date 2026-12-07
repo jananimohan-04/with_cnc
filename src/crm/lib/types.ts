@@ -82,6 +82,18 @@ export const LEAD_SOURCES = [
   "phone",
   "event",
   "other",
+  // Additional Channels (additive)
+  "x",
+  "google_business",
+  "pinterest",
+  "threads",
+  "bluesky",
+  "mastodon",
+  "whatsapp",
+  "telegram",
+  "snapchat",
+  "arattai",
+  "tiktok",
 ] as const;
 export type LeadSource = (typeof LEAD_SOURCES)[number];
 
@@ -99,6 +111,17 @@ export const SOURCE_LABELS: Record<LeadSource, string> = {
   phone: "Phone",
   event: "Event",
   other: "Other",
+  x: "X",
+  google_business: "Google Business Profile",
+  pinterest: "Pinterest",
+  threads: "Threads",
+  bluesky: "Bluesky",
+  mastodon: "Mastodon",
+  whatsapp: "WhatsApp",
+  telegram: "Telegram",
+  snapchat: "Snapchat",
+  arattai: "Arattai",
+  tiktok: "TikTok",
 };
 
 export const FOLLOW_UP_TYPES = ["call", "email", "meeting", "demo", "task", "other"] as const;

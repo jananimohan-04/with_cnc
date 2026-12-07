@@ -983,4 +983,7 @@ module.exports = function mountCrm(app, SB) {
   const googleAds = require('./googleAds.cjs')(app, helpers);
   require('./linkedinAds.cjs')(app, helpers);
   const inbox = require('./inbox.cjs')(app, helpers);
+
+  // ------------------------------------------------------------------ Additional Channels (independent module, additive)
+  require('./additional/index.cjs')(app, helpers);
 };

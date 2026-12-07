@@ -37,6 +37,7 @@ import { PageHeader, Pagination, TableWrap, Td, Th } from "../components/ui/page
 import { Modal } from "../components/ui/Modal";
 import { formatDateTime, formatRelative, truncate } from "../lib/format";
 import { IntegrationSetup } from "./IntegrationSetup";
+import { AdditionalChannels } from "../integrations/additional/AdditionalChannels";
 
 const PROVIDER_LABELS: Record<Provider, string> = {
   facebook: "Facebook lead ads",
@@ -438,6 +439,9 @@ export default function Integrations() {
               );
             })}
       </div>
+
+      {/* Additional Channels: an independent module below the original cards (src/crm/integrations/additional) */}
+      <AdditionalChannels />
 
       {syncResult ? (
         <Modal

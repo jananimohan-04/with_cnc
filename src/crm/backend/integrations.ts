@@ -14,7 +14,7 @@ const SERVER = String(API_BASE || '').replace(/\/+$/, '');
 
 const SETUP_SQL_MESSAGE = 'Lead capture is not set up in the database yet. Please ask your administrator to run the SQL file 20261203000000_crm_integrations.sql, then refresh this page.';
 
-const server = <T,>(ctx: Ctx, method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> =>
+export const server = <T,>(ctx: Ctx, method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> =>
   serverAt<T>(`/api/crm/companies/${encodeURIComponent(ctx.companyId)}${path}`, method, body);
 
 async function serverAt<T>(url: string, method: 'GET' | 'POST', body?: unknown): Promise<T> {
