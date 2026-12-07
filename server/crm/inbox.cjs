@@ -3,6 +3,7 @@
  *
  *   ingest(payload)  — called by the signed Meta webhook (routes.cjs) for entry[].messaging events: customer messages
  *                      and the Page's own replies (echoes) become crm_conversations / crm_messages rows.
+ *   POST /api/crm/companies/:companyId/inbox/sync   — loads the latest existing chats through the Graph API (read only)
  *   POST /api/crm/companies/:companyId/inbox/conversations/:conversationId/reply   { text }
  *                    — sends through Meta; stored only once Meta returns the message id. Meta allows a free reply
  *                      within 24 hours of the customer's last message; after that it refuses, and we say so first.
@@ -146,6 +147,125 @@ module.exports = function mountInbox(app, h) {
       if (ins.error && !/duplicate|23505/.test(ins.error.message)) throw ins.error;
       await db().from('crm_conversations').update({ last_message_at: now, last_message_preview: text.slice(0, 200), unread_count: 0 }).eq('id', convo.id);
       res.json({ ok: true, message: ins.data ? ins.data[0] : null, message_id: sent.message_id });
+    } catch (e) { send(res, e); }
+  });
+
+  // ------------------------------------------------------------------ load existing chats (Graph API conversations)
+  // The webhook only brings messages sent after the Page was subscribed. This reads the latest conversations of the
+  // connected Page (Messenger) and its Instagram professional account with the stored Facebook sign-in (read only;
+  // the connection itself is not changed), and re-asks Meta to deliver new messages to the webhook.
+  const SYNC_ROLES = ['owner', 'admin', 'manager', 'marketing'];
+  const refused = (e) => {
+    const code = Number(e && e.details && e.details.provider_code);
+    return code === 10 || code === 200 || code === 230 || code === 3 || /permission|not allowed|capability/i.test(String(e && e.message));
+  };
+
+  async function storeConversation(companyId, channel, accountId, pageId, c) {
+    const parts = (c.participants && c.participants.data) || [];
+    const customer = parts.find((p) => p && String(p.id) !== accountId && String(p.id) !== pageId);
+    if (!customer || !customer.id) return 0;
+    const customerId = String(customer.id);
+    const msgs = ((c.messages && c.messages.data) || []).filter((m) => m && m.id).reverse();   // oldest first
+    if (!msgs.length) return 0;
+
+    let { data: conv } = await db().from('crm_conversations').select('id').eq('company_id', companyId).eq('provider', channel).eq('external_id', customerId).limit(1);
+    let convo = conv && conv[0];
+    if (!convo) {
+      const r = await db().from('crm_conversations').insert({
+        company_id: companyId, provider: channel, external_id: customerId, account_external_id: channel === 'instagram' ? accountId : pageId,
+        customer_name: customer.name || customer.username || null, customer_handle: customer.username ? `@${customer.username}` : null,
+      }).select('id');
+      if (r.error) {
+        if (!/duplicate|23505/.test(r.error.message)) throw r.error;
+        ({ data: conv } = await db().from('crm_conversations').select('id').eq('company_id', companyId).eq('provider', channel).eq('external_id', customerId).limit(1));
+        convo = conv && conv[0];
+      } else convo = r.data[0];
+    }
+    if (!convo) return 0;
+    const ids = msgs.map((m) => String(m.id));
+    const { data: have } = await db().from('crm_messages').select('external_id').eq('conversation_id', convo.id).in('external_id', ids);
+    const known = new Set((have || []).map((m) => m.external_id));
+    const rows = msgs.filter((m) => !known.has(String(m.id))).map((m) => {
+      const out = m.from && (String(m.from.id) === accountId || String(m.from.id) === pageId);
+      const files = (m.attachments && m.attachments.data) || [];
+      return {
+        company_id: companyId, conversation_id: convo.id, external_id: String(m.id), direction: out ? 'out' : 'in',
+        body: m.message || (files.length ? `[${files.map((f) => f.mime_type || f.name || 'attachment').join(', ')}]` : null),
+        attachments: files.length ? files : null, sent_at: m.created_time ? new Date(m.created_time).toISOString() : new Date().toISOString(),
+      };
+    });
+    if (rows.length) {
+      const ins = await db().from('crm_messages').insert(rows);
+      if (ins.error && !/duplicate|23505/.test(ins.error.message)) throw ins.error;
+    }
+    const last = msgs[msgs.length - 1];
+    await db().from('crm_conversations').update({
+      last_message_at: last.created_time ? new Date(last.created_time).toISOString() : null,
+      last_message_preview: String(last.message || '').slice(0, 200) || null,
+    }).eq('id', convo.id);
+    return rows.length;
+  }
+
+  async function readConversations(pt, pageId, platform) {
+    return P.httpGet(`${G()}/${pageId}/conversations`, {
+      platform, limit: '25', access_token: pt,
+      fields: 'id,updated_time,participants,messages.limit(25){id,created_time,from,message,attachments{mime_type,name}}',
+    });
+  }
+
+  app.post('/api/crm/companies/:companyId/inbox/sync', async (req, res) => {
+    try {
+      const me = await caller(req, SYNC_ROLES);
+      const { data: conns, error } = await db().from('crm_social_connections').select('id, provider, page_id, access_token, permissions, status')
+        .eq('company_id', me.companyId).in('provider', ['facebook', 'instagram']);
+      if (error) throw error;
+      const live = (conns || []).filter((c) => c.access_token && c.page_id);
+      if (!live.length) throw new CrmError(409, 'not_connected', 'Connect Facebook (and Instagram) on the Integrations page first.');
+
+      const out = { facebook: null, instagram: null };
+      const notes = [];
+      for (const c of live) {
+        const pages = (c.permissions && c.permissions.pages) || [];
+        // the Instagram connection may hold the Instagram account id: use the Page it belongs to
+        const page = pages.find((p) => p && String(p.id) === String(c.page_id))
+          || pages.find((p) => p && String(p.instagram_business_account || '') === String(c.page_id)) || { id: c.page_id };
+        const pageId = String(page.id);
+        const pt = await pageToken(decryptToken(c.access_token), pageId);
+        if (c.provider === 'facebook' && out.facebook === null) {
+          // ask Meta again to send new Messenger messages here (harmless when already subscribed)
+          try {
+            await P.call(`${G()}/${pageId}/subscribed_apps?${new URLSearchParams({ subscribed_fields: 'leadgen,messages,message_echoes', access_token: pt })}`, { method: 'POST' });
+          } catch (e) { notes.push(`New Messenger messages are not delivered yet: ${e.message}`); }
+          try {
+            const r = await readConversations(pt, pageId, 'messenger');
+            let n = 0; let convs = 0;
+            for (const cv of r.data || []) { const k = await storeConversation(me.companyId, 'facebook', pageId, pageId, cv); n += k; convs++; }
+            out.facebook = { conversations: convs, new_messages: n };
+          } catch (e) {
+            out.facebook = { error: true };
+            notes.push(refused(e)
+              ? `Facebook Messenger: Meta refused (${e.message}). The app needs the pages_messaging permission: reconnect Facebook and allow it; for customers outside your app team Meta must approve it (App Review).`
+              : `Facebook Messenger: ${e.message}`);
+          }
+        }
+        const igId = String(page.instagram_business_account || '');
+        if (igId && out.instagram === null) {
+          try {
+            const r = await readConversations(pt, pageId, 'instagram');
+            let n = 0; let convs = 0;
+            for (const cv of r.data || []) { const k = await storeConversation(me.companyId, 'instagram', igId, pageId, cv); n += k; convs++; }
+            out.instagram = { conversations: convs, new_messages: n };
+          } catch (e) {
+            out.instagram = { error: true };
+            notes.push(refused(e)
+              ? `Instagram: Meta refused (${e.message}). The app needs instagram_manage_messages, and in the Instagram app turn on Settings > Messages > Connected tools > "Allow access to messages".`
+              : `Instagram: ${e.message}`);
+          }
+        }
+      }
+      if (out.instagram === null) notes.push('Instagram: no Instagram professional account is linked to the connected Facebook Page.');
+      await logEvent(me.companyId, 'facebook', 'inbox_synced', `Social Inbox sync: ${JSON.stringify(out)}${notes.length ? ` · ${notes.join(' ')}` : ''}`.slice(0, 2000), { level: notes.length ? 'warn' : 'info', createdBy: me.userId });
+      res.json({ ok: true, ...out, notes });
     } catch (e) { send(res, e); }
   });
 

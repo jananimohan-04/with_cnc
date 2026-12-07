@@ -3,7 +3,7 @@
 import { PageGuide } from "../components/ui/PageGuide";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { MessagesSquare, Send, StickyNote } from "lucide-react";
+import { MessagesSquare, RefreshCw, Send, StickyNote } from "lucide-react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useAuth } from "../providers/AuthProvider";
@@ -68,6 +68,28 @@ export default function Inbox() {
     catch (e) { toast.fromError(e, "Could not save"); }
   };
 
+  // load the existing Messenger / Instagram chats (the webhook only brings new ones); once per visit, and on request
+  const canSync = can(role, PERMISSIONS.INTEGRATION_READ);
+  const [syncing, setSyncing] = useState(false);
+  const syncChats = async (quiet: boolean) => {
+    setSyncing(true);
+    try {
+      const r = await api.post<{ facebook: { conversations?: number; new_messages?: number; error?: boolean } | null; instagram: { conversations?: number; new_messages?: number; error?: boolean } | null; notes: string[] }>("/inbox/sync");
+      const part = (label: string, x: { conversations?: number; new_messages?: number; error?: boolean } | null) => (x && !x.error ? `${label}: ${x.conversations ?? 0} chats, ${x.new_messages ?? 0} new messages` : null);
+      const text = [part("Facebook", r?.facebook ?? null), part("Instagram", r?.instagram ?? null)].filter(Boolean).join(" · ");
+      if (r?.notes?.length) toast.info(text ? `Chats synced: ${text}` : "Chats could not be loaded", r.notes.join(" "));
+      else if (!quiet) toast.success("Chats synced", text || "No chats found.");
+      await list.refetch();
+    } catch (e) { if (!quiet) toast.fromError(e, "Could not sync the chats"); }
+    finally { setSyncing(false); }
+  };
+  useEffect(() => {
+    if (!canSync || !currentCompany?.id) return;
+    const key = `crm-inbox-synced:${currentCompany.id}`;
+    try { if (Date.now() - Number(sessionStorage.getItem(key) || 0) < 10 * 60000) return; sessionStorage.setItem(key, String(Date.now())); } catch { /* private mode */ }
+    void syncChats(true);
+  }, [canSync, currentCompany?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const rows = list.data?.data ?? [];
   const lastIn = [...(msgs.data?.data ?? [])].reverse().find((m) => m.direction === "in");
   const windowOpen = !!lastIn && Date.now() - new Date(lastIn.sent_at).getTime() < 24 * 3600 * 1000;
@@ -87,13 +109,14 @@ export default function Inbox() {
 
   return (
     <div className="w-full space-y-5 animate-in">
-      <PageHeader title="Social Inbox" subtitle="Customer conversations from the connected platforms, linked to their leads." />
+      <PageHeader title="Social Inbox" subtitle="Customer conversations from the connected platforms, linked to their leads."
+        actions={canSync ? <Button variant="secondary" icon={<RefreshCw className={`size-4 ${syncing ? "animate-spin" : ""}`} />} loading={syncing} onClick={() => void syncChats(false)}>Sync chats</Button> : null} />
       <PageGuide id="social-inbox"
         intro="Customer chats from your Facebook Page (Messenger) and Instagram account, next to their leads."
         steps={[
           { text: "Connect Facebook and Instagram on the Integrations page (the cards at the top).", to: "/crm/integrations", action: "Open Integrations" },
           { text: "Meta must approve messaging for your app first. Until then this page stays empty: see \"What each platform allows\" on the right." },
-          { text: "When a customer writes to your Page or Instagram account, the chat appears here by itself." },
+          { text: "Press Sync chats (top right) to load your existing chats. After that, new messages to your Page or Instagram arrive here by themselves." },
           { text: "Click a chat to read it, reply within 24 hours of their last message, and open the linked lead." },
         ]}
         tip="WhatsApp, Telegram, Arattai, X, Threads, Bluesky and Mastodon conversations are in Channel Inbox." />
@@ -125,7 +148,8 @@ export default function Inbox() {
               </button>
             )) : (
               <EmptyState icon={<MessagesSquare className="size-6" />} title="No conversations"
-                description="Chats appear here once a platform that allows messaging is connected and approved." className="py-10" />
+                description="Press Sync chats to load your Facebook Page and Instagram chats. New messages then arrive by themselves." className="py-10"
+                action={canSync ? <Button size="sm" loading={syncing} onClick={() => void syncChats(false)}>Sync chats</Button> : undefined} />
             )}
           </div>
         </Card>

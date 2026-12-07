@@ -89,6 +89,14 @@ export const integrationRoutes: Route[] = [
       return server(ctx, 'POST', `/inbox/conversations/${encodeURIComponent(req.params.conversation_id)}/reply`, req.body ?? {});
     },
   },
+  {
+    // load the existing Messenger / Instagram chats (read only); owners, admins and both managers
+    method: 'POST', path: '/inbox/sync',
+    handler: async (ctx) => {
+      requirePerm(ctx, PERMISSIONS.INTEGRATION_READ, 'Ask a manager to sync the chats.');
+      return server(ctx, 'POST', '/inbox/sync', {});
+    },
+  },
   // ---- Google Ads API (server/crm/googleAds.cjs)
   { method: 'GET', path: '/google-ads/customers', handler: async (ctx) => { marketing(ctx); return server(ctx, 'GET', '/google-ads/customers'); } },
   { method: 'POST', path: '/google-ads/customers/select', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'POST', '/google-ads/customers/select', req.body ?? {}); } },
