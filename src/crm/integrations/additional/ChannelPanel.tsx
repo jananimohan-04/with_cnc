@@ -2,7 +2,7 @@
 // replies (each can become a CRM lead through the existing lead service), reviews with replies, daily numbers, and the
 // location / board in use. Everything is read from and sent through the BI server.
 import { useState } from "react";
-import { Copy, ExternalLink, Reply, Send, Star, UserPlus } from "lucide-react";
+import { Copy, ExternalLink, Pause, Play, Reply, Send, Star, UserPlus, Wallet } from "lucide-react";
 import { api } from "../../lib/api";
 import { useAsync } from "../../lib/hooks";
 import { useToast } from "../../providers/ToastProvider";
@@ -11,7 +11,7 @@ import { Modal } from "../../components/ui/Modal";
 import { Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";
 import type { ChannelState } from "./registry";
 
-interface PublishFields { title?: boolean; text?: boolean; link?: boolean; image_url?: boolean; image_required?: boolean; max_text?: number; account_kind?: string; account_label?: string }
+interface PublishFields { title?: boolean; text?: boolean; link?: boolean; image_url?: boolean; image_required?: boolean; schedule?: boolean; max_text?: number; account_kind?: string; account_label?: string }
 interface Account { id: string; kind: string; external_id: string; name: string | null; is_selected: boolean }
 interface Post { id: string; body: string; url: string | null; status: string; published_at: string | null; error: string | null; created_at: string }
 interface Message { id: string; conversation_id: string; channel_kind: string; direction: "in" | "out"; status: string; author_name: string | null; author_handle: string | null; contact_phone: string | null; body: string; sent_at: string; lead_id: string | null }
@@ -24,7 +24,9 @@ interface Detail {
 }
 interface Template { name: string; language: string; category: string }
 
-type Tab = "publish" | "posts" | "messages" | "reviews" | "numbers";
+type Tab = "publish" | "posts" | "messages" | "reviews" | "numbers" | "ads";
+interface Campaign { id: string; account_id: string; account_name: string; name: string; status: string; objective: string | null; daily_budget: number | null; currency: string | null; last_30_days: Record<string, number> | null }
+interface AdsData { accounts: { id: string; name: string; currency: string | null }[]; campaigns: Campaign[]; manage: string }
 const usable = (s: string | undefined) => s === "connected" || s === "supported";
 const label = (k: string) => k.replace(/^business_/, "").replace(/_/g, " ").toLowerCase();
 
@@ -39,6 +41,7 @@ export function ChannelPanel({ channel, canManage, onClose, onChanged }: { chann
     { key: "messages", label: usable(caps.messaging) ? "Messages" : "Mentions & replies", show: usable(caps.interactions) || usable(caps.messaging) },
     { key: "reviews", label: "Reviews", show: usable(caps.reviews) },
     { key: "numbers", label: "Numbers", show: usable(caps.analytics) },
+    { key: "ads", label: "Ads", show: usable(caps.ads_report) },
   ];
   const visible = tabs.filter((t) => t.show);
   const [tab, setTab] = useState<Tab>(visible[0]?.key ?? "posts");
@@ -148,8 +151,89 @@ export function ChannelPanel({ channel, canManage, onClose, onChanged }: { chann
         ) : null}
 
         {d && tab === "numbers" ? <Numbers metrics={d.metrics} /> : null}
+        {tab === "ads" ? <AdsTab channel={channel} canManage={canManage} /> : null}
       </div>
     </Modal>
+  );
+}
+
+function AdsTab({ channel, canManage }: { channel: ChannelState; canManage: boolean }) {
+  const toast = useToast();
+  const q = useAsync<AdsData>((signal) => api.get(`/additional/channels/${channel.provider}/ads`, undefined, { signal }), [channel.provider]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [budgetFor, setBudgetFor] = useState<Campaign | null>(null);
+  const [budget, setBudget] = useState("");
+  const manage = q.data?.manage;
+  const mayChange = canManage && usable(manage);
+  const money = (v: number | null | undefined, cur: string | null) => (v === null || v === undefined ? "—" : `${cur ?? ""} ${v.toLocaleString(undefined, { maximumFractionDigits: 2 })}`.trim());
+
+  async function change(c: Campaign, action: "pause" | "activate" | "budget", daily?: number) {
+    const what = action === "pause" ? `PAUSE "${c.name}"` : action === "activate" ? `START "${c.name}" (it will begin spending)` : `change the daily budget of "${c.name}" from ${money(c.daily_budget, c.currency)} to ${money(daily ?? null, c.currency)}`;
+    if (!window.confirm(`${channel.name}: ${what}? This takes effect on the ad platform at once.`)) return;
+    setBusy(c.id);
+    try {
+      await api.post(`/additional/channels/${channel.provider}/ads/campaigns/${c.id}`, {
+        action, daily_budget: daily, account_id: c.account_id, campaign_name: c.name, previous: action === "budget" ? c.daily_budget : c.status, confirm: true,
+      });
+      toast.success("Changed on the ad platform"); setBudgetFor(null); await q.refetch();
+    } catch (e) { toast.fromError(e, "The change was not made"); }
+    finally { setBusy(null); }
+  }
+
+  if (q.loading && !q.data) return <p className="text-sm text-ink-3">Loading campaigns…</p>;
+  if (q.errorMessage && !q.data) return <p className="text-sm text-danger">{q.errorMessage}</p>;
+  const list = q.data?.campaigns ?? [];
+  return (
+    <div className="space-y-3">
+      {!mayChange ? (
+        <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-amber-200">
+          {manage === "approval_required" ? `Read only: ${channel.name} must approve ads management for this app before campaigns can be paused, started or re-budgeted here.`
+            : manage === "permission_missing" ? "Read only: reconnect and allow ads management to change campaigns."
+            : !canManage ? "Read only: campaigns are changed by owners, admins and Marketing Managers."
+            : "Read only."}
+        </p>
+      ) : null}
+      {list.length ? (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-[11px] uppercase tracking-wider text-ink-3">
+              <tr><th className="py-2 pr-3">Campaign</th><th className="pr-3">Status</th><th className="pr-3">Daily budget</th><th className="pr-3">Spend (30 d)</th><th className="pr-3">Impressions</th><th /></tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {list.map((c) => (
+                <tr key={c.id}>
+                  <td className="py-2 pr-3"><p className="font-medium text-ink">{c.name}</p><p className="text-xs text-ink-3">{c.account_name}{c.objective ? ` · ${c.objective.toLowerCase().replace(/_/g, " ")}` : ""}</p></td>
+                  <td className="pr-3 text-xs">{c.status.toLowerCase()}</td>
+                  <td className="pr-3 tabular-nums">{money(c.daily_budget, c.currency)}</td>
+                  <td className="pr-3 tabular-nums">{money(c.last_30_days?.spend ?? null, c.currency)}</td>
+                  <td className="pr-3 tabular-nums">{c.last_30_days?.impressions?.toLocaleString() ?? "—"}</td>
+                  <td className="whitespace-nowrap text-right">
+                    {mayChange ? (
+                      <span className="inline-flex gap-1">
+                        {c.status === "ACTIVE"
+                          ? <Button size="sm" variant="secondary" icon={<Pause className="size-4" />} loading={busy === c.id} onClick={() => void change(c, "pause")}>Pause</Button>
+                          : c.status === "PAUSED" ? <Button size="sm" variant="secondary" icon={<Play className="size-4" />} loading={busy === c.id} onClick={() => void change(c, "activate")}>Start</Button> : null}
+                        <Button size="sm" variant="ghost" icon={<Wallet className="size-4" />} onClick={() => { setBudgetFor(c); setBudget(c.daily_budget ? String(c.daily_budget) : ""); }}>Budget</Button>
+                      </span>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : <p className="text-sm text-ink-3">No campaigns found in the connected ad accounts.</p>}
+      {budgetFor ? (
+        <div className="flex flex-wrap items-end gap-2 rounded-xl bg-slate-50 p-3 ring-1 ring-line">
+          <Field label={`Daily budget for "${budgetFor.name}" (${budgetFor.currency ?? ""})`}>
+            <Input type="number" min="1" step="0.01" className="w-40" value={budget} onChange={(e) => setBudget(e.target.value)} />
+          </Field>
+          <Button size="sm" variant="ghost" onClick={() => setBudgetFor(null)}>Cancel</Button>
+          <Button size="sm" loading={busy === budgetFor.id} disabled={!(Number(budget) > 0)} onClick={() => void change(budgetFor, "budget", Number(budget))}>Save budget…</Button>
+        </div>
+      ) : null}
+      <p className="text-[11px] text-ink-3">Spend and impressions come from the last Sync. New campaigns are created on the ad platform itself.</p>
+    </div>
   );
 }
 
@@ -227,20 +311,24 @@ function PublishForm({ channel, fields, accounts, onDone }: { channel: ChannelSt
   const [image, setImage] = useState("");
   const [title, setTitle] = useState("");
   const [account, setAccount] = useState(accounts.find((a) => a.is_selected)?.id ?? accounts[0]?.id ?? "");
+  const [when, setWhen] = useState("");
   const [busy, setBusy] = useState(false);
   const length = text.length + (link && (channel.provider === "x" || channel.provider === "threads") ? link.length + 1 : 0);
   const over = fields.max_text ? length > fields.max_text : false;
 
   async function publish() {
     const where = accounts.find((a) => a.id === account)?.name;
-    if (!window.confirm(`Publish this to ${channel.name}${where ? ` (${where})` : ""} now? It will be public on the platform.`)) return;
+    const at = when ? new Date(when) : null;
+    if (!window.confirm(at
+      ? `Schedule this on ${channel.name} for ${at.toLocaleString()}? ${channel.name} will publish it publicly then.`
+      : `Publish this to ${channel.name}${where ? ` (${where})` : ""} now? It will be public on the platform.`)) return;
     setBusy(true);
     try {
       const r = await api.post<{ url: string | null }>(`/additional/channels/${channel.provider}/publish`, {
-        text, link: link || undefined, image_url: image || undefined, title: title || undefined, account_id: account || undefined, confirm: true,
+        text, link: link || undefined, image_url: image || undefined, title: title || undefined, account_id: account || undefined, scheduled_at: at ? at.toISOString() : undefined, confirm: true,
       });
-      toast.success(`Published to ${channel.name}`, r?.url ?? undefined);
-      setText(""); setLink(""); setImage(""); setTitle("");
+      toast.success(at ? `Scheduled on ${channel.name}` : `Published to ${channel.name}`, r?.url ?? undefined);
+      setText(""); setLink(""); setImage(""); setTitle(""); setWhen("");
       onDone();
     } catch (e) { toast.fromError(e, "Could not publish"); }
     finally { setBusy(false); }
@@ -267,10 +355,15 @@ function PublishForm({ channel, fields, accounts, onDone }: { channel: ChannelSt
           <Input value={image} placeholder="https://" onChange={(e) => setImage(e.target.value)} />
         </Field>
       ) : null}
+      {fields.schedule ? (
+        <Field label="Publish at (optional)" hint="Leave empty to publish now. At least a few minutes ahead.">
+          <Input type="datetime-local" className="w-auto" value={when} onChange={(e) => setWhen(e.target.value)} />
+        </Field>
+      ) : null}
       <div className="flex justify-end">
         <Button icon={<Send className="size-4" />} loading={busy} onClick={() => void publish()}
           disabled={over || (!text.trim() && !image.trim()) || (fields.image_required && !image.trim()) || (!!fields.account_kind && !account)}>
-          Publish…
+          {when ? "Schedule…" : "Publish…"}
         </Button>
       </div>
     </div>

@@ -41,7 +41,7 @@ export function AdditionalChannels() {
   }, [back]);
 
   async function connect(ch: ChannelState) {
-    if (ch.connect.mode === "form") { setForm(ch); return; }
+    if (ch.connect.mode === "form" || ch.connect.mode === "instance") { setForm(ch); return; }
     setBusy(ch.provider);
     try {
       const r = await api.post<{ authorize_url: string }>(`/additional/channels/${ch.provider}/connect`, { return_origin: window.location.origin });

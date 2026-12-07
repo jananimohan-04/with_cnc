@@ -83,12 +83,13 @@ module.exports = function mountFramework(app, ctx, adapters) {
     const expired = conn.token_expires_at && new Date(conn.token_expires_at).getTime() < Date.now() + early;
     if (!expired) return access;
     const refresh = conn.refresh_token ? decryptToken(conn.refresh_token) : (adapter.oauth && adapter.oauth.refreshWithAccess ? access : null);
-    if (!refresh || !adapter.oauth || !adapter.oauth.refresh) {
+    const renew = (adapter.oauth && adapter.oauth.refresh) || adapter.refresh;
+    if (!refresh || !renew) {
       await markConn(conn, { status: 'auth_expired', last_error: 'The sign-in has expired. Reconnect the channel.', last_error_at: nowIso() });
       throw new CrmError(409, 'auth_expired', `${R.PROVIDERS[conn.provider].name}: the sign-in has expired. Reconnect the channel.`);
     }
     try {
-      const t = await adapter.oauth.refresh(refresh);
+      const t = await renew(refresh, conn);
       const patch = {
         access_token: encryptToken(t.access_token),
         token_expires_at: t.expires_in ? new Date(Date.now() + Number(t.expires_in) * 1000).toISOString() : null,
@@ -160,15 +161,24 @@ module.exports = function mountFramework(app, ctx, adapters) {
       const redirect = redirectUri(key);
       const state = crypto.randomBytes(32).toString('base64url');
       const pkce = a.oauth.pkce ? P.pkcePair() : null;
+      const metadata = { return_to: returnOrigin(req.body && req.body.return_origin) };
+      let clientId = a.oauth.clientKey ? P.env(a.oauth.clientKey) : null;
+      if (a.oauth.dynamic) {
+        // the person's own server (Mastodon): register this app there first
+        const instance = a.oauth.instance(String((req.body && req.body.instance_url) || ''));
+        let reg;
+        try { reg = await a.oauth.register({ instance, redirect }); } catch (e) { throw new CrmError(422, 'instance_failed', `${instance} did not accept the app registration: ${e.message}`); }
+        clientId = reg.client_id;
+        Object.assign(metadata, { instance, client_id: reg.client_id, client_secret: encryptToken(reg.client_secret) });
+      }
       must(await db().from('additional_oauth_states').insert({
         company_id: me.companyId, provider: key, state, code_verifier: pkce ? pkce.verifier : null, redirect_uri: redirect,
-        created_by: me.userId, expires_at: new Date(Date.now() + 10 * 60000).toISOString(),
-        metadata: { return_to: returnOrigin(req.body && req.body.return_origin) },
+        created_by: me.userId, expires_at: new Date(Date.now() + 10 * 60000).toISOString(), metadata,
       }));
       const scopes = a.oauth.scopes((k) => P.env(k));
       res.json({
         provider: key, redirect_uri: redirect,
-        authorize_url: a.oauth.authorizeUrl({ clientId: P.env(a.oauth.clientKey), redirect, state, challenge: pkce ? pkce.challenge : null, scopes }),
+        authorize_url: a.oauth.authorizeUrl({ clientId, redirect, state, challenge: pkce ? pkce.challenge : null, scopes, instance: metadata.instance }),
       });
     } catch (e) { send(res, e); }
   });
@@ -200,8 +210,10 @@ module.exports = function mountFramework(app, ctx, adapters) {
       if (q.error) return fail(origin, q.error_description || 'The sign-in was cancelled.');
       if (!q.code) return fail(origin, 'The platform did not send a sign-in code.');
 
-      const t = await a.oauth.exchange({ code: String(q.code), redirect: row.redirect_uri, verifier: row.code_verifier, query: q });
-      const profile = await a.oauth.profile(t.access_token);
+      const md = row.metadata || {};
+      const meta = { ...md, client_secret: md.client_secret ? decryptToken(md.client_secret) : null };
+      const t = await a.oauth.exchange({ code: String(q.code), redirect: row.redirect_uri, verifier: row.code_verifier, query: q, meta });
+      const profile = await a.oauth.profile(t.access_token, meta);
       const scopes = t.scopes && t.scopes.length ? t.scopes : a.oauth.scopes((k) => P.env(k));
       const up = must(await db().from('additional_social_connections').upsert({
         company_id: row.company_id, provider: key, status: 'connected',
@@ -209,6 +221,8 @@ module.exports = function mountFramework(app, ctx, adapters) {
         access_token: encryptToken(t.access_token), refresh_token: t.refresh_token ? encryptToken(t.refresh_token) : null,
         token_expires_at: t.expires_in ? new Date(Date.now() + Number(t.expires_in) * 1000).toISOString() : null,
         scopes, connected_by: row.created_by, connected_at: nowIso(), last_error: null, last_error_at: null,
+        instance_url: md.instance || null,
+        ...(a.oauth.dynamic ? { secret: encryptToken(JSON.stringify({ client_id: meta.client_id, client_secret: meta.client_secret })) } : {}),
       }, { onConflict: 'company_id,provider' }).select('id'));
       const connId = up && up[0] && up[0].id;
       await saveAccounts(row.company_id, key, connId, profile.accounts);
@@ -352,7 +366,14 @@ module.exports = function mountFramework(app, ctx, adapters) {
       const input = {
         text: String(b.text || '').trim(), link: String(b.link || '').trim() || null,
         image_url: String(b.image_url || '').trim() || null, title: String(b.title || '').trim() || null,
+        scheduled_at: b.scheduled_at ? new Date(String(b.scheduled_at)) : null,
       };
+      if (input.scheduled_at) {
+        if (!(a.publishFields || {}).schedule) throw new CrmError(422, 'validation_error', `${R.PROVIDERS[key].name} posts cannot be scheduled from here.`);
+        const t = input.scheduled_at.getTime();
+        if (!Number.isFinite(t) || t < Date.now() + 6 * 60000 || t > Date.now() + 365 * 86400000) throw new CrmError(422, 'validation_error', 'Pick a time at least 6 minutes ahead and within a year.');
+        input.scheduled_at = input.scheduled_at.toISOString();
+      }
       for (const u of [input.link, input.image_url]) if (u && !/^https:\/\/\S+$/i.test(u)) throw new CrmError(422, 'validation_error', 'Links and image addresses must start with https://');
       const conn = await connectionOf(me.companyId, key);
       await allowed(me.companyId, key, 'publish', conn);
@@ -374,8 +395,10 @@ module.exports = function mountFramework(app, ctx, adapters) {
       postId = draft && draft[0] && draft[0].id;
       let out;
       try { out = await a.publish({ token, conn, account, input }); } catch (e) { throw await failed(conn, e, 'Publishing failed'); }
-      must(await db().from('additional_social_posts').update({ status: 'published', external_id: String(out.external_id), url: out.url || null, published_at: nowIso(), error: null }).eq('id', postId));
-      await log(me.companyId, key, 'published', `Published to ${R.PROVIDERS[key].name}${out.url ? `: ${out.url}` : ''}.`, { connectionId: conn.id, createdBy: me.userId });
+      must(await db().from('additional_social_posts').update(input.scheduled_at
+        ? { status: 'scheduled', external_id: String(out.external_id), scheduled_at: input.scheduled_at, url: out.url || null, error: null }
+        : { status: 'published', external_id: String(out.external_id), url: out.url || null, published_at: nowIso(), error: null }).eq('id', postId));
+      await log(me.companyId, key, input.scheduled_at ? 'scheduled' : 'published', `${input.scheduled_at ? `Scheduled for ${input.scheduled_at} on` : 'Published to'} ${R.PROVIDERS[key].name}${out.url ? `: ${out.url}` : ''}.`, { connectionId: conn.id, createdBy: me.userId });
       res.json({ ok: true, external_id: out.external_id, url: out.url || null });
     } catch (e) {
       if (postId) { try { await db().from('additional_social_posts').update({ status: 'failed', error: String(e.message).slice(0, 2000) }).eq('id', postId); } catch { /* keep the first error */ } }
@@ -504,7 +527,9 @@ module.exports = function mountFramework(app, ctx, adapters) {
       const up = must(await db().from('additional_social_connections').upsert({
         company_id: me.companyId, provider: key, status: 'connected',
         external_account_id: cut(r.id, 300), external_account_name: cut(r.name, 300),
-        access_token: encryptToken(r.access_token), refresh_token: null, token_expires_at: null,
+        access_token: encryptToken(r.access_token), refresh_token: r.refresh_token ? encryptToken(r.refresh_token) : null,
+        token_expires_at: r.expires_in ? new Date(Date.now() + Number(r.expires_in) * 1000).toISOString() : null,
+        instance_url: r.instance_url || null,
         secret: r.secret ? encryptToken(typeof r.secret === 'string' ? r.secret : JSON.stringify(r.secret)) : null,
         settings: r.settings || {}, scopes: r.scopes || [], connected_by: me.userId, connected_at: nowIso(),
         last_error: r.warning || null, last_error_at: r.warning ? nowIso() : null,
@@ -723,6 +748,67 @@ module.exports = function mountFramework(app, ctx, adapters) {
   };
   app.post('/api/crm/additional/webhooks/:provider', eventRoute);
   app.post('/api/crm/additional/webhooks/:provider/:companyId', eventRoute);
+
+
+  // ================================================================== ads (phase D): Snapchat, Pinterest (own adapters)
+  // Reading campaigns needs 'ads_report'; pausing, starting or changing a budget needs 'ads_manage' (platform
+  // approval) and an explicit confirmation naming the change. Nothing is created or spent without it.
+
+  app.get(`${base}/channels/:provider/ads`, async (req, res) => {
+    try {
+      const me = await caller(req, READ_ROLES);
+      const key = String(req.params.provider || '');
+      const a = adapterOr404(key);
+      if (!a.ads) throw new CrmError(501, 'not_implemented', 'Ads are not built for this channel.');
+      const conn = await connectionOf(me.companyId, key);
+      await allowed(me.companyId, key, 'ads_report', conn);
+      const token = await tokenFor(conn, a);
+      let out;
+      try { out = await a.ads.list({ token, conn }); } catch (e) { throw await failed(conn, e, 'Loading campaigns failed'); }
+      const since = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+      const stats = must(await db().from('additional_social_metrics').select('object_id, metric_date, metrics').eq('company_id', me.companyId).eq('provider', key).eq('object_type', 'campaign').gte('metric_date', since));
+      const totals = {};
+      for (const s of stats || []) {
+        const t = totals[s.object_id] || (totals[s.object_id] = {});
+        for (const [k, v] of Object.entries(s.metrics || {})) if (typeof v === 'number') t[k] = (t[k] || 0) + v;
+      }
+      const country = await countryOf(me.companyId);
+      const canManage = R.capabilityStatus(key, 'ads_manage', { country, conn, env: (k) => P.env(k) });
+      res.json({ accounts: out.accounts || [], campaigns: (out.campaigns || []).map((c) => ({ ...c, last_30_days: totals[c.id] || null })), manage: canManage });
+    } catch (e) { send(res, e); }
+  });
+
+  app.post(`${base}/channels/:provider/ads/campaigns/:campaignId`, async (req, res) => {
+    try {
+      const me = await caller(req, MANAGE_ROLES);
+      const key = String(req.params.provider || '');
+      const a = adapterOr404(key);
+      if (!a.ads || !a.ads.update) throw new CrmError(501, 'not_implemented', 'Changing campaigns is not built for this channel.');
+      const b = req.body || {};
+      const action = String(b.action || '');
+      if (!['pause', 'activate', 'budget'].includes(action)) throw new CrmError(422, 'validation_error', 'Unknown change.');
+      if (b.confirm !== true) throw new CrmError(422, 'confirmation_required', 'Confirm the change first: it takes effect on the ad platform at once.');
+      let budget = null;
+      if (action === 'budget') {
+        budget = Number(b.daily_budget);
+        if (!Number.isFinite(budget) || budget <= 0 || budget > 10000000) throw new CrmError(422, 'validation_error', 'Enter a daily budget above 0.');
+        budget = Math.round(budget * 100) / 100;
+      }
+      const conn = await connectionOf(me.companyId, key);
+      await allowed(me.companyId, key, 'ads_manage', conn);
+      const token = await tokenFor(conn, a);
+      const campaignId = String(req.params.campaignId);
+      const accountId = String(b.account_id || '');
+      if (!accountId) throw new CrmError(422, 'validation_error', 'The ad account is missing.');
+      let out;
+      try { out = await a.ads.update({ token, conn, accountId, campaignId, action, budget }); } catch (e) { throw await failed(conn, e, 'Changing the campaign failed'); }
+      const what = action === 'budget' ? `set the daily budget to ${budget}` : action === 'pause' ? 'paused' : 'started';
+      await log(me.companyId, key, 'ads_campaign_changed', `Campaign ${b.campaign_name || campaignId}: ${what}.`, {
+        connectionId: conn.id, createdBy: me.userId, level: 'warn', payload: { campaign_id: campaignId, account_id: accountId, action, budget, previous: b.previous ?? null },
+      });
+      res.json({ ok: true, campaign: out || null });
+    } catch (e) { send(res, e); }
+  });
 
   return { webhookUrl, secretOf };
 };

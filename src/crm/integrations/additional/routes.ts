@@ -65,6 +65,15 @@ export const additionalChannelRoutes: Route[] = [
     handler: async (ctx, req) => { read(ctx); return call(ctx, 'POST', `/additional/messages/${enc(req.params.messageId)}/reply`, req.body ?? {}); },
   },
   {
+    method: 'GET', path: '/additional/channels/:provider/ads',
+    handler: async (ctx, req) => { read(ctx); return call(ctx, 'GET', `/additional/channels/${enc(req.params.provider)}/ads`); },
+  },
+  {
+    // pause / start / budget: owners, admins and Marketing (the server also needs the platform's ads approval)
+    method: 'POST', path: '/additional/channels/:provider/ads/campaigns/:campaignId',
+    handler: async (ctx, req) => { manage(ctx); return call(ctx, 'POST', `/additional/channels/${enc(req.params.provider)}/ads/campaigns/${enc(req.params.campaignId)}`, req.body ?? {}); },
+  },
+  {
     method: 'POST', path: '/additional/messages/:messageId/lead',
     handler: async (ctx, req) => { read(ctx); return call(ctx, 'POST', `/additional/messages/${enc(req.params.messageId)}/lead`, {}); },
   },

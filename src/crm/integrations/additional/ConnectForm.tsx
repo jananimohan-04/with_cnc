@@ -18,6 +18,15 @@ export function ConnectForm({ channel, onClose, onDone }: { channel: ChannelStat
 
   async function submit() {
     setBusy(true);
+    if (channel.connect.mode === "instance") {
+      // the person's own server: the BI server registers there, then the browser goes to its sign-in page
+      try {
+        const r = await api.post<{ authorize_url: string }>(`/additional/channels/${channel.provider}/connect`, { ...values, return_origin: window.location.origin });
+        if (!r?.authorize_url) throw new Error("The server did not return a sign-in address.");
+        window.location.assign(r.authorize_url);
+      } catch (e) { toast.fromError(e, `Could not connect ${channel.name}`); setBusy(false); }
+      return;
+    }
     try {
       const r = await api.post<{ account: string; warning: string | null }>(`/additional/channels/${channel.provider}/credentials`, values);
       if (r?.warning) toast.info(`${channel.name} connected`, r.warning);
@@ -29,11 +38,11 @@ export function ConnectForm({ channel, onClose, onDone }: { channel: ChannelStat
   }
 
   return (
-    <Modal open onClose={onClose} title={`Connect ${channel.name}`} description="Checked with the platform, then stored encrypted on the BI server only."
+    <Modal open onClose={onClose} title={`Connect ${channel.name}`} description={channel.connect.mode === "instance" ? "You will be sent to your server's sign-in page." : "Checked with the platform, then stored encrypted on the BI server only."}
       footer={(
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button icon={<Plug className="size-4" />} loading={busy} disabled={!ready} onClick={() => void submit()}>Connect</Button>
+          <Button icon={<Plug className="size-4" />} loading={busy} disabled={!ready} onClick={() => void submit()}>{channel.connect.mode === "instance" ? "Continue" : "Connect"}</Button>
         </>
       )}>
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (ready) void submit(); }} autoComplete="off">

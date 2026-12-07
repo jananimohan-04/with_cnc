@@ -26,7 +26,7 @@ export interface ChannelState {
   last_error: string | null;
   connected_at: string | null;
   capabilities: Record<Capability, CapabilityState>;
-  connect: { enabled: boolean; reason: string | null; mode?: 'oauth' | 'form'; fields?: ConnectField[] };
+  connect: { enabled: boolean; reason: string | null; mode?: 'oauth' | 'form' | 'instance'; fields?: ConnectField[] };
   keys_missing: number;
 }
 

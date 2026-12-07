@@ -28,6 +28,7 @@ const PROVIDERS = {
     caps: { connect: 'yes', publish: 'yes', schedule: 'no', analytics: 'yes', interactions: 'yes', messaging: 'approval', reviews: 'no', leads: 'yes', ads_manage: 'approval', ads_report: 'approval' },
     approvalKeys: { messaging: 'X_DM_ACCESS', ads_manage: 'X_ADS_API', ads_report: 'X_ADS_API' },
     scopesFor: { publish: ['tweet.write'], analytics: ['tweet.read', 'users.read'], interactions: ['tweet.read'] },
+    // X Ads API: a separate OAuth 1.0a sign-in for an approved Ads API app; not built yet (shown as approval required / not built)
     note: 'X API access is paid per use; posting and reading count against your plan.',
     docs: 'https://developer.x.com/en/portal/dashboard',
   },
@@ -43,7 +44,7 @@ const PROVIDERS = {
     name: 'Pinterest', group: 'social', auth: 'oauth2', keys: ['PINTEREST_APP_ID', 'PINTEREST_APP_SECRET'],
     caps: { connect: 'yes', publish: 'yes', schedule: 'no', analytics: 'yes', interactions: 'no', messaging: 'no', reviews: 'no', leads: 'approval', ads_manage: 'approval', ads_report: 'approval' },
     approvalKeys: { leads: 'PINTEREST_ADS_API', ads_manage: 'PINTEREST_ADS_API', ads_report: 'PINTEREST_ADS_API' },
-    scopesFor: { publish: ['pins:write', 'boards:read'], analytics: ['user_accounts:read'] },
+    scopesFor: { publish: ['pins:write', 'boards:read'], analytics: ['user_accounts:read'], ads_report: ['ads:read'], ads_manage: ['ads:write'] },
     note: 'Needs a Pinterest business account. Ads APIs need Standard access for the app.',
     docs: 'https://developers.pinterest.com/apps/',
   },
@@ -107,14 +108,17 @@ const IMPLEMENTED = {
   // phase B
   x: ['connect', 'publish', 'analytics', 'interactions', 'leads'],
   google_business: ['connect', 'publish', 'analytics', 'reviews'],
-  pinterest: ['connect', 'publish', 'analytics'],
+  pinterest: ['connect', 'publish', 'analytics', 'ads_report', 'ads_manage'],   // ads: phase D
   threads: ['connect', 'publish', 'analytics', 'interactions', 'leads'],
-  bluesky: [], mastodon: [],
+  // phase D
+  bluesky: ['connect', 'publish', 'analytics', 'interactions', 'leads'],
+  mastodon: ['connect', 'publish', 'schedule', 'interactions', 'leads'],
   // phase C
   whatsapp: ['connect', 'messaging', 'leads'],
   telegram: ['connect', 'messaging', 'leads'],
   arattai: ['connect', 'messaging', 'leads'],
-  snapchat: [], tiktok: [],
+  snapchat: ['connect', 'ads_report', 'ads_manage'],
+  tiktok: [],
 };
 
 const isRestricted = (p, country) => !!(p.restrictedIn && p.restrictedIn.includes(String(country || '').toUpperCase()));

@@ -87,10 +87,9 @@ module.exports = function mountAdditional(app, h) {
       capabilities, keys_missing: keysMissing.length,
       connect: {
         enabled: canConnect, reason,
-        mode: adapters[key] && adapters[key].credentials ? 'form' : 'oauth',
-        fields: adapters[key] && adapters[key].credentials
-          ? adapters[key].credentials.fields.map((f) => ({ key: f.key, label: f.label, help: f.help || null, secret: !!f.secret, optional: !!f.optional }))
-          : [],
+        mode: adapters[key] && adapters[key].credentials ? 'form' : adapters[key] && adapters[key].oauth && adapters[key].oauth.dynamic ? 'instance' : 'oauth',
+        fields: ((adapters[key] && (adapters[key].credentials ? adapters[key].credentials.fields : adapters[key].oauth && adapters[key].oauth.fields)) || [])
+          .map((f) => ({ key: f.key, label: f.label, help: f.help || null, secret: !!f.secret, optional: !!f.optional })),
       },
     };
   }

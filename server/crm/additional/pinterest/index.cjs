@@ -2,7 +2,9 @@
  * ADDITIONAL CHANNELS — Pinterest (API v5, OAuth 2.0). Keys: PINTEREST_APP_ID, PINTEREST_APP_SECRET.
  * Redirect to register in the Pinterest app: https://<site>/api/crm/additional/oauth/pinterest/callback
  * Built: connect (business account), boards, publish a Pin (image + link to a chosen board), Pin list, account
- * analytics (daily). Pinterest Ads and lead ads need Standard API access and are not offered.
+ * analytics (daily). Ads (phase D): with Standard API access and PINTEREST_ADS_API=yes the sign-in also asks for
+ * ads:read / ads:write; campaigns, their daily spend / impressions / clicks, and pause / start / daily spend cap
+ * (explicit confirmation). Lead ads are not read.
  */
 'use strict';
 const API = 'https://api.pinterest.com/v5';
@@ -19,7 +21,8 @@ module.exports = (P, H) => {
     oauth: {
       pkce: false,
       clientKey: 'PINTEREST_APP_ID',
-      scopes: () => ['user_accounts:read', 'boards:read', 'pins:read', 'pins:write'],
+      scopes: (env) => ['user_accounts:read', 'boards:read', 'pins:read', 'pins:write',
+        ...(/^yes$/i.test(String(env('PINTEREST_ADS_API') || '')) ? ['ads:read', 'ads:write'] : [])],
       authorizeUrl: ({ clientId, redirect, state, scopes }) => `https://www.pinterest.com/oauth/?${new URLSearchParams({
         client_id: clientId, redirect_uri: redirect, response_type: 'code', scope: scopes.join(','), state,
       })}`,
@@ -46,6 +49,33 @@ module.exports = (P, H) => {
       return { external_id: r.id, url: `https://www.pinterest.com/pin/${r.id}/` };
     },
 
+    ads: {
+      async list({ token }) {
+        const accounts = (await H.get(`${API}/ad_accounts`, token, { page_size: '25' })).items || [];
+        const campaigns = [];
+        for (const a of accounts.slice(0, 10)) {
+          const r = await H.get(`${API}/ad_accounts/${a.id}/campaigns`, token, { page_size: '100' });
+          for (const c of r.items || []) {
+            campaigns.push({
+              id: c.id, account_id: a.id, account_name: a.name, name: c.name, status: c.status, objective: c.objective_type || null,
+              daily_budget: c.daily_spend_cap ? c.daily_spend_cap / 1e6 : null, currency: a.currency,
+            });
+          }
+        }
+        return { accounts: accounts.map((a) => ({ id: a.id, name: a.name, currency: a.currency })), campaigns };
+      },
+      async update({ token, accountId, campaignId, action, budget }) {
+        const patch = { id: campaignId };
+        if (action === 'pause') patch.status = 'PAUSED';
+        if (action === 'activate') patch.status = 'ACTIVE';
+        if (action === 'budget') patch.daily_spend_cap = Math.round(budget * 1e6);
+        const r = await H.json('PATCH', `${API}/ad_accounts/${accountId}/campaigns`, token, [patch]);
+        const item = (r.items || [])[0] || {};
+        if (item.exceptions && item.exceptions.length) throw new P.CrmError(502, 'upstream_error', item.exceptions.map((x) => x.message).join(' '));
+        return item.data || null;
+      },
+    },
+
     async sync({ token, caps }) {
       const out = { posts: [], metrics: [], warnings: [], accounts: null };
       const ok = (c) => caps[c] === 'connected' || caps[c] === 'supported';
@@ -64,6 +94,24 @@ module.exports = (P, H) => {
           for (const d of (r.all && r.all.daily_metrics) || []) {
             if (d.data_status && d.data_status !== 'READY') continue;
             out.metrics.push({ object_type: 'account', object_id: 'account', date: d.date, metrics: d.metrics || {} });
+          }
+        });
+      }
+      if (caps.ads_report === 'connected' || caps.ads_report === 'supported') {
+        await H.soft(out.warnings, 'Ad results', async () => {
+          const end = H.today();
+          const start = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10);
+          const accounts = (await H.get(`${API}/ad_accounts`, token, { page_size: '25' })).items || [];
+          for (const a of accounts.slice(0, 5)) {
+            const ids = ((await H.get(`${API}/ad_accounts/${a.id}/campaigns`, token, { page_size: '100' })).items || []).map((c) => c.id).slice(0, 100);
+            if (!ids.length) continue;
+            const r = await H.get(`${API}/ad_accounts/${a.id}/campaigns/analytics`, token, {
+              start_date: start, end_date: end, campaign_ids: ids.join(','), columns: 'SPEND_IN_MICRO_DOLLAR,IMPRESSION_1,CLICKTHROUGH_1', granularity: 'DAY',
+            });
+            for (const row of r.data || []) {
+              out.metrics.push({ object_type: 'campaign', object_id: String(row.CAMPAIGN_ID), date: String(row.DATE).slice(0, 10),
+                metrics: { spend: (row.SPEND_IN_MICRO_DOLLAR || 0) / 1e6, impressions: row.IMPRESSION_1 || 0, clicks: row.CLICKTHROUGH_1 || 0 } });
+            }
           }
         });
       }
