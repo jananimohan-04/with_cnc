@@ -356,3 +356,74 @@ test('Meta schedule: lifetime dayparting emits pacing_type and sanitized adset_s
     ],
   });
 });
+
+// ------------------------------------------------------------------ Meta media library & preview helpers
+test('Meta media library: classifies extensions, validates safe HTTPS URLs, and normalizes Instagram & Facebook Page media', () => {
+  assert.equal(metaAds.classifyMediaExt('banner.JPG?v=1'), 'image');
+  assert.equal(metaAds.classifyMediaExt('reel.mp4'), 'video');
+  assert.equal(metaAds.classifyMediaExt('notes.pdf'), null);
+
+  assert.equal(metaAds.validateRemoteMediaUrl('http://scontent.fbcdn.net/a.jpg'), null);
+  assert.equal(metaAds.validateRemoteMediaUrl('https://127.0.0.1/x.jpg'), null);
+  assert.equal(metaAds.validateRemoteMediaUrl('https://localhost/x.mp4'), null);
+  assert.equal(metaAds.validateRemoteMediaUrl('https://scontent.cdninstagram.com/v/video.mp4'), 'https://scontent.cdninstagram.com/v/video.mp4');
+
+  const ig = metaAds.normalizeInstagramMedia([
+    {
+      id: '17901',
+      caption: '5-axis CNC demo',
+      media_type: 'VIDEO',
+      media_product_type: 'REELS',
+      media_url: 'https://video.cdninstagram.com/reel.mp4',
+      thumbnail_url: 'https://scontent.cdninstagram.com/reel-thumb.jpg',
+      permalink: 'https://instagram.com/reel/abc',
+    },
+    {
+      id: '17902',
+      caption: 'Shop floor',
+      media_type: 'CAROUSEL_ALBUM',
+      children: {
+        data: [
+          { id: 'c1', media_type: 'IMAGE', media_url: 'https://scontent.cdninstagram.com/c1.jpg' },
+          { id: 'c2', media_type: 'VIDEO', media_url: 'https://video.cdninstagram.com/c2.mp4', thumbnail_url: 'https://scontent.cdninstagram.com/c2.jpg' },
+        ],
+      },
+    },
+  ]);
+  assert.equal(ig.length, 3);
+  assert.equal(ig[0].kind, 'video');
+  assert.equal(ig[0].thumbnail_url, 'https://scontent.cdninstagram.com/reel-thumb.jpg');
+  assert.equal(ig[1].kind, 'image');
+  assert.equal(ig[2].kind, 'video');
+
+  const fb = metaAds.normalizeFacebookPageMedia(
+    [
+      {
+        id: 'p1',
+        message: 'New machine',
+        full_picture: 'https://scontent.fbcdn.net/p1.jpg',
+        attachments: { data: [{ type: 'photo', media: { image: { src: 'https://scontent.fbcdn.net/p1.jpg' } } }] },
+      },
+    ],
+    [
+      {
+        id: 'v1',
+        title: 'Demo run',
+        source: 'https://video.fbcdn.net/v1.mp4',
+        picture: 'https://scontent.fbcdn.net/v1-thumb.jpg',
+      },
+    ],
+  );
+  assert.equal(fb.length, 2);
+  assert.equal(fb[0].kind, 'video');
+  assert.equal(fb[1].kind, 'image');
+});
+
+test('Meta preview: extracts only verified https://facebook.com preview iframe URLs', () => {
+  assert.equal(
+    metaAds.extractPreviewIframeSrc('<iframe src="https://www.facebook.com/ads/api/preview_iframe.php?d=abc&amp;t=xyz" width="320"></iframe>'),
+    'https://www.facebook.com/ads/api/preview_iframe.php?d=abc&t=xyz',
+  );
+  assert.equal(metaAds.extractPreviewIframeSrc('<iframe src="https://evil.example.com/phish"></iframe>'), null);
+  assert.equal(metaAds.extractPreviewIframeSrc('<script>alert(1)</script>'), null);
+});

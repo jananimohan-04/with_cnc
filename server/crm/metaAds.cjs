@@ -21,6 +21,8 @@
  * syncing is also open to managers. Every write is recorded in crm_integration_logs (and crm_audit_logs by trigger).
  */
 'use strict';
+const dns = require('dns').promises;
+const net = require('net');
 
 const ZERO_DECIMAL = new Set(['BIF', 'CLP', 'CRC', 'HUF', 'ISK', 'IDR', 'JPY', 'KRW', 'PYG', 'TWD', 'VND', 'COP']);
 const PUBLISH_ROLES = ['owner', 'admin'];
@@ -115,6 +117,202 @@ function buildAdSetSchedule(s, budgetKey) {
   }
 
   return { error: null, params: { ...params, pacing_type: ['day_parting'], adset_schedule: schedule } };
+}
+
+const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif']);
+const VIDEO_EXTS = new Set(['mp4', 'mov', 'm4v', 'webm', 'avi']);
+const PREVIEW_FORMATS = new Set([
+  'DESKTOP_FEED_STANDARD', 'MOBILE_FEED_STANDARD', 'INSTAGRAM_STANDARD',
+  'INSTAGRAM_STORY', 'FACEBOOK_STORY_MOBILE', 'REELS_MOBILE', 'INSTAGRAM_REELS',
+]);
+
+/** Infers image/video kind from a storage filename or MIME/extension. */
+function classifyMediaExt(name) {
+  const clean = String(name || '').split('?')[0].split('#')[0].toLowerCase();
+  const dot = clean.lastIndexOf('.');
+  if (dot < 0) return null;
+  const ext = clean.slice(dot + 1);
+  if (IMAGE_EXTS.has(ext)) return 'image';
+  if (VIDEO_EXTS.has(ext)) return 'video';
+  return null;
+}
+
+/** Validates remote HTTPS media URLs and rejects loopback/private/IP literal SSRF targets. */
+function validateRemoteMediaUrl(raw) {
+  try {
+    const u = new URL(String(raw || '').trim());
+    if (u.protocol !== 'https:' || u.username || u.password) return null;
+    if (u.port && u.port !== '443') return null;
+    const host = u.hostname.toLowerCase();
+    if (!host || net.isIP(host)) return null;
+    if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.localhost')) return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+function isPrivateIpAddress(ip) {
+  const addr = String(ip || '').toLowerCase();
+  if (!addr) return true;
+  if (addr === '::1' || addr === '::' || addr.startsWith('fe80:') || addr.startsWith('fc') || addr.startsWith('fd')) return true;
+  if (addr.startsWith('::ffff:')) return isPrivateIpAddress(addr.slice(7));
+  const parts = addr.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b] = parts;
+  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
+    || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+}
+
+/** Normalizes Instagram Graph /{ig_id}/media rows (photos, videos, Reels, and carousels). */
+function normalizeInstagramMedia(rows) {
+  const out = [];
+  for (const m of Array.isArray(rows) ? rows : []) {
+    if (!m || !m.id) continue;
+    const baseCaption = String(m.caption || '').trim();
+    const baseMeta = {
+      source: 'instagram',
+      caption: baseCaption,
+      permalink: m.permalink || null,
+      created_at: m.timestamp || null,
+      media_product_type: m.media_product_type || null,
+    };
+    if (m.media_type === 'CAROUSEL_ALBUM' && m.children && Array.isArray(m.children.data) && m.children.data.length) {
+      const total = m.children.data.length;
+      m.children.data.forEach((child, idx) => {
+        if (!child || !child.media_url) return;
+        const isVid = child.media_type === 'VIDEO';
+        out.push({
+          ...baseMeta,
+          id: `ig:${m.id}:${child.id || idx}`,
+          ig_media_id: String(m.id),
+          kind: isVid ? 'video' : 'image',
+          title: baseCaption ? `${baseCaption.slice(0, 50)} (${idx + 1}/${total})` : `Instagram Carousel (${idx + 1}/${total})`,
+          media_url: child.media_url,
+          thumbnail_url: isVid ? (child.thumbnail_url || m.thumbnail_url || null) : child.media_url,
+        });
+      });
+      continue;
+    }
+    if (!m.media_url) continue;
+    const isVid = m.media_type === 'VIDEO';
+    out.push({
+      ...baseMeta,
+      id: `ig:${m.id}`,
+      ig_media_id: String(m.id),
+      kind: isVid ? 'video' : 'image',
+      title: baseCaption ? baseCaption.slice(0, 60) : (m.media_product_type === 'REELS' ? 'Instagram Reel' : isVid ? 'Instagram Video' : 'Instagram Photo'),
+      media_url: m.media_url,
+      thumbnail_url: isVid ? (m.thumbnail_url || null) : m.media_url,
+    });
+  }
+  return out;
+}
+
+/** Merges and deduplicates Facebook Page published posts and Page videos into selectable media items. */
+function normalizeFacebookPageMedia(posts, videos) {
+  const out = [];
+  const seenUrls = new Set();
+  const push = (item) => {
+    if (!item || !item.media_url || seenUrls.has(item.media_url)) return;
+    seenUrls.add(item.media_url);
+    out.push(item);
+  };
+
+  for (const v of Array.isArray(videos) ? videos : []) {
+    if (!v || !v.source) continue;
+    const msg = String(v.description || v.title || '').trim();
+    push({
+      id: `fbv:${v.id}`,
+      post_id: String(v.id),
+      source: 'facebook_page',
+      kind: 'video',
+      title: String(v.title || (msg ? msg.slice(0, 60) : 'Facebook Page video')),
+      caption: msg,
+      media_url: v.source,
+      thumbnail_url: v.picture || null,
+      permalink: v.permalink_url || null,
+      created_at: v.created_time || null,
+    });
+  }
+
+  for (const p of Array.isArray(posts) ? posts : []) {
+    if (!p || !p.id) continue;
+    const msg = String(p.message || '').trim();
+    const atts = p.attachments && Array.isArray(p.attachments.data) ? p.attachments.data : [];
+    let addedFromAtt = false;
+    for (let i = 0; i < atts.length; i++) {
+      const a = atts[i];
+      if (!a) continue;
+      const subs = a.subattachments && Array.isArray(a.subattachments.data) ? a.subattachments.data : [a];
+      for (let j = 0; j < subs.length; j++) {
+        const sub = subs[j];
+        const m = sub && sub.media;
+        if (!m) continue;
+        const t = String(sub.type || sub.media_type || a.type || '').toLowerCase();
+        if (m.source && t.includes('video')) {
+          addedFromAtt = true;
+          push({
+            id: `fbp:${p.id}:${i}:${j}`,
+            post_id: String(p.id),
+            source: 'facebook_page',
+            kind: 'video',
+            title: String(sub.title || a.title || (msg ? msg.slice(0, 60) : 'Facebook Page video')),
+            caption: msg,
+            media_url: m.source,
+            thumbnail_url: (m.image && m.image.src) || p.full_picture || null,
+            permalink: p.permalink_url || a.url || null,
+            created_at: p.created_time || null,
+          });
+        } else if (m.image && m.image.src) {
+          addedFromAtt = true;
+          push({
+            id: `fbp:${p.id}:${i}:${j}`,
+            post_id: String(p.id),
+            source: 'facebook_page',
+            kind: 'image',
+            title: String(sub.title || a.title || (msg ? msg.slice(0, 60) : 'Facebook Page photo')),
+            caption: msg,
+            media_url: m.image.src,
+            thumbnail_url: m.image.src,
+            permalink: p.permalink_url || a.url || null,
+            created_at: p.created_time || null,
+          });
+        }
+      }
+    }
+    if (!addedFromAtt && p.full_picture) {
+      push({
+        id: `fbp:${p.id}:pic`,
+        post_id: String(p.id),
+        source: 'facebook_page',
+        kind: 'image',
+        title: msg ? msg.slice(0, 60) : 'Facebook Page post image',
+        caption: msg,
+        media_url: p.full_picture,
+        thumbnail_url: p.full_picture,
+        permalink: p.permalink_url || null,
+        created_at: p.created_time || null,
+      });
+    }
+  }
+  return out;
+}
+
+/** Extracts only verified Meta preview iframe URLs from generatepreviews HTML snippets. */
+function extractPreviewIframeSrc(html) {
+  const m = String(html || '').match(/<iframe[^>]+src=["']([^"']+)["']/i);
+  if (!m) return null;
+  const decoded = m[1].replace(/&amp;/g, '&');
+  try {
+    const u = new URL(decoded);
+    if (u.protocol !== 'https:') return null;
+    const host = u.hostname.toLowerCase();
+    if (host !== 'www.facebook.com' && host !== 'facebook.com' && !host.endsWith('.facebook.com')) return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
 }
 
 function mountMetaAds(app, h) {
@@ -538,24 +736,81 @@ function mountMetaAds(app, h) {
     } catch (e) { send(res, explain(e)); }
   });
 
-  // ---------------------------------------------------------------- media: browser uploads to storage, server hands Meta a short link
-  async function uploadMedia(companyId, token, adAccount, kind, path) {
-    need(null, String(path || '').startsWith(`${companyId}/`), 'Upload the file again.');
-    const { data, error } = await db().storage.from(MEDIA_BUCKET).createSignedUrl(path, 900);
-    if (error || !data) throw new CrmError(422, 'validation_error', `The uploaded file could not be read (${error ? error.message : 'no link'}).`);
+  // ---------------------------------------------------------------- media: storage upload, DB / IG / FB library & remote import
+  async function assertSafePublicHost(rawUrl) {
+    const clean = validateRemoteMediaUrl(rawUrl);
+    if (!clean) throw new CrmError(422, 'validation_error', 'Use a valid public HTTPS media URL.');
+    const host = new URL(clean).hostname;
+    let addrs;
+    try { addrs = await dns.lookup(host, { all: true }); }
+    catch { throw new CrmError(422, 'validation_error', 'Could not resolve the media host.'); }
+    if (!addrs || !addrs.length || addrs.some((a) => isPrivateIpAddress(a.address))) {
+      throw new CrmError(422, 'validation_error', 'Private or local network media URLs are not allowed.');
+    }
+    return clean;
+  }
+
+  async function uploadImageBytesToMeta(adAccount, token, sourceUrl, imageName) {
+    const file = await fetch(sourceUrl, { signal: AbortSignal.timeout(20000) });
+    if (!file.ok) throw new CrmError(422, 'validation_error', 'The image file could not be read.');
+    const len = Number(file.headers.get('content-length') || 0);
+    if (len > 30 * 1024 * 1024) throw new CrmError(422, 'validation_error', 'Images can be up to 30 MB.');
+    const buf = Buffer.from(await file.arrayBuffer());
+    if (buf.length > 30 * 1024 * 1024) throw new CrmError(422, 'validation_error', 'Images can be up to 30 MB.');
+    const bytes = buf.toString('base64');
+    const r = await graph('POST', `${adAccount}/adimages`, {
+      access_token: token, bytes, ...(imageName ? { name: String(imageName).slice(0, 120) } : {}),
+    });
+    const first = r.images && Object.values(r.images)[0];
+    if (!first || !first.hash) throw new CrmError(502, 'upstream_error', 'Meta did not return an image hash.');
+    return { image_hash: first.hash, url: first.url || null };
+  }
+
+  async function uploadMedia(companyId, token, adAccount, kind, opt = {}) {
     try {
-      if (kind === 'image') {
-        const file = await fetch(data.signedUrl);
-        if (!file.ok) throw new CrmError(422, 'validation_error', 'The uploaded image could not be read.');
-        const bytes = Buffer.from(await file.arrayBuffer()).toString('base64');
-        const r = await graph('POST', `${adAccount}/adimages`, { access_token: token, bytes });
-        const first = r.images && Object.values(r.images)[0];
-        if (!first || !first.hash) throw new CrmError(502, 'upstream_error', 'Meta did not return an image hash.');
-        return { image_hash: first.hash, url: first.url || null };
+      const storagePath = opt.storage_path ? String(opt.storage_path) : '';
+      if (storagePath) {
+        const bucket = opt.bucket === 'retail-media' ? 'retail-media' : MEDIA_BUCKET;
+        need(opt, storagePath.startsWith(`${companyId}/`) && !storagePath.includes('..'), 'Upload the file again.');
+        const { data, error } = await db().storage.from(bucket).createSignedUrl(storagePath, 3600);
+        if (error || !data || !data.signedUrl) throw new CrmError(422, 'validation_error', `The uploaded file could not be read (${error ? error.message : 'no link'}).`);
+        if (kind === 'image') {
+          const uploaded = await uploadImageBytesToMeta(adAccount, token, data.signedUrl, storagePath.split('/').pop());
+          return { ...uploaded, preview_url: uploaded.url || data.signedUrl, storage_path: storagePath, bucket };
+        }
+        const r = await graph('POST', `${adAccount}/advideos`, { access_token: token, file_url: data.signedUrl, name: storagePath.split('/').pop() });
+        if (!r.id) throw new CrmError(502, 'upstream_error', 'Meta did not return a video id.');
+        return { video_id: r.id, preview_url: data.signedUrl, storage_path: storagePath, bucket };
       }
-      const r = await graph('POST', `${adAccount}/advideos`, { access_token: token, file_url: data.signedUrl, name: path.split('/').pop() });
+
+      need(opt, opt.source_url, 'Provide a storage_path or source_url.');
+      const safeSource = await assertSafePublicHost(opt.source_url);
+      const cleanName = String(opt.filename || safeSource.split('?')[0].split('/').pop() || `meta-${kind}`).replace(/[^\w.-]+/g, '_').slice(-80);
+      if (kind === 'image') {
+        const uploaded = await uploadImageBytesToMeta(adAccount, token, safeSource, cleanName);
+        return { ...uploaded, preview_url: safeSource };
+      }
+      const r = await graph('POST', `${adAccount}/advideos`, { access_token: token, file_url: safeSource, name: cleanName });
       if (!r.id) throw new CrmError(502, 'upstream_error', 'Meta did not return a video id.');
-      return { video_id: r.id };
+      let thumbHash = null;
+      let thumbUrl = null;
+      if (opt.thumbnail_url) {
+        try {
+          const safeThumb = await assertSafePublicHost(opt.thumbnail_url);
+          thumbUrl = safeThumb;
+          const thumbUp = await uploadImageBytesToMeta(adAccount, token, safeThumb, `${cleanName}-thumb.jpg`);
+          thumbHash = thumbUp.image_hash;
+          if (thumbUp.url) thumbUrl = thumbUp.url;
+        } catch {
+          thumbUrl = validateRemoteMediaUrl(opt.thumbnail_url);
+        }
+      }
+      return {
+        video_id: r.id,
+        ...(thumbHash ? { image_hash: thumbHash } : {}),
+        ...(thumbUrl ? { thumbnail_url: thumbUrl } : {}),
+        preview_url: safeSource,
+      };
     } catch (e) { throw explain(e); }
   }
 
@@ -566,7 +821,307 @@ function mountMetaAds(app, h) {
       const b = req.body || {};
       need(b, /^act_\d+$/.test(String(b.ad_account_id || '')), 'Choose the ad account first.');
       need(b, ['image', 'video'].includes(b.kind), 'kind must be image or video.');
-      res.json(await uploadMedia(me.companyId, token, b.ad_account_id, b.kind, b.storage_path));
+      res.json(await uploadMedia(me.companyId, token, b.ad_account_id, b.kind, b));
+    } catch (e) { send(res, explain(e)); }
+  });
+
+  async function signBucketFiles(companyId, bucket, isPublic) {
+    const out = [];
+    if (!db() || !db().storage || typeof db().storage.from !== 'function') return out;
+    const { data: listed, error } = await db().storage.from(bucket).list(companyId, { limit: 60, sortBy: { column: 'created_at', order: 'desc' } });
+    if (error || !Array.isArray(listed)) return out;
+    const files = listed.filter((f) => f && f.name && !f.name.startsWith('.') && classifyMediaExt(f.name));
+    if (!files.length) return out;
+    const paths = files.map((f) => `${companyId}/${f.name}`);
+    const urlByPath = new Map();
+    if (isPublic) {
+      for (const p of paths) {
+        const pub = db().storage.from(bucket).getPublicUrl(p);
+        if (pub && pub.data && pub.data.publicUrl) urlByPath.set(p, pub.data.publicUrl);
+      }
+    } else if (typeof db().storage.from(bucket).createSignedUrls === 'function') {
+      const signed = await db().storage.from(bucket).createSignedUrls(paths, 3600).catch(() => null);
+      if (signed && Array.isArray(signed.data)) {
+        for (const s of signed.data) if (s && s.path && s.signedUrl) urlByPath.set(s.path, s.signedUrl);
+      }
+    }
+    for (const f of files) {
+      const path = `${companyId}/${f.name}`;
+      let url = urlByPath.get(path) || null;
+      if (!url) {
+        const s = await db().storage.from(bucket).createSignedUrl(path, 3600).catch(() => null);
+        url = s && s.data ? s.data.signedUrl : null;
+      }
+      if (!url) continue;
+      const kind = classifyMediaExt(f.name);
+      const displayName = f.name.replace(/^[0-9a-f-]{36}-/i, '').replace(/^\d+-[a-z0-9]{4,8}-/i, '');
+      out.push({
+        id: `db-file:${bucket}:${path}`,
+        source: 'db',
+        kind,
+        title: displayName || f.name,
+        caption: '',
+        media_url: url,
+        thumbnail_url: kind === 'image' ? url : null,
+        storage_path: path,
+        storage_bucket: bucket,
+        created_at: f.created_at || f.updated_at || null,
+        badge: bucket === 'retail-media' ? 'Product DB' : 'DB Upload',
+      });
+    }
+    return out;
+  }
+
+  app.get(`${base}/media-library`, async (req, res) => {
+    try {
+      const me = await caller(req, SYNC_ROLES);
+      const { token } = await metaToken(me.companyId);
+      const q = req.query || {};
+      const acct = /^act_\d+$/.test(String(q.ad_account_id || '')) ? String(q.ad_account_id) : '';
+      const pageId = /^\d+$/.test(String(q.page_id || '')) ? String(q.page_id) : '';
+      const igId = /^\d+$/.test(String(q.ig_id || '')) ? String(q.ig_id) : '';
+
+      const items = { db: [], meta_account: [], instagram: [], facebook_page: [] };
+      const errors = { db: null, meta_account: null, instagram: null, facebook_page: null };
+
+      const tasks = [];
+
+      // 1. CRM DB: Storage uploads (crm-ad-media & retail-media), crm_ads creatives, and additional_social_posts
+      tasks.push((async () => {
+        try {
+          const [adFiles, retailFiles, adsRes, draftsRes, postsRes] = await Promise.all([
+            signBucketFiles(me.companyId, MEDIA_BUCKET, false).catch(() => []),
+            signBucketFiles(me.companyId, 'retail-media', true).catch(() => []),
+            db().from('crm_ads').select('id, name, creative, created_at').eq('company_id', me.companyId).eq('provider', 'facebook').order('created_at', { ascending: false }).limit(40),
+            db().from('crm_campaigns').select('id, name, draft, updated_at').eq('company_id', me.companyId).eq('provider', 'facebook').not('draft', 'is', null).order('updated_at', { ascending: false }).limit(25),
+            db().from('additional_social_posts').select('id, provider, body, media, url, status, published_at, created_at').eq('company_id', me.companyId).order('created_at', { ascending: false }).limit(40),
+          ]);
+          const seen = new Set();
+          const hashByPath = new Map();
+          const pushDb = (row) => {
+            if (!row || (!row.media_url && !row.image_hash && !row.video_id)) return;
+            const dedupKey = row.storage_path || (row.image_hash ? `hash:${row.image_hash}` : null) || (row.video_id ? `vid:${row.video_id}` : null) || row.media_url;
+            if (seen.has(dedupKey)) return;
+            seen.add(dedupKey);
+            items.db.push(row);
+          };
+
+          for (const dRow of (draftsRes && !draftsRes.error && draftsRes.data) || []) {
+            const cr = dRow && dRow.draft && dRow.draft.creative;
+            if (!cr || typeof cr !== 'object') continue;
+            if (cr.storage_path && (cr.image_hash || cr.video_id)) {
+              hashByPath.set(cr.storage_path, { image_hash: cr.image_hash || null, video_id: cr.video_id || null });
+            }
+            const kind = cr.media_kind === 'video' || cr.video_id ? 'video' : 'image';
+            if ((cr.image_hash || cr.video_id) && (cr.preview_url || cr.thumbnail_url)) {
+              pushDb({
+                id: `db-draft:${dRow.id}`,
+                source: 'db',
+                kind,
+                title: (kind === 'video' ? cr.video_name : cr.image_name) || dRow.name || 'Saved Draft Media',
+                caption: cr.primary_text || '',
+                media_url: cr.preview_url || cr.thumbnail_url || null,
+                thumbnail_url: cr.thumbnail_url || (kind === 'image' ? cr.preview_url : null) || null,
+                image_hash: cr.image_hash || null,
+                video_id: cr.video_id || null,
+                storage_path: cr.storage_path || null,
+                created_at: dRow.updated_at || null,
+                badge: 'Campaign Draft',
+              });
+            }
+          }
+
+          for (const f of [...adFiles, ...retailFiles]) {
+            const linked = f.storage_path ? hashByPath.get(f.storage_path) : null;
+            pushDb({ ...f, ...(linked || {}) });
+          }
+
+          for (const aRow of (adsRes && !adsRes.error && adsRes.data) || []) {
+            const cr = aRow && aRow.creative;
+            if (!cr || typeof cr !== 'object') continue;
+            const os = cr.object_story_spec || {};
+            const vd = os.video_data || {};
+            const ld = os.link_data || {};
+            const kind = cr.video_id || vd.video_id ? 'video' : 'image';
+            const mediaUrl = cr.preview_url || (kind === 'video' ? (cr.thumbnail_url || cr.image_url || vd.image_url || null) : (cr.image_url || cr.thumbnail_url || null));
+            const thumbUrl = cr.thumbnail_url || vd.image_url || cr.image_url || null;
+            pushDb({
+              id: `db-ad:${aRow.id}`,
+              source: 'db',
+              kind,
+              title: (kind === 'video' ? cr.video_name : cr.image_name) || aRow.name || 'Past Ad Media',
+              caption: cr.primary_text || cr.body || vd.message || ld.message || '',
+              media_url: mediaUrl,
+              thumbnail_url: thumbUrl,
+              image_hash: cr.image_hash || ld.image_hash || vd.image_hash || null,
+              video_id: cr.video_id || vd.video_id || null,
+              created_at: aRow.created_at || null,
+              badge: 'Saved Ad',
+            });
+          }
+
+          for (const post of (postsRes && !postsRes.error && postsRes.data) || []) {
+            const list = Array.isArray(post.media) ? post.media : [];
+            list.forEach((m, idx) => {
+              if (!m || typeof m !== 'object') return;
+              const u = m.url || m.image_url || m.video_url || m.src;
+              if (!u || !/^https?:\/\//i.test(String(u))) return;
+              const isVid = m.type === 'video' || classifyMediaExt(u) === 'video' || !!m.video_url;
+              pushDb({
+                id: `db-post:${post.id}:${idx}`,
+                source: 'db',
+                kind: isVid ? 'video' : 'image',
+                title: post.body ? String(post.body).slice(0, 55) : `${post.provider} post media`,
+                caption: post.body || '',
+                media_url: u,
+                thumbnail_url: m.thumbnail_url || (!isVid ? u : null),
+                permalink: post.url || null,
+                created_at: post.published_at || post.created_at || null,
+                badge: `Post (${post.provider})`,
+              });
+            });
+          }
+        } catch (e) { errors.db = explain(e).message; }
+      })());
+
+      // 2. Meta Ad Account images & videos
+      if (acct) {
+        tasks.push((async () => {
+          try {
+            const [imgs, vids] = await Promise.all([
+              graph('GET', `${acct}/adimages`, { access_token: token, fields: 'hash,name,url,url_128,permalink_url,width,height,created_time', limit: '40' }).catch((e) => ({ _err: explain(e).message })),
+              graph('GET', `${acct}/advideos`, { access_token: token, fields: 'id,title,description,picture,source,length,created_time,thumbnails{uri}', limit: '40' }).catch((e) => ({ _err: explain(e).message })),
+            ]);
+            if (imgs._err && vids._err) { errors.meta_account = imgs._err; return; }
+            for (const im of imgs.data || []) {
+              const u = im.url || im.permalink_url || im.url_128 || null;
+              if (!im.hash || !u) continue;
+              items.meta_account.push({
+                id: `meta-img:${im.hash}`,
+                source: 'meta_account',
+                kind: 'image',
+                title: im.name || `Image ${im.hash.slice(0, 8)}`,
+                caption: '',
+                media_url: u,
+                thumbnail_url: im.url_128 || u,
+                image_hash: im.hash,
+                created_at: im.created_time || null,
+              });
+            }
+            for (const vd of vids.data || []) {
+              if (!vd.id) continue;
+              const thumb = vd.picture || (vd.thumbnails && vd.thumbnails.data && vd.thumbnails.data[0] && vd.thumbnails.data[0].uri) || null;
+              items.meta_account.push({
+                id: `meta-vid:${vd.id}`,
+                source: 'meta_account',
+                kind: 'video',
+                title: vd.title || vd.description || `Video ${vd.id}`,
+                caption: vd.description || '',
+                media_url: vd.source || null,
+                thumbnail_url: thumb,
+                video_id: vd.id,
+                created_at: vd.created_time || null,
+              });
+            }
+          } catch (e) { errors.meta_account = explain(e).message; }
+        })());
+      }
+
+      // 3. Instagram Business Account organic posts & Reels
+      if (igId) {
+        tasks.push((async () => {
+          try {
+            const r = await graph('GET', `${igId}/media`, {
+              access_token: token,
+              fields: 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,children{id,media_type,media_url,thumbnail_url}',
+              limit: '36',
+            });
+            items.instagram = normalizeInstagramMedia(r.data || []);
+          } catch (e) { errors.instagram = explain(e).message; }
+        })());
+      }
+
+      // 4. Facebook Page published photos & videos
+      if (pageId) {
+        tasks.push((async () => {
+          try {
+            const pt = await pageToken(token, pageId);
+            const [postsRes, vidsRes] = await Promise.allSettled([
+              graph('GET', `${pageId}/published_posts`, {
+                access_token: pt,
+                fields: 'id,message,created_time,full_picture,permalink_url,attachments{media,media_type,type,url,title,subattachments}',
+                limit: '25',
+              }),
+              graph('GET', `${pageId}/videos`, {
+                access_token: pt,
+                fields: 'id,title,description,source,picture,permalink_url,created_time',
+                limit: '25',
+              }),
+            ]);
+            const posts = postsRes.status === 'fulfilled' ? (postsRes.value.data || []) : [];
+            const vids = vidsRes.status === 'fulfilled' ? (vidsRes.value.data || []) : [];
+            if (postsRes.status === 'rejected' && vidsRes.status === 'rejected') {
+              throw postsRes.reason;
+            }
+            items.facebook_page = normalizeFacebookPageMedia(posts, vids);
+          } catch (e) { errors.facebook_page = explain(e).message; }
+        })());
+      }
+
+      await Promise.all(tasks);
+      res.json({ items, errors });
+    } catch (e) { send(res, explain(e)); }
+  });
+
+  app.post(`${base}/preview`, async (req, res) => {
+    try {
+      const me = await caller(req, SYNC_ROLES);
+      const { token } = await metaToken(me.companyId);
+      const b = req.body || {};
+      const acct = String(b.ad_account_id || '');
+      need(b, /^act_\d+$/.test(acct), 'Choose an ad account first.');
+      const adFormat = PREVIEW_FORMATS.has(String(b.ad_format || '')) ? String(b.ad_format) : 'MOBILE_FEED_STANDARD';
+      const c = b.campaign || {};
+      const cr = b.creative || {};
+      need(b, cr.page_id, 'Choose the Facebook Page first.');
+      need(b, cr.image_hash || cr.video_id, 'Upload or select an image or video first.');
+      const isWa = c.objective === 'WHATSAPP';
+      const isLeads = c.objective === 'OUTCOME_LEADS';
+      const cta = isWa ? 'WHATSAPP_MESSAGE' : CTAS.includes(cr.call_to_action) ? cr.call_to_action : (isLeads ? 'SIGN_UP' : 'LEARN_MORE');
+      const linkUrl = isWa ? 'https://api.whatsapp.com/send' : (cr.link && /^https?:\/\//i.test(String(cr.link)) ? cr.link : 'https://fb.me/');
+      const ctaValue = isWa
+        ? { app_destination: 'WHATSAPP' }
+        : (isLeads && b.lead_form_id ? { lead_gen_form_id: b.lead_form_id } : { link: linkUrl });
+      const story = { page_id: cr.page_id, ...(cr.instagram_actor_id ? { instagram_actor_id: cr.instagram_actor_id } : {}) };
+      const message = String(cr.primary_text || '').trim() || 'Preview';
+      if (cr.video_id) {
+        story.video_data = {
+          video_id: cr.video_id,
+          message,
+          title: cr.headline || undefined,
+          link_description: cr.description || undefined,
+          ...(cr.image_hash ? { image_hash: cr.image_hash } : cr.thumbnail_url ? { image_url: cr.thumbnail_url } : {}),
+          call_to_action: { type: cta, value: ctaValue },
+        };
+      } else {
+        story.link_data = {
+          message,
+          name: cr.headline || undefined,
+          description: cr.description || undefined,
+          image_hash: cr.image_hash,
+          link: linkUrl,
+          call_to_action: { type: cta, value: ctaValue },
+        };
+      }
+      const r = await graph('GET', `${acct}/generatepreviews`, {
+        access_token: token,
+        ad_format: adFormat,
+        creative: JSON.stringify({ object_story_spec: story }),
+      });
+      const bodyHtml = r && r.data && r.data[0] && r.data[0].body;
+      const iframeUrl = extractPreviewIframeSrc(bodyHtml);
+      if (!iframeUrl) throw new CrmError(502, 'upstream_error', 'Meta did not return an embeddable preview frame.');
+      res.json({ iframe_url: iframeUrl, ad_format: adFormat });
     } catch (e) { send(res, explain(e)); }
   });
 
@@ -721,4 +1276,9 @@ function mountMetaAds(app, h) {
 }
 mountMetaAds.buildPlacementTargeting = buildPlacementTargeting;
 mountMetaAds.buildAdSetSchedule = buildAdSetSchedule;
+mountMetaAds.classifyMediaExt = classifyMediaExt;
+mountMetaAds.validateRemoteMediaUrl = validateRemoteMediaUrl;
+mountMetaAds.normalizeInstagramMedia = normalizeInstagramMedia;
+mountMetaAds.normalizeFacebookPageMedia = normalizeFacebookPageMedia;
+mountMetaAds.extractPreviewIframeSrc = extractPreviewIframeSrc;
 module.exports = mountMetaAds;

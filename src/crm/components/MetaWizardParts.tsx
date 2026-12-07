@@ -2,7 +2,11 @@
 // states, districts, cities with a radius, areas / localities, PIN codes, and any address with a radius) and the ad
 // account's billing state with the link to Meta's payment page.
 import { useEffect, useState } from "react";
-import { Calendar, Clock, CreditCard, ExternalLink, Loader2, MapPin, Plus, Search, Trash2, X } from "lucide-react";
+import {
+  Calendar, Check, Clock, CreditCard, ExternalLink, Eye, Globe, Heart,
+  Image as ImageIcon, Loader2, MapPin, MessageCircle, Play, Plus, RefreshCw,
+  Search, Share2, ThumbsUp, Trash2, Video, X,
+} from "lucide-react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { Button, Field, Input, Select } from "./ui/primitives";
@@ -871,6 +875,663 @@ export function SchedulePicker({ value, accountTimezone, onChange }: {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+export interface MediaLibraryItem {
+  id: string;
+  source: "instagram" | "facebook_page" | "db" | "meta_account";
+  kind: "image" | "video";
+  title: string;
+  caption: string;
+  media_url: string | null;
+  thumbnail_url: string | null;
+  image_hash?: string | null;
+  video_id?: string | null;
+  storage_path?: string | null;
+  storage_bucket?: string | null;
+  permalink?: string | null;
+  created_at?: string | null;
+  badge?: string | null;
+}
+
+interface MediaLibraryResponse {
+  items: {
+    db: MediaLibraryItem[];
+    meta_account: MediaLibraryItem[];
+    instagram: MediaLibraryItem[];
+    facebook_page: MediaLibraryItem[];
+  };
+  errors: Record<string, string | null>;
+}
+
+export interface PickedCreativeMedia {
+  media_kind: "image" | "video";
+  image_hash?: string;
+  image_name?: string;
+  video_id?: string;
+  video_name?: string;
+  preview_url?: string;
+  thumbnail_url?: string;
+  storage_path?: string;
+  storage_bucket?: string;
+  primary_text_suggestion?: string;
+}
+
+type LibrarySourceTab = "all" | "instagram" | "facebook_page" | "db" | "meta_account";
+
+function sourceTagLabel(item: MediaLibraryItem): string {
+  if (item.badge) return item.badge;
+  if (item.source === "instagram") return "Instagram";
+  if (item.source === "facebook_page") return "Facebook Page";
+  if (item.source === "meta_account") return "Meta Ad Account";
+  return "CRM DB";
+}
+
+/**
+ * Browses photos & videos from Instagram posts/Reels, Facebook Page posts/videos, CRM DB/Storage uploads,
+ * and Meta Ad Account adimages/advideos, importing the picked asset into the chosen Ad Account when needed.
+ */
+export function MediaLibraryPicker({
+  companyId, adAccountId, pageId, pageName, igId, igUsername,
+  selectedImageHash, selectedVideoId, selectedStoragePath, onSelect, onError,
+}: {
+  companyId?: string;
+  adAccountId: string;
+  pageId: string;
+  pageName?: string;
+  igId: string;
+  igUsername?: string;
+  selectedImageHash: string;
+  selectedVideoId: string;
+  selectedStoragePath?: string;
+  onSelect: (picked: PickedCreativeMedia) => void;
+  onError?: (msg: string) => void;
+}) {
+  const [tab, setTab] = useState<LibrarySourceTab>("all");
+  const [kindFilter, setKindFilter] = useState<"all" | "image" | "video">("all");
+  const [q, setQ] = useState("");
+  const [importingId, setImportingId] = useState<string | null>(null);
+  const [playingId, setPlayingId] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const lib = useAsync<MediaLibraryResponse>(
+    (signal) => api.get("/meta/media-library", {
+      ...(adAccountId ? { ad_account_id: adAccountId } : {}),
+      ...(pageId ? { page_id: pageId } : {}),
+      ...(igId ? { ig_id: igId } : {}),
+    }, { signal }),
+    [companyId, adAccountId, pageId, igId],
+    { enabled: !!companyId },
+  );
+
+  const grouped = lib.data?.items ?? { db: [], meta_account: [], instagram: [], facebook_page: [] };
+  const errors = lib.data?.errors ?? {};
+  const allItems = [
+    ...grouped.instagram,
+    ...grouped.facebook_page,
+    ...grouped.db,
+    ...grouped.meta_account,
+  ];
+
+  const sourceList = tab === "all" ? allItems : (grouped[tab] ?? []);
+  const needle = q.trim().toLowerCase();
+  const visible = sourceList.filter((item) => {
+    if (kindFilter !== "all" && item.kind !== kindFilter) return false;
+    if (!needle) return true;
+    return `${item.title} ${item.caption} ${item.badge ?? ""}`.toLowerCase().includes(needle);
+  });
+
+  const tabs: { key: LibrarySourceTab; label: string; count: number }[] = [
+    { key: "all", label: "All", count: allItems.length },
+    { key: "instagram", label: igUsername ? `Instagram (@${igUsername})` : "Instagram", count: grouped.instagram.length },
+    { key: "facebook_page", label: pageName ? `FB Page (${pageName})` : "Facebook Page", count: grouped.facebook_page.length },
+    { key: "db", label: "DB & Uploads", count: grouped.db.length },
+    { key: "meta_account", label: "Meta Ad Library", count: grouped.meta_account.length },
+  ];
+
+  function isSelected(item: MediaLibraryItem): boolean {
+    if (item.kind === "image" && item.image_hash && selectedImageHash && item.image_hash === selectedImageHash) return true;
+    if (item.kind === "video" && item.video_id && selectedVideoId && item.video_id === selectedVideoId) return true;
+    if (item.storage_path && selectedStoragePath && item.storage_path === selectedStoragePath) return true;
+    return false;
+  }
+
+  async function pick(item: MediaLibraryItem) {
+    setLocalError(null);
+    if (!adAccountId) {
+      const msg = "Choose an Ad account in Step 1 first.";
+      setLocalError(msg);
+      onError?.(msg);
+      return;
+    }
+
+    // Already in Meta Ad Account (or a DB record that already holds Meta's hash / video_id)
+    if (item.kind === "image" && item.image_hash) {
+      onSelect({
+        media_kind: "image",
+        image_hash: item.image_hash,
+        image_name: item.title,
+        preview_url: item.media_url ?? item.thumbnail_url ?? undefined,
+        thumbnail_url: item.thumbnail_url ?? item.media_url ?? undefined,
+        storage_path: item.storage_path ?? undefined,
+        storage_bucket: item.storage_bucket ?? undefined,
+        primary_text_suggestion: item.caption || undefined,
+      });
+      return;
+    }
+    if (item.kind === "video" && item.video_id) {
+      onSelect({
+        media_kind: "video",
+        video_id: item.video_id,
+        video_name: item.title,
+        preview_url: item.media_url ?? undefined,
+        thumbnail_url: item.thumbnail_url ?? undefined,
+        image_hash: item.image_hash ?? undefined,
+        storage_path: item.storage_path ?? undefined,
+        storage_bucket: item.storage_bucket ?? undefined,
+        primary_text_suggestion: item.caption || undefined,
+      });
+      return;
+    }
+
+    // Import from CRM DB/Storage, Instagram, or Facebook Page into the selected Meta Ad Account
+    setImportingId(item.id);
+    try {
+      const res = await api.post<{
+        image_hash?: string;
+        video_id?: string;
+        url?: string | null;
+        preview_url?: string | null;
+        thumbnail_url?: string | null;
+        storage_path?: string | null;
+        bucket?: string | null;
+      }>("/meta/media", {
+        ad_account_id: adAccountId,
+        kind: item.kind,
+        ...(item.storage_path ? { storage_path: item.storage_path, bucket: item.storage_bucket || undefined } : {
+          source_url: item.media_url,
+          thumbnail_url: item.thumbnail_url || undefined,
+          filename: item.title,
+        }),
+      });
+      if (item.kind === "image") {
+        onSelect({
+          media_kind: "image",
+          image_hash: res.image_hash ?? "",
+          image_name: item.title,
+          preview_url: res.preview_url ?? res.url ?? item.media_url ?? item.thumbnail_url ?? undefined,
+          thumbnail_url: res.url ?? res.preview_url ?? item.thumbnail_url ?? undefined,
+          storage_path: res.storage_path ?? item.storage_path ?? undefined,
+          storage_bucket: res.bucket ?? item.storage_bucket ?? undefined,
+          primary_text_suggestion: item.caption || undefined,
+        });
+      } else {
+        onSelect({
+          media_kind: "video",
+          video_id: res.video_id ?? "",
+          video_name: item.title,
+          image_hash: res.image_hash ?? undefined,
+          preview_url: res.preview_url ?? item.media_url ?? undefined,
+          thumbnail_url: res.thumbnail_url ?? item.thumbnail_url ?? undefined,
+          storage_path: res.storage_path ?? item.storage_path ?? undefined,
+          storage_bucket: res.bucket ?? item.storage_bucket ?? undefined,
+          primary_text_suggestion: item.caption || undefined,
+        });
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Could not load that media into the ad account.";
+      setLocalError(msg);
+      onError?.(msg);
+    } finally {
+      setImportingId(null);
+    }
+  }
+
+  const activeError = tab === "all" ? null : errors[tab];
+
+  return (
+    <div className="space-y-3 rounded-xl border border-line/80 bg-slate-50/70 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-1">
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setTab(t.key)}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                tab === t.key ? "bg-ink text-white" : "bg-white text-ink-2 ring-1 ring-line hover:text-ink"
+              }`}
+            >
+              <span>{t.label}</span>
+              <span className={`rounded-full px-1.5 text-[10px] ${tab === t.key ? "bg-white/20 text-white" : "bg-slate-100 text-ink-3"}`}>
+                {t.count}
+              </span>
+            </button>
+          ))}
+        </div>
+        <Button size="sm" variant="ghost" icon={<RefreshCw className={`size-3.5 ${lib.loading ? "animate-spin" : ""}`} />} onClick={() => void lib.refetch()}>
+          Refresh
+        </Button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[180px] flex-1">
+          <Search className="pointer-events-none absolute left-2.5 top-2.5 size-3.5 text-ink-3" />
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Filter photos or videos by name or caption..."
+            className="pl-8 text-xs"
+          />
+        </div>
+        <div className="inline-flex rounded-lg bg-white p-0.5 text-xs ring-1 ring-line">
+          {(["all", "image", "video"] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setKindFilter(k)}
+              className={`rounded-md px-2 py-1 font-medium capitalize ${
+                kindFilter === k ? "bg-brand-600 text-white" : "text-ink-2 hover:text-ink"
+              }`}
+            >
+              {k === "all" ? "All" : k === "image" ? "Photos" : "Videos"}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {localError ? <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{localError}</p> : null}
+      {activeError ? <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{activeError}</p> : null}
+      {lib.error && !lib.data ? <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{lib.errorMessage}</p> : null}
+
+      {lib.loading && !lib.data ? (
+        <p className="flex items-center gap-2 py-4 text-xs text-ink-3">
+          <Loader2 className="size-4 animate-spin" /> Loading photos &amp; videos from DB, Meta, Facebook Page &amp; Instagram...
+        </p>
+      ) : !visible.length ? (
+        <div className="rounded-lg bg-white p-4 text-center text-xs text-ink-3 ring-1 ring-line/60">
+          {tab === "instagram" && !igId
+            ? "No linked Instagram Business account detected on this Facebook Page yet."
+            : tab === "facebook_page" && !pageId
+              ? "Choose a Facebook Page first to list its posted photos and videos."
+              : "No matching photos or videos found in this library yet."}
+        </div>
+      ) : (
+        <div className="grid max-h-72 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2 md:grid-cols-3">
+          {visible.map((item) => {
+            const active = isSelected(item);
+            const busy = importingId === item.id;
+            const thumb = item.thumbnail_url || (item.kind === "image" ? item.media_url : null);
+            const showVideoInline = playingId === item.id && item.kind === "video" && item.media_url;
+            return (
+              <div
+                key={item.id}
+                className={`flex flex-col overflow-hidden rounded-xl bg-white ring-1 transition ${
+                  active ? "ring-2 ring-brand-600 shadow-sm" : "ring-line/80 hover:ring-ink/30"
+                }`}
+              >
+                <div className="relative aspect-video w-full overflow-hidden bg-slate-900">
+                  {showVideoInline ? (
+                    <video src={item.media_url!} poster={thumb || undefined} controls autoPlay playsInline className="h-full w-full object-contain" />
+                  ) : thumb ? (
+                    <img src={thumb} alt={item.title} className="h-full w-full object-cover" loading="lazy" />
+                  ) : item.kind === "video" && item.media_url ? (
+                    <video src={item.media_url} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-slate-400">
+                      {item.kind === "video" ? <Video className="size-7" /> : <ImageIcon className="size-7" />}
+                    </div>
+                  )}
+                  <span className="absolute left-1.5 top-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                    {sourceTagLabel(item)}
+                  </span>
+                  <span className="absolute right-1.5 top-1.5 inline-flex items-center gap-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                    {item.kind === "video" ? <Video className="size-2.5" /> : <ImageIcon className="size-2.5" />}
+                    {item.kind === "video" ? "Video" : "Photo"}
+                  </span>
+                  {item.kind === "video" && item.media_url && !showVideoInline ? (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); setPlayingId(item.id); }}
+                      className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded-full bg-white/95 px-2 py-0.5 text-[10px] font-semibold text-ink shadow hover:bg-white"
+                      title="Play video"
+                    >
+                      <Play className="size-2.5 fill-current" /> Preview
+                    </button>
+                  ) : null}
+                </div>
+                <div className="flex flex-1 flex-col justify-between gap-2 p-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-ink" title={item.title}>{item.title}</p>
+                    {item.caption ? <p className="line-clamp-2 text-[11px] text-ink-3">{item.caption}</p> : null}
+                  </div>
+                  <Button
+                    size="sm"
+                    variant={active ? "primary" : "secondary"}
+                    loading={busy}
+                    disabled={!!importingId && !busy}
+                    onClick={() => void pick(item)}
+                    icon={active ? <Check className="size-3.5" /> : undefined}
+                  >
+                    {busy ? "Preparing..." : active ? "Selected" : "Run as ad"}
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ctaLabelForPreview(objective: string, cta: string): string {
+  if (objective === "WHATSAPP") return "Send WhatsApp message";
+  const clean = (cta || (objective === "OUTCOME_LEADS" ? "SIGN_UP" : "LEARN_MORE")).replace(/_/g, " ").toLowerCase();
+  return clean.charAt(0).toUpperCase() + clean.slice(1);
+}
+
+function domainHint(objective: string, link: string, whatsappNumber?: string): string {
+  if (objective === "WHATSAPP") return whatsappNumber ? `WhatsApp · ${whatsappNumber}` : "WhatsApp";
+  if (objective === "OUTCOME_LEADS") return "Instant lead form";
+  try {
+    if (link) return new URL(link).hostname.replace(/^www\./, "");
+  } catch { /* ignore invalid link during typing */ }
+  return "yourwebsite.com";
+}
+
+/** Realistic live Facebook Feed, Instagram Feed, Stories/Reels, and official Meta iframe ad preview. */
+export function MetaAdPreview({
+  adAccountId, pageId, pageName, instagramActorId, instagramUsername, objective,
+  mediaKind, previewUrl, thumbnailUrl, imageName, videoName,
+  primaryText, headline, description, callToAction, link, whatsappNumber,
+  imageHash, videoId, leadFormId, compact = false,
+}: {
+  adAccountId: string;
+  pageId: string;
+  pageName?: string;
+  instagramActorId?: string;
+  instagramUsername?: string;
+  objective: string;
+  mediaKind: "image" | "video";
+  previewUrl?: string;
+  thumbnailUrl?: string;
+  imageName?: string;
+  videoName?: string;
+  primaryText: string;
+  headline: string;
+  description: string;
+  callToAction: string;
+  link: string;
+  whatsappNumber?: string;
+  imageHash?: string;
+  videoId?: string;
+  leadFormId?: string;
+  compact?: boolean;
+}) {
+  const [surface, setSurface] = useState<"fb_feed" | "ig_feed" | "stories" | "meta_iframe">("fb_feed");
+  const [iframeState, setIframeState] = useState<{ loading: boolean; url: string | null; error: string | null }>({ loading: false, url: null, error: null });
+  const [metaFmt, setMetaFmt] = useState<"DESKTOP_FEED_STANDARD" | "MOBILE_FEED_STANDARD" | "INSTAGRAM_STANDARD">("MOBILE_FEED_STANDARD");
+
+  const brandName = pageName || "Your Facebook Page";
+  const igHandle = instagramUsername || brandName.toLowerCase().replace(/[^a-z0-9._]+/g, "") || "yourbrand";
+  const initial = (brandName.trim()[0] || "A").toUpperCase();
+  const ctaText = ctaLabelForPreview(objective, callToAction);
+  const displayHeadline = headline.trim() || (objective === "WHATSAPP" ? `Chat with ${brandName}` : "Your headline here");
+  const displayDesc = description.trim();
+  const displayCopy = primaryText.trim() || "Write primary text to see your message above the photo or video.";
+  const displayDomain = domainHint(objective, link, whatsappNumber);
+  const canFetchOfficial = Boolean(adAccountId && pageId && (imageHash || videoId));
+
+  async function loadOfficialPreview(fmt = metaFmt) {
+    if (!canFetchOfficial) {
+      setIframeState({ loading: false, url: null, error: "Select a Page and upload/pick an image or video first." });
+      return;
+    }
+    setIframeState({ loading: true, url: null, error: null });
+    try {
+      const r = await api.post<{ iframe_url: string }>("/meta/preview", {
+        ad_account_id: adAccountId,
+        ad_format: fmt,
+        campaign: { objective },
+        lead_form_id: leadFormId || undefined,
+        creative: {
+          page_id: pageId,
+          instagram_actor_id: instagramActorId || undefined,
+          image_hash: imageHash || undefined,
+          video_id: mediaKind === "video" ? (videoId || undefined) : undefined,
+          thumbnail_url: thumbnailUrl || undefined,
+          primary_text: primaryText,
+          headline,
+          description,
+          call_to_action: callToAction,
+          link,
+        },
+      });
+      setIframeState({ loading: false, url: r.iframe_url, error: null });
+    } catch (e) {
+      setIframeState({ loading: false, url: null, error: e instanceof Error ? e.message : "Could not load Meta official preview." });
+    }
+  }
+
+  const renderMedia = (aspectClass: string, darkFallback = false) => {
+    const imgSrc = mediaKind === "image" ? (previewUrl || thumbnailUrl) : thumbnailUrl;
+    if (mediaKind === "video") {
+      if (previewUrl) {
+        return (
+          <video
+            key={previewUrl}
+            src={previewUrl}
+            poster={thumbnailUrl || undefined}
+            controls
+            playsInline
+            className={`w-full bg-black object-contain ${aspectClass}`}
+          />
+        );
+      }
+      if (thumbnailUrl) {
+        return (
+          <div className={`relative w-full overflow-hidden bg-black ${aspectClass}`}>
+            <img src={thumbnailUrl} alt={videoName || "Video thumbnail"} className="h-full w-full object-cover opacity-90" />
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/30 text-white">
+              <span className="flex size-11 items-center justify-center rounded-full bg-black/65 ring-2 ring-white/80">
+                <Play className="ml-0.5 size-5 fill-white" />
+              </span>
+              <span className="mt-1.5 rounded bg-black/70 px-2 py-0.5 text-[10px] font-medium">
+                {videoName || "Video on Meta"}
+              </span>
+            </div>
+          </div>
+        );
+      }
+      return (
+        <div className={`flex w-full flex-col items-center justify-center gap-1.5 px-4 text-center ${aspectClass} ${darkFallback ? "bg-slate-900 text-slate-300" : "bg-slate-100 text-ink-3"}`}>
+          <Video className="size-8 opacity-75" />
+          <p className="text-xs font-medium">{videoId ? (videoName || "Video uploaded on Meta (playable once synced/loaded)") : "Upload or pick a video to preview"}</p>
+        </div>
+      );
+    }
+
+    if (imgSrc) {
+      return <img src={imgSrc} alt={imageName || "Ad image"} className={`w-full bg-slate-100 object-cover ${aspectClass}`} />;
+    }
+    return (
+      <div className={`flex w-full flex-col items-center justify-center gap-1.5 px-4 text-center ${aspectClass} ${darkFallback ? "bg-slate-900 text-slate-300" : "bg-slate-100 text-ink-3"}`}>
+        <ImageIcon className="size-8 opacity-75" />
+        <p className="text-xs font-medium">{imageHash ? (imageName || "Image on Meta") : "Upload or pick a photo to preview"}</p>
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-2.5 rounded-2xl border border-line/80 bg-slate-50/80 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ink-2">
+          <Eye className="size-3.5" /> Ad preview
+        </p>
+        <div className="inline-flex flex-wrap rounded-lg bg-white p-0.5 text-[11px] ring-1 ring-line">
+          {([
+            ["fb_feed", "FB Feed"],
+            ["ig_feed", "IG Feed"],
+            ["stories", "Reels / Story"],
+            ...(!compact ? [["meta_iframe", "Meta Live"]] : []),
+          ] as [typeof surface, string][]).map(([k, lbl]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => {
+                setSurface(k);
+                if (k === "meta_iframe" && !iframeState.url && !iframeState.loading && canFetchOfficial) {
+                  void loadOfficialPreview(metaFmt);
+                }
+              }}
+              className={`rounded-md px-2 py-1 font-semibold transition ${
+                surface === k ? "bg-brand-600 text-white" : "text-ink-2 hover:text-ink"
+              }`}
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {surface === "fb_feed" ? (
+        <div className="overflow-hidden rounded-xl bg-white text-left shadow-sm ring-1 ring-line/80">
+          <div className="flex items-center gap-2.5 px-3 py-2.5">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-600 text-sm font-bold text-white">
+              {initial}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-bold text-ink">{brandName}</p>
+              <p className="flex items-center gap-1 text-[11px] text-ink-3">
+                <span>Sponsored</span> · <Globe className="size-2.5" />
+              </p>
+            </div>
+          </div>
+          <p className={`whitespace-pre-wrap px-3 pb-2.5 text-xs ${primaryText.trim() ? "text-ink" : "italic text-ink-3"}`}>
+            {displayCopy}
+          </p>
+          {renderMedia(compact ? "max-h-56" : "max-h-72")}
+          <div className="flex items-center justify-between gap-2 border-t border-line/70 bg-slate-50 px-3 py-2.5">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[10px] font-semibold uppercase tracking-wide text-ink-3">{displayDomain}</p>
+              <p className="truncate text-xs font-bold text-ink">{displayHeadline}</p>
+              {displayDesc ? <p className="truncate text-[11px] text-ink-3">{displayDesc}</p> : null}
+            </div>
+            <span className={`inline-flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] font-bold ${
+              objective === "WHATSAPP" ? "bg-emerald-600 text-white" : "bg-slate-200 text-ink"
+            }`}>
+              {objective === "WHATSAPP" ? <MessageCircle className="size-3" /> : null}
+              {ctaText}
+            </span>
+          </div>
+          <div className="flex items-center justify-around border-t border-line/60 px-3 py-1.5 text-[11px] font-medium text-ink-3">
+            <span className="inline-flex items-center gap-1"><ThumbsUp className="size-3" /> Like</span>
+            <span className="inline-flex items-center gap-1"><MessageCircle className="size-3" /> Comment</span>
+            <span className="inline-flex items-center gap-1"><Share2 className="size-3" /> Share</span>
+          </div>
+        </div>
+      ) : null}
+
+      {surface === "ig_feed" ? (
+        <div className="overflow-hidden rounded-xl bg-white text-left shadow-sm ring-1 ring-line/80">
+          <div className="flex items-center gap-2.5 px-3 py-2">
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-amber-500 via-rose-500 to-purple-600 p-0.5">
+              <div className="flex h-full w-full items-center justify-center rounded-full bg-white text-xs font-bold text-ink">
+                {initial}
+              </div>
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-bold text-ink">@{igHandle}</p>
+              <p className="text-[10px] text-ink-3">Sponsored</p>
+            </div>
+          </div>
+          {renderMedia(compact ? "aspect-square max-h-56" : "aspect-square max-h-72")}
+          <div className="flex items-center justify-between bg-brand-600 px-3 py-2 text-xs font-semibold text-white">
+            <span className="truncate">{ctaText}</span>
+            <span>&rsaquo;</span>
+          </div>
+          <div className="space-y-1 px-3 py-2">
+            <div className="flex items-center gap-3 text-ink-2">
+              <Heart className="size-4" />
+              <MessageCircle className="size-4" />
+              <Share2 className="size-4" />
+            </div>
+            <p className="text-xs text-ink">
+              <span className="font-bold">{igHandle}</span>{" "}
+              <span className={primaryText.trim() ? "text-ink" : "italic text-ink-3"}>{displayCopy}</span>
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      {surface === "stories" ? (
+        <div className="relative mx-auto aspect-[9/16] max-h-80 w-full max-w-[220px] overflow-hidden rounded-2xl bg-slate-950 text-white shadow-md">
+          <div className="absolute inset-0 flex items-center justify-center">
+            {renderMedia("h-full max-h-none", true)}
+          </div>
+          <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/70 to-transparent p-2.5">
+            <div className="flex size-6 shrink-0 items-center justify-center rounded-full bg-brand-600 text-[10px] font-bold text-white">
+              {initial}
+            </div>
+            <div className="min-w-0">
+              <p className="truncate text-[11px] font-semibold">{brandName}</p>
+              <p className="text-[9px] text-white/75">Sponsored</p>
+            </div>
+          </div>
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 space-y-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-3 pt-8 text-center">
+            <p className="line-clamp-2 text-[11px] text-white/95">{displayCopy}</p>
+            <span className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-[11px] font-bold text-slate-900 shadow">
+              {ctaText}
+            </span>
+          </div>
+        </div>
+      ) : null}
+
+      {surface === "meta_iframe" ? (
+        <div className="space-y-2 rounded-xl bg-white p-2.5 ring-1 ring-line/80">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Select
+              aria-label="Official Meta preview format"
+              value={metaFmt}
+              onChange={(e) => {
+                const nextFmt = e.target.value as typeof metaFmt;
+                setMetaFmt(nextFmt);
+                if (canFetchOfficial) void loadOfficialPreview(nextFmt);
+              }}
+            >
+              <option value="MOBILE_FEED_STANDARD">Facebook Mobile Feed</option>
+              <option value="DESKTOP_FEED_STANDARD">Facebook Desktop Feed</option>
+              <option value="INSTAGRAM_STANDARD">Instagram Feed</option>
+            </Select>
+            <Button size="sm" variant="secondary" loading={iframeState.loading} onClick={() => void loadOfficialPreview(metaFmt)}>
+              Refresh from Meta
+            </Button>
+          </div>
+          {iframeState.loading ? (
+            <p className="flex items-center gap-2 py-6 text-xs text-ink-3">
+              <Loader2 className="size-4 animate-spin" /> Requesting official ad preview from Meta...
+            </p>
+          ) : iframeState.error ? (
+            <p className="rounded-lg bg-amber-50 p-2.5 text-xs text-amber-800">{iframeState.error}</p>
+          ) : iframeState.url ? (
+            <div className="space-y-1.5">
+              <iframe
+                title="Official Meta Ad Preview"
+                src={iframeState.url}
+                className="h-80 w-full rounded-lg border border-line/60 bg-white"
+              />
+              <p className="text-[10px] text-ink-3">
+                If Meta&apos;s frame looks blank, a browser ad blocker may be blocking facebook.com preview frames — use FB Feed / IG Feed tabs above.
+              </p>
+            </div>
+          ) : (
+            <p className="py-4 text-center text-xs text-ink-3">Upload or pick media, then press Refresh from Meta.</p>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }
