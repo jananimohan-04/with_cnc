@@ -90,22 +90,40 @@ module.exports = function mountMetaAds(app, h) {
 
   const need = (b, ok, message) => { if (!ok) throw new CrmError(422, 'validation_error', message); };
 
-  /** Targeting places: whole countries, states / regions, cities (optionally with a radius in km) and PIN codes. */
+  /** Every kind of place Meta's targeting search returns, and its key in geo_locations. */
+  const GEO_KINDS = {
+    country: 'countries', country_group: 'country_groups', region: 'regions', city: 'cities', subcity: 'subcities',
+    neighborhood: 'neighborhoods', subneighborhood: 'subneighborhoods', zip: 'zips', geo_market: 'geo_markets',
+    electoral_district: 'electoral_districts', medium_geo_area: 'medium_geo_areas', large_geo_area: 'large_geo_areas',
+    small_geo_area: 'small_geo_areas', metro_area: 'metro_areas',
+  };
+
+  /** Targeting places: countries, every searched kind of place (cities with an optional radius), and addresses with a radius. */
   function geoOf(g) {
     const src = g && typeof g === 'object' ? g : {};
     const keys = (v) => (Array.isArray(v) ? v : []).map((x) => (x && typeof x === 'object' ? x : { key: x })).filter((x) => x.key && /^[\w:.-]{1,60}$/.test(String(x.key))).slice(0, 200);
     const out = {};
     const countries = (Array.isArray(src.countries) ? src.countries : []).map((c) => String(c).toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c));
     if (countries.length) out.countries = [...new Set(countries)];
-    const regions = keys(src.regions).map((x) => ({ key: String(x.key) }));
-    if (regions.length) out.regions = regions;
-    const cities = keys(src.cities).map((x) => {
-      const r = Number(x.radius);
-      return { key: String(x.key), ...(r >= 1 && r <= 80 ? { radius: Math.round(r), distance_unit: 'kilometer' } : {}) };
-    });
-    if (cities.length) out.cities = cities;
-    const zips = keys(src.zips).map((x) => ({ key: String(x.key) }));
-    if (zips.length) out.zips = zips;
+    const groups = (Array.isArray(src.country_groups) ? src.country_groups : []).map((c) => String(c && c.key ? c.key : c).toLowerCase()).filter((c) => /^[a-z_]{2,40}$/.test(c));
+    if (groups.length) out.country_groups = [...new Set(groups)];
+    for (const plural of Object.values(GEO_KINDS)) {
+      if (plural === 'countries' || plural === 'country_groups') continue;
+      const list = keys(src[plural]).map((x) => {
+        const r = Number(x.radius);
+        return { key: String(x.key), ...(plural === 'cities' && r >= 1 && r <= 80 ? { radius: Math.round(r), distance_unit: 'kilometer' } : {}) };
+      });
+      if (list.length) out[plural] = list;
+    }
+    // an address (street, area, landmark) with a radius, like the pin in Ads Manager; Meta finds the spot itself
+    const custom = (Array.isArray(src.custom_locations) ? src.custom_locations : []).filter((x) => x && typeof x === 'object').slice(0, 200).map((x) => {
+      const r = Math.max(1, Math.min(80, Math.round(Number(x.radius) || 10)));
+      const lat = Number(x.latitude); const lng = Number(x.longitude);
+      if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { latitude: lat, longitude: lng, radius: r, distance_unit: 'kilometer' };
+      const a = String(x.address_string || '').trim().slice(0, 200);
+      return a.length >= 3 ? { address_string: a, radius: r, distance_unit: 'kilometer' } : null;
+    }).filter(Boolean);
+    if (custom.length) out.custom_locations = custom;
     return Object.keys(out).length ? out : { countries: ['IN'] };
   }
   const confirmed = (b) => need(b, b && b.confirm === true, 'Confirm the change first (confirm: true).');
@@ -155,15 +173,17 @@ module.exports = function mountMetaAds(app, h) {
     try {
       const me = await caller(req, SYNC_ROLES);
       const q = String((req.query && req.query.q) || '').trim().slice(0, 80);
+      const cc = String((req.query && req.query.country) || '').toUpperCase();
       if (q.length < 2) return res.json({ data: [] });
       const { token } = await metaToken(me.companyId);
+      // no location_types: Meta then searches every kind (cities, areas, localities, districts, PIN codes ...)
       const r = await graph('GET', 'search', {
-        access_token: token, type: 'adgeolocation', q, limit: 12,
-        location_types: JSON.stringify(['country', 'region', 'city', 'zip']),
+        access_token: token, type: 'adgeolocation', q, limit: 40, ...(/^[A-Z]{2}$/.test(cc) ? { country_code: cc } : {}),
       }).catch((e) => { throw explain(e); });
       res.json({
-        data: (r.data || []).filter((x) => x && x.key && ['country', 'region', 'city', 'zip'].includes(x.type)).map((x) => ({
-          key: String(x.key), name: x.name, type: x.type, country_code: x.country_code || null, country_name: x.country_name || null, region: x.region || null,
+        data: (r.data || []).filter((x) => x && x.key && GEO_KINDS[x.type]).map((x) => ({
+          key: String(x.key), name: x.name, type: x.type, country_code: x.country_code || null, country_name: x.country_name || null,
+          region: x.region || null, primary_city: x.primary_city || null,
         })),
       });
     } catch (e) { send(res, explain(e)); }

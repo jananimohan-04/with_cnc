@@ -54,7 +54,7 @@ export const integrationRoutes: Route[] = [
   // ---- Campaign Manager: Meta Marketing API (server/crm/metaAds.cjs). Writes are confirmed by Meta before they show.
   { method: 'GET', path: '/meta/assets', handler: async (ctx) => { marketing(ctx); return server(ctx, 'GET', '/meta/assets'); } },
   // targeting places (countries, states, cities, PIN codes) and the ad account's billing state, both read from Meta
-  { method: 'GET', path: '/meta/geo-search', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'GET', `/meta/geo-search?${new URLSearchParams({ q: String(req.query.get('q') ?? '').slice(0, 80) })}`); } },
+  { method: 'GET', path: '/meta/geo-search', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'GET', `/meta/geo-search?${new URLSearchParams({ q: String(req.query.get('q') ?? '').slice(0, 80), country: String(req.query.get('country') ?? '').slice(0, 2) })}`); } },
   { method: 'GET', path: '/meta/ad-accounts/:account_id/billing', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'GET', `/meta/ad-accounts/${encodeURIComponent(req.params.account_id)}/billing`); } },
   { method: 'POST', path: '/meta/sync-ads', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'POST', '/meta/sync-ads', req.body ?? {}); } },
   { method: 'POST', path: '/meta/ad-accounts/select', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'POST', '/meta/ad-accounts/select', req.body ?? {}); } },
