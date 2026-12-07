@@ -2,7 +2,7 @@
 // replies (each can become a CRM lead through the existing lead service), reviews with replies, daily numbers, and the
 // location / board in use. Everything is read from and sent through the BI server.
 import { useState } from "react";
-import { ExternalLink, Send, Star, UserPlus } from "lucide-react";
+import { Copy, ExternalLink, Reply, Send, Star, UserPlus } from "lucide-react";
 import { api } from "../../lib/api";
 import { useAsync } from "../../lib/hooks";
 import { useToast } from "../../providers/ToastProvider";
@@ -14,10 +14,15 @@ import type { ChannelState } from "./registry";
 interface PublishFields { title?: boolean; text?: boolean; link?: boolean; image_url?: boolean; image_required?: boolean; max_text?: number; account_kind?: string; account_label?: string }
 interface Account { id: string; kind: string; external_id: string; name: string | null; is_selected: boolean }
 interface Post { id: string; body: string; url: string | null; status: string; published_at: string | null; error: string | null; created_at: string }
-interface Message { id: string; channel_kind: string; author_name: string | null; author_handle: string | null; body: string; sent_at: string; lead_id: string | null }
+interface Message { id: string; conversation_id: string; channel_kind: string; direction: "in" | "out"; status: string; author_name: string | null; author_handle: string | null; contact_phone: string | null; body: string; sent_at: string; lead_id: string | null }
 interface Review { id: string; reviewer_name: string | null; rating: number | null; comment: string | null; reply: string | null; review_time: string | null }
 interface Metric { object_type: string; object_id: string; metric_date: string; metrics: Record<string, number> }
-interface Detail { publish_fields: PublishFields | null; accounts: Account[]; posts: Post[]; messages: Message[]; reviews: Review[]; metrics: Metric[] }
+interface Detail {
+  publish_fields: PublishFields | null; accounts: Account[]; posts: Post[]; messages: Message[]; reviews: Review[]; metrics: Metric[];
+  reply: { window_hours: number | null; templates: boolean } | null;
+  webhook: { url: string; note: string | null } | null;
+}
+interface Template { name: string; language: string; category: string }
 
 type Tab = "publish" | "posts" | "messages" | "reviews" | "numbers";
 const usable = (s: string | undefined) => s === "connected" || s === "supported";
@@ -31,7 +36,7 @@ export function ChannelPanel({ channel, canManage, onClose, onChanged }: { chann
   const tabs: { key: Tab; label: string; show: boolean }[] = [
     { key: "publish", label: "Publish", show: canManage && usable(caps.publish) },
     { key: "posts", label: "Posts", show: caps.publish !== "not_supported" },
-    { key: "messages", label: "Mentions & replies", show: usable(caps.interactions) },
+    { key: "messages", label: usable(caps.messaging) ? "Messages" : "Mentions & replies", show: usable(caps.interactions) || usable(caps.messaging) },
     { key: "reviews", label: "Reviews", show: usable(caps.reviews) },
     { key: "numbers", label: "Numbers", show: usable(caps.analytics) },
   ];
@@ -70,6 +75,16 @@ export function ChannelPanel({ channel, canManage, onClose, onChanged }: { chann
           ))}
         </div>
 
+        {d?.webhook && canManage ? (
+          <div className="rounded-xl bg-slate-50 p-3 text-xs text-ink-2 ring-1 ring-line">
+            <p className="font-semibold text-ink">Webhook address</p>
+            <p className="mt-1 flex items-center gap-2 break-all font-mono">{d.webhook.url}
+              <button type="button" className="shrink-0 text-ink-3 hover:text-ink" title="Copy" onClick={() => { void navigator.clipboard?.writeText(d.webhook?.url ?? ""); toast.success("Copied"); }}><Copy className="size-3.5" /></button>
+            </p>
+            {d.webhook.note ? <p className="mt-1">{d.webhook.note}</p> : null}
+          </div>
+        ) : null}
+
         {q.loading && !d ? <p className="text-sm text-ink-3">Loading…</p> : null}
         {q.errorMessage && !d ? <p className="text-sm text-danger">{q.errorMessage}</p> : null}
 
@@ -96,14 +111,22 @@ export function ChannelPanel({ channel, canManage, onClose, onChanged }: { chann
         {d && tab === "messages" ? (
           d.messages.length ? (
             <ul className="divide-y divide-line">
-              {d.messages.map((m) => (
+              {d.messages.map((m) => m.direction === "out" ? (
+                <li key={m.id} className="py-2 pl-10 text-sm">
+                  <div className="rounded-xl bg-brand-50 px-3 py-2 ring-1 ring-brand-100">
+                    <p className="text-xs text-ink-3"><span className="font-semibold text-ink">You</span> · {formatDateTime(m.sent_at)} · {m.status}</p>
+                    <p className="mt-0.5 whitespace-pre-wrap text-ink">{m.body}</p>
+                  </div>
+                </li>
+              ) : (
                 <li key={m.id} className="flex items-start gap-3 py-2 text-sm">
                   <div className="min-w-0 flex-1">
                     <p className="text-xs text-ink-3">
-                      <span className="font-semibold text-ink">{m.author_name ?? (m.author_handle ? `@${m.author_handle}` : "Someone")}</span>
-                      {m.author_name && m.author_handle ? ` @${m.author_handle}` : ""} · {m.channel_kind} · {formatDateTime(m.sent_at)}
+                      <span className="font-semibold text-ink">{m.author_name ?? (m.author_handle ? `@${m.author_handle}` : m.contact_phone ?? "Someone")}</span>
+                      {m.author_name && m.author_handle ? ` @${m.author_handle}` : ""}{m.contact_phone && m.author_name ? ` · ${m.contact_phone}` : ""} · {m.channel_kind} · {formatDateTime(m.sent_at)}
                     </p>
                     <p className="mt-0.5 whitespace-pre-wrap text-ink">{m.body}</p>
+                    {d.reply && canManage ? <ReplyBox channel={channel} message={m} messages={d.messages} reply={d.reply} onDone={() => { void q.refetch(); onChanged(); }} /> : null}
                   </div>
                   {m.lead_id ? <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">Lead</span>
                     : usable(caps.leads) ? (
@@ -113,7 +136,7 @@ export function ChannelPanel({ channel, canManage, onClose, onChanged }: { chann
                 </li>
               ))}
             </ul>
-          ) : <p className="text-sm text-ink-3">No mentions or replies yet. Press Sync on the card to check.</p>
+          ) : <p className="text-sm text-ink-3">{usable(caps.messaging) ? "No messages yet. They appear here as customers write to you." : "No mentions or replies yet. Press Sync on the card to check."}</p>
         ) : null}
 
         {d && tab === "reviews" ? (
@@ -127,6 +150,73 @@ export function ChannelPanel({ channel, canManage, onClose, onChanged }: { chann
         {d && tab === "numbers" ? <Numbers metrics={d.metrics} /> : null}
       </div>
     </Modal>
+  );
+}
+
+function ReplyBox({ channel, message, messages, reply, onDone }: {
+  channel: ChannelState; message: Message; messages: Message[]; reply: { window_hours: number | null; templates: boolean }; onDone: () => void;
+}) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [templates, setTemplates] = useState<Template[] | null>(null);
+  const [template, setTemplate] = useState("");
+  const [busy, setBusy] = useState(false);
+  const lastIn = messages.filter((m) => m.conversation_id === message.conversation_id && m.direction === "in")
+    .reduce((t, m) => Math.max(t, new Date(m.sent_at).getTime()), 0);
+  const windowOpen = !reply.window_hours || Date.now() - lastIn < reply.window_hours * 3600000;
+  const hoursLeft = reply.window_hours ? Math.max(0, Math.floor((lastIn + reply.window_hours * 3600000 - Date.now()) / 3600000)) : null;
+
+  async function start() {
+    setOpen(true);
+    if (!windowOpen && reply.templates && templates === null) {
+      try { const r = await api.get<{ templates: Template[] }>(`/additional/channels/${channel.provider}/templates`); setTemplates(r?.templates ?? []); }
+      catch (e) { toast.fromError(e, "Could not load templates"); setTemplates([]); }
+    }
+  }
+  async function send() {
+    const t = templates?.find((x) => `${x.name}|${x.language}` === template);
+    const who = message.author_name ?? message.contact_phone ?? "this customer";
+    if (!window.confirm(`Send this ${t ? `template (${t.name})` : "message"} to ${who} on ${channel.name}?`)) return;
+    setBusy(true);
+    try {
+      await api.post(`/additional/messages/${message.id}/reply`, t ? { template: { name: t.name, language: t.language }, confirm: true } : { text, confirm: true });
+      toast.success("Sent"); setOpen(false); setText(""); setTemplate(""); onDone();
+    } catch (e) { toast.fromError(e, "Could not send"); }
+    finally { setBusy(false); }
+  }
+
+  if (!open) {
+    return (
+      <button type="button" className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:underline" onClick={() => void start()}>
+        <Reply className="size-3" /> Reply{windowOpen && hoursLeft !== null ? ` (${hoursLeft} h left to reply freely)` : ""}
+      </button>
+    );
+  }
+  return (
+    <div className="mt-2 space-y-2">
+      {windowOpen ? (
+        <Textarea rows={3} value={text} maxLength={4096} onChange={(e) => setText(e.target.value)} placeholder="Write a reply…" />
+      ) : reply.templates ? (
+        <>
+          <p className="text-xs text-amber-700">The {reply.window_hours}-hour reply window has closed. Only an approved template can be sent now.</p>
+          {templates === null ? <p className="text-xs text-ink-3">Loading templates…</p> : templates.length ? (
+            <Select value={template} onChange={(e) => setTemplate(e.target.value)}>
+              <option value="">Choose an approved template…</option>
+              {templates.map((t) => <option key={`${t.name}|${t.language}`} value={`${t.name}|${t.language}`}>{t.name} ({t.language}, {t.category.toLowerCase()})</option>)}
+            </Select>
+          ) : <p className="text-xs text-ink-3">No approved templates without fill-in fields were found.</p>}
+        </>
+      ) : (
+        <p className="text-xs text-amber-700">The {reply.window_hours}-hour reply window has closed. The customer has to message again first.</p>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+        {windowOpen || reply.templates ? (
+          <Button size="sm" icon={<Send className="size-4" />} loading={busy} disabled={windowOpen ? !text.trim() : !template} onClick={() => void send()}>Send…</Button>
+        ) : null}
+      </div>
+    </div>
   );
 }
 

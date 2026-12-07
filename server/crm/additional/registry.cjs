@@ -82,6 +82,7 @@ const PROVIDERS = {
     name: 'Arattai Business Platform', group: 'messaging', auth: 'oauth2', keys: ['ARATTAI_CLIENT_ID', 'ARATTAI_CLIENT_SECRET'],
     caps: { connect: 'approval', publish: 'no', schedule: 'no', analytics: 'no', interactions: 'no', messaging: 'approval', reviews: 'no', leads: 'approval', ads_manage: 'no', ads_report: 'no' },
     approvalKeys: { connect: 'ARATTAI_PLATFORM_ACCESS', messaging: 'ARATTAI_PLATFORM_ACCESS', leads: 'ARATTAI_PLATFORM_ACCESS' },
+    scopesFor: { messaging: ['ArattaiBusiness.messages.CREATE'] },
     note: 'The Arattai Business Platform (REST API, business.arattai.in) — not the free Arattai Business App. Needs a verified business and approved message templates for business-initiated messages.',
     docs: 'https://www.arattaibusiness.in/business-platform/developers/introduction/',
   },
@@ -109,7 +110,11 @@ const IMPLEMENTED = {
   pinterest: ['connect', 'publish', 'analytics'],
   threads: ['connect', 'publish', 'analytics', 'interactions', 'leads'],
   bluesky: [], mastodon: [],
-  whatsapp: [], telegram: [], arattai: [], snapchat: [], tiktok: [],
+  // phase C
+  whatsapp: ['connect', 'messaging', 'leads'],
+  telegram: ['connect', 'messaging', 'leads'],
+  arattai: ['connect', 'messaging', 'leads'],
+  snapchat: [], tiktok: [],
 };
 
 const isRestricted = (p, country) => !!(p.restrictedIn && p.restrictedIn.includes(String(country || '').toUpperCase()));

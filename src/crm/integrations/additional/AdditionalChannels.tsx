@@ -13,6 +13,7 @@ import { can, PERMISSIONS } from "../../lib/permissions";
 import { formatRelative } from "../../lib/format";
 import { Badge, Button, Card } from "../../components/ui/primitives";
 import { ChannelPanel } from "./ChannelPanel";
+import { ConnectForm } from "./ConnectForm";
 import { CAPABILITY_LABEL, CAPABILITY_STATE, CHANNEL_LOOK, GROUPS, STATUS_LOOK, type Capability, type ChannelState } from "./registry";
 
 export function AdditionalChannels() {
@@ -22,6 +23,7 @@ export function AdditionalChannels() {
   const [busy, setBusy] = useState<string | null>(null);
   const q = useAsync<{ country: string; channels: ChannelState[] }>((signal) => api.get("/additional/channels", undefined, { signal }), [currentCompany?.id]);
   const [open, setOpen] = useState<ChannelState | null>(null);
+  const [form, setForm] = useState<ChannelState | null>(null);
   const [params, setParams] = useSearchParams();
 
   // back from a platform's sign-in page: ?channel=…&channel_status=…  (the original cards use ?provider=… and are untouched)
@@ -39,6 +41,7 @@ export function AdditionalChannels() {
   }, [back]);
 
   async function connect(ch: ChannelState) {
+    if (ch.connect.mode === "form") { setForm(ch); return; }
     setBusy(ch.provider);
     try {
       const r = await api.post<{ authorize_url: string }>(`/additional/channels/${ch.provider}/connect`, { return_origin: window.location.origin });
@@ -140,7 +143,7 @@ export function AdditionalChannels() {
                       {connected ? (
                         <Button variant="secondary" size="sm" icon={<FolderOpen className="size-4" />} onClick={() => setOpen(ch)}>Open</Button>
                       ) : null}
-                      {canManage && connected ? (
+                      {canManage && connected && ch.group !== "messaging" ? (
                         <Button variant="secondary" size="sm" icon={<RefreshCw className="size-4" />} loading={busy === `sync:${ch.provider}`} disabled={busy !== null} onClick={() => void sync(ch)}>Sync</Button>
                       ) : null}
                       {canManage && connected ? (
@@ -156,6 +159,7 @@ export function AdditionalChannels() {
           </div>
         );
       })}
+      {form ? <ConnectForm channel={form} onClose={() => setForm(null)} onDone={() => void q.refetch()} /> : null}
       {open ? <ChannelPanel channel={open} canManage={canManage} onClose={() => setOpen(null)} onChanged={() => void q.refetch()} /> : null}
     </section>
   );

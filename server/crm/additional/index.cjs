@@ -34,6 +34,15 @@ module.exports = function mountAdditional(app, h) {
     } catch { /* the log never blocks the action */ }
   }
 
+  // platform adapters (./<platform>/index.cjs), loaded once
+  const H = require('./http.cjs')(P);
+  const adapters = {};
+  for (const key of Object.keys(R.PROVIDERS)) {
+    let make = null;
+    try { make = require(`./${key}/index.cjs`); } catch (e) { if (e && e.code !== 'MODULE_NOT_FOUND') console.warn(`crm additional ${key}:`, e.message); }
+    if (typeof make === 'function') adapters[key] = make(P, H);
+  }
+
   /** The organisation's country (TikTok availability). Companies without a country are treated as India-based. */
   async function countryOf(companyId) {
     try {
@@ -75,7 +84,14 @@ module.exports = function mountAdditional(app, h) {
       instance_url: conn ? conn.instance_url || null : null,
       last_sync_at: conn ? conn.last_sync_at : null, last_sync_status: conn ? conn.last_sync_status : null,
       last_error: conn ? conn.last_error : null, connected_at: conn ? conn.connected_at : null,
-      capabilities, connect: { enabled: canConnect, reason }, keys_missing: keysMissing.length,
+      capabilities, keys_missing: keysMissing.length,
+      connect: {
+        enabled: canConnect, reason,
+        mode: adapters[key] && adapters[key].credentials ? 'form' : 'oauth',
+        fields: adapters[key] && adapters[key].credentials
+          ? adapters[key].credentials.fields.map((f) => ({ key: f.key, label: f.label, help: f.help || null, secret: !!f.secret, optional: !!f.optional }))
+          : [],
+      },
     };
   }
 
@@ -95,6 +111,15 @@ module.exports = function mountAdditional(app, h) {
       const me = await caller(req, MANAGE_ROLES);
       const key = String(req.params.provider || '');
       if (!R.PROVIDERS[key]) throw new CrmError(404, 'not_found', 'Unknown channel.');
+      // let the platform stop sending events here (Telegram webhook, Arattai webhooks); never blocks the disconnect
+      const a = adapters[key];
+      if (a && a.onDisconnect) {
+        try {
+          const { data: rows } = await db().from('additional_social_connections').select('id, access_token, settings, external_account_id').eq('company_id', me.companyId).eq('provider', key).limit(1);
+          const c = rows && rows[0];
+          if (c && c.access_token) await a.onDisconnect({ token: h.decryptToken(c.access_token), conn: c });
+        } catch (e) { await log(me.companyId, key, 'disconnect_cleanup', `The platform could not be told to stop sending events: ${e.message}`, { level: 'warn', createdBy: me.userId }); }
+      }
       const { data, error } = await db().from('additional_social_connections')
         .update({ status: 'disconnected', access_token: null, refresh_token: null, secret: null, token_expires_at: null, last_error: null })
         .eq('company_id', me.companyId).eq('provider', key).select('id');
@@ -104,14 +129,6 @@ module.exports = function mountAdditional(app, h) {
     } catch (e) { send(res, e); }
   });
 
-  // platform adapters (built phase by phase) share the routes in ./framework.cjs
   const ctx = { ...h, R, log, countryOf, missingTables, setupNeeded, base };
-  const H = require('./http.cjs')(P);
-  const adapters = {};
-  for (const key of Object.keys(R.PROVIDERS)) {
-    let make = null;
-    try { make = require(`./${key}/index.cjs`); } catch (e) { if (e && e.code !== 'MODULE_NOT_FOUND') console.warn(`crm additional ${key}:`, e.message); }
-    if (typeof make === 'function') adapters[key] = make(P, H);
-  }
   require('./framework.cjs')(app, ctx, adapters);
 };

@@ -52,6 +52,19 @@ export const additionalChannelRoutes: Route[] = [
     handler: async (ctx, req) => { manage(ctx); return call(ctx, 'POST', `/additional/channels/${enc(req.params.provider)}/reviews/${enc(req.params.reviewId)}/reply`, req.body ?? {}); },
   },
   {
+    method: 'POST', path: '/additional/channels/:provider/credentials',
+    handler: async (ctx, req) => { manage(ctx); return call(ctx, 'POST', `/additional/channels/${enc(req.params.provider)}/credentials`, req.body ?? {}); },
+  },
+  {
+    method: 'GET', path: '/additional/channels/:provider/templates',
+    handler: async (ctx, req) => { manage(ctx); return call(ctx, 'GET', `/additional/channels/${enc(req.params.provider)}/templates`); },
+  },
+  {
+    // owners, admins, Marketing and Sales Managers answer customers (the server checks the role again)
+    method: 'POST', path: '/additional/messages/:messageId/reply',
+    handler: async (ctx, req) => { read(ctx); return call(ctx, 'POST', `/additional/messages/${enc(req.params.messageId)}/reply`, req.body ?? {}); },
+  },
+  {
     method: 'POST', path: '/additional/messages/:messageId/lead',
     handler: async (ctx, req) => { read(ctx); return call(ctx, 'POST', `/additional/messages/${enc(req.params.messageId)}/lead`, {}); },
   },

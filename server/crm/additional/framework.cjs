@@ -200,7 +200,7 @@ module.exports = function mountFramework(app, ctx, adapters) {
       if (q.error) return fail(origin, q.error_description || 'The sign-in was cancelled.');
       if (!q.code) return fail(origin, 'The platform did not send a sign-in code.');
 
-      const t = await a.oauth.exchange({ code: String(q.code), redirect: row.redirect_uri, verifier: row.code_verifier });
+      const t = await a.oauth.exchange({ code: String(q.code), redirect: row.redirect_uri, verifier: row.code_verifier, query: q });
       const profile = await a.oauth.profile(t.access_token);
       const scopes = t.scopes && t.scopes.length ? t.scopes : a.oauth.scopes((k) => P.env(k));
       const up = must(await db().from('additional_social_connections').upsert({
@@ -212,6 +212,7 @@ module.exports = function mountFramework(app, ctx, adapters) {
       }, { onConflict: 'company_id,provider' }).select('id'));
       const connId = up && up[0] && up[0].id;
       await saveAccounts(row.company_id, key, connId, profile.accounts);
+      await afterConnect(a, key, row.company_id, connId, t.access_token, profile, row.created_by);
       await log(row.company_id, key, 'connected', `${R.PROVIDERS[key].name} connected as ${profile.name || profile.id}.`, { connectionId: connId, createdBy: row.created_by });
       return res.redirect(302, back(origin, { channel: key, channel_status: 'connected', channel_account: String(profile.name || '') }));
     } catch (e) {
@@ -312,11 +313,15 @@ module.exports = function mountFramework(app, ctx, adapters) {
       const [accounts, posts, messages, reviews, metrics] = await Promise.all([
         accountsOf(c, key),
         db().from('additional_social_posts').select('id, external_id, kind, body, link, url, status, published_at, error, created_at').eq('company_id', c).eq('provider', key).order('created_at', { ascending: false }).limit(20).then(must),
-        db().from('additional_social_messages').select('id, external_id, channel_kind, author_name, author_handle, body, sent_at, lead_id, is_read').eq('company_id', c).eq('provider', key).order('sent_at', { ascending: false }).limit(30).then(must),
+        db().from('additional_social_messages').select('id, external_id, conversation_id, channel_kind, direction, status, author_name, author_handle, contact_phone, body, sent_at, lead_id, is_read').eq('company_id', c).eq('provider', key).order('sent_at', { ascending: false }).limit(50).then(must),
         db().from('additional_social_reviews').select('id, external_id, reviewer_name, rating, comment, reply, replied_at, review_time').eq('company_id', c).eq('provider', key).order('review_time', { ascending: false }).limit(20).then(must),
         db().from('additional_social_metrics').select('object_type, object_id, metric_date, metrics').eq('company_id', c).eq('provider', key).gte('metric_date', since).order('metric_date').then(must),
       ]);
-      res.json({ provider: key, publish_fields: a.publishFields || null, accounts, posts, messages, reviews, metrics });
+      res.json({
+        provider: key, publish_fields: a.publishFields || null, accounts, posts, messages, reviews, metrics,
+        reply: a.reply ? { window_hours: a.replyWindowHours || null, templates: !!a.templates } : null,
+        webhook: a.webhook && a.webhook.global ? { url: webhookUrl(key, null), note: a.webhook.note || null } : null,
+      });
     } catch (e) { send(res, e); }
   });
 
@@ -438,4 +443,286 @@ module.exports = function mountFramework(app, ctx, adapters) {
       res.json({ ok: true, outcome: r.outcome, lead_id: leadId });
     } catch (e) { send(res, e); }
   });
+
+  // ================================================================== messaging channels (phase C)
+  // WhatsApp Business (Cloud API), Telegram (bot), Arattai Business Platform. Customers write first; the business
+  // replies inside the platform's service window. No bulk or unsolicited sending is offered.
+
+  /** The address a platform posts events to. WhatsApp's is one per server (set in the Meta app), the others per company. */
+  function webhookUrl(key, companyId) {
+    return companyId ? `${P.PUBLIC_URL()}/api/crm/additional/webhooks/${key}/${companyId}` : `${P.PUBLIC_URL()}/api/crm/additional/webhooks/${key}`;
+  }
+
+  /** After an OAuth connect: let the adapter register webhooks etc. A failure is shown on the card, the connection stays. */
+  async function afterConnect(a, key, companyId, connId, accessToken, profile, userId) {
+    if (!a.afterConnect) return;
+    try {
+      const r = await a.afterConnect({ token: accessToken, profile, companyId, webhookUrl: webhookUrl(key, companyId) }) || {};
+      const patch = {};
+      if (r.secret) patch.secret = encryptToken(typeof r.secret === 'string' ? r.secret : JSON.stringify(r.secret));
+      if (r.settings) patch.settings = r.settings;
+      if (r.warning) { patch.last_error = String(r.warning).slice(0, 4000); patch.last_error_at = nowIso(); }
+      if (Object.keys(patch).length) await db().from('additional_social_connections').update(patch).eq('id', connId);
+    } catch (e) {
+      await db().from('additional_social_connections').update({ last_error: `Connected, but setting up incoming messages failed: ${e.message}`.slice(0, 4000), last_error_at: nowIso() }).eq('id', connId);
+      await log(companyId, key, 'setup_failed', `Setting up incoming messages failed: ${e.message}`, { level: 'error', connectionId: connId, createdBy: userId });
+    }
+  }
+
+  // ------------------------------------------------------------------ connect with credentials (bot token, system token)
+  app.post(`${base}/channels/:provider/credentials`, async (req, res) => {
+    try {
+      const me = await caller(req, MANAGE_ROLES);
+      const key = String(req.params.provider || '');
+      const a = adapterOr404(key);
+      if (!a.credentials) throw new CrmError(422, 'validation_error', `${R.PROVIDERS[key].name} connects with a sign-in page.`);
+      await allowed(me.companyId, key, 'connect', null);
+      const missing = R.PROVIDERS[key].keys.filter((k) => !P.env(k));
+      if (missing.length) throw new CrmError(503, 'integration_not_configured', `A BI Super Admin must add the ${R.PROVIDERS[key].name} server settings first (${missing.join(', ')}).`, { missing });
+      const body = req.body || {};
+      const input = {};
+      for (const fdef of a.credentials.fields) {
+        const v = String(body[fdef.key] || '').trim();
+        if (!v && !fdef.optional) throw new CrmError(422, 'validation_error', `${fdef.label} is required.`);
+        if (v.length > 4000) throw new CrmError(422, 'validation_error', `${fdef.label} is too long.`);
+        input[fdef.key] = v;
+      }
+      encryptToken('probe');
+      const existing = await connectionOf(me.companyId, key, { required: false });
+      let r;
+      try {
+        r = await a.credentials.connect({ input, companyId: me.companyId, webhookUrl: webhookUrl(key, a.webhook && a.webhook.global ? null : me.companyId), previous: existing });
+      } catch (e) {
+        if (e instanceof CrmError && e.code !== 'upstream_error') throw e;
+        throw new CrmError(422, 'credentials_rejected', `${R.PROVIDERS[key].name} did not accept these details: ${e.message}`);
+      }
+      if (((a.webhook && a.webhook.global) || a.uniqueAccount) && r.id) {
+        // one platform account (e.g. a WhatsApp number) belongs to one company only: its events are routed by that id
+        const taken = must(await db().from('additional_social_connections').select('company_id').eq('provider', key).eq('external_account_id', String(r.id)).neq('company_id', me.companyId).neq('status', 'disconnected').limit(1));
+        if (taken && taken.length) throw new CrmError(409, 'already_connected', `That ${R.PROVIDERS[key].name} account is already connected to another company.`);
+      }
+      const up = must(await db().from('additional_social_connections').upsert({
+        company_id: me.companyId, provider: key, status: 'connected',
+        external_account_id: cut(r.id, 300), external_account_name: cut(r.name, 300),
+        access_token: encryptToken(r.access_token), refresh_token: null, token_expires_at: null,
+        secret: r.secret ? encryptToken(typeof r.secret === 'string' ? r.secret : JSON.stringify(r.secret)) : null,
+        settings: r.settings || {}, scopes: r.scopes || [], connected_by: me.userId, connected_at: nowIso(),
+        last_error: r.warning || null, last_error_at: r.warning ? nowIso() : null,
+      }, { onConflict: 'company_id,provider' }).select('id'));
+      const connId = up && up[0] && up[0].id;
+      await saveAccounts(me.companyId, key, connId, r.accounts);
+      await log(me.companyId, key, 'connected', `${R.PROVIDERS[key].name} connected as ${r.name || r.id}.`, { connectionId: connId, createdBy: me.userId });
+      res.json({ ok: true, account: r.name || r.id, warning: r.warning || null });
+    } catch (e) { send(res, e); }
+  });
+
+  // ------------------------------------------------------------------ approved templates (outside the service window)
+  app.get(`${base}/channels/:provider/templates`, async (req, res) => {
+    try {
+      const me = await caller(req, MANAGE_ROLES);
+      const key = String(req.params.provider || '');
+      const a = adapterOr404(key);
+      if (!a.templates) return res.json({ templates: [] });
+      const conn = await connectionOf(me.companyId, key);
+      await allowed(me.companyId, key, 'messaging', conn);
+      const token = await tokenFor(conn, a);
+      let list;
+      try { list = await a.templates({ token, conn }); } catch (e) { throw await failed(conn, e, 'Loading templates failed'); }
+      res.json({ templates: list });
+    } catch (e) { send(res, e); }
+  });
+
+  // ------------------------------------------------------------------ reply to a customer (one conversation at a time)
+  app.post(`${base}/messages/:messageId/reply`, async (req, res) => {
+    try {
+      const me = await caller(req, MANAGE_ROLES.concat(['manager']));
+      const rows = must(await db().from('additional_social_messages').select('*').eq('company_id', me.companyId).eq('id', String(req.params.messageId)).limit(1));
+      const msg = rows && rows[0];
+      if (!msg) throw new CrmError(404, 'not_found', 'Message not found.');
+      const key = msg.provider;
+      const a = adapterOr404(key);
+      if (!a.reply) throw new CrmError(501, 'not_implemented', 'Replying is not built for this channel.');
+      const b = req.body || {};
+      if (b.confirm !== true) throw new CrmError(422, 'confirmation_required', 'Confirm that this message should be sent.');
+      const text = String(b.text || '').trim();
+      const template = b.template && typeof b.template === 'object' ? { name: String(b.template.name || ''), language: String(b.template.language || '') } : null;
+      if (!text && !template) throw new CrmError(422, 'validation_error', 'Write a message.');
+      if (text.length > 4096) throw new CrmError(422, 'validation_error', 'At most 4096 characters.');
+      const conn = await connectionOf(me.companyId, key);
+      await allowed(me.companyId, key, 'messaging', conn);
+
+      // the customer's last message opens the service window (WhatsApp 24 h, Arattai 48 h)
+      const last = must(await db().from('additional_social_messages').select('sent_at').eq('company_id', me.companyId).eq('provider', key)
+        .eq('conversation_id', msg.conversation_id).eq('direction', 'in').order('sent_at', { ascending: false }).limit(1));
+      const lastIn = last && last[0] ? new Date(last[0].sent_at).getTime() : 0;
+      const open = !a.replyWindowHours || Date.now() - lastIn < a.replyWindowHours * 3600000;
+      if (!open && !template) {
+        throw new CrmError(422, 'window_closed', a.templates
+          ? `The ${a.replyWindowHours}-hour reply window has closed. Only an approved template can be sent now.`
+          : `The ${a.replyWindowHours}-hour reply window has closed. The customer has to message again first.`);
+      }
+      if (template && !a.templates) throw new CrmError(422, 'validation_error', 'This channel has no templates.');
+
+      const token = await tokenFor(conn, a);
+      let out;
+      try { out = await a.reply({ token, conn, msg, text, template }); } catch (e) { throw await failed(conn, e, 'Sending failed'); }
+      const ext = String(out.external_id || `local-${crypto.randomUUID()}`);
+      must(await db().from('additional_social_messages').insert({
+        company_id: me.companyId, provider: key, account_id: msg.account_id, conversation_id: msg.conversation_id, external_id: ext,
+        channel_kind: 'message', direction: 'out', body: template ? `[template: ${template.name}]` : text, status: 'sent',
+        lead_id: msg.lead_id, assigned_to: msg.assigned_to, is_read: true, sent_at: nowIso(),
+      }));
+      await db().from('additional_social_messages').update({ is_read: true }).eq('company_id', me.companyId).eq('provider', key).eq('conversation_id', msg.conversation_id).eq('direction', 'in');
+      await log(me.companyId, key, 'message_sent', `Replied on ${R.PROVIDERS[key].name}${template ? ` with the template ${template.name}` : ''}.`, { connectionId: conn.id, createdBy: me.userId });
+      res.json({ ok: true, external_id: ext });
+    } catch (e) { send(res, e); }
+  });
+
+  // ------------------------------------------------------------------ incoming events (no sign-in: signatures prove them)
+  async function rawBody(req) {
+    if (Buffer.isBuffer(req.rawBody)) return req.rawBody;
+    if (req.readable && !req.readableEnded && !req._body) {
+      const chunks = [];
+      let size = 0;
+      for await (const c of req) { size += c.length; if (size > 1024 * 1024) throw new CrmError(413, 'too_large', 'The body is too large.'); chunks.push(c); }
+      req.rawBody = Buffer.concat(chunks);
+      return req.rawBody;
+    }
+    if (req.body && typeof req.body === 'object' && Object.keys(req.body).length) return Buffer.from(JSON.stringify(req.body), 'utf8');
+    if (typeof req.body === 'string') return Buffer.from(req.body, 'utf8');
+    return Buffer.alloc(0);
+  }
+
+  const secretOf = (conn) => {
+    if (!conn || !conn.secret) return null;
+    const plain = decryptToken(conn.secret);
+    try { return JSON.parse(plain); } catch { return plain; }
+  };
+
+  /** One customer -> one CRM lead (existing lead service; duplicate-safe). Only details the platform sent are used. */
+  async function leadFor(companyId, key, contact, firstText, at) {
+    const name = R.PROVIDERS[key].name;
+    const row = P.leadRow(companyId, key, {
+      full_name: contact.name || (contact.handle ? `@${contact.handle}` : null) || contact.phone || `${name} contact`,
+      phone: contact.phone || null,
+      external_id: contact.key,
+      notes: `Wrote to the business on ${name} on ${String(at).slice(0, 10)}:\n${String(firstText || '').slice(0, 1500)}`,
+    });
+    const r = await storeLead(row);
+    let leadId = r.lead ? r.lead.id : null;
+    if (!leadId && r.outcome === 'duplicate') {
+      const { data } = await db().from('crm_leads').select('id').eq('company_id', companyId).eq('source', key).eq('external_id', contact.key).is('deleted_at', null).limit(1);
+      leadId = data && data[0] ? data[0].id : null;
+    }
+    if (r.outcome === 'created' || r.outcome === 'failed') {
+      await db().from('additional_external_lead_events').upsert({
+        company_id: companyId, provider: key, external_event_id: contact.key, lead_id: leadId,
+        outcome: r.outcome === 'created' ? 'created' : 'failed', sync_method: 'webhook',
+        payload: r.outcome === 'failed' ? { error: String(r.error || '').slice(0, 500) } : {},
+      }, { onConflict: 'company_id,provider,external_event_id', ignoreDuplicates: true });
+    }
+    return leadId;
+  }
+
+  /** Save parsed events for one company: messages (new only), delivery states, and a lead per new customer. */
+  async function ingest(companyId, key, conn, events) {
+    let saved = 0;
+    for (const ev of events) {
+      const claim = await db().from('additional_webhook_events').insert({
+        company_id: companyId, provider: key, event_key: String(ev.event_key).slice(0, 500), event_type: ev.type, status: 'received', attempts: 1,
+        payload: ev.raw || {},
+      }).select('id');
+      if (claim.error) {
+        if (claim.error.code === '23505') continue;   // delivered before
+        if (missingTables(claim.error)) throw setupNeeded();
+        throw claim.error;
+      }
+      const eventId = claim.data && claim.data[0] && claim.data[0].id;
+      try {
+        if (ev.type === 'status' && ev.status) {
+          await db().from('additional_social_messages').update({ status: ev.status.status }).eq('company_id', companyId).eq('provider', key).eq('external_id', String(ev.status.external_id));
+        } else if (ev.type === 'message' && ev.message) {
+          const m = ev.message;
+          let leadId = null;
+          if (ev.contact && ev.contact.key && R.implemented(key, 'leads') && (conn.settings || {}).auto_lead !== false) {
+            leadId = await leadFor(companyId, key, ev.contact, m.body, m.sent_at || nowIso());
+          }
+          const ins = await db().from('additional_social_messages').insert({
+            company_id: companyId, provider: key, conversation_id: String(m.conversation_id), external_id: String(m.external_id),
+            channel_kind: 'message', direction: 'in', author_name: cut(m.author_name, 300), author_handle: cut(m.author_handle, 300),
+            contact_phone: cut(m.contact_phone, 50), body: cut(m.body || '', 10000), media: m.media || [], status: 'received',
+            lead_id: leadId, sent_at: m.sent_at || nowIso(),
+          });
+          if (ins.error && ins.error.code !== '23505') throw ins.error;
+          if (!ins.error) saved++;
+        }
+        if (eventId) await db().from('additional_webhook_events').update({ status: 'processed', processed_at: nowIso() }).eq('id', eventId);
+      } catch (e) {
+        if (eventId) await db().from('additional_webhook_events').update({ status: 'failed', error: String(e.message).slice(0, 2000) }).eq('id', eventId);
+        await log(companyId, key, 'webhook_failed', `An incoming ${R.PROVIDERS[key].name} event could not be saved: ${e.message}`, { level: 'error', connectionId: conn.id });
+      }
+    }
+    if (saved) await db().from('additional_social_connections').update({ last_sync_at: nowIso(), last_sync_status: 'success' }).eq('id', conn.id);
+    return saved;
+  }
+
+  // GET: the platform checks the address (WhatsApp hub.challenge, Arattai challenge)
+  const verifyRoute = async (req, res) => {
+    const key = String(req.params.provider || '');
+    const a = adapters[key];
+    if (!a || !a.webhook || !a.webhook.challenge) return res.status(404).json({ code: 'not_found', message: 'Unknown webhook.' });
+    const r = a.webhook.challenge(req.query || {});
+    if (!r) return res.status(403).json({ code: 'forbidden', message: 'Verification failed.' });
+    if (r.json) return res.status(200).json(r.json);
+    res.status(200).type('text/plain').send(String(r.text));
+  };
+  app.get('/api/crm/additional/webhooks/:provider', verifyRoute);
+  app.get('/api/crm/additional/webhooks/:provider/:companyId', verifyRoute);
+
+  // POST: events. Always answered quickly with 200 once checked, so platforms do not retry forever.
+  const eventRoute = async (req, res) => {
+    const key = String(req.params.provider || '');
+    const a = adapters[key];
+    if (!a || !a.webhook) return res.status(404).json({ code: 'not_found', message: 'Unknown webhook.' });
+    try {
+      if (!db()) return res.status(503).json({ code: 'unavailable', message: 'Not connected to the database.' });
+      const raw = await rawBody(req);
+      let payload;
+      try { payload = JSON.parse(raw.toString('utf8') || '{}'); } catch { return res.status(400).json({ code: 'validation_error', message: 'Not JSON.' }); }
+
+      if (a.webhook.global) {
+        // one address for the whole server (WhatsApp): the app secret proves it, the account id picks the company
+        if (!a.webhook.verify({ raw, headers: req.headers, secret: null })) return res.status(401).json({ code: 'invalid_signature', message: 'Signature check failed.' });
+        const groups = a.webhook.parse(payload);
+        for (const g of groups) {
+          const { data } = await db().from('additional_social_connections').select('*').eq('provider', key).eq('external_account_id', String(g.account)).neq('status', 'disconnected').limit(1);
+          const conn = data && data[0];
+          if (!conn) continue;   // a number this server does not manage
+          await ingest(conn.company_id, key, conn, g.events);
+        }
+        return res.status(200).json({ ok: true });
+      }
+
+      const companyId = String(req.params.companyId || '');
+      if (!/^[0-9a-f-]{36}$/i.test(companyId)) return res.status(404).json({ code: 'not_found', message: 'Unknown webhook.' });
+      const { data, error } = await db().from('additional_social_connections').select('*').eq('company_id', companyId).eq('provider', key).limit(1);
+      if (error) { if (missingTables(error)) return res.status(503).json({ code: 'setup_needed', message: 'Not set up.' }); throw error; }
+      const conn = data && data[0];
+      if (!conn || conn.status === 'disconnected') return res.status(200).json({ ok: true, ignored: true });
+      if (!a.webhook.verify({ raw, headers: req.headers, secret: secretOf(conn) })) {
+        await log(companyId, key, 'webhook_rejected', 'An incoming event failed the signature check and was ignored.', { level: 'warn', connectionId: conn.id });
+        return res.status(401).json({ code: 'invalid_signature', message: 'Signature check failed.' });
+      }
+      const events = a.webhook.parse(payload, req.headers, conn);
+      await ingest(companyId, key, conn, events);
+      res.status(200).json({ ok: true });
+    } catch (e) {
+      console.warn(`crm additional ${key} webhook:`, e && e.message);
+      res.status(500).json({ code: 'error', message: 'The event could not be saved.' });
+    }
+  };
+  app.post('/api/crm/additional/webhooks/:provider', eventRoute);
+  app.post('/api/crm/additional/webhooks/:provider/:companyId', eventRoute);
+
+  return { webhookUrl, secretOf };
 };

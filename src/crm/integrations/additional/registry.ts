@@ -7,6 +7,8 @@ export type Capability = 'connect' | 'publish' | 'schedule' | 'analytics' | 'int
 export type CapabilityState = 'supported' | 'connected' | 'approval_required' | 'permission_missing' | 'not_supported' | 'region_restricted' | 'not_implemented';
 export type ChannelStatus = 'not_connected' | 'connected' | 'approval_required' | 'permission_required' | 'auth_expired' | 'region_restricted' | 'partially_supported' | 'sync_failed';
 
+export interface ConnectField { key: string; label: string; help: string | null; secret: boolean; optional: boolean }
+
 export interface ChannelState {
   provider: ChannelKey;
   name: string;
@@ -24,7 +26,7 @@ export interface ChannelState {
   last_error: string | null;
   connected_at: string | null;
   capabilities: Record<Capability, CapabilityState>;
-  connect: { enabled: boolean; reason: string | null };
+  connect: { enabled: boolean; reason: string | null; mode?: 'oauth' | 'form'; fields?: ConnectField[] };
   keys_missing: number;
 }
 
