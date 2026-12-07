@@ -12,6 +12,9 @@
  *   POST /api/crm/companies/:companyId/meta/lead-forms             { page_id, name, questions, privacy_policy_url, ... } new instant form
  *   POST /api/crm/companies/:companyId/meta/media                  { kind: image|video, storage_path } upload to the ad account
  *   POST /api/crm/companies/:companyId/meta/publish                { draft_id, confirm: true, ... } campaign -> ad set -> creative -> ad
+ *        campaign.objective may also be WHATSAPP: a Click to WhatsApp ad (Engagement objective, conversations in WhatsApp)
+ *   GET  /api/crm/companies/:companyId/meta/geo-search?q=           countries, states, cities, PIN codes for targeting
+ *   GET  /api/crm/companies/:companyId/meta/ad-accounts/:id/billing  account status, spend, balance, payment method on file
  *
  * Nothing is shown as published / paused / changed until Meta answers with success: the CRM row is written from
  * Meta's own read-back. Writes to Meta (publish, status, budget, forms, media) are for owners and admins only;
@@ -86,6 +89,25 @@ module.exports = function mountMetaAds(app, h) {
   }
 
   const need = (b, ok, message) => { if (!ok) throw new CrmError(422, 'validation_error', message); };
+
+  /** Targeting places: whole countries, states / regions, cities (optionally with a radius in km) and PIN codes. */
+  function geoOf(g) {
+    const src = g && typeof g === 'object' ? g : {};
+    const keys = (v) => (Array.isArray(v) ? v : []).map((x) => (x && typeof x === 'object' ? x : { key: x })).filter((x) => x.key && /^[\w:.-]{1,60}$/.test(String(x.key))).slice(0, 200);
+    const out = {};
+    const countries = (Array.isArray(src.countries) ? src.countries : []).map((c) => String(c).toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c));
+    if (countries.length) out.countries = [...new Set(countries)];
+    const regions = keys(src.regions).map((x) => ({ key: String(x.key) }));
+    if (regions.length) out.regions = regions;
+    const cities = keys(src.cities).map((x) => {
+      const r = Number(x.radius);
+      return { key: String(x.key), ...(r >= 1 && r <= 80 ? { radius: Math.round(r), distance_unit: 'kilometer' } : {}) };
+    });
+    if (cities.length) out.cities = cities;
+    const zips = keys(src.zips).map((x) => ({ key: String(x.key) }));
+    if (zips.length) out.zips = zips;
+    return Object.keys(out).length ? out : { countries: ['IN'] };
+  }
   const confirmed = (b) => need(b, b && b.confirm === true, 'Confirm the change first (confirm: true).');
 
   // ---------------------------------------------------------------- upserts (partial unique indexes: select then write)
@@ -124,6 +146,54 @@ module.exports = function mountMetaAds(app, h) {
         pages: pages.map((p) => ({ id: p.id, name: p.name, instagram: p.instagram_business_account || null })),
         ad_accounts: Array.isArray(accounts) ? accounts.map((a) => ({ id: a.id, name: a.name, currency: a.currency, timezone: a.timezone_name, status: a.account_status })) : [],
         ad_accounts_error: Array.isArray(accounts) ? null : accounts.error,
+      });
+    } catch (e) { send(res, explain(e)); }
+  });
+
+  // ---------------------------------------------------------------- targeting: find places (Meta Targeting Search)
+  app.get(`${base}/geo-search`, async (req, res) => {
+    try {
+      const me = await caller(req, SYNC_ROLES);
+      const q = String((req.query && req.query.q) || '').trim().slice(0, 80);
+      if (q.length < 2) return res.json({ data: [] });
+      const { token } = await metaToken(me.companyId);
+      const r = await graph('GET', 'search', {
+        access_token: token, type: 'adgeolocation', q, limit: 12,
+        location_types: JSON.stringify(['country', 'region', 'city', 'zip']),
+      }).catch((e) => { throw explain(e); });
+      res.json({
+        data: (r.data || []).filter((x) => x && x.key && ['country', 'region', 'city', 'zip'].includes(x.type)).map((x) => ({
+          key: String(x.key), name: x.name, type: x.type, country_code: x.country_code || null, country_name: x.country_name || null, region: x.region || null,
+        })),
+      });
+    } catch (e) { send(res, explain(e)); }
+  });
+
+  // ---------------------------------------------------------------- billing: can this ad account pay for ads?
+  // Meta does not let apps add or change payment methods (cards / UPI are entered on Meta's own secure billing page),
+  // so this only reads the state and gives the direct link to that page for this ad account.
+  const ACCOUNT_STATUS = { 1: 'Active', 2: 'Disabled', 3: 'Unsettled (a payment failed)', 7: 'Pending risk review', 8: 'Pending settlement', 9: 'In grace period', 100: 'Pending closure', 101: 'Closed', 201: 'Any active', 202: 'Any closed' };
+  app.get(`${base}/ad-accounts/:accountId/billing`, async (req, res) => {
+    try {
+      const me = await caller(req, SYNC_ROLES);
+      const acct = String(req.params.accountId || '');
+      need({}, /^act_\d+$/.test(acct), 'Unknown ad account.');
+      const { token } = await metaToken(me.companyId);
+      const base1 = 'id,account_id,name,currency,account_status,disable_reason,amount_spent,balance,spend_cap,is_prepay_account';
+      let a;
+      let methodKnown = true;
+      try { a = await graph('GET', acct, { access_token: token, fields: `${base1},funding_source_details` }); }
+      catch { methodKnown = false; a = await graph('GET', acct, { access_token: token, fields: base1 }).catch((e) => { throw explain(e); }); }
+      const cur = a.currency || 'INR';
+      const fs = a.funding_source_details || null;
+      const status = Number(a.account_status);
+      res.json({
+        id: a.id, name: a.name, currency: cur, status, status_label: ACCOUNT_STATUS[status] || String(a.account_status || 'Unknown'),
+        can_run: status === 1 || status === 9,
+        amount_spent: major(a.amount_spent, cur), balance: major(a.balance, cur), spend_cap: a.spend_cap && Number(a.spend_cap) > 0 ? major(a.spend_cap, cur) : null,
+        prepaid: !!a.is_prepay_account,
+        payment_method: fs ? (fs.display_string || 'A payment method is on file') : null, payment_method_known: methodKnown,
+        billing_url: `https://business.facebook.com/billing_hub/payment_settings/?asset_id=${a.account_id || acct.replace(/^act_/, '')}`,
       });
     } catch (e) { send(res, explain(e)); }
   });
@@ -404,7 +474,9 @@ module.exports = function mountMetaAds(app, h) {
       const s = b.adset || {};
       const cr = b.creative || {};
       need(b, String(c.name || '').trim(), 'Give the campaign a name.');
-      need(b, OBJECTIVES.includes(c.objective), 'Choose a campaign objective.');
+      const isWa = c.objective === 'WHATSAPP';   // Click to WhatsApp: Engagement objective, chats start in WhatsApp
+      const objective = isWa ? 'OUTCOME_ENGAGEMENT' : c.objective;
+      need(b, isWa || OBJECTIVES.includes(c.objective), 'Choose a campaign objective.');
       need(b, String(s.name || '').trim(), 'Give the ad set a name.');
       need(b, cr.page_id, 'Choose the Facebook Page that runs the ad.');
       need(b, String(cr.primary_text || '').trim(), 'Write the primary text.');
@@ -412,8 +484,10 @@ module.exports = function mountMetaAds(app, h) {
       need(b, !cr.video_id || cr.image_hash || cr.thumbnail_url, 'A video ad needs a thumbnail image too.');
       const isLeads = c.objective === 'OUTCOME_LEADS';
       need(b, !isLeads || b.lead_form_id || b.new_lead_form, 'A lead ad needs a lead form: pick one or create one.');
-      need(b, isLeads || /^https?:\/\//i.test(String(cr.link || '')), 'Give the destination URL.');
-      const cta = CTAS.includes(cr.call_to_action) ? cr.call_to_action : (isLeads ? 'SIGN_UP' : 'LEARN_MORE');
+      need(b, isLeads || isWa || /^https?:\/\//i.test(String(cr.link || '')), 'Give the destination URL.');
+      const waNumber = String(cr.whatsapp_number || '').replace(/[^\d]/g, '');
+      need(b, !waNumber || /^\d{8,15}$/.test(waNumber), 'The WhatsApp number: country code and number, digits only (e.g. 919876543210).');
+      const cta = isWa ? 'WHATSAPP_MESSAGE' : CTAS.includes(cr.call_to_action) ? cr.call_to_action : (isLeads ? 'SIGN_UP' : 'LEARN_MORE');
       const budgetAt = c.budget_level === 'campaign' ? 'campaign' : 'adset';
       const budgetKey = s.budget_type === 'lifetime' ? 'lifetime_budget' : 'daily_budget';
       const budget = Number(budgetAt === 'campaign' ? c.budget : s.budget);
@@ -427,7 +501,7 @@ module.exports = function mountMetaAds(app, h) {
 
       // 1. campaign (always made paused; switched on at the end only when asked and everything else worked)
       const camp = await graph('POST', `${acct}/campaigns`, {
-        access_token: token, name: String(c.name).trim(), objective: c.objective, status: 'PAUSED',
+        access_token: token, name: String(c.name).trim(), objective, status: 'PAUSED',
         special_ad_categories: Array.isArray(c.special_ad_categories) ? c.special_ad_categories : [],
         buying_type: c.buying_type === 'RESERVED' ? 'RESERVED' : 'AUCTION',
         ...(budgetAt === 'campaign' ? { [budgetKey]: minor(budget, currency), bid_strategy: 'LOWEST_COST_WITHOUT_CAP' } : {}),
@@ -437,7 +511,7 @@ module.exports = function mountMetaAds(app, h) {
       // 2. ad set
       const t = s.targeting || {};
       const targeting = {
-        geo_locations: t.geo_locations && Object.keys(t.geo_locations).length ? t.geo_locations : { countries: ['IN'] },
+        geo_locations: geoOf(t.geo_locations),
         age_min: Math.max(13, Math.min(65, Number(t.age_min) || 18)),
         age_max: Math.max(13, Math.min(65, Number(t.age_max) || 65)),
         ...(Array.isArray(t.genders) && t.genders.length ? { genders: t.genders } : {}),
@@ -448,8 +522,9 @@ module.exports = function mountMetaAds(app, h) {
       const adset = await graph('POST', `${acct}/adsets`, {
         access_token: token, name: String(s.name).trim(), campaign_id: camp.id, status: 'PAUSED', targeting,
         billing_event: 'IMPRESSIONS',
-        optimization_goal: isLeads ? 'LEAD_GENERATION' : c.objective === 'OUTCOME_TRAFFIC' ? 'LINK_CLICKS' : c.objective === 'OUTCOME_AWARENESS' ? 'REACH' : 'IMPRESSIONS',
+        optimization_goal: isWa ? 'CONVERSATIONS' : isLeads ? 'LEAD_GENERATION' : c.objective === 'OUTCOME_TRAFFIC' ? 'LINK_CLICKS' : c.objective === 'OUTCOME_AWARENESS' ? 'REACH' : 'IMPRESSIONS',
         ...(isLeads ? { destination_type: 'ON_AD', promoted_object: { page_id: cr.page_id } } : {}),
+        ...(isWa ? { destination_type: 'WHATSAPP', promoted_object: { page_id: cr.page_id, ...(waNumber ? { whatsapp_phone_number: waNumber } : {}) } } : {}),
         ...(budgetAt === 'adset' ? { [budgetKey]: minor(budget, currency), bid_strategy: 'LOWEST_COST_WITHOUT_CAP' } : {}),
         ...(s.start_time ? { start_time: new Date(s.start_time).toISOString() } : {}),
         ...(s.end_time ? { end_time: new Date(s.end_time).toISOString() } : {}),
@@ -457,7 +532,7 @@ module.exports = function mountMetaAds(app, h) {
       made.adset = adset.id;
 
       // 3. creative
-      const ctaValue = isLeads ? { lead_gen_form_id: formId } : { link: cr.link };
+      const ctaValue = isWa ? { app_destination: 'WHATSAPP' } : isLeads ? { lead_gen_form_id: formId } : { link: cr.link };
       const story = { page_id: cr.page_id, ...(cr.instagram_actor_id ? { instagram_actor_id: cr.instagram_actor_id } : {}) };
       if (cr.video_id) {
         story.video_data = {
@@ -468,7 +543,7 @@ module.exports = function mountMetaAds(app, h) {
       } else {
         story.link_data = {
           message: cr.primary_text, name: cr.headline || undefined, description: cr.description || undefined, image_hash: cr.image_hash,
-          link: isLeads ? (cr.link || 'https://fb.me/') : cr.link, call_to_action: { type: cta, value: ctaValue },
+          link: isWa ? 'https://api.whatsapp.com/send' : isLeads ? (cr.link || 'https://fb.me/') : cr.link, call_to_action: { type: cta, value: ctaValue },
         };
       }
       const creative = await graph('POST', `${acct}/adcreatives`, { access_token: token, name: `${String(c.name).trim()} creative`, object_story_spec: story });

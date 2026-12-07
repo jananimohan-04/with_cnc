@@ -12,6 +12,7 @@ import { useToast } from "../providers/ToastProvider";
 import { can, PERMISSIONS } from "../lib/permissions";
 import { Badge, Button, Field, Input, Select, Textarea } from "./ui/primitives";
 import { Modal } from "./ui/Modal";
+import { BillingPanel, geoLocations, LocationPicker, placesSummary, type GeoPlace } from "./MetaWizardParts";
 
 interface Assets {
   pages: { id: string; name: string; instagram: { id: string; username?: string } | null }[];
@@ -25,18 +26,19 @@ export interface WizardDraft {
   campaign: { name: string; objective: string; special_ad_categories: string[]; budget_level: "adset" | "campaign"; budget: string };
   adset: {
     name: string; budget_type: "daily" | "lifetime"; budget: string; start_time: string; end_time: string;
-    countries: string; cities: string; age_min: string; age_max: string; genders: "all" | "1" | "2";
+    countries: string; cities: string; locations?: GeoPlace[]; age_min: string; age_max: string; genders: "all" | "1" | "2";
     placements: "automatic" | "manual"; publisher_platforms: string[];
   };
   creative: {
     page_id: string; instagram_actor_id: string; media_kind: "image" | "video"; image_hash: string; image_name: string; video_id: string; video_name: string;
-    primary_text: string; headline: string; description: string; call_to_action: string; link: string; ad_name: string;
+    primary_text: string; headline: string; description: string; call_to_action: string; link: string; ad_name: string; whatsapp_number?: string;
   };
   lead_form: { mode: "existing" | "new"; form_id: string; name: string; questions: string[]; privacy_policy_url: string; thank_you_url: string };
   start_active: boolean;
 }
 
 const OBJECTIVES = [
+  { v: "WHATSAPP", l: "WhatsApp chats (people tap the ad and message you)" },
   { v: "OUTCOME_LEADS", l: "Leads (instant form)" },
   { v: "OUTCOME_TRAFFIC", l: "Traffic (website visits)" },
   { v: "OUTCOME_AWARENESS", l: "Awareness" },
@@ -57,8 +59,8 @@ export function emptyDraft(): WizardDraft {
   return {
     ad_account_id: "",
     campaign: { name: "", objective: "OUTCOME_LEADS", special_ad_categories: [], budget_level: "adset", budget: "" },
-    adset: { name: "", budget_type: "daily", budget: "500", start_time: "", end_time: "", countries: "IN", cities: "", age_min: "18", age_max: "65", genders: "all", placements: "automatic", publisher_platforms: ["facebook", "instagram"] },
-    creative: { page_id: "", instagram_actor_id: "", media_kind: "image", image_hash: "", image_name: "", video_id: "", video_name: "", primary_text: "", headline: "", description: "", call_to_action: "SIGN_UP", link: "", ad_name: "" },
+    adset: { name: "", budget_type: "daily", budget: "500", start_time: "", end_time: "", countries: "IN", cities: "", locations: [], age_min: "18", age_max: "65", genders: "all", placements: "automatic", publisher_platforms: ["facebook", "instagram"] },
+    creative: { page_id: "", instagram_actor_id: "", media_kind: "image", image_hash: "", image_name: "", video_id: "", video_name: "", primary_text: "", headline: "", description: "", call_to_action: "SIGN_UP", link: "", ad_name: "", whatsapp_number: "" },
     lead_form: { mode: "existing", form_id: "", name: "", questions: ["FULL_NAME", "EMAIL", "PHONE"], privacy_policy_url: "", thank_you_url: "" },
     start_active: false,
   };
@@ -68,6 +70,7 @@ export function emptyDraft(): WizardDraft {
 function problems(d: WizardDraft, step: number): string[] {
   const p: string[] = [];
   const isLeads = d.campaign.objective === "OUTCOME_LEADS";
+  const isWa = d.campaign.objective === "WHATSAPP";
   if (step === 0 && !d.ad_account_id) p.push("Choose an ad account.");
   if (step === 1) {
     if (!d.campaign.name.trim()) p.push("Give the campaign a name.");
@@ -77,7 +80,7 @@ function problems(d: WizardDraft, step: number): string[] {
     if (!d.adset.name.trim()) p.push("Give the ad set a name.");
     if (d.campaign.budget_level === "adset" && !(Number(d.adset.budget) > 0)) p.push("Give an ad set budget.");
     if (d.adset.budget_type === "lifetime" && !d.adset.end_time) p.push("A lifetime budget needs an end date.");
-    if (!d.adset.countries.trim()) p.push("Choose at least one country.");
+    if (!d.adset.countries.trim() && !(d.adset.locations ?? []).length) p.push("Choose where the ads show (a country, state, city or PIN code).");
     if (Number(d.adset.age_min) > Number(d.adset.age_max)) p.push("The minimum age is above the maximum.");
     if (d.adset.placements === "manual" && !d.adset.publisher_platforms.length) p.push("Pick at least one placement.");
   }
@@ -86,7 +89,8 @@ function problems(d: WizardDraft, step: number): string[] {
     if (!d.creative.primary_text.trim()) p.push("Write the primary text.");
     if (d.creative.media_kind === "image" && !d.creative.image_hash) p.push("Upload an image.");
     if (d.creative.media_kind === "video" && (!d.creative.video_id || !d.creative.image_hash)) p.push("Upload the video and a thumbnail image.");
-    if (!isLeads && !/^https?:\/\//i.test(d.creative.link)) p.push("Give the website link (https://...).");
+    if (!isLeads && !isWa && !/^https?:\/\//i.test(d.creative.link)) p.push("Give the website link (https://...).");
+    if (isWa && d.creative.whatsapp_number && !/^\+?\d{8,15}$/.test(d.creative.whatsapp_number.replace(/[\s-]/g, ""))) p.push("The WhatsApp number: country code and number (e.g. 919876543210).");
   }
   if (step === 4 && isLeads) {
     if (d.lead_form.mode === "existing" && !d.lead_form.form_id) p.push("Pick a lead form, or create a new one.");
@@ -103,7 +107,7 @@ function problems(d: WizardDraft, step: number): string[] {
 function publishBody(d: WizardDraft, draftId: string | null) {
   const isLeads = d.campaign.objective === "OUTCOME_LEADS";
   const list = (s: string) => s.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
-  const geo: Record<string, unknown> = { countries: list(d.adset.countries).map((c) => c.toUpperCase()) };
+  const geo = geoLocations(d.adset.countries, d.adset.locations ?? []);
   const budget = d.campaign.budget_level === "campaign" ? Number(d.campaign.budget) : Number(d.adset.budget);
   return {
     confirm: true,
@@ -122,6 +126,7 @@ function publishBody(d: WizardDraft, draftId: string | null) {
       image_hash: d.creative.image_hash || undefined, video_id: d.creative.media_kind === "video" ? d.creative.video_id : undefined,
       primary_text: d.creative.primary_text, headline: d.creative.headline || undefined, description: d.creative.description || undefined,
       call_to_action: d.creative.call_to_action, link: d.creative.link || undefined, ad_name: d.creative.ad_name || undefined,
+      whatsapp_number: d.campaign.objective === "WHATSAPP" && d.creative.whatsapp_number ? d.creative.whatsapp_number.replace(/[^\d]/g, "") : undefined,
     },
     lead_form_id: isLeads && d.lead_form.mode === "existing" ? d.lead_form.form_id : undefined,
     new_lead_form: isLeads && d.lead_form.mode === "new"
@@ -159,6 +164,7 @@ export function MetaCampaignWizard({ open, onClose, onDone, initial }: {
   const page = assets.data?.pages.find((p) => p.id === d.creative.page_id);
   const pageForms = useMemo(() => (forms.data?.data ?? []).filter((f) => f.provider === "facebook" && (!d.creative.page_id || f.page_or_account_id === d.creative.page_id)), [forms.data, d.creative.page_id]);
   const isLeads = d.campaign.objective === "OUTCOME_LEADS";
+  const isWa = d.campaign.objective === "WHATSAPP";
   const issues = problems(d, step);
   const allIssues = [0, 1, 2, 3, 4].flatMap((s) => problems(d, s));
 
@@ -253,6 +259,7 @@ export function MetaCampaignWizard({ open, onClose, onDone, initial }: {
             </Select>
           </Field>
           {account && String(account.status) !== "1" ? <p className="text-xs text-amber-700">Meta reports this account as not active (status {account.status}); ads may not run until it is fixed in Meta Business settings.</p> : null}
+          {d.ad_account_id ? <BillingPanel accountId={d.ad_account_id} /> : null}
         </div>
       ) : null}
 
@@ -264,6 +271,13 @@ export function MetaCampaignWizard({ open, onClose, onDone, initial }: {
               {OBJECTIVES.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
             </Select>
           </Field>
+          {isWa ? (
+            <p className="rounded-xl bg-emerald-50 p-3 text-xs text-emerald-800 ring-1 ring-emerald-200 sm:col-span-2">
+              No form needed: the ad has a <b>Send WhatsApp message</b> button and the chat opens in WhatsApp with your business number.
+              The Facebook Page must have that WhatsApp Business number linked (Page settings, Linked accounts, WhatsApp).
+              With WhatsApp connected under Integrations, Additional Channels, every new chat also becomes a lead here.
+            </p>
+          ) : null}
           <Field label="Budget is set on" htmlFor="w-blevel" hint="Campaign budget lets Meta share it across ad sets">
             <Select id="w-blevel" value={d.campaign.budget_level} onChange={(e) => set("campaign", { budget_level: e.target.value as "adset" | "campaign" })}>
               <option value="adset">The ad set</option><option value="campaign">The campaign (Advantage campaign budget)</option>
@@ -304,7 +318,10 @@ export function MetaCampaignWizard({ open, onClose, onDone, initial }: {
           <div />
           <Field label="Start" htmlFor="w-start" hint="Empty = as soon as it is switched on"><Input id="w-start" type="datetime-local" value={d.adset.start_time} onChange={(e) => set("adset", { start_time: e.target.value })} /></Field>
           <Field label="End" htmlFor="w-end" hint={d.adset.budget_type === "lifetime" ? "Required for a lifetime budget" : "Optional"}><Input id="w-end" type="datetime-local" value={d.adset.end_time} onChange={(e) => set("adset", { end_time: e.target.value })} /></Field>
-          <Field label="Countries" htmlFor="w-geo" hint="Two-letter codes, comma separated (IN, AE, US)"><Input id="w-geo" value={d.adset.countries} onChange={(e) => set("adset", { countries: e.target.value })} /></Field>
+          <div className="sm:col-span-2">
+            <p className="mb-1.5 text-sm font-semibold text-ink">Locations</p>
+            <LocationPicker countries={d.adset.countries} places={d.adset.locations ?? []} onChange={(countries, locations) => set("adset", { countries, locations })} />
+          </div>
           <div className="grid grid-cols-3 gap-2">
             <Field label="Age from" htmlFor="w-amin"><Input id="w-amin" inputMode="numeric" value={d.adset.age_min} onChange={(e) => set("adset", { age_min: e.target.value })} /></Field>
             <Field label="to" htmlFor="w-amax"><Input id="w-amax" inputMode="numeric" value={d.adset.age_max} onChange={(e) => set("adset", { age_max: e.target.value })} /></Field>
@@ -372,12 +389,23 @@ export function MetaCampaignWizard({ open, onClose, onDone, initial }: {
           <Field label="Primary text" htmlFor="w-text" className="sm:col-span-2"><Textarea id="w-text" rows={3} value={d.creative.primary_text} onChange={(e) => set("creative", { primary_text: e.target.value })} /></Field>
           <Field label="Headline" htmlFor="w-head"><Input id="w-head" value={d.creative.headline} maxLength={255} onChange={(e) => set("creative", { headline: e.target.value })} /></Field>
           <Field label="Description" htmlFor="w-desc"><Input id="w-desc" value={d.creative.description} onChange={(e) => set("creative", { description: e.target.value })} /></Field>
-          <Field label="Call to action" htmlFor="w-cta">
-            <Select id="w-cta" value={d.creative.call_to_action} onChange={(e) => set("creative", { call_to_action: e.target.value })}>
-              {CTAS.map((c) => <option key={c} value={c}>{c.replace(/_/g, " ").toLowerCase()}</option>)}
-            </Select>
-          </Field>
-          <Field label={isLeads ? "Website link (optional)" : "Website link"} htmlFor="w-link"><Input id="w-link" value={d.creative.link} onChange={(e) => set("creative", { link: e.target.value })} placeholder="https://" /></Field>
+          {isWa ? (
+            <>
+              <Field label="Button" htmlFor="w-cta-wa"><Input id="w-cta-wa" value="Send WhatsApp message" disabled /></Field>
+              <Field label="WhatsApp number (optional)" htmlFor="w-wa" hint="Country code + number, e.g. 919876543210. Empty = the number linked to the Page.">
+                <Input id="w-wa" inputMode="tel" value={d.creative.whatsapp_number ?? ""} onChange={(e) => set("creative", { whatsapp_number: e.target.value })} placeholder="91…" />
+              </Field>
+            </>
+          ) : (
+            <>
+              <Field label="Call to action" htmlFor="w-cta">
+                <Select id="w-cta" value={d.creative.call_to_action} onChange={(e) => set("creative", { call_to_action: e.target.value })}>
+                  {CTAS.map((c) => <option key={c} value={c}>{c.replace(/_/g, " ").toLowerCase()}</option>)}
+                </Select>
+              </Field>
+              <Field label={isLeads ? "Website link (optional)" : "Website link"} htmlFor="w-link"><Input id="w-link" value={d.creative.link} onChange={(e) => set("creative", { link: e.target.value })} placeholder="https://" /></Field>
+            </>
+          )}
         </div>
       ) : null}
 
@@ -416,7 +444,7 @@ export function MetaCampaignWizard({ open, onClose, onDone, initial }: {
               </div>
             )}
           </div>
-        ) : <p className="text-sm text-ink-3">Only lead campaigns use an instant form. This campaign sends people to the website link.</p>
+        ) : <p className="text-sm text-ink-3">{isWa ? "WhatsApp campaigns need no form: people tap the ad and chat with you on WhatsApp." : "Only lead campaigns use an instant form. This campaign sends people to the website link."}</p>
       ) : null}
 
       {step === 5 ? (
@@ -428,13 +456,13 @@ export function MetaCampaignWizard({ open, onClose, onDone, initial }: {
               ["Special category", d.campaign.special_ad_categories.join(", ") || "None"],
               ["Budget", `${d.campaign.budget_level === "campaign" ? d.campaign.budget : d.adset.budget} ${account?.currency ?? ""} ${d.adset.budget_type} (on the ${d.campaign.budget_level === "campaign" ? "campaign" : "ad set"})`],
               ["Ad set", d.adset.name],
-              ["Audience", `${d.adset.countries} · age ${d.adset.age_min}-${d.adset.age_max} · ${d.adset.genders === "all" ? "all genders" : d.adset.genders === "1" ? "men" : "women"}`],
+              ["Audience", `${placesSummary(d.adset.countries, d.adset.locations ?? [])} · age ${d.adset.age_min}-${d.adset.age_max} · ${d.adset.genders === "all" ? "all genders" : d.adset.genders === "1" ? "men" : "women"}`],
               ["Schedule", `${d.adset.start_time || "when switched on"} → ${d.adset.end_time || "no end"}`],
               ["Placements", d.adset.placements === "automatic" ? "Automatic" : d.adset.publisher_platforms.join(", ")],
               ["Page", page?.name ?? d.creative.page_id],
               ["Media", d.creative.media_kind === "video" ? `Video ${d.creative.video_name}` : `Image ${d.creative.image_name}`],
               ["Text", d.creative.primary_text],
-              ["Call to action", d.creative.call_to_action.replace(/_/g, " ").toLowerCase()],
+              ["Call to action", isWa ? `Send WhatsApp message${d.creative.whatsapp_number ? ` (${d.creative.whatsapp_number})` : ""}` : d.creative.call_to_action.replace(/_/g, " ").toLowerCase()],
               ["Lead form", !isLeads ? "—" : d.lead_form.mode === "new" ? `New: ${d.lead_form.name}` : pageForms.find((f) => f.external_id === d.lead_form.form_id)?.name ?? d.lead_form.form_id],
             ] as [string, string][]).map(([k, v]) => (
               <div key={k} className="min-w-0"><dt className="text-xs text-ink-3">{k}</dt><dd className="truncate font-semibold text-ink" title={v}>{v}</dd></div>
