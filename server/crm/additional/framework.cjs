@@ -110,6 +110,12 @@ module.exports = function mountFramework(app, ctx, adapters) {
     }
   }
 
+  /** A platform's separate ads sign-in (X Ads, OAuth 1.0a), kept encrypted in the connection's secret column. */
+  function adsAuthOf(conn, adapter) {
+    if (!adapter.ads || !adapter.ads.signIn || !conn || !conn.secret) return null;
+    try { const v = JSON.parse(decryptToken(conn.secret)); return v && v.kind === 'ads_sign_in' ? v : null; } catch { return null; }
+  }
+
   /** The platform refused the token itself: the person must sign in again. */
   async function failed(conn, e, what) {
     const upstream = e && e.details && e.details.status;
@@ -302,7 +308,7 @@ module.exports = function mountFramework(app, ctx, adapters) {
       for (const c of R.CAPABILITIES) caps[c] = R.capabilityStatus(key, c, { country, conn, env: (k) => P.env(k) });
       let out;
       try {
-        out = await a.sync({ token, conn, accounts: await accountsOf(me.companyId, key), caps, since: conn.last_sync_at });
+        out = await a.sync({ token, conn, accounts: await accountsOf(me.companyId, key), caps, since: conn.last_sync_at, adsAuth: adsAuthOf(conn, a) });
       } catch (e) { throw await failed(conn, e, 'Sync failed'); }
       if (out.accounts) await saveAccounts(me.companyId, key, conn.id, out.accounts);
       const counts = await saveSync(me.companyId, key, out);
@@ -786,9 +792,18 @@ module.exports = function mountFramework(app, ctx, adapters) {
       if (!a.ads) throw new CrmError(501, 'not_implemented', 'Ads are not built for this channel.');
       const conn = await connectionOf(me.companyId, key);
       await allowed(me.companyId, key, 'ads_report', conn);
+      const country = await countryOf(me.companyId);
+      const canManage = R.capabilityStatus(key, 'ads_manage', { country, conn, env: (k) => P.env(k) });
+      const adsAuth = adsAuthOf(conn, a);
+      const signIn = a.ads.signIn ? { connected: !!adsAuth, name: adsAuth ? adsAuth.screen_name || null : null, keys_missing: a.ads.keys.filter((k) => !P.env(k)) } : null;
+      if (signIn && !adsAuth) return res.json({ accounts: [], campaigns: [], manage: canManage, sign_in: signIn });
       const token = await tokenFor(conn, a);
       let out;
-      try { out = await a.ads.list({ token, conn }); } catch (e) { throw await failed(conn, e, 'Loading campaigns failed'); }
+      try { out = await a.ads.list({ token, conn, adsAuth }); } catch (e) {
+        // the separate ads sign-in was refused: offer it again (the channel's own connection is fine)
+        if (signIn && e && e.code === 'ads_sign_in_needed') return res.json({ accounts: [], campaigns: [], manage: canManage, sign_in: { ...signIn, connected: false } });
+        throw await failed(conn, e, 'Loading campaigns failed');
+      }
       const since = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
       const stats = must(await db().from('additional_social_metrics').select('object_id, metric_date, metrics').eq('company_id', me.companyId).eq('provider', key).eq('object_type', 'campaign').gte('metric_date', since));
       const totals = {};
@@ -796,9 +811,7 @@ module.exports = function mountFramework(app, ctx, adapters) {
         const t = totals[s.object_id] || (totals[s.object_id] = {});
         for (const [k, v] of Object.entries(s.metrics || {})) if (typeof v === 'number') t[k] = (t[k] || 0) + v;
       }
-      const country = await countryOf(me.companyId);
-      const canManage = R.capabilityStatus(key, 'ads_manage', { country, conn, env: (k) => P.env(k) });
-      res.json({ accounts: out.accounts || [], campaigns: (out.campaigns || []).map((c) => ({ ...c, last_30_days: totals[c.id] || null })), manage: canManage });
+      res.json({ accounts: out.accounts || [], campaigns: (out.campaigns || []).map((c) => ({ ...c, last_30_days: totals[c.id] || null })), manage: canManage, sign_in: signIn });
     } catch (e) { send(res, e); }
   });
 
@@ -825,12 +838,95 @@ module.exports = function mountFramework(app, ctx, adapters) {
       const accountId = String(b.account_id || '');
       if (!accountId) throw new CrmError(422, 'validation_error', 'The ad account is missing.');
       let out;
-      try { out = await a.ads.update({ token, conn, accountId, campaignId, action, budget }); } catch (e) { throw await failed(conn, e, 'Changing the campaign failed'); }
+      try { out = await a.ads.update({ token, conn, accountId, campaignId, action, budget, adsAuth: adsAuthOf(conn, a) }); } catch (e) { throw await failed(conn, e, 'Changing the campaign failed'); }
       const what = action === 'budget' ? `set the daily budget to ${budget}` : action === 'pause' ? 'paused' : 'started';
       await log(me.companyId, key, 'ads_campaign_changed', `Campaign ${b.campaign_name || campaignId}: ${what}.`, {
         connectionId: conn.id, createdBy: me.userId, level: 'warn', payload: { campaign_id: campaignId, account_id: accountId, action, budget, previous: b.previous ?? null },
       });
       res.json({ ok: true, campaign: out || null });
+    } catch (e) { send(res, e); }
+  });
+
+
+  // ================================================================== separate ads sign-in (X Ads: OAuth 1.0a)
+  // Kept apart from the channel's own sign-in, which it never changes. Stored encrypted in the connection's secret
+  // column (the browser never reads it); removed by "Sign out of X Ads" and by disconnecting the channel.
+
+  const adsCallbackUri = (key) => P.env(`${key.toUpperCase()}_ADS_REDIRECT_URI`) || `${P.PUBLIC_URL()}/api/crm/additional/oauth/${key}/ads-callback`;
+
+  app.post(`${base}/channels/:provider/ads/sign-in`, async (req, res) => {
+    try {
+      const me = await caller(req, MANAGE_ROLES);
+      const key = String(req.params.provider || '');
+      const a = adapterOr404(key);
+      if (!a.ads || !a.ads.signIn) throw new CrmError(422, 'validation_error', `${R.PROVIDERS[key].name} ads use the channel's own sign-in.`);
+      const conn = await connectionOf(me.companyId, key);
+      await allowed(me.companyId, key, 'ads_report', conn);
+      const missing = a.ads.keys.filter((k) => !P.env(k));
+      if (missing.length) throw new CrmError(503, 'integration_not_configured', `A BI Super Admin must add the ${R.PROVIDERS[key].name} ads app keys first (${missing.join(', ')}).`, { missing });
+      encryptToken('probe');
+      const callback = adsCallbackUri(key);
+      const r = await a.ads.signIn.start({ callback });
+      must(await db().from('additional_oauth_states').insert({
+        company_id: me.companyId, provider: `${key}_ads`, state: r.state, redirect_uri: callback, created_by: me.userId,
+        expires_at: new Date(Date.now() + 10 * 60000).toISOString(),
+        metadata: { return_to: returnOrigin(req.body && req.body.return_origin), request_secret: encryptToken(r.secret) },
+      }));
+      res.json({ provider: key, redirect_uri: callback, authorize_url: r.authorize_url });
+    } catch (e) { send(res, e); }
+  });
+
+  app.get('/api/crm/additional/oauth/:provider/ads-callback', async (req, res) => {
+    const key = String(req.params.provider || '');
+    const a = adapters[key];
+    if (!R.PROVIDERS[key] || !a || !a.ads || !a.ads.signIn) return res.status(404).json({ code: 'not_found', message: 'Unknown channel.' });
+    const q = req.query || {};
+    const name = `${R.PROVIDERS[key].name} Ads`;
+    const fail = (origin, message) => res.redirect(302, back(origin, { channel: key, channel_status: 'error', channel_message: `${name}: ${String(message)}`.slice(0, 300) }));
+    if (!db()) return fail(null, 'The server is not connected to the database.');
+    let row;
+    try {
+      const state = String(q.oauth_token || q.denied || '');
+      if (!state || state.length > 256) return fail(null, 'The sign-in link is missing or malformed. Please start again.');
+      const { data, error } = await db().from('additional_oauth_states').select('*').eq('state', state).eq('provider', `${key}_ads`).limit(1);
+      if (error) return fail(null, missingTables(error) ? 'Run the SQL file 20261220000000_crm_additional_channels.sql first.' : 'The sign-in could not be checked.');
+      row = data && data[0];
+      if (!row) return fail(null, 'That sign-in link is not valid. Please start again.');
+      const origin = row.metadata && row.metadata.return_to;
+      if (row.used_at) return fail(origin, 'That sign-in link has already been used. Please start again.');
+      if (new Date(row.expires_at).getTime() < Date.now()) return fail(origin, 'That sign-in link has expired. Please start again.');
+      const burnt = await db().from('additional_oauth_states').update({ used_at: nowIso() }).eq('id', row.id).is('used_at', null).select('id');
+      if (!burnt.data || !burnt.data.length) return fail(origin, 'That sign-in link has already been used. Please start again.');
+      if (q.denied) return fail(origin, 'The sign-in was cancelled.');
+      if (!q.oauth_verifier) return fail(origin, 'X did not send a sign-in code.');
+
+      const conn = await connectionOf(row.company_id, key);
+      const t = await a.ads.signIn.finish({ state, secret: decryptToken(row.metadata.request_secret), verifier: String(q.oauth_verifier) });
+      const settings = { ...(conn.settings || {}), ads_sign_in: { user_id: t.user_id || null, screen_name: t.screen_name || null, at: nowIso() } };
+      await markConn(conn, { secret: encryptToken(JSON.stringify({ kind: 'ads_sign_in', ...t })), settings });
+      await log(row.company_id, key, 'ads_signed_in', `${name}: signed in as @${t.screen_name || t.user_id}.`, { connectionId: conn.id, createdBy: row.created_by });
+      return res.redirect(302, back(origin, { channel: key, channel_status: 'connected', channel_account: `@${t.screen_name || t.user_id} (${name})` }));
+    } catch (e) {
+      console.warn(`crm additional ${key} ads callback:`, e && e.message);
+      if (row) await log(row.company_id, key, 'ads_sign_in_failed', `${name} sign-in failed: ${e && e.message}`, { level: 'error', createdBy: row.created_by });
+      return fail(row && row.metadata && row.metadata.return_to, e instanceof CrmError ? e.message : 'The sign-in could not be completed.');
+    }
+  });
+
+  app.post(`${base}/channels/:provider/ads/sign-out`, async (req, res) => {
+    try {
+      const me = await caller(req, MANAGE_ROLES);
+      const key = String(req.params.provider || '');
+      const a = adapterOr404(key);
+      if (!a.ads || !a.ads.signIn) throw new CrmError(422, 'validation_error', 'This channel has no separate ads sign-in.');
+      const conn = await connectionOf(me.companyId, key, { required: false });
+      if (conn) {
+        const settings = { ...(conn.settings || {}) };
+        delete settings.ads_sign_in;
+        await markConn(conn, { secret: null, settings });
+        await log(me.companyId, key, 'ads_signed_out', `${R.PROVIDERS[key].name} Ads: signed out; the stored ads sign-in was removed.`, { connectionId: conn.id, createdBy: me.userId });
+      }
+      res.json({ ok: true });
     } catch (e) { send(res, e); }
   });
 

@@ -26,7 +26,8 @@ interface Template { name: string; language: string; category: string }
 
 type Tab = "publish" | "posts" | "messages" | "reviews" | "numbers" | "ads";
 interface Campaign { id: string; account_id: string; account_name: string; name: string; status: string; objective: string | null; daily_budget: number | null; currency: string | null; last_30_days: Record<string, number> | null }
-interface AdsData { accounts: { id: string; name: string; currency: string | null }[]; campaigns: Campaign[]; manage: string }
+interface AdsSignIn { connected: boolean; name: string | null; keys_missing: string[] }
+interface AdsData { accounts: { id: string; name: string; currency: string | null }[]; campaigns: Campaign[]; manage: string; sign_in?: AdsSignIn | null }
 const usable = (s: string | undefined) => s === "connected" || s === "supported";
 const label = (k: string) => k.replace(/^business_/, "").replace(/_/g, " ").toLowerCase();
 
@@ -180,11 +181,47 @@ function AdsTab({ channel, canManage }: { channel: ChannelState; canManage: bool
     finally { setBusy(null); }
   }
 
+  // X Ads: a separate sign-in, because X only offers its Ads API through OAuth 1.0a
+  async function adsSignIn() {
+    setBusy("sign-in");
+    try {
+      const r = await api.post<{ authorize_url: string }>(`/additional/channels/${channel.provider}/ads/sign-in`, { return_origin: window.location.origin });
+      if (!r?.authorize_url) throw new Error("The server did not return a sign-in address.");
+      window.location.assign(r.authorize_url);
+    } catch (e) { toast.fromError(e, `Could not sign in to ${channel.name} Ads`); setBusy(null); }
+  }
+  async function adsSignOut() {
+    if (!window.confirm(`Sign out of ${channel.name} Ads? The stored ads sign-in is removed; the ${channel.name} connection itself stays.`)) return;
+    setBusy("sign-out");
+    try { await api.post(`/additional/channels/${channel.provider}/ads/sign-out`); toast.success("Signed out of ads"); await q.refetch(); }
+    catch (e) { toast.fromError(e, "Could not sign out"); }
+    finally { setBusy(null); }
+  }
+
   if (q.loading && !q.data) return <p className="text-sm text-ink-3">Loading campaigns…</p>;
   if (q.errorMessage && !q.data) return <p className="text-sm text-danger">{q.errorMessage}</p>;
+  const signIn = q.data?.sign_in;
+  if (signIn && !signIn.connected) {
+    return (
+      <div className="space-y-2 rounded-xl bg-slate-50 p-4 ring-1 ring-line">
+        <p className="text-sm font-medium text-ink">Sign in to {channel.name} Ads</p>
+        <p className="text-xs text-ink-3">{channel.name} only opens its Ads API through a separate sign-in. Sign in with an account that has access to your ad accounts; the {channel.name} connection used for posts and mentions is not changed.</p>
+        {signIn.keys_missing.length ? <p className="text-xs text-amber-800">A BI Super Admin must first add the ads app keys: {signIn.keys_missing.join(", ")}.</p> : null}
+        {canManage
+          ? <Button size="sm" loading={busy === "sign-in"} disabled={signIn.keys_missing.length > 0} onClick={() => void adsSignIn()}>Sign in to {channel.name} Ads</Button>
+          : <p className="text-xs text-ink-3">Owners, admins and Marketing Managers can sign in.</p>}
+      </div>
+    );
+  }
   const list = q.data?.campaigns ?? [];
   return (
     <div className="space-y-3">
+      {signIn ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-3">
+          <span>Signed in to {channel.name} Ads{signIn.name ? ` as @${signIn.name}` : ""}.</span>
+          {canManage ? <Button size="sm" variant="ghost" loading={busy === "sign-out"} onClick={() => void adsSignOut()}>Sign out of ads</Button> : null}
+        </div>
+      ) : null}
       {!mayChange ? (
         <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-amber-200">
           {manage === "approval_required" ? `Read only: ${channel.name} must approve ads management for this app before campaigns can be paused, started or re-budgeted here.`

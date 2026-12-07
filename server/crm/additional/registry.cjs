@@ -28,8 +28,8 @@ const PROVIDERS = {
     caps: { connect: 'yes', publish: 'yes', schedule: 'no', analytics: 'yes', interactions: 'yes', messaging: 'approval', reviews: 'no', leads: 'yes', ads_manage: 'approval', ads_report: 'approval' },
     approvalKeys: { messaging: 'X_DM_ACCESS', ads_manage: 'X_ADS_API', ads_report: 'X_ADS_API' },
     scopesFor: { publish: ['tweet.write'], analytics: ['tweet.read', 'users.read'], interactions: ['tweet.read'] },
-    // X Ads API: a separate OAuth 1.0a sign-in for an approved Ads API app; not built yet (shown as approval required / not built)
-    note: 'X API access is paid per use; posting and reading count against your plan.',
+    // X Ads API: a separate OAuth 1.0a sign-in (X_ADS_CONSUMER_KEY / X_ADS_CONSUMER_SECRET of the app X approved for ads)
+    note: 'X API access is paid per use; posting and reading count against your plan. X Ads needs X to approve the app for the Ads API and a separate "Sign in to X Ads".',
     docs: 'https://developer.x.com/en/portal/dashboard',
   },
   google_business: {
@@ -106,7 +106,7 @@ const PROVIDERS = {
 /** What this server has actually built, per platform (filled in phase by phase). */
 const IMPLEMENTED = {
   // phase B
-  x: ['connect', 'publish', 'analytics', 'interactions', 'leads'],
+  x: ['connect', 'publish', 'analytics', 'interactions', 'leads', 'ads_report', 'ads_manage'],   // ads: X Ads (OAuth 1.0a)
   google_business: ['connect', 'publish', 'analytics', 'reviews'],
   pinterest: ['connect', 'publish', 'analytics', 'ads_report', 'ads_manage'],   // ads: phase D
   threads: ['connect', 'publish', 'analytics', 'interactions', 'leads'],

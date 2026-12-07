@@ -83,6 +83,15 @@ export const additionalChannelRoutes: Route[] = [
     handler: async (ctx, req) => { manage(ctx); return call(ctx, 'POST', `/additional/channels/${enc(req.params.provider)}/ads/campaigns/${enc(req.params.campaignId)}`, req.body ?? {}); },
   },
   {
+    // X Ads: its own OAuth 1.0a sign-in (owners, admins and Marketing); the X connection itself is not changed
+    method: 'POST', path: '/additional/channels/:provider/ads/sign-in',
+    handler: async (ctx, req) => { manage(ctx); return call(ctx, 'POST', `/additional/channels/${enc(req.params.provider)}/ads/sign-in`, req.body ?? {}); },
+  },
+  {
+    method: 'POST', path: '/additional/channels/:provider/ads/sign-out',
+    handler: async (ctx, req) => { manage(ctx); return call(ctx, 'POST', `/additional/channels/${enc(req.params.provider)}/ads/sign-out`, {}); },
+  },
+  {
     method: 'POST', path: '/additional/messages/:messageId/lead',
     handler: async (ctx, req) => { read(ctx); return call(ctx, 'POST', `/additional/messages/${enc(req.params.messageId)}/lead`, {}); },
   },

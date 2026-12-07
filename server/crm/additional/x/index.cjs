@@ -3,12 +3,14 @@
  * Keys: X_CLIENT_ID, X_CLIENT_SECRET. Callback to register in the X developer portal:
  *   https://<site>/api/crm/additional/oauth/x/callback
  * Built: connect, publish (text + link), analytics (account and post public metrics), mentions -> Social Inbox store,
- * mention -> CRM lead (by hand). DMs and the Ads API need extra X access and are not offered.
+ * mention -> CRM lead (by hand). DMs need extra X access and are not offered.
+ * X Ads (campaigns, spend, pause / start / budget): ./ads.cjs, a separate OAuth 1.0a "Sign in to X Ads" (X_ADS_API=yes).
  */
 'use strict';
 const API = 'https://api.x.com/2';
 
 module.exports = (P, H) => {
+  const ads = require('./ads.cjs')(P);
   const creds = () => H.basic(P.env('X_CLIENT_ID'), P.env('X_CLIENT_SECRET'));
   const tok = (r) => ({ access_token: r.access_token, refresh_token: r.refresh_token, expires_in: r.expires_in, scopes: H.scopes(r.scope) });
   const handleOf = (conn) => String(conn.external_account_name || '').replace(/^@/, '');
@@ -34,6 +36,8 @@ module.exports = (P, H) => {
       },
     },
 
+    ads,
+
     publishFields: { text: true, link: true, image_url: false, max_text: 280, kind: 'post' },
 
     async publish({ token, conn, input }) {
@@ -44,7 +48,7 @@ module.exports = (P, H) => {
       return { external_id: id, url: `https://x.com/${handleOf(conn) || 'i'}/status/${id}` };
     },
 
-    async sync({ token, conn, caps }) {
+    async sync({ token, conn, caps, adsAuth }) {
       const me = conn.external_account_id;
       const out = { posts: [], messages: [], metrics: [], warnings: [] };
       const ok = (c) => caps[c] === 'connected' || caps[c] === 'supported';
@@ -78,6 +82,10 @@ module.exports = (P, H) => {
             });
           }
         });
+      }
+      if (ok('ads_report') && adsAuth) {
+        const figures = await H.soft(out.warnings, 'X Ads', () => ads.stats({ adsAuth, warnings: out.warnings, soft: H.soft }));
+        if (figures) out.metrics.push(...figures);
       }
       return out;
     },
