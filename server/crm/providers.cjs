@@ -82,7 +82,8 @@ async function handle(response) {
     if (err && typeof err === 'object') {
       message = err.message || response.statusText; providerCode = err.code || err.error || null;
       // Meta puts the real reason in error_user_title / error_user_msg ("Invalid parameter" alone says nothing)
-      const detail = [err.error_user_title, err.error_user_msg].filter((x) => x && !String(message).includes(x)).join(': ');
+      const title = err.error_user_title && !(err.error_user_msg && String(err.error_user_msg).startsWith(err.error_user_title)) ? err.error_user_title : null;
+      const detail = [title, err.error_user_msg].filter((x) => x && !String(message).includes(x)).join(': ');
       if (detail) message = `${message}: ${detail}`;
     }
     else if (typeof err === 'string') message = body.error_description || err;
