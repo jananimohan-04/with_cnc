@@ -29,8 +29,95 @@ const OBJECTIVES = ['OUTCOME_LEADS', 'OUTCOME_TRAFFIC', 'OUTCOME_AWARENESS', 'OU
 const CTAS = ['SIGN_UP', 'LEARN_MORE', 'APPLY_NOW', 'GET_QUOTE', 'SUBSCRIBE', 'CONTACT_US', 'BOOK_TRAVEL', 'DOWNLOAD', 'GET_OFFER', 'SHOP_NOW', 'ORDER_NOW', 'REQUEST_TIME', 'SEE_MORE'];
 const QUESTION_TYPES = ['FULL_NAME', 'FIRST_NAME', 'LAST_NAME', 'EMAIL', 'PHONE', 'CITY', 'STATE', 'COUNTRY', 'ZIP', 'COMPANY_NAME', 'JOB_TITLE', 'WORK_EMAIL', 'WORK_PHONE_NUMBER'];
 const MEDIA_BUCKET = 'crm-ad-media';
+const VALID_DEVICES = new Set(['mobile', 'desktop']);
+const PLACEMENT_SPEC = {
+  facebook: { key: 'facebook_positions', values: new Set(['feed', 'facebook_reels', 'story', 'video_feeds', 'instream_video', 'marketplace', 'search', 'profile_feed', 'right_hand_column']) },
+  instagram: { key: 'instagram_positions', values: new Set(['stream', 'reels', 'story', 'explore_home', 'profile_feed', 'ig_search']) },
+  messenger: { key: 'messenger_positions', values: new Set(['messenger_home', 'story']) },
+  threads: { key: 'threads_positions', values: new Set(['threads_stream']) },
+  audience_network: { key: 'audience_network_positions', values: new Set(['classic', 'rewarded_video', 'instream_video']) },
+};
 
-module.exports = function mountMetaAds(app, h) {
+/** Sanitizes manual device, platform and position fields onto Meta AdSet targeting. */
+function buildPlacementTargeting(s) {
+  if (!s || s.placements === 'automatic' || !Array.isArray(s.publisher_platforms)) return {};
+  const platforms = [...new Set(s.publisher_platforms.filter((p) => Object.prototype.hasOwnProperty.call(PLACEMENT_SPEC, p)))];
+  if (!platforms.length) return {};
+  const out = { publisher_platforms: platforms };
+  if (Array.isArray(s.device_platforms)) {
+    const devices = [...new Set(s.device_platforms.filter((d) => VALID_DEVICES.has(d)))];
+    if (devices.length > 0 && devices.length < VALID_DEVICES.size) out.device_platforms = devices;
+  }
+  for (const plat of platforms) {
+    const spec = PLACEMENT_SPEC[plat];
+    if (!Array.isArray(s[spec.key])) continue;
+    const pos = [...new Set(s[spec.key].filter((v) => spec.values.has(v)))];
+    if (pos.length) out[spec.key] = pos;
+  }
+  return out;
+}
+
+/** Validates ad set start/end times and optional Meta lifetime dayparting schedule. */
+function buildAdSetSchedule(s, budgetKey) {
+  const row = s || {};
+  let startDate = null;
+  let endDate = null;
+  if (row.start_time) {
+    startDate = new Date(row.start_time);
+    if (Number.isNaN(startDate.getTime())) return { error: 'Give a valid start date and time.', params: {} };
+  }
+  if (row.end_time) {
+    endDate = new Date(row.end_time);
+    if (Number.isNaN(endDate.getTime())) return { error: 'Give a valid end date and time.', params: {} };
+  }
+  if (budgetKey === 'lifetime_budget' && !endDate) {
+    return { error: 'A lifetime budget needs an end date.', params: {} };
+  }
+  if (startDate && endDate && endDate.getTime() <= startDate.getTime()) {
+    return { error: 'The end date and time must be after the start date and time.', params: {} };
+  }
+  if (budgetKey === 'daily_budget' && startDate && endDate && endDate.getTime() - startDate.getTime() < 24 * 60 * 60 * 1000) {
+    return { error: 'Meta requires a lifetime budget when scheduling an ad set for less than 24 hours.', params: {} };
+  }
+
+  const params = {
+    ...(startDate ? { start_time: startDate.toISOString() } : {}),
+    ...(endDate ? { end_time: endDate.toISOString() } : {}),
+  };
+
+  const wantsDayparting = (Array.isArray(row.adset_schedule) && row.adset_schedule.length > 0)
+    || (Array.isArray(row.pacing_type) && row.pacing_type.includes('day_parting'));
+  if (!wantsDayparting) return { error: null, params };
+
+  if (budgetKey !== 'lifetime_budget') {
+    return { error: 'Running ads on specific days and hours requires a lifetime budget.', params: {} };
+  }
+  if (!Array.isArray(row.adset_schedule) || !row.adset_schedule.length) {
+    return { error: 'Add at least one day and hour window for the ad schedule.', params: {} };
+  }
+
+  const schedule = [];
+  for (const w of row.adset_schedule) {
+    if (!w || !Array.isArray(w.days)) {
+      return { error: 'Each schedule window must pick at least one day and valid full-hour start/end times.', params: {} };
+    }
+    const days = [...new Set(w.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort((a, b) => a - b);
+    const startMin = Number(w.start_minute);
+    const endMin = Number(w.end_minute);
+    const validMins = Number.isInteger(startMin) && Number.isInteger(endMin)
+      && startMin >= 0 && startMin < 1440 && startMin % 60 === 0
+      && endMin > startMin && endMin <= 1440 && endMin % 60 === 0;
+    if (!days.length || !validMins) {
+      return { error: 'Each schedule window must pick at least one day and valid full-hour start/end times.', params: {} };
+    }
+    const tz = String(w.timezone_type || '').toUpperCase() === 'ADVERTISER' ? 'ADVERTISER' : 'USER';
+    schedule.push({ start_minute: startMin, end_minute: endMin, days, timezone_type: tz });
+  }
+
+  return { error: null, params: { ...params, pacing_type: ['day_parting'], adset_schedule: schedule } };
+}
+
+function mountMetaAds(app, h) {
   const { db, P, CrmError, caller, findConnection, decryptToken, pageToken, logEvent, send } = h;
   const base = '/api/crm/companies/:companyId/meta';
   const v = () => P.META_VERSION();
@@ -520,7 +607,8 @@ module.exports = function mountMetaAds(app, h) {
       const budgetKey = s.budget_type === 'lifetime' ? 'lifetime_budget' : 'daily_budget';
       const budget = Number(budgetAt === 'campaign' ? c.budget : s.budget);
       need(b, Number.isFinite(budget) && budget > 0, 'Give a budget of more than 0.');
-      need(b, budgetKey !== 'lifetime_budget' || s.end_time, 'A lifetime budget needs an end date.');
+      const schedule = buildAdSetSchedule(s, budgetKey);
+      need(b, !schedule.error, schedule.error || 'Invalid ad set schedule.');
       const go = b.start_active === true ? 'ACTIVE' : 'PAUSED';
 
       // lead form (existing or new)
@@ -552,9 +640,7 @@ module.exports = function mountMetaAds(app, h) {
         age_min: Math.max(13, Math.min(65, Number(t.age_min) || 18)),
         age_max: Math.max(13, Math.min(65, Number(t.age_max) || 65)),
         ...(Array.isArray(t.genders) && t.genders.length ? { genders: t.genders } : {}),
-        ...(s.placements && s.placements !== 'automatic' && Array.isArray(s.publisher_platforms) && s.publisher_platforms.length
-          ? { publisher_platforms: s.publisher_platforms, ...(s.facebook_positions ? { facebook_positions: s.facebook_positions } : {}), ...(s.instagram_positions ? { instagram_positions: s.instagram_positions } : {}) }
-          : {}),
+        ...buildPlacementTargeting(s),
       };
       const adset = await stepOf('Creating the ad set', () => graph('POST', `${acct}/adsets`, {
         access_token: token, name: String(s.name).trim(), campaign_id: camp.id, status: 'PAUSED', targeting,
@@ -563,8 +649,7 @@ module.exports = function mountMetaAds(app, h) {
         ...(isLeads ? { destination_type: 'ON_AD', promoted_object: { page_id: cr.page_id } } : {}),
         ...(isWa ? { destination_type: 'WHATSAPP', promoted_object: { page_id: cr.page_id, ...(waNumber ? { whatsapp_phone_number: waNumber } : {}) } } : {}),
         ...(budgetAt === 'adset' ? { [budgetKey]: minor(budget, currency), bid_strategy: 'LOWEST_COST_WITHOUT_CAP' } : {}),
-        ...(s.start_time ? { start_time: new Date(s.start_time).toISOString() } : {}),
-        ...(s.end_time ? { end_time: new Date(s.end_time).toISOString() } : {}),
+        ...schedule.params,
       }));
       made.adset = adset.id;
 
@@ -633,4 +718,7 @@ module.exports = function mountMetaAds(app, h) {
       send(res, err);
     }
   });
-};
+}
+mountMetaAds.buildPlacementTargeting = buildPlacementTargeting;
+mountMetaAds.buildAdSetSchedule = buildAdSetSchedule;
+module.exports = mountMetaAds;

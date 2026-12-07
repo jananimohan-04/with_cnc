@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const P = require('../../server/crm/providers.cjs');
+const metaAds = require('../../server/crm/metaAds.cjs');
 const { can, PERMISSIONS, mayTouchLead } = await import('../../src/crm/lib/permissions.ts');
 
 const hmac = (secret, body) => crypto.createHmac('sha256', secret).update(body).digest('hex');
@@ -258,4 +259,100 @@ test('Duplicates: a lead that was deleted can arrive again; any other database e
   const r = await P.insertLeadOnce(broken, metaLead('555'));
   assert.equal(r.outcome, 'failed');
   assert.match(r.error, /check constraint/);
+});
+
+// ------------------------------------------------------------------ Meta placements targeting
+test('Meta placements: automatic mode omits manual platform and position fields', () => {
+  assert.deepEqual(
+    metaAds.buildPlacementTargeting({ placements: 'automatic', publisher_platforms: ['facebook'], facebook_positions: ['feed'] }),
+    {},
+  );
+});
+
+test('Meta placements: manual mode forwards all 5 platforms, single device, and valid per-platform positions while dropping deselected or unknown slots', () => {
+  const res = metaAds.buildPlacementTargeting({
+    placements: 'manual',
+    device_platforms: ['mobile'],
+    publisher_platforms: ['facebook', 'instagram', 'messenger', 'threads', 'audience_network', 'unknown_platform'],
+    facebook_positions: ['feed', 'facebook_reels', 'bogus_slot'],
+    instagram_positions: ['stream', 'reels', 'explore_home'],
+    messenger_positions: ['messenger_home', 'story'],
+    threads_positions: ['threads_stream'],
+    audience_network_positions: ['classic', 'rewarded_video'],
+  });
+  assert.deepEqual(res, {
+    publisher_platforms: ['facebook', 'instagram', 'messenger', 'threads', 'audience_network'],
+    device_platforms: ['mobile'],
+    facebook_positions: ['feed', 'facebook_reels'],
+    instagram_positions: ['stream', 'reels', 'explore_home'],
+    messenger_positions: ['messenger_home', 'story'],
+    threads_positions: ['threads_stream'],
+    audience_network_positions: ['classic', 'rewarded_video'],
+  });
+
+  // Deselected platform positions are dropped even if present in payload
+  const partial = metaAds.buildPlacementTargeting({
+    placements: 'manual',
+    device_platforms: ['mobile', 'desktop'],
+    publisher_platforms: ['instagram'],
+    facebook_positions: ['feed'],
+    instagram_positions: [],
+  });
+  assert.deepEqual(partial, { publisher_platforms: ['instagram'] });
+});
+
+// ------------------------------------------------------------------ Meta ad scheduling
+test('Meta schedule: validates start/end order, 24h daily budget rule, and lifetime end requirement', () => {
+  const noEnd = metaAds.buildAdSetSchedule({ start_time: '2026-12-10T09:00:00Z' }, 'lifetime_budget');
+  assert.match(noEnd.error, /end date/i);
+
+  const reversed = metaAds.buildAdSetSchedule(
+    { start_time: '2026-12-12T10:00:00Z', end_time: '2026-12-10T10:00:00Z' },
+    'daily_budget',
+  );
+  assert.match(reversed.error, /after the start/i);
+
+  const shortDaily = metaAds.buildAdSetSchedule(
+    { start_time: '2026-12-10T09:00:00Z', end_time: '2026-12-10T18:00:00Z' },
+    'daily_budget',
+  );
+  assert.match(shortDaily.error, /24 hours/i);
+
+  const okDaily = metaAds.buildAdSetSchedule(
+    { start_time: '2026-12-10T09:00:00Z', end_time: '2026-12-15T09:00:00Z' },
+    'daily_budget',
+  );
+  assert.equal(okDaily.error, null);
+  assert.deepEqual(okDaily.params, {
+    start_time: '2026-12-10T09:00:00.000Z',
+    end_time: '2026-12-15T09:00:00.000Z',
+  });
+});
+
+test('Meta schedule: lifetime dayparting emits pacing_type and sanitized adset_schedule while blocking daily budgets', () => {
+  const dailyDaypart = metaAds.buildAdSetSchedule({
+    start_time: '2026-12-10T09:00:00Z',
+    end_time: '2026-12-20T09:00:00Z',
+    adset_schedule: [{ days: [1, 2, 3], start_minute: 540, end_minute: 1080 }],
+  }, 'daily_budget');
+  assert.match(dailyDaypart.error, /lifetime budget/i);
+
+  const ok = metaAds.buildAdSetSchedule({
+    start_time: '2026-12-10T09:00:00Z',
+    end_time: '2026-12-24T23:00:00Z',
+    adset_schedule: [
+      { days: [5, 1, 3, 1], start_minute: 540, end_minute: 1080, timezone_type: 'advertiser' },
+      { days: [6], start_minute: 600, end_minute: 840 },
+    ],
+  }, 'lifetime_budget');
+  assert.equal(ok.error, null);
+  assert.deepEqual(ok.params, {
+    start_time: '2026-12-10T09:00:00.000Z',
+    end_time: '2026-12-24T23:00:00.000Z',
+    pacing_type: ['day_parting'],
+    adset_schedule: [
+      { start_minute: 540, end_minute: 1080, days: [1, 3, 5], timezone_type: 'ADVERTISER' },
+      { start_minute: 600, end_minute: 840, days: [6], timezone_type: 'USER' },
+    ],
+  });
 });

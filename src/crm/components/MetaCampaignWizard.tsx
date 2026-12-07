@@ -12,7 +12,11 @@ import { useToast } from "../providers/ToastProvider";
 import { can, PERMISSIONS } from "../lib/permissions";
 import { Badge, Button, Field, Input, Select, Textarea } from "./ui/primitives";
 import { Modal } from "./ui/Modal";
-import { BillingPanel, geoLocations, LocationPicker, placesSummary, type GeoPlace } from "./MetaWizardParts";
+import {
+  BillingPanel, geoLocations, LocationPicker, PlacementPicker, SchedulePicker,
+  placementApiPayload, placementProblems, placementsSummary, placesSummary,
+  scheduleApiPayload, scheduleProblems, scheduleSummary, type AdScheduleWindow, type GeoPlace,
+} from "./MetaWizardParts";
 
 interface Assets {
   pages: { id: string; name: string; instagram: { id: string; username?: string } | null }[];
@@ -25,9 +29,13 @@ export interface WizardDraft {
   ad_account_id: string;
   campaign: { name: string; objective: string; special_ad_categories: string[]; budget_level: "adset" | "campaign"; budget: string };
   adset: {
-    name: string; budget_type: "daily" | "lifetime"; budget: string; start_time: string; end_time: string;
+    name: string; budget_type: "daily" | "lifetime"; budget: string;
+    schedule_mode?: "continuous" | "scheduled"; start_time: string; end_time: string;
+    dayparting_enabled?: boolean; schedule_timezone?: "USER" | "ADVERTISER"; adset_schedule?: AdScheduleWindow[];
     countries: string; cities: string; locations?: GeoPlace[]; age_min: string; age_max: string; genders: "all" | "1" | "2";
-    placements: "automatic" | "manual"; publisher_platforms: string[];
+    placements: "automatic" | "manual"; device_platforms?: string[]; publisher_platforms: string[];
+    facebook_positions?: string[]; instagram_positions?: string[]; messenger_positions?: string[];
+    audience_network_positions?: string[]; threads_positions?: string[];
   };
   creative: {
     page_id: string; instagram_actor_id: string; media_kind: "image" | "video"; image_hash: string; image_name: string; video_id: string; video_name: string;
@@ -59,7 +67,12 @@ export function emptyDraft(): WizardDraft {
   return {
     ad_account_id: "",
     campaign: { name: "", objective: "OUTCOME_LEADS", special_ad_categories: [], budget_level: "adset", budget: "" },
-    adset: { name: "", budget_type: "daily", budget: "500", start_time: "", end_time: "", countries: "IN", cities: "", locations: [], age_min: "18", age_max: "65", genders: "all", placements: "automatic", publisher_platforms: ["facebook", "instagram"] },
+    adset: {
+      name: "", budget_type: "daily", budget: "500", schedule_mode: "continuous", start_time: "", end_time: "",
+      dayparting_enabled: false, schedule_timezone: "USER", adset_schedule: [],
+      countries: "IN", cities: "", locations: [], age_min: "18", age_max: "65", genders: "all",
+      placements: "automatic", publisher_platforms: ["facebook", "instagram"],
+    },
     creative: { page_id: "", instagram_actor_id: "", media_kind: "image", image_hash: "", image_name: "", video_id: "", video_name: "", primary_text: "", headline: "", description: "", call_to_action: "SIGN_UP", link: "", ad_name: "", whatsapp_number: "" },
     lead_form: { mode: "existing", form_id: "", name: "", questions: ["FULL_NAME", "EMAIL", "PHONE"], privacy_policy_url: "", thank_you_url: "" },
     start_active: false,
@@ -79,10 +92,10 @@ function problems(d: WizardDraft, step: number): string[] {
   if (step === 2) {
     if (!d.adset.name.trim()) p.push("Give the ad set a name.");
     if (d.campaign.budget_level === "adset" && !(Number(d.adset.budget) > 0)) p.push("Give an ad set budget.");
-    if (d.adset.budget_type === "lifetime" && !d.adset.end_time) p.push("A lifetime budget needs an end date.");
+    p.push(...scheduleProblems(d.adset));
     if (!d.adset.countries.trim() && !(d.adset.locations ?? []).length) p.push("Choose where the ads show (a country, state, city or PIN code).");
     if (Number(d.adset.age_min) > Number(d.adset.age_max)) p.push("The minimum age is above the maximum.");
-    if (d.adset.placements === "manual" && !d.adset.publisher_platforms.length) p.push("Pick at least one placement.");
+    p.push(...placementProblems(d.adset));
   }
   if (step === 3) {
     if (!d.creative.page_id) p.push("Choose the Facebook Page that runs the ad.");
@@ -106,7 +119,6 @@ function problems(d: WizardDraft, step: number): string[] {
 /** The body the server's /meta/publish expects. */
 function publishBody(d: WizardDraft, draftId: string | null) {
   const isLeads = d.campaign.objective === "OUTCOME_LEADS";
-  const list = (s: string) => s.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
   const geo = geoLocations(d.adset.countries, d.adset.locations ?? []);
   const budget = d.campaign.budget_level === "campaign" ? Number(d.campaign.budget) : Number(d.adset.budget);
   return {
@@ -117,9 +129,10 @@ function publishBody(d: WizardDraft, draftId: string | null) {
     campaign: { name: d.campaign.name.trim(), objective: d.campaign.objective, special_ad_categories: d.campaign.special_ad_categories, budget_level: d.campaign.budget_level, budget },
     adset: {
       name: d.adset.name.trim(), budget_type: d.adset.budget_type, budget,
-      start_time: d.adset.start_time || undefined, end_time: d.adset.end_time || undefined,
+      ...scheduleApiPayload(d.adset),
       targeting: { geo_locations: geo, age_min: Number(d.adset.age_min), age_max: Number(d.adset.age_max), genders: d.adset.genders === "all" ? [] : [Number(d.adset.genders)] },
-      placements: d.adset.placements, publisher_platforms: d.adset.placements === "manual" ? d.adset.publisher_platforms : undefined,
+      placements: d.adset.placements,
+      ...placementApiPayload(d.adset),
     },
     creative: {
       page_id: d.creative.page_id, instagram_actor_id: d.creative.instagram_actor_id || undefined,
@@ -155,7 +168,15 @@ export function MetaCampaignWizard({ open, onClose, onDone, initial }: {
   useEffect(() => {
     if (!open) return;
     setStep(0); setResult(null); setSaved(null); setUnderstood(false);
-    setD(initial?.draft ? { ...emptyDraft(), ...initial.draft } : emptyDraft());
+    const base = emptyDraft();
+    const raw = initial?.draft;
+    setD(raw ? {
+      ...base, ...raw,
+      campaign: { ...base.campaign, ...raw.campaign },
+      adset: { ...base.adset, ...raw.adset },
+      creative: { ...base.creative, ...raw.creative },
+      lead_form: { ...base.lead_form, ...raw.lead_form },
+    } : base);
     setDraftId(initial?.id ?? null);
   }, [open, initial]);
 
@@ -314,7 +335,18 @@ export function MetaCampaignWizard({ open, onClose, onDone, initial }: {
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Ad set name" htmlFor="w-aname"><Input id="w-aname" value={d.adset.name} onChange={(e) => set("adset", { name: e.target.value })} placeholder="e.g. Tamil Nadu 25-55" /></Field>
           <Field label="Budget type" htmlFor="w-btype">
-            <Select id="w-btype" value={d.adset.budget_type} onChange={(e) => set("adset", { budget_type: e.target.value as "daily" | "lifetime" })}>
+            <Select
+              id="w-btype"
+              value={d.adset.budget_type}
+              onChange={(e) => {
+                const nextType = e.target.value as "daily" | "lifetime";
+                set("adset", {
+                  budget_type: nextType,
+                  schedule_mode: nextType === "lifetime" ? "scheduled" : d.adset.schedule_mode,
+                  dayparting_enabled: nextType === "lifetime" ? d.adset.dayparting_enabled : false,
+                });
+              }}
+            >
               <option value="daily">Daily budget</option><option value="lifetime">Lifetime budget</option>
             </Select>
           </Field>
@@ -322,8 +354,7 @@ export function MetaCampaignWizard({ open, onClose, onDone, initial }: {
             <Field label={`Budget (${account?.currency ?? ""})`} htmlFor="w-abudget"><Input id="w-abudget" inputMode="decimal" value={d.adset.budget} onChange={(e) => set("adset", { budget: e.target.value })} /></Field>
           ) : <p className="self-end text-xs text-ink-3">The budget is set on the campaign.</p>}
           <div />
-          <Field label="Start" htmlFor="w-start" hint="Empty = as soon as it is switched on"><Input id="w-start" type="datetime-local" value={d.adset.start_time} onChange={(e) => set("adset", { start_time: e.target.value })} /></Field>
-          <Field label="End" htmlFor="w-end" hint={d.adset.budget_type === "lifetime" ? "Required for a lifetime budget" : "Optional"}><Input id="w-end" type="datetime-local" value={d.adset.end_time} onChange={(e) => set("adset", { end_time: e.target.value })} /></Field>
+          <SchedulePicker value={d.adset} accountTimezone={account?.timezone} onChange={(patch) => set("adset", patch)} />
           <div className="sm:col-span-2">
             <p className="mb-1.5 text-sm font-semibold text-ink">Locations</p>
             <LocationPicker countries={d.adset.countries} places={d.adset.locations ?? []} onChange={(countries, locations) => set("adset", { countries, locations })} />
@@ -339,19 +370,12 @@ export function MetaCampaignWizard({ open, onClose, onDone, initial }: {
           </div>
           <Field label="Placements" htmlFor="w-place">
             <Select id="w-place" value={d.adset.placements} onChange={(e) => set("adset", { placements: e.target.value as "automatic" | "manual" })}>
-              <option value="automatic">Automatic (recommended by Meta)</option><option value="manual">Choose platforms</option>
+              <option value="automatic">Advantage+ placements (recommended by Meta)</option>
+              <option value="manual">Manual placements (devices, platforms &amp; positions)</option>
             </Select>
           </Field>
           {d.adset.placements === "manual" ? (
-            <div className="flex items-end gap-4 pb-2">
-              {["facebook", "instagram", "messenger", "audience_network"].map((p) => (
-                <label key={p} className="flex items-center gap-1.5 text-sm capitalize">
-                  <input type="checkbox" checked={d.adset.publisher_platforms.includes(p)}
-                    onChange={(e) => set("adset", { publisher_platforms: e.target.checked ? [...d.adset.publisher_platforms, p] : d.adset.publisher_platforms.filter((x) => x !== p) })} />
-                  {p.replace("_", " ")}
-                </label>
-              ))}
-            </div>
+            <PlacementPicker value={d.adset} onChange={(patch) => set("adset", patch)} />
           ) : null}
         </div>
       ) : null}
@@ -457,21 +481,29 @@ export function MetaCampaignWizard({ open, onClose, onDone, initial }: {
         <div className="space-y-4 text-sm">
           <dl className="grid gap-x-6 gap-y-2 rounded-xl border border-line/80 bg-slate-50/70 p-4 sm:grid-cols-2">
             {([
-              ["Ad account", account ? `${account.name} (${account.id})` : d.ad_account_id],
-              ["Campaign", `${d.campaign.name} · ${OBJECTIVES.find((o) => o.v === d.campaign.objective)?.l}`],
-              ["Special category", d.campaign.special_ad_categories.join(", ") || "None"],
-              ["Budget", `${d.campaign.budget_level === "campaign" ? d.campaign.budget : d.adset.budget} ${account?.currency ?? ""} ${d.adset.budget_type} (on the ${d.campaign.budget_level === "campaign" ? "campaign" : "ad set"})`],
-              ["Ad set", d.adset.name],
-              ["Audience", `${placesSummary(d.adset.countries, d.adset.locations ?? [])} · age ${d.adset.age_min}-${d.adset.age_max} · ${d.adset.genders === "all" ? "all genders" : d.adset.genders === "1" ? "men" : "women"}`],
-              ["Schedule", `${d.adset.start_time || "when switched on"} → ${d.adset.end_time || "no end"}`],
-              ["Placements", d.adset.placements === "automatic" ? "Automatic" : d.adset.publisher_platforms.join(", ")],
-              ["Page", page?.name ?? d.creative.page_id],
-              ["Media", d.creative.media_kind === "video" ? `Video ${d.creative.video_name}` : `Image ${d.creative.image_name}`],
-              ["Text", d.creative.primary_text],
-              ["Call to action", isWa ? `Send WhatsApp message${d.creative.whatsapp_number ? ` (${d.creative.whatsapp_number})` : ""}` : d.creative.call_to_action.replace(/_/g, " ").toLowerCase()],
-              ["Lead form", !isLeads ? "—" : d.lead_form.mode === "new" ? `New: ${d.lead_form.name}` : pageForms.find((f) => f.external_id === d.lead_form.form_id)?.name ?? d.lead_form.form_id],
-            ] as [string, string][]).map(([k, v]) => (
-              <div key={k} className="min-w-0"><dt className="text-xs text-ink-3">{k}</dt><dd className="truncate font-semibold text-ink" title={v}>{v}</dd></div>
+              ["Ad account", account ? `${account.name} (${account.id})` : d.ad_account_id, 0],
+              ["Campaign", `${d.campaign.name} · ${OBJECTIVES.find((o) => o.v === d.campaign.objective)?.l}`, 1],
+              ["Special category", d.campaign.special_ad_categories.join(", ") || "None", 1],
+              ["Budget", `${d.campaign.budget_level === "campaign" ? d.campaign.budget : d.adset.budget} ${account?.currency ?? ""} ${d.adset.budget_type} (on the ${d.campaign.budget_level === "campaign" ? "campaign" : "ad set"})`, d.campaign.budget_level === "campaign" ? 1 : 2],
+              ["Ad set", d.adset.name, 2],
+              ["Audience", `${placesSummary(d.adset.countries, d.adset.locations ?? [])} · age ${d.adset.age_min}-${d.adset.age_max} · ${d.adset.genders === "all" ? "all genders" : d.adset.genders === "1" ? "men" : "women"}`, 2],
+              ["Schedule", scheduleSummary(d.adset), 2],
+              ["Placements", placementsSummary(d.adset), 2],
+              ["Page", page?.name ?? d.creative.page_id, 3],
+              ["Media", d.creative.media_kind === "video" ? `Video ${d.creative.video_name}` : `Image ${d.creative.image_name}`, 3],
+              ["Text", d.creative.primary_text, 3],
+              ["Call to action", isWa ? `Send WhatsApp message${d.creative.whatsapp_number ? ` (${d.creative.whatsapp_number})` : ""}` : d.creative.call_to_action.replace(/_/g, " ").toLowerCase(), 3],
+              ["Lead form", !isLeads ? "—" : d.lead_form.mode === "new" ? `New: ${d.lead_form.name}` : pageForms.find((f) => f.external_id === d.lead_form.form_id)?.name ?? d.lead_form.form_id, isLeads ? 4 : undefined],
+            ] as [string, string, number?][]).map(([k, v, editStep]) => (
+              <div key={k} className="min-w-0">
+                <dt className="flex items-center gap-2 text-xs text-ink-3">
+                  <span>{k}</span>
+                  {editStep !== undefined ? (
+                    <button type="button" className="font-semibold text-brand-700 hover:underline" onClick={() => setStep(editStep)}>Edit</button>
+                  ) : null}
+                </dt>
+                <dd className={k === "Schedule" || k === "Placements" ? "font-semibold text-ink break-words" : "truncate font-semibold text-ink"} title={v}>{v}</dd>
+              </div>
             ))}
           </dl>
           {allIssues.length ? (
@@ -479,7 +511,16 @@ export function MetaCampaignWizard({ open, onClose, onDone, initial }: {
           ) : null}
           <label className="flex items-start gap-2">
             <input type="checkbox" className="mt-1" checked={d.start_active} onChange={(e) => set("start_active", e.target.checked)} />
-            <span><b>Start the ads right away.</b> Unticked, everything is created <b>paused</b> on Meta and nothing is spent until it is switched on.</span>
+            <span>
+              {d.adset.start_time && Number.isFinite(new Date(d.adset.start_time).getTime()) && new Date(d.adset.start_time).getTime() > Date.now() ? (
+                <><b>Activate schedule automatically.</b> Ticked, Meta marks it scheduled and starts delivery at your chosen start date. Unticked, everything stays <b>paused</b> until you switch it on manually.</>
+              ) : (
+                <>
+                  <b>Start the ads right away.</b> Unticked, everything is created <b>paused</b> on Meta and nothing is spent until it is switched on.{" "}
+                  <button type="button" className="font-semibold text-brand-700 hover:underline" onClick={() => setStep(2)}>Set a start/end date or hourly schedule</button>
+                </>
+              )}
+            </span>
           </label>
           <label className="flex items-start gap-2">
             <input type="checkbox" className="mt-1" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
