@@ -150,10 +150,11 @@ export function MetaCampaignWizard({ open, onClose, onDone, initial }: {
   const [busy, setBusy] = useState<"" | "save" | "publish" | "image" | "video">("");
   const [understood, setUnderstood] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    setStep(0); setResult(null); setUnderstood(false);
+    setStep(0); setResult(null); setSaved(null); setUnderstood(false);
     setD(initial?.draft ? { ...emptyDraft(), ...initial.draft } : emptyDraft());
     setDraftId(initial?.id ?? null);
   }, [open, initial]);
@@ -196,8 +197,13 @@ export function MetaCampaignWizard({ open, onClose, onDone, initial }: {
       if (draftId) await api.patch(`/campaigns/drafts/${draftId}`, body);
       else { const r = await api.post<{ id: string }>("/campaigns/drafts", body); setDraftId(r.id); }
       toast.success("Draft saved in the CRM (not on Meta)");
+      setSaved(`Draft saved at ${new Date().toLocaleTimeString()}. It is listed in Campaign Manager as a draft; open it from there to continue.`);
       onDone();
-    } catch (e) { toast.fromError(e, "Could not save the draft"); }
+    } catch (e) {
+      setSaved(null);
+      setResult({ ok: false, message: `The draft was not saved: ${e instanceof Error ? e.message : String(e)}` });
+      toast.fromError(e, "Could not save the draft");
+    }
     finally { setBusy(""); }
   }
 
@@ -489,6 +495,8 @@ export function MetaCampaignWizard({ open, onClose, onDone, initial }: {
       ) : null}
 
       {issues.length && step < 5 ? <p className="mt-4 text-xs text-ink-3">{issues.join(" ")}</p> : null}
+      {saved ? <p className="mt-4 flex items-start gap-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800"><CheckCircle2 className="mt-0.5 size-4 shrink-0" />{saved}</p> : null}
+      {result && !result.ok && step < 5 ? <p className="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{result.message}</p> : null}
     </Modal>
   );
 }

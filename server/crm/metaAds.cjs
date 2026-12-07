@@ -89,6 +89,14 @@ module.exports = function mountMetaAds(app, h) {
   }
 
   const need = (b, ok, message) => { if (!ok) throw new CrmError(422, 'validation_error', message); };
+  /** Run one publish step; Meta's refusal then says which step it was. */
+  async function stepOf(label, fn) {
+    try { return await fn(); } catch (e) {
+      const err = explain(e);
+      if (err && typeof err.message === 'string' && !err.message.startsWith(label)) err.message = `${label}: Meta said "${err.message}"`;
+      throw err;
+    }
+  }
 
   /** Every kind of place Meta's targeting search returns, and its key in geo_locations. */
   const GEO_KINDS = {
@@ -520,12 +528,21 @@ module.exports = function mountMetaAds(app, h) {
       if (isLeads && !formId) { const f = await createLeadForm(me.companyId, token, { ...b.new_lead_form, page_id: cr.page_id }); formId = f.id; made.lead_form = f.id; }
 
       // 1. campaign (always made paused; switched on at the end only when asked and everything else worked)
-      const camp = await graph('POST', `${acct}/campaigns`, {
+      // Meta requires is_adset_budget_sharing_enabled when the budget is on the ad set (error 100 / 4834011 otherwise)
+      const campaignParams = {
         access_token: token, name: String(c.name).trim(), objective, status: 'PAUSED',
         special_ad_categories: Array.isArray(c.special_ad_categories) ? c.special_ad_categories : [],
         buying_type: c.buying_type === 'RESERVED' ? 'RESERVED' : 'AUCTION',
-        ...(budgetAt === 'campaign' ? { [budgetKey]: minor(budget, currency), bid_strategy: 'LOWEST_COST_WITHOUT_CAP' } : {}),
-      });
+        ...(budgetAt === 'campaign' ? { [budgetKey]: minor(budget, currency), bid_strategy: 'LOWEST_COST_WITHOUT_CAP' } : { is_adset_budget_sharing_enabled: false }),
+      };
+      const camp = await stepOf('Creating the campaign', () => graph('POST', `${acct}/campaigns`, campaignParams).catch((e) => {
+        // an older API version that does not know the field: try once without it
+        if (budgetAt !== 'campaign' && /is_adset_budget_sharing_enabled/i.test(String(e && e.message)) && !/must specify/i.test(String(e && e.message))) {
+          const { is_adset_budget_sharing_enabled: _drop, ...rest } = campaignParams;
+          return graph('POST', `${acct}/campaigns`, rest);
+        }
+        throw e;
+      }));
       made.campaign = camp.id;
 
       // 2. ad set
@@ -539,7 +556,7 @@ module.exports = function mountMetaAds(app, h) {
           ? { publisher_platforms: s.publisher_platforms, ...(s.facebook_positions ? { facebook_positions: s.facebook_positions } : {}), ...(s.instagram_positions ? { instagram_positions: s.instagram_positions } : {}) }
           : {}),
       };
-      const adset = await graph('POST', `${acct}/adsets`, {
+      const adset = await stepOf('Creating the ad set', () => graph('POST', `${acct}/adsets`, {
         access_token: token, name: String(s.name).trim(), campaign_id: camp.id, status: 'PAUSED', targeting,
         billing_event: 'IMPRESSIONS',
         optimization_goal: isWa ? 'CONVERSATIONS' : isLeads ? 'LEAD_GENERATION' : c.objective === 'OUTCOME_TRAFFIC' ? 'LINK_CLICKS' : c.objective === 'OUTCOME_AWARENESS' ? 'REACH' : 'IMPRESSIONS',
@@ -548,7 +565,7 @@ module.exports = function mountMetaAds(app, h) {
         ...(budgetAt === 'adset' ? { [budgetKey]: minor(budget, currency), bid_strategy: 'LOWEST_COST_WITHOUT_CAP' } : {}),
         ...(s.start_time ? { start_time: new Date(s.start_time).toISOString() } : {}),
         ...(s.end_time ? { end_time: new Date(s.end_time).toISOString() } : {}),
-      });
+      }));
       made.adset = adset.id;
 
       // 3. creative
@@ -566,18 +583,20 @@ module.exports = function mountMetaAds(app, h) {
           link: isWa ? 'https://api.whatsapp.com/send' : isLeads ? (cr.link || 'https://fb.me/') : cr.link, call_to_action: { type: cta, value: ctaValue },
         };
       }
-      const creative = await graph('POST', `${acct}/adcreatives`, { access_token: token, name: `${String(c.name).trim()} creative`, object_story_spec: story });
+      const creative = await stepOf('Creating the ad creative', () => graph('POST', `${acct}/adcreatives`, { access_token: token, name: `${String(c.name).trim()} creative`, object_story_spec: story }));
       made.creative = creative.id;
 
       // 4. ad
-      const ad = await graph('POST', `${acct}/ads`, { access_token: token, name: String(cr.ad_name || c.name).trim(), adset_id: adset.id, creative: { creative_id: creative.id }, status: 'PAUSED' });
+      const ad = await stepOf('Creating the ad', () => graph('POST', `${acct}/ads`, { access_token: token, name: String(cr.ad_name || c.name).trim(), adset_id: adset.id, creative: { creative_id: creative.id }, status: 'PAUSED' }));
       made.ad = ad.id;
 
       // 5. switch on only when asked
       if (go === 'ACTIVE') {
-        await graph('POST', ad.id, { access_token: token, status: 'ACTIVE' });
-        await graph('POST', adset.id, { access_token: token, status: 'ACTIVE' });
-        await graph('POST', camp.id, { access_token: token, status: 'ACTIVE' });
+        await stepOf('Switching the ads on', async () => {
+          await graph('POST', ad.id, { access_token: token, status: 'ACTIVE' });
+          await graph('POST', adset.id, { access_token: token, status: 'ACTIVE' });
+          await graph('POST', camp.id, { access_token: token, status: 'ACTIVE' });
+        });
       }
 
       // 6. what Meta says it now has
