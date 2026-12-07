@@ -11,6 +11,7 @@ import {
   History,
   Megaphone,
   MessagesSquare,
+  MessageSquareShare,
   Workflow,
   GitBranch,
   LayoutDashboard,
@@ -185,6 +186,7 @@ export function Sidebar({
     { to: "/crm/pipeline", label: "Sales Pipeline", icon: GitBranch },
     { to: "/crm/campaigns", label: "Campaign Manager", icon: Megaphone },
     { to: "/crm/inbox", label: "Social Inbox", icon: MessagesSquare },
+    { to: "/crm/channel-inbox", label: "Channel Inbox", icon: MessageSquareShare },
     { to: "/crm/automations", label: "Automations", icon: Workflow },
     { to: "/crm/follow-ups", label: "Follow-ups", icon: CalendarClock },
     { to: "/crm/analytics", label: "Analytics & Reports", icon: BarChart3 },
@@ -199,7 +201,8 @@ export function Sidebar({
   // than show a page the role cannot read. (The route still guards itself.)
   const visible = items.filter(
     (item) => (item.to !== "/crm/integrations" || can(role, PERMISSIONS.INTEGRATION_READ))
-      && (item.to !== "/crm/audit-log" || can(role, PERMISSIONS.AUDIT_READ)),
+      && (item.to !== "/crm/audit-log" || can(role, PERMISSIONS.AUDIT_READ))
+      && (item.to !== "/crm/channel-inbox" || can(role, PERMISSIONS.INBOX_REPLY)),
   );
 
   const name = profile?.full_name || user?.email || "Account";

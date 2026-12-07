@@ -33,7 +33,12 @@ const nowIso = () => new Date().toISOString();
 const cut = (v, n) => (v === null || v === undefined ? null : String(v).slice(0, n));
 
 module.exports = function mountFramework(app, ctx, adapters) {
-  const { db, P, CrmError, caller, send, R, log, countryOf, missingTables, setupNeeded, base, encryptToken, decryptToken, storeLead } = ctx;
+  const { db, P, CrmError, caller, send, R, log, countryOf, missingTables, setupNeeded, base, encryptToken, decryptToken, storeLead, attribution } = ctx;
+  /** Where a lead came from (stored in the lead's attribution columns when the SocialHub SQL has been run). */
+  const leadSource = (conn, at, extra) => (attribution ? attribution({
+    platform_account_id: conn && conn.external_account_id, platform_account_name: conn && conn.external_account_name,
+    lead_received_at: at, ...(extra || {}),
+  }) : {});
 
   const redirectUri = (key) => P.env(`${key.toUpperCase()}_REDIRECT_URI`) || `${P.PUBLIC_URL()}/api/crm/additional/oauth/${key}/callback`;
   const dbErr = (error) => { if (missingTables(error)) throw setupNeeded(); throw error; };
@@ -388,7 +393,19 @@ module.exports = function mountFramework(app, ctx, adapters) {
         if (!account) throw new CrmError(422, 'validation_error', `Choose a ${fields.account_label || fields.account_kind} first (press Sync to load them).`);
       }
       const token = await tokenFor(conn, a);
+      const newId = crypto.randomUUID();
+      if (input.link && b.track_link === true) {
+        // tracked link: a website-form lead that arrives through it carries these tags (see the Channel Analytics)
+        const u = new URL(input.link);
+        const camp = String(b.utm_campaign || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'argus-' + new Date().toISOString().slice(0, 10);
+        u.searchParams.set('utm_source', key);
+        u.searchParams.set('utm_medium', 'social');
+        u.searchParams.set('utm_campaign', camp);
+        u.searchParams.set('utm_content', newId);
+        input.link = u.toString();
+      }
       const draft = must(await db().from('additional_social_posts').insert({
+        id: newId,
         company_id: me.companyId, provider: key, account_id: account ? account.id : null, kind: fields.kind || 'post',
         body: input.text, link: input.link, media: input.image_url ? [{ type: 'image', url: input.image_url }] : [], status: 'publishing', created_by: me.userId,
       }).select('id'));
@@ -449,6 +466,7 @@ module.exports = function mountFramework(app, ctx, adapters) {
         external_id: `msg:${msg.external_id}`,
         notes: `From a ${name} ${msg.channel_kind}${handle ? ` by ${handle}` : ''} on ${String(msg.sent_at).slice(0, 10)}:\n${msg.body}`,
       });
+      row._attribution = leadSource(conn, msg.sent_at, { form_name: msg.channel_kind });
       const r = await storeLead(row);
       let leadId = r.lead ? r.lead.id : null;
       if (!leadId && r.outcome === 'duplicate') {
@@ -560,10 +578,15 @@ module.exports = function mountFramework(app, ctx, adapters) {
   // ------------------------------------------------------------------ reply to a customer (one conversation at a time)
   app.post(`${base}/messages/:messageId/reply`, async (req, res) => {
     try {
-      const me = await caller(req, MANAGE_ROLES.concat(['manager']));
+      const me = await caller(req, MANAGE_ROLES.concat(['manager', 'salesperson']));
       const rows = must(await db().from('additional_social_messages').select('*').eq('company_id', me.companyId).eq('id', String(req.params.messageId)).limit(1));
       const msg = rows && rows[0];
       if (!msg) throw new CrmError(404, 'not_found', 'Message not found.');
+      if (me.role === 'salesperson') {
+        const mine = must(await db().from('additional_social_messages').select('id').eq('company_id', me.companyId).eq('provider', msg.provider)
+          .eq('conversation_id', msg.conversation_id).eq('assigned_to', me.userId).limit(1));
+        if (!mine || !mine.length) throw new CrmError(403, 'forbidden', 'Salespeople reply to conversations assigned to them.');
+      }
       const key = msg.provider;
       const a = adapterOr404(key);
       if (!a.reply) throw new CrmError(501, 'not_implemented', 'Replying is not built for this channel.');
@@ -625,7 +648,7 @@ module.exports = function mountFramework(app, ctx, adapters) {
   };
 
   /** One customer -> one CRM lead (existing lead service; duplicate-safe). Only details the platform sent are used. */
-  async function leadFor(companyId, key, contact, firstText, at) {
+  async function leadFor(companyId, key, contact, firstText, at, conn) {
     const name = R.PROVIDERS[key].name;
     const row = P.leadRow(companyId, key, {
       full_name: contact.name || (contact.handle ? `@${contact.handle}` : null) || contact.phone || `${name} contact`,
@@ -633,6 +656,7 @@ module.exports = function mountFramework(app, ctx, adapters) {
       external_id: contact.key,
       notes: `Wrote to the business on ${name} on ${String(at).slice(0, 10)}:\n${String(firstText || '').slice(0, 1500)}`,
     });
+    row._attribution = leadSource(conn, at, { form_name: 'message' });
     const r = await storeLead(row);
     let leadId = r.lead ? r.lead.id : null;
     if (!leadId && r.outcome === 'duplicate') {
@@ -670,7 +694,7 @@ module.exports = function mountFramework(app, ctx, adapters) {
           const m = ev.message;
           let leadId = null;
           if (ev.contact && ev.contact.key && R.implemented(key, 'leads') && (conn.settings || {}).auto_lead !== false) {
-            leadId = await leadFor(companyId, key, ev.contact, m.body, m.sent_at || nowIso());
+            leadId = await leadFor(companyId, key, ev.contact, m.body, m.sent_at || nowIso(), conn);
           }
           const ins = await db().from('additional_social_messages').insert({
             company_id: companyId, provider: key, conversation_id: String(m.conversation_id), external_id: String(m.external_id),

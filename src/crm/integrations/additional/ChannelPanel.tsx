@@ -312,6 +312,8 @@ function PublishForm({ channel, fields, accounts, onDone }: { channel: ChannelSt
   const [title, setTitle] = useState("");
   const [account, setAccount] = useState(accounts.find((a) => a.is_selected)?.id ?? accounts[0]?.id ?? "");
   const [when, setWhen] = useState("");
+  const [track, setTrack] = useState(true);
+  const [utmCampaign, setUtmCampaign] = useState("");
   const [busy, setBusy] = useState(false);
   const length = text.length + (link && (channel.provider === "x" || channel.provider === "threads") ? link.length + 1 : 0);
   const over = fields.max_text ? length > fields.max_text : false;
@@ -325,7 +327,8 @@ function PublishForm({ channel, fields, accounts, onDone }: { channel: ChannelSt
     setBusy(true);
     try {
       const r = await api.post<{ url: string | null }>(`/additional/channels/${channel.provider}/publish`, {
-        text, link: link || undefined, image_url: image || undefined, title: title || undefined, account_id: account || undefined, scheduled_at: at ? at.toISOString() : undefined, confirm: true,
+        text, link: link || undefined, image_url: image || undefined, title: title || undefined, account_id: account || undefined, scheduled_at: at ? at.toISOString() : undefined,
+        track_link: link ? track : undefined, utm_campaign: link && track && utmCampaign ? utmCampaign : undefined, confirm: true,
       });
       toast.success(at ? `Scheduled on ${channel.name}` : `Published to ${channel.name}`, r?.url ?? undefined);
       setText(""); setLink(""); setImage(""); setTitle(""); setWhen("");
@@ -350,6 +353,15 @@ function PublishForm({ channel, fields, accounts, onDone }: { channel: ChannelSt
         <Textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} invalid={over} />
       </Field>
       {fields.link ? <Field label="Link (optional)"><Input value={link} placeholder="https://" onChange={(e) => setLink(e.target.value)} /></Field> : null}
+      {fields.link && link ? (
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <label className="inline-flex items-center gap-2 text-ink-2">
+            <input type="checkbox" checked={track} onChange={(e) => setTrack(e.target.checked)} /> Track leads from this link
+          </label>
+          {track ? <Input className="w-56" placeholder="Campaign name (optional)" value={utmCampaign} maxLength={60} onChange={(e) => setUtmCampaign(e.target.value)} /> : null}
+          {track ? <span className="w-full text-xs text-ink-3">Adds utm tags to the link, so website-form leads that come through it are counted for this post in Channel analytics.</span> : null}
+        </div>
+      ) : null}
       {fields.image_url ? (
         <Field label={fields.image_required ? "Image address" : "Image address (optional)"} required={fields.image_required} hint="A public https:// link to a JPG or PNG.">
           <Input value={image} placeholder="https://" onChange={(e) => setImage(e.target.value)} />

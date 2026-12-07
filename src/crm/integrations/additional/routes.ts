@@ -7,7 +7,16 @@ import { server } from '../../backend/integrations';
 
 const read = (ctx: Ctx) => requirePerm(ctx, PERMISSIONS.INTEGRATION_READ, 'Channels are seen by owners, admins and managers.');
 const manage = (ctx: Ctx) => requirePerm(ctx, PERMISSIONS.INTEGRATION_MANAGE, 'Channels are connected by owners, admins and Marketing Managers.');
+const inboxRead = (ctx: Ctx) => requirePerm(ctx, PERMISSIONS.INBOX_READ, 'You cannot see the Channel Inbox.');
+const inboxReply = (ctx: Ctx) => requirePerm(ctx, PERMISSIONS.INBOX_REPLY, 'Your role cannot reply to customers.');
 const enc = encodeURIComponent;
+/** Pass the page's query string on to the server. */
+const qs = (q: URLSearchParams, keys: string[]) => {
+  const out = new URLSearchParams();
+  for (const k of keys) { const v = q.get(k); if (v) out.set(k, v); }
+  const s = out.toString();
+  return s ? `?${s}` : '';
+};
 
 const SETUP = 'Additional Channels are not set up in the database yet. Please ask your administrator to run the SQL file 20261220000000_crm_additional_channels.sql, then refresh this page.';
 
@@ -60,9 +69,9 @@ export const additionalChannelRoutes: Route[] = [
     handler: async (ctx, req) => { manage(ctx); return call(ctx, 'GET', `/additional/channels/${enc(req.params.provider)}/templates`); },
   },
   {
-    // owners, admins, Marketing and Sales Managers answer customers (the server checks the role again)
+    // owners, admins, both managers, and salespeople on conversations assigned to them (the server checks again)
     method: 'POST', path: '/additional/messages/:messageId/reply',
-    handler: async (ctx, req) => { read(ctx); return call(ctx, 'POST', `/additional/messages/${enc(req.params.messageId)}/reply`, req.body ?? {}); },
+    handler: async (ctx, req) => { inboxReply(ctx); return call(ctx, 'POST', `/additional/messages/${enc(req.params.messageId)}/reply`, req.body ?? {}); },
   },
   {
     method: 'GET', path: '/additional/channels/:provider/ads',
@@ -77,4 +86,10 @@ export const additionalChannelRoutes: Route[] = [
     method: 'POST', path: '/additional/messages/:messageId/lead',
     handler: async (ctx, req) => { read(ctx); return call(ctx, 'POST', `/additional/messages/${enc(req.params.messageId)}/lead`, {}); },
   },
+  // ------------------------------------------------------------------ Channel Inbox + Channel Analytics (phase E)
+  { method: 'GET', path: '/additional/inbox', handler: async (ctx, req) => { inboxRead(ctx); return call(ctx, 'GET', `/additional/inbox${qs(req.query, ['provider', 'filter', 'q'])}`); } },
+  { method: 'GET', path: '/additional/inbox/thread', handler: async (ctx, req) => { inboxRead(ctx); return call(ctx, 'GET', `/additional/inbox/thread${qs(req.query, ['provider', 'conversation'])}`); } },
+  { method: 'POST', path: '/additional/inbox/thread/assign', handler: async (ctx, req) => { inboxReply(ctx); return call(ctx, 'POST', '/additional/inbox/thread/assign', req.body ?? {}); } },
+  { method: 'POST', path: '/additional/inbox/thread/read', handler: async (ctx, req) => { inboxRead(ctx); return call(ctx, 'POST', '/additional/inbox/thread/read', req.body ?? {}); } },
+  { method: 'GET', path: '/additional/analytics', handler: async (ctx, req) => { read(ctx); return call(ctx, 'GET', `/additional/analytics${qs(req.query, ['days'])}`); } },
 ];

@@ -22,6 +22,7 @@ const Notifications = lazy(() => import("./pages/Notifications"));
 const ImportLeads = lazy(() => import("./pages/ImportLeads"));
 const Campaigns = lazy(() => import("./pages/Campaigns"));
 const Inbox = lazy(() => import("./pages/Inbox"));
+const ChannelInbox = lazy(() => import("./integrations/additional/ChannelInboxPage"));
 const Automations = lazy(() => import("./pages/Automations"));
 const AuditLog = lazy(() => import("./pages/AuditLog"));
 const NotFound = lazy(() => import("./pages/NotFound"));
@@ -130,6 +131,16 @@ export function CrmApp() {
             <Lazy>
               <RequirePermission anyOf={[PERMISSIONS.INBOX_READ]}>
                 <Inbox />
+              </RequirePermission>
+            </Lazy>
+          }
+        />
+        <Route
+          path="channel-inbox"
+          element={
+            <Lazy>
+              <RequirePermission anyOf={[PERMISSIONS.INBOX_READ]}>
+                <ChannelInbox />
               </RequirePermission>
             </Lazy>
           }

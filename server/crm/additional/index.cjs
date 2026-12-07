@@ -130,4 +130,5 @@ module.exports = function mountAdditional(app, h) {
 
   const ctx = { ...h, R, log, countryOf, missingTables, setupNeeded, base };
   require('./framework.cjs')(app, ctx, adapters);
+  require('./inbox.cjs')(app, ctx, adapters);   // phase E: Channel Inbox + Channel Analytics
 };
