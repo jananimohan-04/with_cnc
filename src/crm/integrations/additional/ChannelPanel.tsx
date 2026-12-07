@@ -1,0 +1,248 @@
+// One Additional Channel opened from its card: publish (with an explicit confirmation), recent posts, mentions and
+// replies (each can become a CRM lead through the existing lead service), reviews with replies, daily numbers, and the
+// location / board in use. Everything is read from and sent through the BI server.
+import { useState } from "react";
+import { ExternalLink, Send, Star, UserPlus } from "lucide-react";
+import { api } from "../../lib/api";
+import { useAsync } from "../../lib/hooks";
+import { useToast } from "../../providers/ToastProvider";
+import { formatDateTime } from "../../lib/format";
+import { Modal } from "../../components/ui/Modal";
+import { Button, Field, Input, Select, Textarea } from "../../components/ui/primitives";
+import type { ChannelState } from "./registry";
+
+interface PublishFields { title?: boolean; text?: boolean; link?: boolean; image_url?: boolean; image_required?: boolean; max_text?: number; account_kind?: string; account_label?: string }
+interface Account { id: string; kind: string; external_id: string; name: string | null; is_selected: boolean }
+interface Post { id: string; body: string; url: string | null; status: string; published_at: string | null; error: string | null; created_at: string }
+interface Message { id: string; channel_kind: string; author_name: string | null; author_handle: string | null; body: string; sent_at: string; lead_id: string | null }
+interface Review { id: string; reviewer_name: string | null; rating: number | null; comment: string | null; reply: string | null; review_time: string | null }
+interface Metric { object_type: string; object_id: string; metric_date: string; metrics: Record<string, number> }
+interface Detail { publish_fields: PublishFields | null; accounts: Account[]; posts: Post[]; messages: Message[]; reviews: Review[]; metrics: Metric[] }
+
+type Tab = "publish" | "posts" | "messages" | "reviews" | "numbers";
+const usable = (s: string | undefined) => s === "connected" || s === "supported";
+const label = (k: string) => k.replace(/^business_/, "").replace(/_/g, " ").toLowerCase();
+
+export function ChannelPanel({ channel, canManage, onClose, onChanged }: { channel: ChannelState; canManage: boolean; onClose: () => void; onChanged: () => void }) {
+  const toast = useToast();
+  const q = useAsync<Detail>((signal) => api.get(`/additional/channels/${channel.provider}/detail`, undefined, { signal }), [channel.provider]);
+  const d = q.data;
+  const caps = channel.capabilities;
+  const tabs: { key: Tab; label: string; show: boolean }[] = [
+    { key: "publish", label: "Publish", show: canManage && usable(caps.publish) },
+    { key: "posts", label: "Posts", show: caps.publish !== "not_supported" },
+    { key: "messages", label: "Mentions & replies", show: usable(caps.interactions) },
+    { key: "reviews", label: "Reviews", show: usable(caps.reviews) },
+    { key: "numbers", label: "Numbers", show: usable(caps.analytics) },
+  ];
+  const visible = tabs.filter((t) => t.show);
+  const [tab, setTab] = useState<Tab>(visible[0]?.key ?? "posts");
+  const [busy, setBusy] = useState<string | null>(null);
+
+  async function run(key: string, fn: () => Promise<unknown>, ok: string) {
+    setBusy(key);
+    try { await fn(); toast.success(ok); await q.refetch(); onChanged(); }
+    catch (e) { toast.fromError(e, "That did not work"); }
+    finally { setBusy(null); }
+  }
+
+  const fields = d?.publish_fields ?? null;
+  const kindAccounts = fields?.account_kind ? (d?.accounts ?? []).filter((a) => a.kind === fields.account_kind) : [];
+
+  return (
+    <Modal open onClose={onClose} size="lg" title={channel.name} description={channel.account_name ? `Connected as ${channel.account_name}` : undefined}>
+      <div className="space-y-4">
+        {kindAccounts.length > 0 ? (
+          <Field label={`${fields?.account_label ?? "Account"} in use`}>
+            <Select className="w-auto" value={kindAccounts.find((a) => a.is_selected)?.id ?? ""} disabled={!canManage || busy === "select"}
+              onChange={(e) => void run("select", () => api.post(`/additional/channels/${channel.provider}/accounts/${e.target.value}/select`), "Saved")}>
+              {kindAccounts.map((a) => <option key={a.id} value={a.id}>{a.name ?? a.external_id}</option>)}
+            </Select>
+          </Field>
+        ) : null}
+
+        <div className="flex flex-wrap gap-1 border-b border-line">
+          {visible.map((t) => (
+            <button key={t.key} type="button" onClick={() => setTab(t.key)}
+              className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold ${tab === t.key ? "border-brand-600 text-ink" : "border-transparent text-ink-3 hover:text-ink"}`}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {q.loading && !d ? <p className="text-sm text-ink-3">Loading…</p> : null}
+        {q.errorMessage && !d ? <p className="text-sm text-danger">{q.errorMessage}</p> : null}
+
+        {d && tab === "publish" && fields ? <PublishForm channel={channel} fields={fields} accounts={kindAccounts} onDone={() => { void q.refetch(); onChanged(); }} /> : null}
+
+        {d && tab === "posts" ? (
+          d.posts.length ? (
+            <ul className="divide-y divide-line">
+              {d.posts.map((p) => (
+                <li key={p.id} className="py-2 text-sm">
+                  <p className="whitespace-pre-wrap text-ink">{p.body || <span className="text-ink-3">(no text)</span>}</p>
+                  <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-3">
+                    <span>{formatDateTime(p.published_at ?? p.created_at)}</span>
+                    <span className={p.status === "failed" ? "text-danger" : ""}>{p.status}</span>
+                    {p.error ? <span className="text-danger">{p.error}</span> : null}
+                    {p.url ? <a href={p.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-ink">Open <ExternalLink className="size-3" /></a> : null}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-sm text-ink-3">No posts yet. Press Sync on the card to load recent ones.</p>
+        ) : null}
+
+        {d && tab === "messages" ? (
+          d.messages.length ? (
+            <ul className="divide-y divide-line">
+              {d.messages.map((m) => (
+                <li key={m.id} className="flex items-start gap-3 py-2 text-sm">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs text-ink-3">
+                      <span className="font-semibold text-ink">{m.author_name ?? (m.author_handle ? `@${m.author_handle}` : "Someone")}</span>
+                      {m.author_name && m.author_handle ? ` @${m.author_handle}` : ""} · {m.channel_kind} · {formatDateTime(m.sent_at)}
+                    </p>
+                    <p className="mt-0.5 whitespace-pre-wrap text-ink">{m.body}</p>
+                  </div>
+                  {m.lead_id ? <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">Lead</span>
+                    : usable(caps.leads) ? (
+                      <Button size="sm" variant="secondary" icon={<UserPlus className="size-4" />} loading={busy === m.id}
+                        onClick={() => void run(m.id, () => api.post(`/additional/messages/${m.id}/lead`), "Lead created")}>Make lead</Button>
+                    ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-sm text-ink-3">No mentions or replies yet. Press Sync on the card to check.</p>
+        ) : null}
+
+        {d && tab === "reviews" ? (
+          d.reviews.length ? (
+            <ul className="divide-y divide-line">
+              {d.reviews.map((r) => <ReviewRow key={r.id} review={r} channel={channel} canManage={canManage} onDone={() => void q.refetch()} />)}
+            </ul>
+          ) : <p className="text-sm text-ink-3">No reviews loaded. Press Sync on the card.</p>
+        ) : null}
+
+        {d && tab === "numbers" ? <Numbers metrics={d.metrics} /> : null}
+      </div>
+    </Modal>
+  );
+}
+
+function PublishForm({ channel, fields, accounts, onDone }: { channel: ChannelState; fields: PublishFields; accounts: Account[]; onDone: () => void }) {
+  const toast = useToast();
+  const [text, setText] = useState("");
+  const [link, setLink] = useState("");
+  const [image, setImage] = useState("");
+  const [title, setTitle] = useState("");
+  const [account, setAccount] = useState(accounts.find((a) => a.is_selected)?.id ?? accounts[0]?.id ?? "");
+  const [busy, setBusy] = useState(false);
+  const length = text.length + (link && (channel.provider === "x" || channel.provider === "threads") ? link.length + 1 : 0);
+  const over = fields.max_text ? length > fields.max_text : false;
+
+  async function publish() {
+    const where = accounts.find((a) => a.id === account)?.name;
+    if (!window.confirm(`Publish this to ${channel.name}${where ? ` (${where})` : ""} now? It will be public on the platform.`)) return;
+    setBusy(true);
+    try {
+      const r = await api.post<{ url: string | null }>(`/additional/channels/${channel.provider}/publish`, {
+        text, link: link || undefined, image_url: image || undefined, title: title || undefined, account_id: account || undefined, confirm: true,
+      });
+      toast.success(`Published to ${channel.name}`, r?.url ?? undefined);
+      setText(""); setLink(""); setImage(""); setTitle("");
+      onDone();
+    } catch (e) { toast.fromError(e, "Could not publish"); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div className="space-y-3">
+      {fields.account_kind ? (
+        <Field label={fields.account_label ?? "Account"} required>
+          {accounts.length ? (
+            <Select value={account} onChange={(e) => setAccount(e.target.value)}>
+              {accounts.map((a) => <option key={a.id} value={a.id}>{a.name ?? a.external_id}</option>)}
+            </Select>
+          ) : <p className="text-sm text-ink-3">None loaded yet. Press Sync on the card first.</p>}
+        </Field>
+      ) : null}
+      {fields.title ? <Field label="Title"><Input value={title} maxLength={100} onChange={(e) => setTitle(e.target.value)} /></Field> : null}
+      <Field label="Text" hint={fields.max_text ? `${length} / ${fields.max_text}` : undefined} error={over ? `At most ${fields.max_text} characters.` : null}>
+        <Textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} invalid={over} />
+      </Field>
+      {fields.link ? <Field label="Link (optional)"><Input value={link} placeholder="https://" onChange={(e) => setLink(e.target.value)} /></Field> : null}
+      {fields.image_url ? (
+        <Field label={fields.image_required ? "Image address" : "Image address (optional)"} required={fields.image_required} hint="A public https:// link to a JPG or PNG.">
+          <Input value={image} placeholder="https://" onChange={(e) => setImage(e.target.value)} />
+        </Field>
+      ) : null}
+      <div className="flex justify-end">
+        <Button icon={<Send className="size-4" />} loading={busy} onClick={() => void publish()}
+          disabled={over || (!text.trim() && !image.trim()) || (fields.image_required && !image.trim()) || (!!fields.account_kind && !account)}>
+          Publish…
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function ReviewRow({ review, channel, canManage, onDone }: { review: Review; channel: ChannelState; canManage: boolean; onDone: () => void }) {
+  const toast = useToast();
+  const [reply, setReply] = useState("");
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  async function send() {
+    if (!window.confirm("Post this reply publicly on Google?")) return;
+    setBusy(true);
+    try {
+      await api.post(`/additional/channels/${channel.provider}/reviews/${review.id}/reply`, { comment: reply, confirm: true });
+      toast.success("Reply posted"); setOpen(false); setReply(""); onDone();
+    } catch (e) { toast.fromError(e, "Could not post the reply"); }
+    finally { setBusy(false); }
+  }
+  return (
+    <li className="py-3 text-sm">
+      <p className="flex items-center gap-2 text-xs text-ink-3">
+        <span className="font-semibold text-ink">{review.reviewer_name ?? "A customer"}</span>
+        {review.rating ? <span className="inline-flex items-center gap-0.5 text-amber-600">{review.rating}<Star className="size-3 fill-current" /></span> : null}
+        <span>{formatDateTime(review.review_time)}</span>
+      </p>
+      {review.comment ? <p className="mt-1 whitespace-pre-wrap text-ink">{review.comment}</p> : null}
+      {review.reply ? <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-ink-2"><span className="font-semibold">Your reply: </span>{review.reply}</p> : null}
+      {canManage && usable(channel.capabilities.reviews) ? (
+        open ? (
+          <div className="mt-2 space-y-2">
+            <Textarea rows={3} value={reply} onChange={(e) => setReply(e.target.value)} maxLength={4000} />
+            <div className="flex justify-end gap-2">
+              <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+              <Button size="sm" loading={busy} disabled={!reply.trim()} onClick={() => void send()}>Post reply…</Button>
+            </div>
+          </div>
+        ) : <button type="button" className="mt-1 text-xs font-semibold text-brand-700 hover:underline" onClick={() => { setReply(review.reply ?? ""); setOpen(true); }}>{review.reply ? "Edit reply" : "Reply"}</button>
+      ) : null}
+    </li>
+  );
+}
+
+/** Account / location figures: the latest day and the 30-day total for each number the platform reported. */
+function Numbers({ metrics }: { metrics: Metric[] }) {
+  const own = metrics.filter((m) => m.object_type === "account" || m.object_type === "location");
+  if (!own.length) return <p className="text-sm text-ink-3">No numbers yet. Press Sync on the card.</p>;
+  const latest = own[own.length - 1];
+  const totals: Record<string, number> = {};
+  for (const m of own) for (const [k, v] of Object.entries(m.metrics || {})) if (typeof v === "number") totals[k] = (totals[k] ?? 0) + v;
+  const cumulative = new Set(["followers_count", "following_count", "tweet_count", "listed_count", "like_count", "media_count"]);
+  const keys = Object.keys(totals);
+  return (
+    <div className="grid gap-3 sm:grid-cols-3">
+      {keys.map((k) => (
+        <div key={k} className="rounded-xl bg-slate-50 p-3 ring-1 ring-line">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-ink-3">{label(k)}</p>
+          <p className="mt-1 text-xl font-bold tabular-nums text-ink">{(cumulative.has(k) ? Number(latest.metrics[k] ?? 0) : totals[k]).toLocaleString()}</p>
+          <p className="text-[11px] text-ink-3">{cumulative.has(k) ? `as of ${latest.metric_date}` : "last 30 days"}</p>
+        </div>
+      ))}
+    </div>
+  );
+}

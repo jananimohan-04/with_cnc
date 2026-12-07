@@ -2,8 +2,9 @@
 // WhatsApp Business, Telegram Business, Arattai Business Platform, Snapchat and TikTok. An independent section below the
 // original Facebook / Instagram / LinkedIn / Google Ads cards, which it does not touch. Every status and capability
 // comes from the BI server; nothing is shown as working unless the server says so.
-import { useState } from "react";
-import { ExternalLink, Plug, RefreshCw, Unplug } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { ExternalLink, FolderOpen, Plug, RefreshCw, Unplug } from "lucide-react";
 import { api } from "../../lib/api";
 import { useAsync } from "../../lib/hooks";
 import { useAuth } from "../../providers/AuthProvider";
@@ -11,6 +12,7 @@ import { useToast } from "../../providers/ToastProvider";
 import { can, PERMISSIONS } from "../../lib/permissions";
 import { formatRelative } from "../../lib/format";
 import { Badge, Button, Card } from "../../components/ui/primitives";
+import { ChannelPanel } from "./ChannelPanel";
 import { CAPABILITY_LABEL, CAPABILITY_STATE, CHANNEL_LOOK, GROUPS, STATUS_LOOK, type Capability, type ChannelState } from "./registry";
 
 export function AdditionalChannels() {
@@ -19,6 +21,43 @@ export function AdditionalChannels() {
   const canManage = can(role, PERMISSIONS.INTEGRATION_MANAGE);
   const [busy, setBusy] = useState<string | null>(null);
   const q = useAsync<{ country: string; channels: ChannelState[] }>((signal) => api.get("/additional/channels", undefined, { signal }), [currentCompany?.id]);
+  const [open, setOpen] = useState<ChannelState | null>(null);
+  const [params, setParams] = useSearchParams();
+
+  // back from a platform's sign-in page: ?channel=…&channel_status=…  (the original cards use ?provider=… and are untouched)
+  const back = params.get("channel");
+  useEffect(() => {
+    if (!back) return;
+    const name = q.data?.channels.find((c) => c.provider === back)?.name ?? back;
+    if (params.get("channel_status") === "connected") toast.success(`${name} connected`, params.get("channel_account") ? `Connected as ${params.get("channel_account")}.` : undefined);
+    else toast.error(`${name}: connection failed`, params.get("channel_message") || "The platform did not complete the sign-in.");
+    const next = new URLSearchParams(params);
+    for (const k of ["channel", "channel_status", "channel_message", "channel_account"]) next.delete(k);
+    setParams(next, { replace: true });
+    void q.refetch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [back]);
+
+  async function connect(ch: ChannelState) {
+    setBusy(ch.provider);
+    try {
+      const r = await api.post<{ authorize_url: string }>(`/additional/channels/${ch.provider}/connect`, { return_origin: window.location.origin });
+      if (!r?.authorize_url) throw new Error("The server did not return a sign-in address.");
+      window.location.assign(r.authorize_url);
+    } catch (e) { toast.fromError(e, `Could not connect ${ch.name}`); setBusy(null); }
+  }
+
+  async function sync(ch: ChannelState) {
+    setBusy(`sync:${ch.provider}`);
+    try {
+      const r = await api.post<{ counts: Record<string, number>; warnings: string[] }>(`/additional/channels/${ch.provider}/sync`);
+      const c = r?.counts ?? {};
+      const text = `${c.posts ?? 0} posts, ${c.messages ?? 0} new mentions/replies, ${c.reviews ?? 0} reviews`;
+      if (r?.warnings?.length) toast.info(`${ch.name} partly synced`, `${text}. ${r.warnings.join(" ")}`);
+      else toast.success(`${ch.name} synced`, text);
+    } catch (e) { toast.fromError(e, `Could not sync ${ch.name}`); }
+    finally { setBusy(null); await q.refetch(); }
+  }
 
   async function disconnect(ch: ChannelState) {
     if (!window.confirm(`Disconnect ${ch.name}? Its stored sign-in is removed; leads and messages already in the CRM stay.`)) return;
@@ -93,10 +132,16 @@ export function AdditionalChannels() {
 
                     <div className="mt-auto flex flex-wrap items-center gap-2 pt-4">
                       {canManage ? (
-                        <Button variant={connected ? "secondary" : "primary"} size="sm" icon={<Plug className="size-4" />} disabled={!ch.connect.enabled || busy === ch.provider}
-                          title={ch.connect.reason ?? undefined}>
+                        <Button variant={connected ? "secondary" : "primary"} size="sm" icon={<Plug className="size-4" />} disabled={!ch.connect.enabled || busy !== null}
+                          loading={busy === ch.provider} title={ch.connect.reason ?? undefined} onClick={() => void connect(ch)}>
                           {connected ? "Reconnect" : "Connect"}
                         </Button>
+                      ) : null}
+                      {connected ? (
+                        <Button variant="secondary" size="sm" icon={<FolderOpen className="size-4" />} onClick={() => setOpen(ch)}>Open</Button>
+                      ) : null}
+                      {canManage && connected ? (
+                        <Button variant="secondary" size="sm" icon={<RefreshCw className="size-4" />} loading={busy === `sync:${ch.provider}`} disabled={busy !== null} onClick={() => void sync(ch)}>Sync</Button>
                       ) : null}
                       {canManage && connected ? (
                         <Button variant="outline" size="sm" icon={<Unplug className="size-4" />} loading={busy === ch.provider} onClick={() => void disconnect(ch)}>Disconnect</Button>
@@ -111,6 +156,7 @@ export function AdditionalChannels() {
           </div>
         );
       })}
+      {open ? <ChannelPanel channel={open} canManage={canManage} onClose={() => setOpen(null)} onChanged={() => void q.refetch()} /> : null}
     </section>
   );
 }

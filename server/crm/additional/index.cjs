@@ -7,7 +7,8 @@
  *   GET  /api/crm/companies/:companyId/additional/channels                        every channel: status, account,
  *                                                                                capabilities, whether Connect is possible
  *   POST /api/crm/companies/:companyId/additional/channels/:provider/disconnect   forget the tokens (owners, admins, Marketing)
- * Platform adapters (./<platform>/index.cjs) add their own connect / sync / webhook routes as each phase is built.
+ * Platform adapters (./<platform>/index.cjs, a factory (P, H) => adapter) get the shared connect / sync / publish
+ * routes from ./framework.cjs.
  */
 'use strict';
 const R = require('./registry.cjs');
@@ -103,11 +104,14 @@ module.exports = function mountAdditional(app, h) {
     } catch (e) { send(res, e); }
   });
 
-  // platform adapters register themselves here as each phase is built
+  // platform adapters (built phase by phase) share the routes in ./framework.cjs
   const ctx = { ...h, R, log, countryOf, missingTables, setupNeeded, base };
+  const H = require('./http.cjs')(P);
+  const adapters = {};
   for (const key of Object.keys(R.PROVIDERS)) {
-    let adapter = null;
-    try { adapter = require(`./${key}/index.cjs`); } catch (e) { if (e && e.code !== 'MODULE_NOT_FOUND') console.warn(`crm additional ${key}:`, e.message); }
-    if (typeof adapter === 'function') adapter(app, ctx);
+    let make = null;
+    try { make = require(`./${key}/index.cjs`); } catch (e) { if (e && e.code !== 'MODULE_NOT_FOUND') console.warn(`crm additional ${key}:`, e.message); }
+    if (typeof make === 'function') adapters[key] = make(P, H);
   }
+  require('./framework.cjs')(app, ctx, adapters);
 };

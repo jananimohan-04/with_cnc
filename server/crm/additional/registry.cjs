@@ -20,17 +20,21 @@
 
 const CAPABILITIES = ['connect', 'publish', 'schedule', 'analytics', 'interactions', 'messaging', 'reviews', 'leads', 'ads_manage', 'ads_report'];
 
+const GBP_SCOPE = 'https://www.googleapis.com/auth/business.manage';
+
 const PROVIDERS = {
   x: {
     name: 'X (Twitter)', group: 'social', auth: 'oauth2_pkce', keys: ['X_CLIENT_ID', 'X_CLIENT_SECRET'],
     caps: { connect: 'yes', publish: 'yes', schedule: 'no', analytics: 'yes', interactions: 'yes', messaging: 'approval', reviews: 'no', leads: 'yes', ads_manage: 'approval', ads_report: 'approval' },
     approvalKeys: { messaging: 'X_DM_ACCESS', ads_manage: 'X_ADS_API', ads_report: 'X_ADS_API' },
+    scopesFor: { publish: ['tweet.write'], analytics: ['tweet.read', 'users.read'], interactions: ['tweet.read'] },
     note: 'X API access is paid per use; posting and reading count against your plan.',
     docs: 'https://developer.x.com/en/portal/dashboard',
   },
   google_business: {
     name: 'Google Business Profile', group: 'local', auth: 'oauth2', keys: ['GBP_CLIENT_ID', 'GBP_CLIENT_SECRET'],
-    caps: { connect: 'approval', publish: 'approval', schedule: 'no', analytics: 'approval', interactions: 'no', messaging: 'no', reviews: 'approval', leads: 'yes', ads_manage: 'no', ads_report: 'no' },
+    caps: { connect: 'approval', publish: 'approval', schedule: 'no', analytics: 'approval', interactions: 'no', messaging: 'no', reviews: 'approval', leads: 'no', ads_manage: 'no', ads_report: 'no' },
+    scopesFor: { publish: [GBP_SCOPE], analytics: [GBP_SCOPE], reviews: [GBP_SCOPE] },
     approvalKeys: { connect: 'GBP_API_ACCESS', publish: 'GBP_API_ACCESS', analytics: 'GBP_API_ACCESS', reviews: 'GBP_API_ACCESS' },
     note: 'Google grants Business Profile API access on request (GBP API access form). Reviews and views are not leads; website leads are tracked with campaign links.',
     docs: 'https://developers.google.com/my-business/content/prereqs',
@@ -39,12 +43,14 @@ const PROVIDERS = {
     name: 'Pinterest', group: 'social', auth: 'oauth2', keys: ['PINTEREST_APP_ID', 'PINTEREST_APP_SECRET'],
     caps: { connect: 'yes', publish: 'yes', schedule: 'no', analytics: 'yes', interactions: 'no', messaging: 'no', reviews: 'no', leads: 'approval', ads_manage: 'approval', ads_report: 'approval' },
     approvalKeys: { leads: 'PINTEREST_ADS_API', ads_manage: 'PINTEREST_ADS_API', ads_report: 'PINTEREST_ADS_API' },
+    scopesFor: { publish: ['pins:write', 'boards:read'], analytics: ['user_accounts:read'] },
     note: 'Needs a Pinterest business account. Ads APIs need Standard access for the app.',
     docs: 'https://developers.pinterest.com/apps/',
   },
   threads: {
     name: 'Threads', group: 'social', auth: 'oauth2', keys: ['THREADS_APP_ID', 'THREADS_APP_SECRET'],
     caps: { connect: 'yes', publish: 'yes', schedule: 'no', analytics: 'yes', interactions: 'yes', messaging: 'no', reviews: 'no', leads: 'yes', ads_manage: 'no', ads_report: 'no' },
+    scopesFor: { publish: ['threads_content_publish'], analytics: ['threads_manage_insights'], interactions: ['threads_read_replies'] },
     note: 'Separate Threads app and sign-in; the Facebook / Instagram connection is not used or changed.',
     docs: 'https://developers.facebook.com/docs/threads',
   },
@@ -97,7 +103,12 @@ const PROVIDERS = {
 
 /** What this server has actually built, per platform (filled in phase by phase). */
 const IMPLEMENTED = {
-  x: [], google_business: [], pinterest: [], threads: [], bluesky: [], mastodon: [],
+  // phase B
+  x: ['connect', 'publish', 'analytics', 'interactions', 'leads'],
+  google_business: ['connect', 'publish', 'analytics', 'reviews'],
+  pinterest: ['connect', 'publish', 'analytics'],
+  threads: ['connect', 'publish', 'analytics', 'interactions', 'leads'],
+  bluesky: [], mastodon: [],
   whatsapp: [], telegram: [], arattai: [], snapchat: [], tiktok: [],
 };
 
