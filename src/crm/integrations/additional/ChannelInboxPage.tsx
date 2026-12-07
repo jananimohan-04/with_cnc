@@ -2,6 +2,7 @@
 // through X, Threads, Bluesky, Mastodon, WhatsApp Business, Telegram and Arattai, plus Channel Analytics (leads,
 // replies, posts, ad spend and cost per lead per channel). Separate from the original Social Inbox (/crm/inbox),
 // which is not changed. Everything is read through the BI server.
+import { PageGuide } from "../../components/ui/PageGuide";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { BarChart3, Inbox as InboxIcon, Mail, MailOpen, RefreshCw, Send, UserCheck, UserPlus } from "lucide-react";
@@ -49,6 +50,14 @@ export default function ChannelInboxPage() {
   return (
     <div className="space-y-5">
       <PageHeader title="Channel Inbox" subtitle="Messages, mentions and replies from the Additional Channels, linked to their leads." />
+      <PageGuide id="channel-inbox"
+        intro="Messages, mentions and replies from the Additional Channels (WhatsApp, Telegram, Arattai, X, Threads, Bluesky, Mastodon) in one list."
+        steps={[
+          { text: "Connect a channel: Integrations, Additional Channels, press Set up and then Connect.", to: "/crm/integrations", action: "Open Integrations" },
+          { text: "WhatsApp, Telegram and Arattai messages arrive here by themselves when a customer writes to you." },
+          { text: "For X, Threads, Bluesky and Mastodon, press Sync on the channel's card to bring in new mentions and replies." },
+          { text: "Open a conversation to reply, assign it to a teammate or press Make lead. Channel analytics shows the results per channel." },
+        ]} />
       {showAnalytics ? (
         <div className="flex gap-1 border-b border-line">
           {([["inbox", "Inbox", InboxIcon], ["analytics", "Channel analytics", BarChart3]] as const).map(([k, label, Icon]) => (

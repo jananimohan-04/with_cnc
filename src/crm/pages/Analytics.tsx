@@ -1,3 +1,4 @@
+import { PageGuide } from "../components/ui/PageGuide";
 import { useState } from "react";
 import { BarChart3, GitBranch, PieChart, Users } from "lucide-react";
 import { api } from "../lib/api";
@@ -107,7 +108,7 @@ export default function Analytics() {
   const maxFunnel = funnel.reduce((max, step) => Math.max(max, step.reached), 0);
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
+    <div className="w-full space-y-6">
       <PageHeader
         title="Analytics"
         subtitle={
@@ -135,6 +136,14 @@ export default function Analytics() {
           </div>
         }
       />
+      <PageGuide id="analytics"
+        intro="Reports built from your leads: how many came in, from where, how many were won, and how each salesperson is doing."
+        steps={[
+          { text: "Figures appear once there are leads. Add leads by hand, import a file, or connect channels.", to: "/crm/leads", action: "Open Leads" },
+          { text: "Pick the period at the top right, for example the last 30 days." },
+          { text: "Below: leads created vs converted, the pipeline by stage, the best lead sources and the team table." },
+          { text: "For WhatsApp, X and the other new channels, see Channel analytics.", to: "/crm/channel-inbox", action: "Open Channel Inbox" },
+        ]} />
 
       {anyError ? (
         <ErrorState

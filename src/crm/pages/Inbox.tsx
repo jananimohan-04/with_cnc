@@ -1,5 +1,6 @@
 // Social Inbox: conversations the platforms deliver, with the customer, the linked lead, the salesperson and internal
 // notes. Only platforms whose official API allows it can deliver messages; the panel on the right says which.
+import { PageGuide } from "../components/ui/PageGuide";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { MessagesSquare, Send, StickyNote } from "lucide-react";
@@ -85,8 +86,17 @@ export default function Inbox() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5 animate-in">
+    <div className="w-full space-y-5 animate-in">
       <PageHeader title="Social Inbox" subtitle="Customer conversations from the connected platforms, linked to their leads." />
+      <PageGuide id="social-inbox"
+        intro="Customer chats from your Facebook Page (Messenger) and Instagram account, next to their leads."
+        steps={[
+          { text: "Connect Facebook and Instagram on the Integrations page (the cards at the top).", to: "/crm/integrations", action: "Open Integrations" },
+          { text: "Meta must approve messaging for your app first. Until then this page stays empty: see \"What each platform allows\" on the right." },
+          { text: "When a customer writes to your Page or Instagram account, the chat appears here by itself." },
+          { text: "Click a chat to read it, reply within 24 hours of their last message, and open the linked lead." },
+        ]}
+        tip="WhatsApp, Telegram, Arattai, X, Threads, Bluesky and Mastodon conversations are in Channel Inbox." />
       {list.data && !list.data.ready ? <NotReadyNotice /> : null}
 
       <div className="grid gap-5 lg:grid-cols-[320px_minmax(0,1fr)_280px]">

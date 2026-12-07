@@ -1,3 +1,4 @@
+import { PageGuide } from "../components/ui/PageGuide";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
@@ -283,7 +284,7 @@ export default function FollowUps() {
     : null;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
+    <div className="w-full space-y-5">
       <PageHeader
         title="Follow-ups"
         subtitle={
@@ -301,6 +302,14 @@ export default function FollowUps() {
           ) : null
         }
       />
+      <PageGuide id="follow-ups"
+        intro="Your to-do list of calls, meetings and messages for leads, sorted by date."
+        steps={[
+          { text: "Press Schedule follow-up (top right): choose the lead, what to do, the date and time, and who does it." },
+          { text: "It appears here and on the lead's page. Overdue ones are marked so nothing is missed." },
+          { text: "When it is done, mark it done. You can also reschedule or cancel it." },
+          { text: "Automations can create follow-ups for new leads by themselves.", to: "/crm/automations", action: "Open Automations" },
+        ]} />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="inline-flex flex-wrap gap-1 rounded-xl border border-line bg-surface-2/70 p-1 shadow-xs">

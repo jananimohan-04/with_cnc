@@ -1,3 +1,4 @@
+import { PageGuide } from "../components/ui/PageGuide";
 import { useState, type FormEvent } from "react";
 import {
   Crown,
@@ -217,7 +218,7 @@ export default function Team() {
   const pendingInvites = (invitations.data ?? []).filter((i) => i.status === "pending");
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="w-full space-y-6">
       <PageHeader
         title="Team"
         subtitle={
@@ -237,6 +238,14 @@ export default function Team() {
           ) : null
         }
       />
+      <PageGuide id="team"
+        intro="Who can use the Leads CRM in this company, and what each person may do."
+        steps={[
+          { text: "Press Add person (top right) and pick a BI user of this company, or Invite someone by e-mail." },
+          { text: "Give them a role: Organization Admin, Sales Manager, Marketing Manager, Sales Executive or Viewer." },
+          { text: "Sales Executives work their own leads; managers see the whole team; a Viewer can only look." },
+          { text: "Change someone's role or remove them from the Members list at any time." },
+        ]} />
 
       {/* ------------------------------------------------------------- members */}
       <Card>

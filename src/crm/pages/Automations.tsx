@@ -1,6 +1,7 @@
 // Automations: "when this happens (and it matches), do that". The rules run inside the database the moment a lead
 // arrives or changes stage, whichever way it came in (platform webhook, import, typed in); "not contacted for N
 // hours" is checked once a day. Every run is written to the history, including skips and failures.
+import { PageGuide } from "../components/ui/PageGuide";
 import { useMemo, useState } from "react";
 import { History, Pencil, Plus, Trash2, Workflow } from "lucide-react";
 import { api } from "../lib/api";
@@ -124,12 +125,20 @@ export default function Automations() {
   const setCfg = (patch: Rule["action_config"]) => setEditing((e) => ({ ...(e ?? {}), action_config: { ...(e?.action_config ?? {}), ...patch } }));
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 animate-in">
+    <div className="w-full space-y-5 animate-in">
       <PageHeader
         title="Automations"
         subtitle="Rules that act on leads by themselves: assign, create follow-ups, notify, tag. Every run is kept in the history."
         actions={canManage ? <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing(blank())} disabled={rules.data?.ready === false}>New rule</Button> : null}
       />
+      <PageGuide id="automations"
+        intro="Rules that do routine work on leads for you, for example give every new Facebook lead to a salesperson, or remind them when a lead waits too long."
+        steps={[
+          { text: "Press New rule (top right), or start from one of the ready examples." },
+          { text: "Choose When it runs: a new lead arrives, a lead moves to a stage, a lead is not contacted in time, or a duplicate arrives." },
+          { text: "Choose Then: assign the lead, create a follow-up, notify someone, set the priority or add a tag. Save the rule." },
+          { text: "Keep the rule switched on. Every time it acts on a lead it is listed under Execution history." },
+        ]} />
       {rules.data && !rules.data.ready ? <NotReadyNotice /> : null}
 
       <div className="flex gap-2">
