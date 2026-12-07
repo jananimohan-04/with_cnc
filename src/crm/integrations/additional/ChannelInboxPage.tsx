@@ -33,7 +33,7 @@ interface Template { name: string; language: string; category: string }
 const CHANNELS = Object.keys(CHANNEL_LOOK) as ChannelKey[];
 const NAMES: Record<ChannelKey, string> = {
   x: "X", google_business: "Google Business", pinterest: "Pinterest", threads: "Threads", bluesky: "Bluesky", mastodon: "Mastodon",
-  whatsapp: "WhatsApp", telegram: "Telegram", arattai: "Arattai", snapchat: "Snapchat", tiktok: "TikTok",
+  whatsapp: "WhatsApp", telegram: "Telegram", arattai: "Arattai", snapchat: "Snapchat",
 };
 
 const SIZE = { 7: "size-7", 8: "size-8", 9: "size-9" } as const;
@@ -89,7 +89,7 @@ function InboxView() {
           <div className="flex gap-2">
             <Select className="w-auto" value={provider} onChange={(e) => setProvider(e.target.value)} aria-label="Channel">
               <option value="">All channels</option>
-              {CHANNELS.filter((c) => c !== "tiktok" && c !== "snapchat" && c !== "pinterest" && c !== "google_business").map((c) => <option key={c} value={c}>{NAMES[c]}</option>)}
+              {CHANNELS.filter((c) => c !== "snapchat" && c !== "pinterest" && c !== "google_business").map((c) => <option key={c} value={c}>{NAMES[c]}</option>)}
             </Select>
             <Select className="w-auto" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Show">
               <option value="all">All</option>

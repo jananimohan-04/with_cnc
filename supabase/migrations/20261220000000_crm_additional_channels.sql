@@ -1,5 +1,5 @@
 -- Leads CRM: ADDITIONAL CHANNELS (X, Google Business Profile, Pinterest, Threads, Bluesky, Mastodon, WhatsApp Business,
--- Telegram Business, Snapchat, Arattai Business Platform, TikTok). Strictly additive: the Facebook / Instagram /
+-- Telegram Business, Snapchat, Arattai Business Platform). Strictly additive: the Facebook / Instagram /
 -- LinkedIn / Google Ads tables (crm_social_connections, crm_webhook_events, crm_oauth_states ...) are not touched.
 -- New leads still go into the existing crm_leads table through the existing lead service; the only change there is that
 -- the allowed lead sources gain the new platforms (every existing value is kept).
@@ -19,7 +19,7 @@ alter table public.crm_leads drop constraint if exists crm_leads_source_check;
 alter table public.crm_leads add constraint crm_leads_source_check check (source in (
   'facebook', 'instagram', 'linkedin', 'google_ads', 'youtube', 'website_form', 'csv_import', 'manual', 'referral',
   'email', 'phone', 'event', 'other',
-  'x', 'google_business', 'pinterest', 'threads', 'bluesky', 'mastodon', 'whatsapp', 'telegram', 'snapchat', 'arattai', 'tiktok'));
+  'x', 'google_business', 'pinterest', 'threads', 'bluesky', 'mastodon', 'whatsapp', 'telegram', 'snapchat', 'arattai'));
 
 -- ---------------------------------------------------------------- connections: one per company per platform
 create table if not exists public.additional_social_connections (
@@ -46,7 +46,7 @@ create table if not exists public.additional_social_connections (
   created_at            timestamptz not null default now(),
   updated_at            timestamptz not null default now(),
   constraint additional_social_connections_provider_check check (provider in (
-    'x', 'google_business', 'pinterest', 'threads', 'bluesky', 'mastodon', 'whatsapp', 'telegram', 'snapchat', 'arattai', 'tiktok')),
+    'x', 'google_business', 'pinterest', 'threads', 'bluesky', 'mastodon', 'whatsapp', 'telegram', 'snapchat', 'arattai')),
   constraint additional_social_connections_status_check check (status in (
     'not_connected', 'connected', 'approval_required', 'permission_required', 'auth_expired', 'region_restricted',
     'partially_supported', 'sync_failed', 'disconnected')),

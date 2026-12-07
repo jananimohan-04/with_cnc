@@ -94,13 +94,6 @@ const PROVIDERS = {
     note: 'Snapchat Marketing API (ad accounts). Lead-form submissions only through an officially supported method; otherwise a partner webhook or CSV import is used and shown as such.',
     docs: 'https://developers.snap.com/api/marketing-api/Ads-API/introduction',
   },
-  tiktok: {
-    name: 'TikTok', group: 'restricted', auth: 'oauth2', keys: ['TIKTOK_CLIENT_KEY', 'TIKTOK_CLIENT_SECRET'],
-    restrictedIn: ['IN'],
-    caps: { connect: 'yes', publish: 'yes', schedule: 'no', analytics: 'yes', interactions: 'no', messaging: 'no', reviews: 'no', leads: 'approval', ads_manage: 'approval', ads_report: 'approval' },
-    note: 'TikTok is blocked in India by government order; no connection is offered for India-based organisations. Kept ready for lawful use in other countries.',
-    docs: 'https://developers.tiktok.com/',
-  },
 };
 
 /** What this server has actually built, per platform (filled in phase by phase). */
@@ -118,7 +111,6 @@ const IMPLEMENTED = {
   telegram: ['connect', 'messaging', 'leads'],
   arattai: ['connect', 'messaging', 'leads'],
   snapchat: ['connect', 'ads_report', 'ads_manage'],
-  tiktok: [],
 };
 
 const isRestricted = (p, country) => !!(p.restrictedIn && p.restrictedIn.includes(String(country || '').toUpperCase()));

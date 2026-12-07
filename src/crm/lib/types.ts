@@ -93,7 +93,6 @@ export const LEAD_SOURCES = [
   "telegram",
   "snapchat",
   "arattai",
-  "tiktok",
 ] as const;
 export type LeadSource = (typeof LEAD_SOURCES)[number];
 
@@ -121,7 +120,6 @@ export const SOURCE_LABELS: Record<LeadSource, string> = {
   telegram: "Telegram",
   snapchat: "Snapchat",
   arattai: "Arattai",
-  tiktok: "TikTok",
 };
 
 export const FOLLOW_UP_TYPES = ["call", "email", "meeting", "demo", "task", "other"] as const;

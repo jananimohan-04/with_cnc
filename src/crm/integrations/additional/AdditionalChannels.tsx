@@ -1,5 +1,5 @@
 // "Additional Channels" on the Integrations page: X, Google Business Profile, Pinterest, Threads, Bluesky, Mastodon,
-// WhatsApp Business, Telegram Business, Arattai Business Platform, Snapchat and TikTok. An independent section below the
+// WhatsApp Business, Telegram Business, Arattai Business Platform and Snapchat. An independent section below the
 // original Facebook / Instagram / LinkedIn / Google Ads cards, which it does not touch. Every status and capability
 // comes from the BI server; nothing is shown as working unless the server says so.
 import { useEffect, useState } from "react";

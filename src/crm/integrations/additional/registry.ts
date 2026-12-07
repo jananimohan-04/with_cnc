@@ -1,8 +1,8 @@
 // Additional Channels: what the Integrations page shows for each platform (labels, colours, groups). Whether something
 // works is decided by the BI server (server/crm/additional/registry.cjs), never here.
 
-export type ChannelKey = 'x' | 'google_business' | 'pinterest' | 'threads' | 'bluesky' | 'mastodon' | 'whatsapp' | 'telegram' | 'arattai' | 'snapchat' | 'tiktok';
-export type ChannelGroup = 'social' | 'local' | 'messaging' | 'restricted';
+export type ChannelKey = 'x' | 'google_business' | 'pinterest' | 'threads' | 'bluesky' | 'mastodon' | 'whatsapp' | 'telegram' | 'arattai' | 'snapchat';
+export type ChannelGroup = 'social' | 'local' | 'messaging';
 export type Capability = 'connect' | 'publish' | 'schedule' | 'analytics' | 'interactions' | 'messaging' | 'reviews' | 'leads' | 'ads_manage' | 'ads_report';
 export type CapabilityState = 'supported' | 'connected' | 'approval_required' | 'permission_missing' | 'not_supported' | 'region_restricted' | 'not_implemented';
 export type ChannelStatus = 'not_connected' | 'connected' | 'approval_required' | 'permission_required' | 'auth_expired' | 'region_restricted' | 'partially_supported' | 'sync_failed';
@@ -41,14 +41,12 @@ export const CHANNEL_LOOK: Record<ChannelKey, { mark: string; bg: string; fg: st
   telegram:        { mark: 'T', bg: '#26A5E4', fg: '#ffffff', description: 'A Telegram business bot: incoming chats become leads; reply from the CRM.' },
   arattai:         { mark: 'A', bg: '#E5532D', fg: '#ffffff', description: 'Arattai Business Platform: customer conversations and approved business messages.' },
   snapchat:        { mark: 'S', bg: '#FFFC00', fg: '#111111', description: 'Snapchat ad accounts, campaign results and lead-generation ads.' },
-  tiktok:          { mark: '♪', bg: '#010101', fg: '#25F4EE', description: 'TikTok accounts and ads.' },
 };
 
 export const GROUPS: { key: ChannelGroup; label: string }[] = [
   { key: 'social', label: 'Social networks' },
   { key: 'local', label: 'Business, local & advertising' },
   { key: 'messaging', label: 'Messaging' },
-  { key: 'restricted', label: 'Regionally restricted' },
 ];
 
 export const CAPABILITY_LABEL: Record<Capability, string> = {

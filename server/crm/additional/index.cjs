@@ -43,7 +43,7 @@ module.exports = function mountAdditional(app, h) {
     if (typeof make === 'function') adapters[key] = make(P, H);
   }
 
-  /** The organisation's country (TikTok availability). Companies without a country are treated as India-based. */
+  /** The organisation's country (regional restrictions). Companies without a country are treated as India-based. */
   async function countryOf(companyId) {
     try {
       const { data, error } = await db().from('companies').select('country').eq('id', companyId).limit(1);
