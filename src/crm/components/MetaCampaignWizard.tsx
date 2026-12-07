@@ -20,9 +20,21 @@ import {
 } from "./MetaWizardParts";
 
 interface Assets {
-  pages: { id: string; name: string; instagram: { id: string; username?: string } | null }[];
+  pages: { id: string; name: string; whatsapp_number?: string | null; instagram: { id: string; username?: string } | null }[];
   ad_accounts: { id: string; name: string; currency: string; timezone: string; status: number | string }[];
   ad_accounts_error: string | null;
+}
+
+function waProblem(raw?: string): string | null {
+  const clean = String(raw || "").trim();
+  if (!clean) return null;
+  const hasPlus = clean.startsWith("+") || clean.startsWith("00");
+  const digits = clean.replace(/[^\d]/g, "").replace(/^00/, "");
+  if (!/^\d{8,15}$/.test(digits)) return "The WhatsApp number must include country code and digits (e.g. 919876543210), or leave empty.";
+  if (!hasPlus && /^[6-9]\d{9}$/.test(digits)) {
+    return `Include the country code before "${digits}" (e.g. 91${digits}), or leave WhatsApp number blank to use the Page's default linked number.`;
+  }
+  return null;
 }
 interface LeadForm { id: string; provider: string; page_or_account_id: string | null; external_id: string; name: string | null; status: string | null }
 
@@ -109,7 +121,8 @@ function problems(d: WizardDraft, step: number): string[] {
     if (d.creative.media_kind === "image" && !d.creative.image_hash) p.push("Upload or choose an image.");
     if (d.creative.media_kind === "video" && (!d.creative.video_id || (!d.creative.image_hash && !d.creative.thumbnail_url))) p.push("Upload or choose a video and thumbnail.");
     if (!isLeads && !isWa && !/^https?:\/\//i.test(d.creative.link)) p.push("Give the website link (https://...).");
-    if (isWa && d.creative.whatsapp_number && !/^\+?\d{8,15}$/.test(d.creative.whatsapp_number.replace(/[\s-]/g, ""))) p.push("The WhatsApp number: country code and number (e.g. 919876543210).");
+    const waErr = isWa ? waProblem(d.creative.whatsapp_number) : null;
+    if (waErr) p.push(waErr);
   }
   if (step === 4 && isLeads) {
     if (d.lead_form.mode === "existing" && !d.lead_form.form_id) p.push("Pick a lead form, or create a new one.");
@@ -148,7 +161,7 @@ function publishBody(d: WizardDraft, draftId: string | null) {
       storage_path: d.creative.storage_path || undefined,
       primary_text: d.creative.primary_text, headline: d.creative.headline || undefined, description: d.creative.description || undefined,
       call_to_action: d.creative.call_to_action, link: d.creative.link || undefined, ad_name: d.creative.ad_name || undefined,
-      whatsapp_number: d.campaign.objective === "WHATSAPP" && d.creative.whatsapp_number ? d.creative.whatsapp_number.replace(/[^\d]/g, "") : undefined,
+      whatsapp_number: d.campaign.objective === "WHATSAPP" && d.creative.whatsapp_number ? d.creative.whatsapp_number.replace(/[^\d]/g, "").replace(/^00/, "") : undefined,
     },
     lead_form_id: isLeads && d.lead_form.mode === "existing" ? d.lead_form.form_id : undefined,
     new_lead_form: isLeads && d.lead_form.mode === "new"
@@ -467,7 +480,7 @@ export function MetaCampaignWizard({ open, onClose, onDone, initial }: {
                 {(assets.data?.pages ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </Select>
             </Field>
-            <Field label="Instagram account" htmlFor="w-ig" hint={page && !page.instagram ? "No Instagram account is linked to this Page" : "Optional"}>
+            <Field label="Instagram account" htmlFor="w-ig" hint={page && !page.instagram ? "No Instagram account is linked to this Page" : "Optional — 'Use the Page' works reliably if IG is not assigned in Business Settings"}>
               <Select id="w-ig" value={d.creative.instagram_actor_id} disabled={!page?.instagram} onChange={(e) => set("creative", { instagram_actor_id: e.target.value })}>
                 <option value="">Use the Page</option>
                 {page?.instagram ? <option value={page.instagram.id}>@{page.instagram.username ?? page.instagram.id}</option> : null}
@@ -557,9 +570,53 @@ export function MetaCampaignWizard({ open, onClose, onDone, initial }: {
             {isWa ? (
               <>
                 <Field label="Button" htmlFor="w-cta-wa"><Input id="w-cta-wa" value="Send WhatsApp message" disabled /></Field>
-                <Field label="WhatsApp number (optional)" htmlFor="w-wa" hint="Country code + number, e.g. 919876543210. Empty = the number linked to the Page.">
-                  <Input id="w-wa" inputMode="tel" value={d.creative.whatsapp_number ?? ""} onChange={(e) => set("creative", { whatsapp_number: e.target.value })} placeholder="91…" />
-                </Field>
+                <div>
+                  <Field
+                    label="WhatsApp number (optional)"
+                    htmlFor="w-wa"
+                    hint={page?.whatsapp_number
+                      ? `Page linked WhatsApp: ${page.whatsapp_number}. Leave empty to use it, or include country code (e.g. 919344274944).`
+                      : "Include country code (e.g. 919344274944), or leave empty to use the Page's default linked WhatsApp."}
+                  >
+                    <Input id="w-wa" inputMode="tel" value={d.creative.whatsapp_number ?? ""} onChange={(e) => set("creative", { whatsapp_number: e.target.value })} placeholder="919344274944" />
+                  </Field>
+                  {(() => {
+                    const clean = String(d.creative.whatsapp_number || "").trim();
+                    const digits = clean.replace(/[^\d]/g, "");
+                    const missingCountry = clean && !clean.startsWith("+") && !clean.startsWith("00") && /^[6-9]\d{9}$/.test(digits);
+                    return (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                        {missingCountry ? (
+                          <button
+                            type="button"
+                            className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-900 ring-1 ring-amber-300 hover:bg-amber-200"
+                            onClick={() => set("creative", { whatsapp_number: `91${digits}` })}
+                          >
+                            Use +91{digits}
+                          </button>
+                        ) : null}
+                        {page?.whatsapp_number ? (
+                          <button
+                            type="button"
+                            className="rounded bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-100"
+                            onClick={() => set("creative", { whatsapp_number: page.whatsapp_number ?? "" })}
+                          >
+                            Use Page&apos;s {page.whatsapp_number}
+                          </button>
+                        ) : null}
+                        {clean ? (
+                          <button
+                            type="button"
+                            className="rounded bg-white px-2 py-0.5 font-medium text-ink-2 ring-1 ring-line hover:text-ink"
+                            onClick={() => set("creative", { whatsapp_number: "" })}
+                          >
+                            Use Page default (clear)
+                          </button>
+                        ) : null}
+                      </div>
+                    );
+                  })()}
+                </div>
               </>
             ) : (
               <>

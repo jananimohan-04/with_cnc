@@ -427,3 +427,14 @@ test('Meta preview: extracts only verified https://facebook.com preview iframe U
   assert.equal(metaAds.extractPreviewIframeSrc('<iframe src="https://evil.example.com/phish"></iframe>'), null);
   assert.equal(metaAds.extractPreviewIframeSrc('<script>alert(1)</script>'), null);
 });
+
+test('Meta WhatsApp number: accepts empty or country-coded numbers and rejects bare 10-digit local numbers', () => {
+  assert.deepEqual(metaAds.normalizeWhatsAppNumber(''), { error: null, digits: '' });
+  assert.deepEqual(metaAds.normalizeWhatsAppNumber('+91 93442-74944'), { error: null, digits: '919344274944' });
+  assert.deepEqual(metaAds.normalizeWhatsAppNumber('919344274944'), { error: null, digits: '919344274944' });
+  const localOnly = metaAds.normalizeWhatsAppNumber('9344274944');
+  assert.match(localOnly.error, /country code/i);
+  assert.match(localOnly.error, /919344274944/);
+  const tooShort = metaAds.normalizeWhatsAppNumber('12345');
+  assert.match(tooShort.error, /8-15 digits/i);
+});

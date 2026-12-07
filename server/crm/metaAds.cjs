@@ -40,6 +40,24 @@ const PLACEMENT_SPEC = {
   audience_network: { key: 'audience_network_positions', values: new Set(['classic', 'rewarded_video', 'instream_video']) },
 };
 
+/** Normalizes and validates an optional Click-to-WhatsApp phone number (country code required). */
+function normalizeWhatsAppNumber(raw) {
+  const clean = String(raw || '').trim();
+  if (!clean) return { error: null, digits: '' };
+  const hasPlus = clean.startsWith('+') || clean.startsWith('00');
+  const digits = clean.replace(/[^\d]/g, '').replace(/^00/, '');
+  if (!/^\d{8,15}$/.test(digits)) {
+    return { error: 'The WhatsApp number must be 8-15 digits with country code (e.g. 919876543210).', digits: '' };
+  }
+  if (!hasPlus && /^[6-9]\d{9}$/.test(digits)) {
+    return {
+      error: `Include the country code before "${digits}" (e.g. 91${digits}), or leave the WhatsApp number empty to use the Facebook Page's default linked WhatsApp.`,
+      digits: '',
+    };
+  }
+  return { error: null, digits };
+}
+
 /** Sanitizes manual device, platform and position fields onto Meta AdSet targeting. */
 function buildPlacementTargeting(s) {
   if (!s || s.placements === 'automatic' || !Array.isArray(s.publisher_platforms)) return {};
@@ -330,6 +348,10 @@ function mountMetaAds(app, h) {
   async function graph(method, path, params, attempt = 0) {
     try {
       if (method === 'GET') return await P.httpGet(path.startsWith('http') ? path : `${G()}/${path}`, params);
+      if (method === 'DELETE') {
+        const qs = new URLSearchParams(Object.fromEntries(Object.entries(params || {}).filter(([, x]) => x !== undefined && x !== null).map(([k, x]) => [k, String(x)])));
+        return await P.call(`${G()}/${path}?${qs.toString()}`, { method: 'DELETE' });
+      }
       return await P.call(`${G()}/${path}`, {
         method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams(Object.fromEntries(Object.entries(params).filter(([, x]) => x !== undefined && x !== null)
@@ -363,13 +385,20 @@ function mountMetaAds(app, h) {
     return { conn, token };
   }
 
-  /** Turns Meta's permission errors into a plain next step. */
+  /** Turns Meta's permission or WhatsApp linking errors into a plain next step. */
   function explain(e) {
     const code = Number(e && e.details && e.details.provider_code);
-    if (code === 200 || code === 10 || /permission|ads_management|ads_read/i.test(e && e.message)) {
-      return new CrmError(403, 'permission_required', `Meta refused: ${e.message}. The connection needs the ads_read / ads_management permissions (reconnect Facebook, and Meta app review for ads_management).`, e.details);
+    const msg = String((e && e.message) || '');
+    if (code === 200 || code === 10 || /permission|ads_management|ads_read/i.test(msg)) {
+      return new CrmError(403, 'permission_required', `Meta refused: ${msg}. The connection needs the ads_read / ads_management permissions (reconnect Facebook, and Meta app review for ads_management).`, e.details);
     }
     if (code === 190) return new CrmError(401, 'token_expired', 'The Meta sign-in has expired or was removed. Reconnect Facebook in Integrations.', e.details);
+    if (/whatsapp phone number is not linked|not linked to your account/i.test(msg)) {
+      return new CrmError(422, 'whatsapp_not_linked', `${msg}. Fix: (1) include your country code without spaces (e.g. 919344274944) or leave WhatsApp number blank to use the Page's default linked number, and (2) confirm the WhatsApp Business number is connected in Facebook Page Settings → Linked Accounts → WhatsApp under the same Meta Business portfolio.`, e.details);
+    }
+    if (/instagram_actor_id|instagram_user_id|valid instagram account/i.test(msg)) {
+      return new CrmError(422, 'instagram_account_invalid', `${msg}. Fix: in Step 4 (Creative), set Instagram account to "Use the Page", OR in Meta Business Settings → Accounts → Instagram Accounts → Connected Assets assign your Instagram Business account to this Ad Account.`, e.details);
+    }
     return e;
   }
 
@@ -450,11 +479,13 @@ function mountMetaAds(app, h) {
       const me = await caller(req, SYNC_ROLES);
       const { token } = await metaToken(me.companyId);
       const [pages, accounts] = await Promise.all([
-        graphAll('me/accounts', { access_token: token, fields: 'id,name,instagram_business_account{id,username}' }).catch((e) => { throw explain(e); }),
+        graphAll('me/accounts', { access_token: token, fields: 'id,name,whatsapp_number,instagram_business_account{id,username}' })
+          .catch(() => graphAll('me/accounts', { access_token: token, fields: 'id,name,instagram_business_account{id,username}' }))
+          .catch((e) => { throw explain(e); }),
         graphAll('me/adaccounts', { access_token: token, fields: 'id,account_id,name,currency,timezone_name,account_status' }).catch((e) => ({ error: explain(e).message })),
       ]);
       res.json({
-        pages: pages.map((p) => ({ id: p.id, name: p.name, instagram: p.instagram_business_account || null })),
+        pages: pages.map((p) => ({ id: p.id, name: p.name, whatsapp_number: p.whatsapp_number || null, instagram: p.instagram_business_account || null })),
         ad_accounts: Array.isArray(accounts) ? accounts.map((a) => ({ id: a.id, name: a.name, currency: a.currency, timezone: a.timezone_name, status: a.account_status })) : [],
         ad_accounts_error: Array.isArray(accounts) ? null : accounts.error,
       });
@@ -1073,6 +1104,69 @@ function mountMetaAds(app, h) {
     } catch (e) { send(res, explain(e)); }
   });
 
+  function buildBaseStorySpec({ cr, cta, ctaValue, linkUrl, message }) {
+    const story = { page_id: cr.page_id };
+    if (cr.video_id) {
+      story.video_data = {
+        video_id: cr.video_id,
+        message,
+        title: cr.headline || undefined,
+        link_description: cr.description || undefined,
+        ...(cr.image_hash ? { image_hash: cr.image_hash } : cr.thumbnail_url ? { image_url: cr.thumbnail_url } : {}),
+        call_to_action: { type: cta, value: ctaValue },
+      };
+    } else {
+      story.link_data = {
+        message,
+        name: cr.headline || undefined,
+        description: cr.description || undefined,
+        image_hash: cr.image_hash,
+        link: linkUrl,
+        call_to_action: { type: cta, value: ctaValue },
+      };
+    }
+    return story;
+  }
+
+  /**
+   * Executes ad creative creation or preview with automatic fallback between Meta's v21 instagram_actor_id,
+   * v22+ instagram_user_id, and ad-account connected / page-backed Instagram actor IDs.
+   */
+  async function runWithInstagramIdentity(acct, token, baseStory, igId, execWithStory) {
+    if (!igId) return execWithStory(baseStory);
+    const majorVer = Number(String(v()).replace(/^v/i, '').split('.')[0]) || 21;
+    const primaryKey = majorVer >= 22 ? 'instagram_user_id' : 'instagram_actor_id';
+    const secondaryKey = primaryKey === 'instagram_user_id' ? 'instagram_actor_id' : 'instagram_user_id';
+    const isIgError = (err) => /instagram_actor_id|instagram_user_id|valid instagram account/i.test(String((err && err.message) || ''));
+    try {
+      return await execWithStory({ ...baseStory, [primaryKey]: igId });
+    } catch (e) {
+      if (!isIgError(e)) throw e;
+      try {
+        return await execWithStory({ ...baseStory, [secondaryKey]: igId });
+      } catch (e2) {
+        if (!isIgError(e2)) throw e2;
+        const altIds = [];
+        try {
+          const connIg = await graph('GET', `${acct}/connected_instagram_accounts`, { access_token: token, fields: 'id,username' });
+          for (const a of (connIg && connIg.data) || []) if (a && a.id && String(a.id) !== String(igId)) altIds.push(String(a.id));
+        } catch { /* ignore */ }
+        try {
+          const pt = await pageToken(token, baseStory.page_id);
+          const pbIg = await graph('GET', `${baseStory.page_id}/page_backed_instagram_accounts`, { access_token: pt, fields: 'id' });
+          for (const a of (pbIg && pbIg.data) || []) if (a && a.id && String(a.id) !== String(igId) && !altIds.includes(String(a.id))) altIds.push(String(a.id));
+        } catch { /* ignore */ }
+        for (const altId of altIds) {
+          for (const key of [primaryKey, secondaryKey]) {
+            try { return await execWithStory({ ...baseStory, [key]: altId }); }
+            catch (altErr) { if (!isIgError(altErr)) throw altErr; }
+          }
+        }
+        throw e2;
+      }
+    }
+  }
+
   app.post(`${base}/preview`, async (req, res) => {
     try {
       const me = await caller(req, SYNC_ROLES);
@@ -1092,32 +1186,14 @@ function mountMetaAds(app, h) {
       const ctaValue = isWa
         ? { app_destination: 'WHATSAPP' }
         : (isLeads && b.lead_form_id ? { lead_gen_form_id: b.lead_form_id } : { link: linkUrl });
-      const story = { page_id: cr.page_id, ...(cr.instagram_actor_id ? { instagram_actor_id: cr.instagram_actor_id } : {}) };
-      const message = String(cr.primary_text || '').trim() || 'Preview';
-      if (cr.video_id) {
-        story.video_data = {
-          video_id: cr.video_id,
-          message,
-          title: cr.headline || undefined,
-          link_description: cr.description || undefined,
-          ...(cr.image_hash ? { image_hash: cr.image_hash } : cr.thumbnail_url ? { image_url: cr.thumbnail_url } : {}),
-          call_to_action: { type: cta, value: ctaValue },
-        };
-      } else {
-        story.link_data = {
-          message,
-          name: cr.headline || undefined,
-          description: cr.description || undefined,
-          image_hash: cr.image_hash,
-          link: linkUrl,
-          call_to_action: { type: cta, value: ctaValue },
-        };
-      }
-      const r = await graph('GET', `${acct}/generatepreviews`, {
-        access_token: token,
-        ad_format: adFormat,
-        creative: JSON.stringify({ object_story_spec: story }),
-      });
+      const baseStory = buildBaseStorySpec({ cr, cta, ctaValue, linkUrl, message: String(cr.primary_text || '').trim() || 'Preview' });
+      const r = await runWithInstagramIdentity(acct, token, baseStory, cr.instagram_actor_id, (story) =>
+        graph('GET', `${acct}/generatepreviews`, {
+          access_token: token,
+          ad_format: adFormat,
+          creative: JSON.stringify({ object_story_spec: story }),
+        }),
+      );
       const bodyHtml = r && r.data && r.data[0] && r.data[0].body;
       const iframeUrl = extractPreviewIframeSrc(bodyHtml);
       if (!iframeUrl) throw new CrmError(502, 'upstream_error', 'Meta did not return an embeddable preview frame.');
@@ -1130,12 +1206,14 @@ function mountMetaAds(app, h) {
     const made = {};
     let me;
     let draftId = null;
+    let publishToken = null;
     try {
       me = await caller(req, PUBLISH_ROLES);
       const b = req.body || {};
       confirmed(b);
       draftId = b.draft_id || null;
       const { token } = await metaToken(me.companyId);
+      publishToken = token;
       const acct = String(b.ad_account_id || '');
       need(b, /^act_\d+$/.test(acct), 'Choose an ad account.');
       const { data: accRows } = await db().from('crm_ad_accounts').select('id, currency').eq('company_id', me.companyId).eq('provider', 'facebook').eq('external_id', acct).limit(1);
@@ -1155,8 +1233,9 @@ function mountMetaAds(app, h) {
       const isLeads = c.objective === 'OUTCOME_LEADS';
       need(b, !isLeads || b.lead_form_id || b.new_lead_form, 'A lead ad needs a lead form: pick one or create one.');
       need(b, isLeads || isWa || /^https?:\/\//i.test(String(cr.link || '')), 'Give the destination URL.');
-      const waNumber = String(cr.whatsapp_number || '').replace(/[^\d]/g, '');
-      need(b, !waNumber || /^\d{8,15}$/.test(waNumber), 'The WhatsApp number: country code and number, digits only (e.g. 919876543210).');
+      const waCheck = normalizeWhatsAppNumber(cr.whatsapp_number);
+      need(b, !waCheck.error, waCheck.error || 'The WhatsApp number must include country code (e.g. 919876543210).');
+      const waNumber = waCheck.digits;
       const cta = isWa ? 'WHATSAPP_MESSAGE' : CTAS.includes(cr.call_to_action) ? cr.call_to_action : (isLeads ? 'SIGN_UP' : 'LEARN_MORE');
       const budgetAt = c.budget_level === 'campaign' ? 'campaign' : 'adset';
       const budgetKey = s.budget_type === 'lifetime' ? 'lifetime_budget' : 'daily_budget';
@@ -1197,7 +1276,7 @@ function mountMetaAds(app, h) {
         ...(Array.isArray(t.genders) && t.genders.length ? { genders: t.genders } : {}),
         ...buildPlacementTargeting(s),
       };
-      const adset = await stepOf('Creating the ad set', () => graph('POST', `${acct}/adsets`, {
+      const adsetBase = {
         access_token: token, name: String(s.name).trim(), campaign_id: camp.id, status: 'PAUSED', targeting,
         billing_event: 'IMPRESSIONS',
         optimization_goal: isWa ? 'CONVERSATIONS' : isLeads ? 'LEAD_GENERATION' : c.objective === 'OUTCOME_TRAFFIC' ? 'LINK_CLICKS' : c.objective === 'OUTCOME_AWARENESS' ? 'REACH' : 'IMPRESSIONS',
@@ -1205,25 +1284,28 @@ function mountMetaAds(app, h) {
         ...(isWa ? { destination_type: 'WHATSAPP', promoted_object: { page_id: cr.page_id, ...(waNumber ? { whatsapp_phone_number: waNumber } : {}) } } : {}),
         ...(budgetAt === 'adset' ? { [budgetKey]: minor(budget, currency), bid_strategy: 'LOWEST_COST_WITHOUT_CAP' } : {}),
         ...schedule.params,
+      };
+      const adset = await stepOf('Creating the ad set', () => graph('POST', `${acct}/adsets`, adsetBase).catch((e) => {
+        // Retry once with E.164 '+' prefix when Meta rejects digits-only whatsapp_phone_number
+        if (isWa && waNumber && /whatsapp.*not linked|not linked to your account/i.test(String((e && e.message) || ''))) {
+          return graph('POST', `${acct}/adsets`, {
+            ...adsetBase,
+            promoted_object: { page_id: cr.page_id, whatsapp_phone_number: `+${waNumber}` },
+          });
+        }
+        throw e;
       }));
       made.adset = adset.id;
 
       // 3. creative
       const ctaValue = isWa ? { app_destination: 'WHATSAPP' } : isLeads ? { lead_gen_form_id: formId } : { link: cr.link };
-      const story = { page_id: cr.page_id, ...(cr.instagram_actor_id ? { instagram_actor_id: cr.instagram_actor_id } : {}) };
-      if (cr.video_id) {
-        story.video_data = {
-          video_id: cr.video_id, message: cr.primary_text, title: cr.headline || undefined, link_description: cr.description || undefined,
-          ...(cr.image_hash ? { image_hash: cr.image_hash } : { image_url: cr.thumbnail_url }),
-          call_to_action: { type: cta, value: ctaValue },
-        };
-      } else {
-        story.link_data = {
-          message: cr.primary_text, name: cr.headline || undefined, description: cr.description || undefined, image_hash: cr.image_hash,
-          link: isWa ? 'https://api.whatsapp.com/send' : isLeads ? (cr.link || 'https://fb.me/') : cr.link, call_to_action: { type: cta, value: ctaValue },
-        };
-      }
-      const creative = await stepOf('Creating the ad creative', () => graph('POST', `${acct}/adcreatives`, { access_token: token, name: `${String(c.name).trim()} creative`, object_story_spec: story }));
+      const linkUrl = isWa ? 'https://api.whatsapp.com/send' : isLeads ? (cr.link || 'https://fb.me/') : cr.link;
+      const baseStory = buildBaseStorySpec({ cr, cta, ctaValue, linkUrl, message: cr.primary_text });
+      const creative = await stepOf('Creating the ad creative', () =>
+        runWithInstagramIdentity(acct, token, baseStory, cr.instagram_actor_id, (story) =>
+          graph('POST', `${acct}/adcreatives`, { access_token: token, name: `${String(c.name).trim()} creative`, object_story_spec: story }),
+        ),
+      );
       made.creative = creative.id;
 
       // 4. ad
@@ -1265,17 +1347,35 @@ function mountMetaAds(app, h) {
       res.json({ ok: true, campaign: { id: campaignUuid, external_id: back.id, status: back.status, effective_status: back.effective_status }, created: made });
     } catch (e) {
       const err = explain(e);
-      // say exactly how far it got: whatever was made on Meta stays paused, nothing is switched on
-      const partial = Object.keys(made).length ? ` Already made on Meta (paused, not running): ${Object.entries(made).map(([k, x]) => `${k} ${x}`).join(', ')}. Delete them in Meta Ads Manager or publish again.` : '';
+      // Roll back newly created paused campaign/adset/creative/ad from this failed request so retries don't leave duplicates
+      const remaining = [];
+      if (publishToken) {
+        for (const key of ['ad', 'creative', 'adset', 'campaign']) {
+          const objId = made[key];
+          if (!objId) continue;
+          try { await graph('DELETE', objId, { access_token: publishToken }); }
+          catch { remaining.push(`${key} ${objId}`); }
+        }
+      } else {
+        for (const key of ['ad', 'creative', 'adset', 'campaign']) {
+          if (made[key]) remaining.push(`${key} ${made[key]}`);
+        }
+      }
+      const partial = remaining.length
+        ? ` Already made on Meta (paused, not running): ${remaining.join(', ')}. Delete them in Meta Ads Manager or publish again.`
+        : Object.keys(made).some((k) => ['ad', 'creative', 'adset', 'campaign'].includes(k))
+          ? ' Cleaned up the incomplete paused campaign on Meta so you can fix this and publish again.'
+          : '';
       if (draftId && me) { try { await db().from('crm_campaigns').update({ last_error: `${err.message}${partial}`.slice(0, 1000) }).eq('id', draftId).eq('company_id', me.companyId); } catch { /* keep the error */ } }
       if (me) await logEvent(me.companyId, 'facebook', 'campaign_publish_failed', `${err.message}${partial}`, { level: 'error', createdBy: me.userId, payload: made });
-      if (err instanceof CrmError) { err.message = `${err.message}${partial}`; err.details = { ...(err.details || {}), created: made }; }
+      if (err instanceof CrmError) { err.message = `${err.message}${partial}`; err.details = { ...(err.details || {}), created: made, remaining }; }
       send(res, err);
     }
   });
 }
 mountMetaAds.buildPlacementTargeting = buildPlacementTargeting;
 mountMetaAds.buildAdSetSchedule = buildAdSetSchedule;
+mountMetaAds.normalizeWhatsAppNumber = normalizeWhatsAppNumber;
 mountMetaAds.classifyMediaExt = classifyMediaExt;
 mountMetaAds.validateRemoteMediaUrl = validateRemoteMediaUrl;
 mountMetaAds.normalizeInstagramMedia = normalizeInstagramMedia;
