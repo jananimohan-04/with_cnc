@@ -28,6 +28,8 @@ export interface ChannelState {
   capabilities: Record<Capability, CapabilityState>;
   connect: { enabled: boolean; reason: string | null; mode?: 'oauth' | 'form' | 'instance'; fields?: ConnectField[] };
   keys_missing: number;
+  /** One-time app setup (keys a BI Super Admin saves); not needed for Bluesky, Mastodon, Telegram. */
+  setup?: { needed: boolean; done: boolean };
 }
 
 export const CHANNEL_LOOK: Record<ChannelKey, { mark: string; bg: string; fg: string; description: string }> = {

@@ -248,7 +248,7 @@ export default function Integrations() {
 
   if (list.error && !list.data) {
     return (
-      <div className="mx-auto max-w-6xl">
+      <div className="w-full">
         <ErrorState
           title="Couldn't load integrations"
           description={list.errorMessage}
@@ -262,7 +262,7 @@ export default function Integrations() {
   const entries = [...(list.data?.integrations ?? [])].sort((a, b) => ORDER.indexOf(a.provider) - ORDER.indexOf(b.provider));
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="w-full space-y-6">
       <PageHeader
         title="Integrations"
         subtitle="Bring leads in automatically from your website, Facebook, Instagram and LinkedIn."

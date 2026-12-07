@@ -65,6 +65,15 @@ export const additionalChannelRoutes: Route[] = [
     handler: async (ctx, req) => { manage(ctx); return call(ctx, 'POST', `/additional/channels/${enc(req.params.provider)}/credentials`, req.body ?? {}); },
   },
   {
+    // one-time app setup per channel: anyone who sees Integrations may read the steps; the server lets only a BI Super Admin save
+    method: 'GET', path: '/additional/setup/:provider',
+    handler: async (ctx, req) => { read(ctx); return call(ctx, 'GET', `/additional/setup/${enc(req.params.provider)}`); },
+  },
+  {
+    method: 'POST', path: '/additional/setup/:provider',
+    handler: async (ctx, req) => { read(ctx); return call(ctx, 'POST', `/additional/setup/${enc(req.params.provider)}`, req.body ?? {}); },
+  },
+  {
     method: 'GET', path: '/additional/channels/:provider/templates',
     handler: async (ctx, req) => { manage(ctx); return call(ctx, 'GET', `/additional/channels/${enc(req.params.provider)}/templates`); },
   },

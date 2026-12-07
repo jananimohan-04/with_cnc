@@ -4,7 +4,7 @@
 // comes from the BI server; nothing is shown as working unless the server says so.
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { ExternalLink, FolderOpen, Plug, RefreshCw, Unplug } from "lucide-react";
+import { CheckCircle2, Circle, FolderOpen, Plug, RefreshCw, Settings2, Unplug } from "lucide-react";
 import { api } from "../../lib/api";
 import { useAsync } from "../../lib/hooks";
 import { useAuth } from "../../providers/AuthProvider";
@@ -14,7 +14,14 @@ import { formatRelative } from "../../lib/format";
 import { Badge, Button, Card } from "../../components/ui/primitives";
 import { ChannelPanel } from "./ChannelPanel";
 import { ConnectForm } from "./ConnectForm";
-import { CAPABILITY_LABEL, CAPABILITY_STATE, CHANNEL_LOOK, GROUPS, STATUS_LOOK, type Capability, type ChannelState } from "./registry";
+import { SetupModal } from "./SetupModal";
+import { CHANNEL_LOOK, GROUPS, STATUS_LOOK, type Capability, type ChannelState } from "./registry";
+
+/** Short, plain names for what a channel can do (the connection itself is not listed). */
+const SHORT: Partial<Record<Capability, string>> = {
+  publish: "Posting", schedule: "Scheduling", analytics: "Analytics", interactions: "Comments & mentions", messaging: "Messages",
+  reviews: "Reviews", leads: "Leads", ads_report: "Ads results", ads_manage: "Ads control",
+};
 
 export function AdditionalChannels() {
   const { currentCompany, role } = useAuth();
@@ -24,6 +31,7 @@ export function AdditionalChannels() {
   const q = useAsync<{ country: string; channels: ChannelState[] }>((signal) => api.get("/additional/channels", undefined, { signal }), [currentCompany?.id]);
   const [open, setOpen] = useState<ChannelState | null>(null);
   const [form, setForm] = useState<ChannelState | null>(null);
+  const [setup, setSetup] = useState<ChannelState | null>(null);
   const [params, setParams] = useSearchParams();
 
   // back from a platform's sign-in page: ?channel=…&channel_status=…  (the original cards use ?provider=… and are untouched)
@@ -76,7 +84,7 @@ export function AdditionalChannels() {
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h2 id="additional-channels" className="font-display text-xl font-bold text-ink">Additional Channels</h2>
-          <p className="text-sm text-ink-2">More platforms, each with its own sign-in. What a channel can do depends on the platform's official API and the access it has granted.</p>
+          <p className="text-sm text-ink-2">Connect more platforms in two steps: <b>Set up</b> once (app keys), then <b>Connect</b> your account.</p>
         </div>
         <Button variant="secondary" size="sm" icon={<RefreshCw className={`size-4 ${q.loading ? "animate-spin" : ""}`} />} onClick={() => void q.refetch()}>Refresh</Button>
       </div>
@@ -92,14 +100,18 @@ export function AdditionalChannels() {
         return (
           <div key={g.key}>
             <p className="mb-2 text-xs font-bold uppercase tracking-wider text-ink-3">{g.label}</p>
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
               {list.map((ch) => {
                 const look = CHANNEL_LOOK[ch.provider];
                 const st = STATUS_LOOK[ch.status] ?? STATUS_LOOK.not_connected;
                 const connected = ch.status === "connected" || ch.status === "partially_supported" || ch.status === "sync_failed" || ch.status === "auth_expired";
-                const caps = (Object.keys(CAPABILITY_LABEL) as Capability[]).filter((c) => ch.capabilities[c] !== "not_supported");
+                const setupNeeded = !!ch.setup?.needed;
+                const setupDone = !setupNeeded || !!ch.setup?.done;
+                const caps = (Object.keys(SHORT) as Capability[]);
+                const works = caps.filter((c) => ch.capabilities[c] === "connected" || ch.capabilities[c] === "supported");
+                const approval = caps.filter((c) => ch.capabilities[c] === "approval_required");
                 return (
-                  <Card key={ch.provider} className={`flex flex-col p-4 ${ch.restricted ? "opacity-80" : ""}`}>
+                  <Card key={ch.provider} className="flex flex-col p-4">
                     <div className="flex items-start gap-3">
                       <span className="grid size-10 shrink-0 place-items-center rounded-xl text-lg font-black shadow-sm" style={{ background: look.bg, color: look.fg }} aria-hidden>{look.mark}</span>
                       <div className="min-w-0 flex-1">
@@ -111,30 +123,37 @@ export function AdditionalChannels() {
                       </div>
                     </div>
 
-                    <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-                      <dt className="text-ink-3">Account</dt><dd className="truncate font-medium text-ink">{ch.account_name ?? "—"}{ch.instance_url ? ` · ${ch.instance_url.replace(/^https?:\/\//, "")}` : ""}</dd>
-                      <dt className="text-ink-3">Last sync</dt><dd className="text-ink-2">{ch.last_sync_at ? `${formatRelative(ch.last_sync_at)}${ch.last_sync_status ? ` · ${ch.last_sync_status}` : ""}` : "—"}</dd>
-                    </dl>
+                    {connected ? (
+                      <p className="mt-3 truncate text-xs text-ink-2">
+                        <span className="font-medium text-ink">{ch.account_name ?? "Connected"}{ch.instance_url ? ` · ${ch.instance_url.replace(/^https?:\/\//, "")}` : ""}</span>
+                        {ch.last_sync_at ? ` · synced ${formatRelative(ch.last_sync_at)}` : ""}
+                      </p>
+                    ) : (
+                      <ol className="mt-3 space-y-1 text-xs">
+                        {setupNeeded ? (
+                          <li className={`flex items-center gap-1.5 ${setupDone ? "text-emerald-700" : "text-ink"}`}>
+                            {setupDone ? <CheckCircle2 className="size-3.5" /> : <Circle className="size-3.5" />} 1. One-time setup {setupDone ? "done" : "(app keys)"}
+                          </li>
+                        ) : null}
+                        <li className="flex items-center gap-1.5 text-ink-2">
+                          <Circle className="size-3.5" /> {setupNeeded ? "2." : "1."} Connect your account
+                        </li>
+                      </ol>
+                    )}
 
-                    <div className="mt-3">
-                      <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-ink-3">Capabilities</p>
-                      <ul className="flex flex-wrap gap-1">
-                        {caps.map((c) => {
-                          const s = CAPABILITY_STATE[ch.capabilities[c]];
-                          return (
-                            <li key={c} title={`${CAPABILITY_LABEL[c]}: ${s.label}`} className={`rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${s.cls}`}>
-                              {CAPABILITY_LABEL[c]} · {s.label}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </div>
-
-                    <p className="mt-3 text-[11px] leading-relaxed text-ink-3">{ch.note}</p>
+                    {works.length ? (
+                      <p className="mt-3 text-xs text-ink-2"><span className="font-semibold text-ink">Can do: </span>{works.map((c) => SHORT[c]).join(" · ")}</p>
+                    ) : null}
+                    {approval.length ? (
+                      <p className="mt-1 text-xs text-amber-700">Needs {ch.name} approval: {approval.map((c) => SHORT[c]).join(" · ")}</p>
+                    ) : null}
                     {ch.last_error ? <p className="mt-2 rounded-lg bg-rose-50 px-2 py-1 text-xs text-rose-700">{ch.last_error}</p> : null}
 
                     <div className="mt-auto flex flex-wrap items-center gap-2 pt-4">
-                      {canManage ? (
+                      {!connected && !setupDone ? (
+                        <Button size="sm" icon={<Settings2 className="size-4" />} onClick={() => setSetup(ch)}>Set up</Button>
+                      ) : null}
+                      {canManage && setupDone ? (
                         <Button variant={connected ? "secondary" : "primary"} size="sm" icon={<Plug className="size-4" />} disabled={!ch.connect.enabled || busy !== null}
                           loading={busy === ch.provider} title={ch.connect.reason ?? undefined} onClick={() => void connect(ch)}>
                           {connected ? "Reconnect" : "Connect"}
@@ -149,9 +168,14 @@ export function AdditionalChannels() {
                       {canManage && connected ? (
                         <Button variant="outline" size="sm" icon={<Unplug className="size-4" />} loading={busy === ch.provider} onClick={() => void disconnect(ch)}>Disconnect</Button>
                       ) : null}
-                      <a href={ch.docs} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-ink-3 hover:text-ink">Developer docs <ExternalLink className="size-3" /></a>
+                      {setupNeeded && (setupDone || connected) ? (
+                        <button type="button" className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-ink-3 hover:text-ink" onClick={() => setSetup(ch)}>
+                          <Settings2 className="size-3.5" /> Setup
+                        </button>
+                      ) : null}
                     </div>
-                    {!ch.connect.enabled && ch.connect.reason ? <p className="mt-2 text-xs text-ink-3">{ch.connect.reason}</p> : null}
+                    {setupDone && !connected && !ch.connect.enabled && ch.connect.reason ? <p className="mt-2 text-xs text-ink-3">{ch.connect.reason}</p> : null}
+                    {!setupDone && !connected ? <p className="mt-2 text-xs text-ink-3">Press Set up to see what to do. Only a BI Super Admin can save the keys.</p> : null}
                   </Card>
                 );
               })}
@@ -160,6 +184,7 @@ export function AdditionalChannels() {
         );
       })}
       {form ? <ConnectForm channel={form} onClose={() => setForm(null)} onDone={() => void q.refetch()} /> : null}
+      {setup ? <SetupModal channel={setup} onClose={() => setSetup(null)} onDone={() => void q.refetch()} /> : null}
       {open ? <ChannelPanel channel={open} canManage={canManage} onClose={() => setOpen(null)} onChanged={() => void q.refetch()} /> : null}
     </section>
   );

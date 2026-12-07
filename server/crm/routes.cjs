@@ -172,6 +172,17 @@ module.exports = function mountCrm(app, SB) {
     }
   });
 
+  /** Additional Channels setup (server/crm/additional/setup.cjs) saves its platforms' keys the same way. */
+  async function saveAppKeys(pairs, userId) {
+    const missing = () => new CrmError(503, 'setup_needed', 'Run the SQL file 20261204000000_crm_app_settings.sql first, then save again.');
+    if (!keysTableReady) throw missing();
+    const k = P.derivedKey('settings');
+    const rows = pairs.map(([key, v]) => ({ key, value: fernet.encrypt(k, v), updated_by: userId, updated_at: nowIso() }));
+    const { error } = await db().from('crm_app_settings').upsert(rows, { onConflict: 'key' });
+    if (error) { if (/crm_app_settings|PGRST205|42P01|schema cache/i.test(String(error.message))) throw missing(); throw error; }
+    await loadAppKeys(true);
+  }
+
   function providerOr404(name) {
     const p = P.getProvider(name);
     if (!p) throw new CrmError(404, 'not_found', `Unknown integration '${name}'.`, { available: P.PROVIDER_NAMES });
@@ -985,5 +996,5 @@ module.exports = function mountCrm(app, SB) {
   const inbox = require('./inbox.cjs')(app, helpers);
 
   // ------------------------------------------------------------------ Additional Channels (independent module, additive)
-  require('./additional/index.cjs')(app, helpers);
+  require('./additional/index.cjs')(app, { ...helpers, appKeys: { signedIn, save: saveAppKeys, tableReady: () => keysTableReady } });
 };

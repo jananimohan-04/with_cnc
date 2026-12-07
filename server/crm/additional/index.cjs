@@ -56,6 +56,9 @@ module.exports = function mountAdditional(app, h) {
     return String(P.env('CRM_DEFAULT_COUNTRY') || 'IN').toUpperCase();
   }
 
+  const ctx = { ...h, R, log, countryOf, missingTables, setupNeeded, base };
+  const setup = require('./setup.cjs')(app, ctx);   // one-time app keys per platform, in plain steps
+
   /** The state of one channel as the Integrations page shows it. */
   function channelState(key, conn, country) {
     const p = R.PROVIDERS[key];
@@ -74,8 +77,8 @@ module.exports = function mountAdditional(app, h) {
     let reason = null;
     if (restricted) { canConnect = false; reason = `${p.name} is not available for organisations in ${country === 'IN' ? 'India' : country}.`; }
     else if (!R.implemented(key, 'connect')) { canConnect = false; reason = 'This connection is being built and is not available yet.'; }
-    else if (capabilities.connect === 'approval_required') { canConnect = false; reason = `${p.name} must approve API access first.`; }
-    else if (keysMissing.length) { canConnect = false; reason = `A BI Super Admin must add the ${p.name} app keys first.`; }
+    else if (capabilities.connect === 'approval_required') { canConnect = false; reason = `${p.name} must approve API access first (see Set up).`; }
+    else if (keysMissing.length) { canConnect = false; reason = 'Finish the one-time setup first (press Set up).'; }
 
     return {
       provider: key, name: p.name, group: p.group, auth: p.auth, note: p.note, docs: p.docs,
@@ -84,7 +87,7 @@ module.exports = function mountAdditional(app, h) {
       instance_url: conn ? conn.instance_url || null : null,
       last_sync_at: conn ? conn.last_sync_at : null, last_sync_status: conn ? conn.last_sync_status : null,
       last_error: conn ? conn.last_error : null, connected_at: conn ? conn.connected_at : null,
-      capabilities, keys_missing: keysMissing.length,
+      capabilities, keys_missing: keysMissing.length, setup: setup.setupState(key),
       connect: {
         enabled: canConnect, reason,
         mode: adapters[key] && adapters[key].credentials ? 'form' : adapters[key] && adapters[key].oauth && adapters[key].oauth.dynamic ? 'instance' : 'oauth',
@@ -128,7 +131,6 @@ module.exports = function mountAdditional(app, h) {
     } catch (e) { send(res, e); }
   });
 
-  const ctx = { ...h, R, log, countryOf, missingTables, setupNeeded, base };
   require('./framework.cjs')(app, ctx, adapters);
   require('./inbox.cjs')(app, ctx, adapters);   // phase E: Channel Inbox + Channel Analytics
 };
