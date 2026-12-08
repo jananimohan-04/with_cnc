@@ -10,11 +10,32 @@ export interface BankPageResult { total:number; page:number; page_size:number; r
 export interface BankSummary { accounts:BankAccount[]; total_bank:string; total_cash:string; total_receipts:string; total_payments:string; pending_clearing:string; pending_count:number; receipts_vs_payments:{week:string;receipts:string;payments:string}[]; expense_by_category:{name:string;value:string}[] }
 export interface BankSettings { types: unknown[] | null; others: unknown[] | null }
 async function call<T>(name:string,args?:Record<string,unknown>):Promise<T>{const {data,error}=await supabase.rpc(name,args as never);if(error)throw new Error(error.message);return data as T}
+/** A delivery challan carries one real invoice (index cnc_invoices_no_dup_delivery). When the DC already has one:
+ *  a live invoice -> a plain message naming it (and the DC is marked Billed so it leaves the open lists);
+ *  only a cancelled one -> the new invoice is saved with the DC number but without the link that the index guards. */
+async function saveInvoiceOnce(invoice:Record<string,unknown>,items:Record<string,unknown>[]):Promise<{id:string;invoice_no:string}>{
+ try{return await call<{id:string;invoice_no:string}>('erp_save_invoice',{p_invoice:invoice,p_items:items});}
+ catch(e){
+  const msg=e instanceof Error?e.message:String(e);
+  const dId=invoice.delivery_id?String(invoice.delivery_id):'';
+  if(!dId||!/cnc_invoices_no_dup_delivery/i.test(msg))throw e;
+  const {data}=await supabase.from('cnc_invoices').select('id,invoice_no,invoice_date,invoice_type,cancelled').eq('delivery_id',dId);
+  const real=((data as {invoice_no:string;invoice_date:string|null;invoice_type:string|null;cancelled:boolean|null}[])||[]).filter(r=>!['Proforma Invoice','Quotation'].includes(String(r.invoice_type)));
+  const live=real.find(r=>!r.cancelled);
+  if(live){
+   await supabase.from('cnc_deliveries').update({status:'Billed'}).eq('id',dId);
+   const dc=invoice.dc_no?' ('+String(invoice.dc_no)+')':'';
+   const when=live.invoice_date?' dated '+live.invoice_date:'';
+   throw new Error('This delivery challan'+dc+' is already billed on invoice '+live.invoice_no+when+'. Open that invoice in Invoices (edit it if something changed) instead of making a second one.');
+  }
+  return await call<{id:string;invoice_no:string}>('erp_save_invoice',{p_invoice:{...invoice,delivery_id:null},p_items:items});
+ }
+}
 export const financeApi={
  invoices:(a:{type?:string|null;status?:string|null;customer?:string|null;search?:string;from?:string;to?:string;page?:number;pageSize?:number})=>call<InvoicePageResult>('erp_invoices',{p_type:a.type??null,p_status:a.status??null,p_customer:a.customer??null,p_search:a.search??null,p_from:a.from??null,p_to:a.to??null,p_page:a.page??1,p_page_size:a.pageSize??10}),
  invoiceSummary:(from?:string,to?:string)=>call<InvoiceSummary>('erp_invoices_summary',{p_from:from??null,p_to:to??null}),
  invoice:(id:string)=>call<InvoiceDetail>('erp_invoice',{p_id:id}),
- saveInvoice:(invoice:Record<string,unknown>,items:Record<string,unknown>[])=>call<{id:string;invoice_no:string}>('erp_save_invoice',{p_invoice:invoice,p_items:items}),
+ saveInvoice:(invoice:Record<string,unknown>,items:Record<string,unknown>[])=>saveInvoiceOnce(invoice,items),
  cancelInvoice:(id:string,reason:string)=>call<void>('erp_cancel_invoice',{p_id:id,p_reason:reason}),
  creditNote:(id:string,reason:string)=>call<{id:string;invoice_no:string}>('erp_credit_note',{p_invoice_id:id,p_reason:reason}),
  bankFilters:()=>call<BankFilters>('erp_bank_filters'),

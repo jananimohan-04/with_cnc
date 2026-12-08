@@ -7915,7 +7915,10 @@ export function SalesPipelinePage() {
       setInvoiceModalTarget(null);
       fetchPipeline();
     } catch (error: any) {
-      alert('Error creating invoice: ' + (error?.message || 'Please try again.'));
+      const msg = String(error?.message || 'Please try again.');
+      // already billed on another invoice: say so plainly, close the form and refresh (the DC is now marked Billed)
+      if (/already billed on invoice/i.test(msg)) { alert(msg); setInvoiceModalTarget(null); fetchPipeline(); return; }
+      alert('Error creating invoice: ' + msg);
     }
   };
 
