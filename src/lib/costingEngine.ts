@@ -589,7 +589,7 @@ export function buildCostingPdfInput(args: {
     processes: opLines.map((o) => ({
       seq: String(o.seq), process: `${o.process_code} ${o.process_name}`.trim(), machine: o.machine || '',
       cycle: String(o.cycle_time), setup: String(o.setup_time),
-      rate: costPdfInr(o.cost_per_hour), cost: costPdfInr(o.process_cost),  // Machine Cost = Rate × Hours
+      rate: costPdfInr(o.cost_per_hour), comp: '-', cost: costPdfInr(o.process_cost),  // Machine Cost = Rate × Hours
     })),
     summary: [
       ['Product Costing', costPdfInr(totals.calculated)],

@@ -157,7 +157,7 @@ export function valueOperations(ops: Record<string, unknown>[], procRates: Proce
 
     let cost = Math.round((hours * rate + compSetup) * 100) / 100;
     if (cost <= 0 && Number(p?.minimum_charge) > 0) {
-      cost = Number(p.minimum_charge);
+      cost = Number(p?.minimum_charge);
     }
 
     const matched = (!!p && rate > 0) || Number(x.rate) > 0 || cost > 0;

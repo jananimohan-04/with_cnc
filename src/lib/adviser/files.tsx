@@ -8,6 +8,19 @@ import { useEffect, useState } from 'react';
 import { Download, FileSpreadsheet, FileText, ImageIcon, Loader2, RefreshCw } from 'lucide-react';
 import { saveReportPdf } from './charts';
 import { serverImage } from './serverAi';
+import { linkedImage } from '@/lib/ai/providers';
+
+/** The linked Default API makes the picture when it can (ChatGPT / Gemini); otherwise, or if it fails, the server does. */
+async function makeImage(prompt: string, size: string): Promise<string> {
+  let linkedErr = '';
+  try {
+    const u = await linkedImage(prompt, size);
+    if (u) return u;
+  } catch (e) { linkedErr = e instanceof Error ? e.message : String(e); }
+  try { return await serverImage(prompt, size); } catch (e) {
+    throw new Error(linkedErr ? `${linkedErr} (the built-in picture service also failed: ${e instanceof Error ? e.message : String(e)})` : e instanceof Error ? e.message : String(e));
+  }
+}
 
 export interface Sheet { name: string; columns: string[]; rows: string[][] }
 export interface FileSpec { type: 'docx' | 'xlsx' | 'pdf' | 'csv' | 'txt' | 'md' | 'html'; title: string; content: string; sheets: Sheet[] }
@@ -260,7 +273,7 @@ export function ImageCard({ spec, auto = true }: { spec: ImageSpec; auto?: boole
     if (!auto && round === 0) return;
     let off = false;
     setBusy(true); setErr('');
-    serverImage(spec.prompt, spec.size)
+    makeImage(spec.prompt, spec.size)
       .then((u) => { if (off) return; madeImages.set(key, u); setImg(u); })
       .catch((e) => { if (!off) setErr(e instanceof Error ? e.message : String(e)); })
       .finally(() => { if (!off) setBusy(false); });

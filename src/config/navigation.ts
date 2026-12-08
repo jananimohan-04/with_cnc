@@ -8,7 +8,6 @@ import {
   Users,
   FileText,
   Cog,
-  ClipboardList,
   Boxes,
   SlidersHorizontal,
   ShoppingCart,

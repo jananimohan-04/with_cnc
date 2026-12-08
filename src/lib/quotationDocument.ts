@@ -574,7 +574,7 @@ export async function buildQuotePdf(
 
   const t = doc.totalsOverride || calcTotals(doc.lines, doc.tax);
   const subtotalAll = t.subtotal;
-  const halfTaxAmount = t.cgst || (subtotalAll * (doc.tax.cgst || 9) / 100);
+  const halfTaxAmount = t.cgst || (subtotalAll * (Number(doc.tax.cgst) || 9) / 100);
   const taxAmount = (t.cgst + t.sgst + t.igst) || (halfTaxAmount * 2);
   const exactGrandTotal = subtotalAll + taxAmount;
   const roundedGrandTotal = doc.totalsOverride ? t.total : Math.round(t.total || exactGrandTotal);

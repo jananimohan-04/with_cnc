@@ -92,7 +92,7 @@ async function build(can: (m: string) => boolean): Promise<string> {
     wantProd ? load('cnc_job_cards', 'created_at', 500) : Promise.resolve(null),
     can('process-master') || wantProd || can('quotations') ? load('cnc_processes', 'process_name', 500) : Promise.resolve(null),
     wantProd || can('maintenance') ? load('cnc_machines', 'name', 300) : Promise.resolve(null),
-    can('engineering') || wantProd ? load('cnc_parts', 'created_at', 500) : Promise.resolve(null),
+    can('engineering') || wantProd || can('inventory') ? load('cnc_parts', 'created_at', 2000) : Promise.resolve(null),
     can('suppliers') || can('purchase-orders') ? load('cnc_suppliers', 'name', 500) : Promise.resolve(null),
     can('purchase-orders') ? load('cnc_purchase_orders', 'created_at', 500) : Promise.resolve(null),
     can('grn') ? load('cnc_goods_receipts', 'created_at', 500) : Promise.resolve(null),
@@ -189,10 +189,19 @@ async function build(can: (m: string) => boolean): Promise<string> {
   if (cost && cost.length) {
     out.push(`COSTING SHEETS (${cost.length}): ${cost.slice(0, 12).map((c) => `${str(first(c, ['part_name', 'product_name', 'title']))} ${money(num(first(c, ['total_cost', 'unit_cost', 'grand_total'])))}`).join('; ')}.`);
   }
-  if (mat) {
-    const low = mat.filter((m) => num(m.min_stock) > 0 && num(m.stock_qty) <= num(m.min_stock));
-    const value = mat.reduce((a, m) => a + num(m.stock_qty) * num(first(m, ['unit_cost', 'rate', 'unit_price', 'cost'])), 0);
-    out.push(`INVENTORY / RAW MATERIALS: ${mat.length} items${value > 0 ? `, est. value ${money(value)}` : ''}; ${low.length} at/below min, ${mat.filter((m) => num(m.stock_qty) <= 0).length} at zero. Low stock: ${low.slice(0, 12).map((m) => `${str(first(m, ['name', 'material_code']))} ${num(m.stock_qty)} ${str(m.uom)} (min ${num(m.min_stock)})`).join('; ') || 'none'}.`);
+  if (mat || (parts && can('inventory'))) {
+    // the same figure as the Dashboard's "Inventory Value" tile: stock x unit price, raw materials + parts / finished goods
+    const price = (m: Row) => num(first(m, ['unit_price', 'unit_cost', 'rate', 'cost']));
+    const worth = (rows: Row[]) => rows.reduce((a, m) => a + num(m.stock_qty) * price(m), 0);
+    const raw = mat ?? [];
+    const fg = can('inventory') ? (parts ?? []) : [];
+    const rawValue = worth(raw);
+    const fgValue = worth(fg);
+    const low = raw.filter((m) => num(m.min_stock) > 0 && num(m.stock_qty) <= num(m.min_stock));
+    const top = [...raw, ...fg].map((m) => ({ m, v: num(m.stock_qty) * price(m) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v).slice(0, 12);
+    out.push(`INVENTORY / STOCK VALUE (current, stock qty x unit price): total ${money(rawValue + fgValue)} = raw materials ${money(rawValue)} (${raw.length} items) + parts / finished goods ${money(fgValue)} (${fg.length} items, ${fg.filter((p) => num(p.stock_qty) > 0).length} in stock).`
+      + ` Raw materials: ${low.length} at/below min, ${raw.filter((m) => num(m.stock_qty) <= 0).length} at zero. Low stock: ${low.slice(0, 12).map((m) => `${str(first(m, ['name', 'material_code']))} ${num(m.stock_qty)} ${str(m.uom)} (min ${num(m.min_stock)})`).join('; ') || 'none'}.`
+      + ` Highest value items: ${top.map(({ m, v }) => `${str(first(m, ['name', 'part_name', 'material_code', 'part_no']))} ${num(m.stock_qty)} x ${money(price(m))} = ${money(v)}`).join('; ') || 'none (no unit prices set)'}.`);
   }
   if (sup && sup.length) {
     out.push(`SUPPLIERS (${sup.length}): ${sup.slice(0, 25).map((s) => `${str(s.name)}${str(s.city) ? ` (${str(s.city)})` : ''}`).join('; ')}.`);

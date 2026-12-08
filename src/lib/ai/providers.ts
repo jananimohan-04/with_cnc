@@ -345,6 +345,44 @@ async function netFetch(input: string, init?: RequestInit): Promise<Response> {
   return window.fetch(input, init);
 }
 
+/** A picture made with the linked Default API, as a data: URL. Null when that API cannot make pictures
+ *  (only ChatGPT / OpenAI and Gemini can), so the caller uses the server instead. Throws a readable error otherwise. */
+export async function linkedImage(prompt: string, size = '1024x1024'): Promise<string | null> {
+  const p = getActiveProvider();
+  if (!p?.apiKey) return null;
+  const label = p.label || presetFor(p.provider).shortName;
+  if (p.provider === 'openai') {
+    const res = await netFetch('https://api.openai.com/v1/images/generations', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${p.apiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'gpt-image-1', prompt, size, n: 1, quality: 'medium' }),
+    });
+    const t = await res.text();
+    if (!res.ok) throw new Error(formatHttpError(label, res.status, t));
+    const d = (JSON.parse(t) as { data?: { b64_json?: string; url?: string }[] }).data?.[0];
+    if (d?.b64_json) return `data:image/png;base64,${d.b64_json}`;
+    if (d?.url) return d.url;
+    throw new Error(`${label} sent no picture.`);
+  }
+  if (p.provider === 'gemini') {
+    const base = (p.baseUrl || presetFor('gemini').baseUrl).trim().replace(/\/+$/, '');
+    const shape = size === '1536x1024' ? 'Wide landscape picture. ' : size === '1024x1536' ? 'Tall portrait picture. ' : '';
+    const res = await netFetch(`${base}/models/gemini-2.5-flash-image:generateContent?key=${encodeURIComponent(p.apiKey)}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ contents: [{ parts: [{ text: shape + prompt }] }], generationConfig: { responseModalities: ['IMAGE', 'TEXT'] } }),
+    });
+    const t = await res.text();
+    if (!res.ok) throw new Error(formatHttpError(label, res.status, t));
+    const parts = (JSON.parse(t) as { candidates?: { content?: { parts?: { inlineData?: { mimeType?: string; data?: string } }[] } }[] })
+      .candidates?.[0]?.content?.parts ?? [];
+    const img = parts.find((x) => x.inlineData?.data)?.inlineData;
+    if (img?.data) return `data:${img.mimeType || 'image/png'};base64,${img.data}`;
+    throw new Error(`${label} sent no picture (the picture model may not be on this key's plan).`);
+  }
+  return null;
+}
+
 function resolveOpenAiEndpoint(provider: LinkedAiProvider): string {
   const preset = presetFor(provider.provider);
   const raw = (provider.baseUrl || preset.baseUrl).trim().replace(/\/+$/, '');
@@ -545,7 +583,7 @@ ${tail ? text.slice(-tail) : ''}`;
 /** A smaller copy of the request: shorter instructions/data, fewer earlier messages, shorter reply budget. */
 function shrinkRequest(system: string, messages: AiChatMessage[], opts: AiRequestOpts, errMsg: string, level: number) {
   // Groq and others say "Limit 8000, Requested 12345": size the request to the stated limit (the reply counts too)
-  const limit = Number((errMsg.match(/limitD{0,12}(d{3,7})/i) || [])[1]) || (level === 1 ? 12000 : 6000);
+  const limit = Number((errMsg.match(/limit\D{0,12}(\d{3,7})/i) || [])[1]) || (level === 1 ? 12000 : 6000);
   const small = limit <= 12000;
   const factor = level === 1 ? (small ? 0.6 : 0.8) : (small ? 0.45 : 0.55);
   const maxTokens = Math.max(300, Math.min(opts.maxTokens ?? 1800, Math.floor(limit * (small ? 0.18 : 0.3))));
@@ -553,7 +591,36 @@ function shrinkRequest(system: string, messages: AiChatMessage[], opts: AiReques
   const keep = level === 1 ? 4 : 2;
   const last = messages.slice(-keep).map((m, i, a) => ({ ...m, text: i === a.length - 1 ? cutMiddle(m.text, 3000) : cutMiddle(m.text, 600) }));
   const used = last.reduce((n, m) => n + m.text.length, 0);
-  return { system: cutMiddle(system, Math.max(1200, inputChars - used)), messages: last, opts: { ...opts, maxTokens } };
+  const question = [...last].reverse().find((m) => m.role === 'user')?.text ?? '';
+  return { system: shrinkSystem(system, Math.max(1200, inputChars - used), question), messages: last, opts: { ...opts, maxTokens } };
+}
+
+/** Where the company's live figures start in the Adviser's instructions (see adviser/dataContext.ts). */
+const FACTS_MARK = 'LIVE DATABASE SNAPSHOT';
+
+/** Shortens the instructions without losing the live figures: cutting the middle would drop the whole database
+ *  snapshot (it comes after the long rules), and the AI would then say it cannot see the stock, invoices... */
+function shrinkSystem(system: string, max: number, question: string): string {
+  if (system.length <= max) return system;
+  const at = system.indexOf(FACTS_MARK);
+  if (at < 0) return cutMiddle(system, max);
+  const rules = system.slice(0, at);
+  const facts = system.slice(at);
+  const factBudget = Math.min(facts.length, Math.floor(max * 0.55));
+  return `${cutMiddle(rules, Math.max(600, max - factBudget))}\n${fitLines(facts, factBudget, question)}`;
+}
+
+/** Keeps every line (one per module) but shortens each: each line opens with its totals, so the headline figures stay.
+ *  Lines about what was asked (e.g. "stock" → INVENTORY) may stay longer. */
+function fitLines(text: string, max: number, question: string): string {
+  const lines = text.split('\n');
+  const words = (question.toLowerCase().match(/[a-z]{4,}/g) || []).map((w) => w.replace(/(es|s)$/, ''));
+  const asked = (l: string) => { const head = l.slice(0, 60).toLowerCase(); return words.some((w) => head.includes(w)); };
+  const sizeAt = (cap: number) => lines.reduce((n, l) => n + Math.min(l.length, asked(l) ? cap * 4 : cap) + 1, 0);
+  let lo = 40, hi = Math.max(40, ...lines.map((l) => l.length));
+  if (sizeAt(lo) > max) return text.slice(0, max);
+  while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (sizeAt(mid) <= max) lo = mid; else hi = mid - 1; }
+  return lines.map((l) => { const c = asked(l) ? lo * 4 : lo; return l.length > c ? `${l.slice(0, c - 1)}…` : l; }).join('\n');
 }
 
 /** Streams text pieces from a LinkedAiProvider. If the provider says the request is too large (e.g. Groq's free
@@ -577,7 +644,7 @@ export async function* streamProviderChat(
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (yielded) throw err;
-      const stated = Number((msg.match(/limitD{0,12}(d{3,7})/i) || [])[1]);
+      const stated = Number((msg.match(/limit\D{0,12}(\d{3,7})/i) || [])[1]);
       if (stated && TOO_LARGE_RE.test(msg)) rememberLimit(limitKey, stated);
       // per-minute limit used up: wait the time the provider names (up to 25 s) and send a smaller request once
       const wait = retryAfterMs(msg);
@@ -599,7 +666,7 @@ export async function* streamProviderChat(
 
 /** "Please try again in 7.5s" / "in 1m2.3s" / "in 450ms" → milliseconds (null when not stated). */
 function retryAfterMs(msg: string): number | null {
-  const m = msg.match(/try again ins*(?:(d+)m(?!s))?s*(?:(d+(?:.d+)?)(ms|s))?/i);
+  const m = msg.match(/try again in\s*(?:(\d+)m(?!s))?\s*(?:(\d+(?:\.\d+)?)(ms|s))?/i);
   if (!m || (!m[1] && !m[2])) return null;
   return (Number(m[1] || 0) * 60000) + (m[2] ? Number(m[2]) * (m[3] === 'ms' ? 1 : 1000) : 0);
 }
