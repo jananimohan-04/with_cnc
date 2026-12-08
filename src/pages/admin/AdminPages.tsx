@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Eye, Edit, Edit2, Trash2, Users as UsersIcon, Building2, ShieldCheck, Settings as SettingsIcon, FileText, ChevronDown, ChevronRight, Search, Lock, KeyRound, Plus, Download, Upload, Power, Briefcase, Store, Camera, Smartphone, Contact, CheckSquare, Square, Check, X, Layers, SlidersHorizontal, CheckCircle2, AlertCircle, Handshake, Sparkles } from 'lucide-react';
+import { Eye, Edit, Edit2, Trash2, Users as UsersIcon, Building2, ShieldCheck, Settings as SettingsIcon, FileText, ChevronDown, ChevronRight, Search, Lock, KeyRound, Plus, Download, Upload, Power, Briefcase, CheckSquare, Square, Check, X, Layers, SlidersHorizontal, CheckCircle2, AlertCircle, Handshake, Sparkles, Package } from 'lucide-react';
 import { fetchJobDescriptions, createJobDescription, EMPTY_JD, type JobDescription } from '@/lib/jdBuild';
 import { fetchUserJdMap, saveUserJd, getUserJdId } from '@/lib/userJd';
 import { JobDescriptionModal, JobDescriptionViewModal, JobDescriptionFormFields, toDraft, fromDraft, type JdDraft } from '@/components/admin/JobDescriptionModal';
+import { CompanyMenuSelector, AccessPackagesPanel } from '@/components/admin/CompanyMenuSelector';
 import { SupportAccessLog } from './SupportAccessLog';
 import { NEVER_OFF, RETAIL_LINKED_MODULES, fetchDisabledModules, setModuleOff } from '@/lib/moduleSwitches';
+import { fetchAccessPackages, saveAccessPackage, getAvailableRetailCategories, RETAIL_COMPANY_CATEGORY_IDS, type AccessPackage } from '@/lib/accessPackages';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Badge, Button, StatCard } from '@/components/ui/Card';
@@ -1121,9 +1123,7 @@ export function CompaniesPage() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  // Menu Access Configuration State (BI + Retail)
-  const [accessTab, setAccessTab] = useState<'bi' | 'retail'>('bi');
-  // platform switches of the company: BI off -> its users go straight to the Retail Store; Retail off -> Retail Store and the pages linked to it are hidden
+  // Menu Access Configuration State (BI + Retail) + Saved Packages
   const [biOn, setBiOn] = useState(true);
   const [retailOn, setRetailOn] = useState(true);
   const [attendanceOn, setAttendanceOn] = useState(true);
@@ -1141,148 +1141,84 @@ export function CompaniesPage() {
       setDemoCo({ ready: true, isDemo: !!me?.is_demo, demoFor: me?.demo_company_id ?? '', list: [...others.filter((r) => r.is_demo), ...others.filter((r) => !r.is_demo)] });
     });
   }, []);
-  const [accessSearch, setAccessSearch] = useState('');
   const [loadingAccess, setLoadingAccess] = useState(false);
   const [globalDisabledBi, setGlobalDisabledBi] = useState<Set<string>>(new Set());
   const [globalDisabledRetail, setGlobalDisabledRetail] = useState<Set<string>>(new Set());
   const [selectedBi, setSelectedBi] = useState<Set<string>>(new Set());
   const [selectedRetail, setSelectedRetail] = useState<Set<string>>(new Set());
-  const [collapsedCats, setCollapsedCats] = useState<Set<string>>(new Set());
 
-  const RETAIL_COMPANY_CATEGORY_IDS = useMemo(() => ['overview', 'operations', 'commerce', 'publishing', 'storefront', 'browse_categories'], []);
+  const [packages, setPackages] = useState<AccessPackage[]>([]);
+  const [selectedPackageId, setSelectedPackageId] = useState('');
+  const [savePkgOpen, setSavePkgOpen] = useState(false);
+  const [savePkgName, setSavePkgName] = useState('');
+  const [savePkgDesc, setSavePkgDesc] = useState('');
+  const [savingPkg, setSavingPkg] = useState(false);
 
-  // Filter out any retail items that are globally disabled or platform-exclusive super admin items
-  const availableRetailCategories = useMemo(() => {
-    return (MENU_CATALOG as any[])
-      .filter((cat) => RETAIL_COMPANY_CATEGORY_IDS.includes(cat.id))
-      .map((cat) => {
-        const items = (cat.items || []).filter((item: any) =>
-          !item.id.startsWith('super_') && !globalDisabledRetail.has(item.id)
-        );
-        return { id: cat.id, label: cat.label, items };
-      })
-      .filter((cat) => cat.items.length > 0);
-  }, [globalDisabledRetail, RETAIL_COMPANY_CATEGORY_IDS]);
-
-  const availableRetailItems = useMemo(() => {
-    return availableRetailCategories.flatMap((cat) => cat.items);
-  }, [availableRetailCategories]);
-
-  // Filter out any BI modules that are globally disabled
-  const availableBiCategories = useMemo(() => {
-    return PERM_CATEGORIES.map((cat) => {
-      const modules = VISIBLE_MODULES.filter(
-        (m) => m.category === cat && !globalDisabledBi.has(m.key)
-      );
-      return { category: cat, modules };
-    }).filter((group) => group.modules.length > 0);
-  }, [globalDisabledBi]);
-
-  const availableBiModules = useMemo(() => {
-    return availableBiCategories.flatMap((group) => group.modules);
-  }, [availableBiCategories]);
-
-  // Filtered by in-modal search
-  const filteredBiCategories = useMemo(() => {
-    const q = accessSearch.trim().toLowerCase();
-    if (!q) return availableBiCategories;
-    return availableBiCategories.map((group) => ({
-      ...group,
-      modules: group.modules.filter((m) =>
-        m.label.toLowerCase().includes(q) ||
-        m.key.toLowerCase().includes(q) ||
-        group.category.toLowerCase().includes(q)
-      ),
-    })).filter((group) => group.modules.length > 0);
-  }, [availableBiCategories, accessSearch]);
-
-  const filteredRetailCategories = useMemo(() => {
-    const q = accessSearch.trim().toLowerCase();
-    if (!q) return availableRetailCategories;
-    return availableRetailCategories.map((group) => ({
-      ...group,
-      items: group.items.filter((item: any) =>
-        item.label.toLowerCase().includes(q) ||
-        item.id.toLowerCase().includes(q) ||
-        (item.path && item.path.toLowerCase().includes(q)) ||
-        group.label.toLowerCase().includes(q)
-      ),
-    })).filter((group) => group.items.length > 0);
-  }, [availableRetailCategories, accessSearch]);
-
-  const toggleCollapseCat = (id: string) => {
-    setCollapsedCats((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const toggleSingleBi = (key: string) => {
-    setSelectedBi((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
-
-  const toggleCatBi = (keys: string[], check: boolean) => {
-    setSelectedBi((prev) => {
-      const next = new Set(prev);
-      keys.forEach((k) => {
-        if (check) next.add(k);
-        else next.delete(k);
-      });
-      return next;
-    });
-  };
-
-  const toggleSingleRetail = (id: string) => {
-    setSelectedRetail((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const toggleCatRetail = (ids: string[], check: boolean) => {
-    setSelectedRetail((prev) => {
-      const next = new Set(prev);
-      ids.forEach((id) => {
-        if (check) next.add(id);
-        else next.delete(id);
-      });
-      return next;
-    });
-  };
-
-  const handleSelectAllTab = () => {
-    if (accessTab === 'bi') {
-      setSelectedBi(new Set(availableBiModules.map((m) => m.key)));
-    } else {
-      setSelectedRetail(new Set(availableRetailItems.map((i: any) => i.id)));
-    }
-  };
-
-  const handleClearAllTab = () => {
-    if (accessTab === 'bi') {
-      setSelectedBi(new Set());
-    } else {
-      setSelectedRetail(new Set());
-    }
-  };
+  const availableRetailItems = useMemo(
+    () => getAvailableRetailCategories(globalDisabledRetail).flatMap((cat) => cat.items),
+    [globalDisabledRetail],
+  );
 
   // Reuse the menu choices of a company that already exists (only fills the ticks; nothing is saved until Create / Save).
   const [copyingFrom, setCopyingFrom] = useState(false);
   const [copyNote, setCopyNote] = useState<string | null>(null);
+
+  const applyPackagePreset = useCallback((
+    pkgId: string,
+    pkgList = packages,
+    gBi = globalDisabledBi,
+    gRetail = globalDisabledRetail,
+  ) => {
+    setSelectedPackageId(pkgId);
+    const pkg = pkgList.find((p) => p.id === pkgId);
+    if (!pkg) return;
+    setBiOn(pkg.bi_enabled);
+    setRetailOn(pkg.retail_enabled);
+    setAttendanceOn(pkg.attendance_enabled);
+    setSupportOpen(pkg.support_open);
+    const biAllowed = pkg.bi_modules.filter((k) => !gBi.has(k));
+    const retailAllowed = pkg.retail_menus.filter((k) => !gRetail.has(k));
+    setSelectedBi(new Set(biAllowed));
+    setSelectedRetail(new Set(retailAllowed));
+    setCopyNote(`Applied package "${pkg.name}" (${biAllowed.length} BI · ${retailAllowed.length} Retail menus). Adjust any menu below if needed.`);
+  }, [packages, globalDisabledBi, globalDisabledRetail]);
+
+  const handleQuickSavePackage = async () => {
+    const cleanName = savePkgName.trim();
+    if (!cleanName) { setFormError('Enter a package name to save.'); return; }
+    if (!biOn && !retailOn) { setFormError('Keep at least one platform (Argus BI or Retail Store) on.'); return; }
+    setSavingPkg(true);
+    setFormError(null);
+    try {
+      const saved = await saveAccessPackage({
+        name: cleanName,
+        description: savePkgDesc.trim(),
+        bi_enabled: biOn,
+        retail_enabled: retailOn,
+        attendance_enabled: attendanceOn,
+        support_open: supportOpen,
+        bi_modules: Array.from(selectedBi),
+        retail_menus: Array.from(selectedRetail),
+      });
+      setPackages((prev) => [...prev.filter((x) => x.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name)));
+      setSelectedPackageId(saved.id);
+      setSavePkgOpen(false);
+      setSavePkgName('');
+      setSavePkgDesc('');
+      setCopyNote(`Saved reusable package "${saved.name}".`);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Could not save package.');
+    } finally {
+      setSavingPkg(false);
+    }
+  };
+
   const copyAccessFrom = async (companyId: string) => {
     const src = (companies as CompanyRow[]).find((c) => c.id === companyId);
     if (!src) return;
     setCopyingFrom(true);
     setCopyNote(null);
+    setSelectedPackageId('');
     try {
       const compOffBi = new Set<string>((await fetchDisabledModules(src.id)) || []);
       setSelectedBi(new Set(VISIBLE_MODULES.filter((m) => !globalDisabledBi.has(m.key) && !compOffBi.has(m.key)).map((m) => m.key)));
@@ -1295,7 +1231,7 @@ export function CompaniesPage() {
       if (retailPerms && retailPerms.length > 0) {
         setSelectedRetail(new Set(retailPerms.filter((id) => !globalDisabledRetail.has(id))));
       } else {
-        setSelectedRetail(new Set(availableRetailItems.map((i: any) => i.id)));
+        setSelectedRetail(new Set(availableRetailItems.map((i) => i.id)));
       }
       setCopyNote(`Menus copied from ${src.company_name}. Adjust if needed, then save.`);
     } catch (err) {
@@ -1315,56 +1251,66 @@ export function CompaniesPage() {
     });
   }, [companies]);
 
-  const openCreate = async () => {
+  const openCreate = async (preselectPackageId?: string) => {
     setBiOn(true); setRetailOn(true); setAttendanceOn(true); setSupportOpen(true);
     loadDemoCo(null);
     setPartnerForm(emptyPartner);
     setForm(emptyCompanyForm);
     setFormError(null);
-    setAccessTab('bi');
-    setAccessSearch('');
+    setSelectedPackageId('');
+    setSavePkgOpen(false);
     setCopyNote(null);
     setLoadingAccess(true);
     setShowForm(true);
 
     try {
-      const { data: globalBiRows } = await supabase
-        .from('cnc_disabled_modules')
-        .select('module_key')
-        .eq('is_global', true);
+      const [{ data: globalBiRows }, gRetailRes, pkgList] = await Promise.all([
+        supabase.from('cnc_disabled_modules').select('module_key').eq('is_global', true),
+        retailApi.get('/api/permissions/global-disabled').catch(() => null),
+        fetchAccessPackages().catch(() => [] as AccessPackage[]),
+      ]);
       const gBi = new Set<string>((globalBiRows || []).map((r: any) => r.module_key));
       setGlobalDisabledBi(gBi);
 
-      let gRetail = new Set<string>();
-      try {
-        const res = await retailApi.get('/api/permissions/global-disabled');
-        if (res && Array.isArray(res.disabled)) {
-          gRetail = new Set(res.disabled);
-        }
-      } catch {}
+      const gRetail = new Set<string>(Array.isArray(gRetailRes?.disabled) ? gRetailRes.disabled : []);
       setGlobalDisabledRetail(gRetail);
+      setPackages(pkgList);
 
-      // Default: select all non-globally-disabled modules for both BI & Retail
-      const biAvail = VISIBLE_MODULES.filter((m) => !gBi.has(m.key)).map((m) => m.key);
-      setSelectedBi(new Set(biAvail));
+      if (preselectPackageId && pkgList.some((p) => p.id === preselectPackageId)) {
+        applyPackagePreset(preselectPackageId, pkgList, gBi, gRetail);
+      } else {
+        // Default: select all non-globally-disabled modules for both BI & Retail
+        const biAvail = VISIBLE_MODULES.filter((m) => !gBi.has(m.key)).map((m) => m.key);
+        setSelectedBi(new Set(biAvail));
 
-      const retailAvail: string[] = [];
-      (MENU_CATALOG as any[]).forEach((cat) => {
-        if (RETAIL_COMPANY_CATEGORY_IDS.includes(cat.id)) {
-          (cat.items || []).forEach((item: any) => {
-            if (!item.id.startsWith('super_') && !gRetail.has(item.id)) {
-              retailAvail.push(item.id);
-            }
-          });
-        }
-      });
-      setSelectedRetail(new Set(retailAvail));
+        const retailAvail: string[] = [];
+        (MENU_CATALOG as any[]).forEach((cat) => {
+          if (RETAIL_COMPANY_CATEGORY_IDS.includes(cat.id)) {
+            (cat.items || []).forEach((item: any) => {
+              if (!item.id.startsWith('super_') && !gRetail.has(item.id)) {
+                retailAvail.push(item.id);
+              }
+            });
+          }
+        });
+        setSelectedRetail(new Set(retailAvail));
+      }
     } catch (err) {
       console.error('Failed to init company permissions:', err);
     } finally {
       setLoadingAccess(false);
     }
   };
+
+  useEffect(() => {
+    const createPkg = hubParams.get('createPackage');
+    if (createPkg) {
+      const next = new URLSearchParams(hubParams);
+      next.delete('createPackage');
+      setHubParams(next, { replace: true });
+      void openCreate(createPkg);
+    }
+  }, [hubParams]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openEdit = async (r: CompanyRow) => {
     setBiOn(true); setRetailOn(true); setAttendanceOn(true); setSupportOpen(true);
@@ -1385,17 +1331,19 @@ export function CompaniesPage() {
       if (data) setForm(f => (f.id === r.id ? { ...f, ...Object.fromEntries(COMPANY_DETAIL_KEYS.map(k => [k, (data as any)[k] ?? (k === 'plan' ? 'Scale' : '')])) } : f));
     });
     setFormError(null);
-    setAccessTab('bi');
-    setAccessSearch('');
+    setSelectedPackageId('');
+    setSavePkgOpen(false);
     setCopyNote(null);
     setLoadingAccess(true);
     setShowForm(true);
 
     try {
-      const [globalBiRes, compOffBi] = await Promise.all([
+      const [globalBiRes, compOffBi, pkgList] = await Promise.all([
         supabase.from('cnc_disabled_modules').select('module_key').eq('is_global', true),
         fetchDisabledModules(r.id),
+        fetchAccessPackages().catch(() => [] as AccessPackage[]),
       ]);
+      setPackages(pkgList);
       const gBi = new Set<string>((globalBiRes.data || []).map((row: any) => row.module_key));
       setGlobalDisabledBi(gBi);
 
@@ -1952,131 +1900,141 @@ export function CompaniesPage() {
             );
           })()}
 
-          {/* Menu Access Header & Controls */}
-          <div className="border border-slate-200 rounded-xl overflow-hidden shadow-xs bg-white">
-            {/* Platform Tab Headers */}
-            <div className="flex flex-wrap items-center justify-between border-b border-slate-200 bg-slate-50/60 px-3 pt-2 gap-2">
-              <div className="flex gap-2">
+          {/* Saved Menu Package Preset Bar */}
+          <div className="rounded-xl border border-brand-200/80 bg-brand-50/40 p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Package size={15} className="text-brand-600 shrink-0" />
+                <div>
+                  <p className="text-xs font-extrabold text-slate-800">Select Package Preset (optional)</p>
+                  <p className="text-[11px] text-slate-500">Pick a saved package from Company &amp; Access Management to auto-select all needed platforms &amp; menus.</p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setAccessTab('bi')}
-                  className={`flex items-center gap-2 px-3 py-1.5 text-xs font-bold rounded-t-lg transition-all border-b-2 ${
-                    accessTab === 'bi'
-                      ? 'border-brand-600 text-brand-700 bg-white shadow-2xs'
-                      : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/60'
-                  }`}
+                  onClick={() => setSavePkgOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 shadow-2xs"
                 >
-                  <Building2 size={13} className="text-brand-500" />
-                  <span>Argus BI Menus</span>
-                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
-                    accessTab === 'bi' ? 'bg-brand-100 text-brand-800' : 'bg-slate-200 text-slate-600'
-                  }`}>
-                    {selectedBi.size}/{availableBiModules.length}
-                  </span>
+                  <Plus size={12} /> {savePkgOpen ? 'Cancel save' : 'Save current as Package'}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setAccessTab('retail')}
-                  className={`flex items-center gap-2 px-3 py-1.5 text-xs font-bold rounded-t-lg transition-all border-b-2 ${
-                    accessTab === 'retail'
-                      ? 'border-emerald-600 text-emerald-700 bg-white shadow-2xs'
-                      : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/60'
-                  }`}
+                  onClick={() => { setShowForm(false); navigate('/admin/access?tab=packages'); }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-brand-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-brand-700 hover:bg-brand-50 shadow-2xs"
                 >
-                  <Store size={13} className="text-emerald-600" />
-                  <span>The Retail Menus</span>
-                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
-                    accessTab === 'retail' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
-                  }`}>
-                    {selectedRetail.size}/{availableRetailItems.length}
-                  </span>
+                  Manage Packages
                 </button>
               </div>
+            </div>
 
-              {/* Quick Actions Toolbar */}
-              <div className="flex items-center gap-2 pb-2">
-                <div className="relative">
-                  <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                  <input
-                    value={accessSearch}
-                    onChange={(e) => setAccessSearch(e.target.value)}
-                    placeholder="Search menus…"
-                    className="h-6 w-36 pl-6 pr-2 text-xs rounded-md border border-slate-200 bg-white focus:outline-none focus:ring-1 focus:ring-brand-500/40"
-                  />
-                </div>
+            {packages.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2">
                 <select
-                  value=""
-                  disabled={copyingFrom || loadingAccess}
-                  onChange={(e) => { if (e.target.value) copyAccessFrom(e.target.value); }}
-                  title="Reuse the menu choices of an existing company"
-                  className="h-6 max-w-[170px] px-1.5 text-[11px] font-semibold rounded border border-slate-200 bg-white text-slate-700 focus:outline-none focus:ring-1 focus:ring-brand-500/40"
+                  aria-label="Apply menu package"
+                  value={selectedPackageId}
+                  disabled={loadingAccess}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    if (!id) { setSelectedPackageId(''); setCopyNote(null); return; }
+                    applyPackagePreset(id);
+                  }}
+                  className="h-8 min-w-[220px] rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800 focus:border-brand-500 focus:outline-none"
                 >
-                  <option value="">{copyingFrom ? 'Copying…' : 'Copy from company…'}</option>
-                  {(companies as CompanyRow[]).filter((c) => c.id !== form.id).map((c) => (
-                    <option key={c.id} value={c.id}>{c.company_name}</option>
+                  <option value="">Custom selection (choose a saved package…)</option>
+                  {packages.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.bi_modules.length} BI · {p.retail_menus.length} Retail)
+                    </option>
                   ))}
                 </select>
-                <button
-                  type="button"
-                  onClick={handleSelectAllTab}
-                  className="px-2 py-0.5 text-[11px] font-semibold rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 shadow-2xs"
-                >
-                  Select All
-                </button>
-                <button
-                  type="button"
-                  onClick={handleClearAllTab}
-                  className="px-2 py-0.5 text-[11px] font-semibold rounded border border-slate-200 bg-white text-slate-600 hover:text-red-600 hover:border-red-200 hover:bg-red-50/50 shadow-2xs"
-                >
-                  Clear All
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {packages.slice(0, 6).map((p) => {
+                    const active = selectedPackageId === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        disabled={loadingAccess}
+                        onClick={() => applyPackagePreset(p.id)}
+                        title={p.description || `${p.bi_modules.length} BI · ${p.retail_menus.length} Retail menus`}
+                        className={`rounded-full px-2.5 py-1 text-[11px] font-semibold border transition-colors ${
+                          active
+                            ? 'border-brand-600 bg-brand-600 text-white shadow-2xs'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:text-brand-700'
+                        }`}
+                      >
+                        {p.name}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            ) : (
+              <p className="text-[11px] text-slate-500">
+                No saved packages yet — press <b>Save current as Package</b> or set up named packages under <b>Company &amp; Access Management → Menu Packages</b>.
+              </p>
+            )}
 
-            {/* Platform switches: whole BI app / whole Retail Store for this company */}
-            <div className="grid gap-2 sm:grid-cols-3 px-3 py-2.5 border-b border-slate-200 bg-white">
-              {([
-                { key: 'bi', title: 'Argus Business Intelligence (Argus BI)', on: biOn, set: setBiOn, other: retailOn, icon: Building2, tone: 'brand',
-                  hint: biOn ? 'On: users of this company can open Argus BI.' : 'Off: users cannot open Argus BI. When they sign in they go straight to the Retail Store.' },
-                { key: 'retail', title: 'Retail Store', on: retailOn, set: setRetailOn, other: biOn, icon: Store, tone: 'emerald',
-                  hint: retailOn ? 'On: users of this company can open the Retail Store.' : 'Off: the Retail Store is hidden, and so are the pages linked to it (Digital Store, Retail Orders, Partner & Online Sales).' },
-                { key: 'attendance', title: 'AI Face Attendance', on: attendanceOn, set: setAttendanceOn, other: true, icon: Camera, tone: 'orange',
-                  hint: attendanceOn ? 'On: AI biometric facial recognition attendance kiosk and roster are active for this company.' : 'Off: the AI Attendance module and tablet kiosk are disabled for this company.' },
-                { key: 'support', title: 'Support team access', on: supportOpen, set: setSupportOpen, other: true, icon: ShieldCheck, tone: 'brand',
-                  hint: supportOpen ? 'On: the support team can open this company to help with technical problems.' : 'Off: Hidden from support. The support team can never see this company or its data.' },
-                ...(demoCo.ready ? [{ key: 'demo', title: 'Demo company (for reference)', on: demoCo.isDemo, set: (v: boolean) => setDemoCo((d) => ({ ...d, isDemo: v, demoFor: v ? '' : d.demoFor })), other: true, icon: Sparkles, tone: 'orange' as const,
-                  hint: demoCo.isDemo ? 'On: this is a demo company. Other companies and users can be given access to open it for reference (View only by default).' : 'Off: a normal company. Switch on to let others open it as a demo.' }] : []),
-                // module switches shown as cards too (saved with the menu list below)
-                ...([
-                  { key: 'sim-calls', title: 'SIM Calls', icon: Smartphone, tone: 'brand' as const,
-                    onHint: 'On: company SIM call history and recordings from the mobile app.', offHint: 'Off: SIM Calls is hidden for everyone in this company.' },
-                  { key: 'leads-crm', title: 'Leads CRM', icon: Contact, tone: 'emerald' as const,
-                    onHint: 'On: leads, pipeline, follow-ups and lead capture (Facebook, Instagram, LinkedIn, website form).', offHint: 'Off: the Leads CRM is hidden for everyone in this company.' },
-                ].filter((m) => !globalDisabledBi.has(m.key)).map((m) => {
-                  const on = selectedBi.has(m.key);
-                  return { key: m.key, title: m.title, on, other: true, icon: m.icon, tone: m.tone, hint: on ? m.onHint : m.offHint,
-                    set: (v: boolean) => setSelectedBi((prev) => { const n = new Set(prev); if (v) n.add(m.key); else n.delete(m.key); return n; }) };
-                })),
-              ]).map((p) => (
-                <label key={p.key} className={`flex items-start gap-3 rounded-lg border px-3 py-2 cursor-pointer select-none transition-colors ${p.on ? (p.tone === 'brand' ? 'border-brand-200 bg-brand-50/50' : p.tone === 'orange' ? 'border-orange-200 bg-orange-50/50' : 'border-emerald-200 bg-emerald-50/50') : 'border-red-200 bg-red-50/60'}`}>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={p.on}
-                    onClick={() => { if (p.on && !p.other) { setFormError('Keep at least one platform (Argus BI or Retail Store) on for the company.'); return; } setFormError(null); p.set(!p.on); }}
-                    className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors ${p.on ? (p.tone === 'brand' ? 'bg-brand-600' : p.tone === 'orange' ? 'bg-orange-600' : 'bg-emerald-600') : 'bg-slate-300'}`}
-                  >
-                    <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${p.on ? 'left-[18px]' : 'left-0.5'}`} />
-                  </button>
-                  <span className="min-w-0">
-                    <span className="flex items-center gap-1.5 text-xs font-extrabold text-slate-800"><p.icon size={13} />{p.title}<span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${p.on ? 'bg-white text-emerald-700 border border-emerald-200' : 'bg-red-600 text-white'}`}>{p.on ? 'ON' : 'OFF'}</span></span>
-                    <span className={`block text-[11px] leading-snug ${p.on ? 'text-slate-500' : 'text-red-700 font-semibold'}`}>{p.hint}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
+            {savePkgOpen && (
+              <div className="flex flex-wrap items-end gap-2 rounded-lg border border-slate-200 bg-white p-2.5">
+                <div className="min-w-[180px] flex-1">
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Package Name *</label>
+                  <input
+                    className={inputClass}
+                    value={savePkgName}
+                    onChange={(e) => setSavePkgName(e.target.value)}
+                    placeholder="e.g. Standard Manufacturing"
+                    maxLength={80}
+                  />
+                </div>
+                <div className="min-w-[200px] flex-1">
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Description (optional)</label>
+                  <input
+                    className={inputClass}
+                    value={savePkgDesc}
+                    onChange={(e) => setSavePkgDesc(e.target.value)}
+                    placeholder="Menus included in this package"
+                    maxLength={400}
+                  />
+                </div>
+                <Button size="sm" onClick={() => void handleQuickSavePackage()} disabled={savingPkg}>
+                  {savingPkg ? 'Saving…' : 'Save Package'}
+                </Button>
+              </div>
+            )}
+          </div>
 
-            {demoCo.ready && !demoCo.isDemo && (
+          {/* Menu Access Header & Controls */}
+          <CompanyMenuSelector
+            biOn={biOn}
+            setBiOn={(v) => { setSelectedPackageId(''); setBiOn(v); }}
+            retailOn={retailOn}
+            setRetailOn={(v) => { setSelectedPackageId(''); setRetailOn(v); }}
+            attendanceOn={attendanceOn}
+            setAttendanceOn={(v) => { setSelectedPackageId(''); setAttendanceOn(v); }}
+            supportOpen={supportOpen}
+            setSupportOpen={(v) => { setSelectedPackageId(''); setSupportOpen(v); }}
+            selectedBi={selectedBi}
+            setSelectedBi={setSelectedBi}
+            selectedRetail={selectedRetail}
+            setSelectedRetail={setSelectedRetail}
+            globalDisabledBi={globalDisabledBi}
+            globalDisabledRetail={globalDisabledRetail}
+            onSwitchError={setFormError}
+            loading={loadingAccess}
+            note={copyNote}
+            extraSwitches={demoCo.ready ? [{
+              key: 'demo',
+              title: 'Demo company (for reference)',
+              on: demoCo.isDemo,
+              set: (v: boolean) => setDemoCo((d) => ({ ...d, isDemo: v, demoFor: v ? '' : d.demoFor })),
+              other: true,
+              icon: Sparkles,
+              tone: 'orange' as const,
+              hint: demoCo.isDemo ? 'On: this is a demo company. Other companies and users can be given access to open it for reference (View only by default).' : 'Off: a normal company. Switch on to let others open it as a demo.',
+            }] : []}
+            belowSwitches={demoCo.ready && !demoCo.isDemo ? (
               <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-200 bg-violet-50/50 text-xs">
                 <Sparkles size={13} className="text-violet-600 shrink-0" />
                 <span className="font-extrabold text-slate-800">Demo access for this company's users</span>
@@ -2091,181 +2049,22 @@ export function CompaniesPage() {
                     : 'Choose the demo company (e.g. "Demo"). When you save, it is marked as a demo company.'}
                 </span>
               </div>
-            )}
-
-            {/* Note banner: project-wide disabled excluded */}
-            <div className="flex items-center justify-between px-3 py-1 bg-amber-50/60 border-b border-amber-100 text-[11px] text-amber-800">
-              <span className="flex items-center gap-1.5">
-                <ShieldCheck size={12} className="text-amber-600 shrink-0" />
-                <span>
-                  {accessTab === 'bi'
-                    ? `${globalDisabledBi.size} module(s) turned off for the entire project are automatically omitted.`
-                    : `${globalDisabledRetail.size} retail menu(s) turned off globally are automatically omitted.`}
-                </span>
-              </span>
-              <span className="text-[10px] text-amber-600/90 font-medium">
-                {copyNote ?? 'Only active platform options shown'}
-              </span>
-            </div>
-
-            {/* Scrollable list of categories and items */}
-            <div className={`max-h-[380px] overflow-y-auto p-3 space-y-3 ${(accessTab === 'bi' ? !biOn : !retailOn) ? 'opacity-40 pointer-events-none' : ''}`}>
-              {loadingAccess ? (
-                <div className="py-12 text-center text-xs text-slate-400 flex flex-col items-center gap-2">
-                  <div className="w-5 h-5 border-2 border-brand-500 border-t-transparent rounded-full animate-spin" />
-                  <span>Loading platform menu permissions…</span>
-                </div>
-              ) : accessTab === 'bi' ? (
-                /* BI Categories */
-                filteredBiCategories.length === 0 ? (
-                  <p className="text-center text-xs text-slate-400 py-8">No Argus BI modules match your search.</p>
-                ) : (
-                  filteredBiCategories.map((catGroup) => {
-                    const isCollapsed = collapsedCats.has(catGroup.category);
-                    const catModKeys = catGroup.modules.map((m) => m.key);
-                    const enabledCount = catModKeys.filter((k) => selectedBi.has(k)).length;
-                    const allCatOn = catModKeys.length > 0 && enabledCount === catModKeys.length;
-
-                    return (
-                      <div key={catGroup.category} className="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-2xs">
-                        <div className="flex items-center justify-between px-2.5 py-1.5 bg-slate-50/90 border-b border-slate-100">
-                          <button
-                            type="button"
-                            onClick={() => toggleCollapseCat(catGroup.category)}
-                            className="flex items-center gap-1.5 text-xs font-bold text-slate-800 hover:text-brand-600 transition-colors"
-                          >
-                            {isCollapsed ? <ChevronRight size={13} className="text-slate-400" /> : <ChevronDown size={13} className="text-slate-400" />}
-                            <span className="uppercase tracking-wider text-[11px]">{catGroup.category}</span>
-                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-200/70 text-slate-600 ml-1">
-                              {enabledCount}/{catModKeys.length}
-                            </span>
-                          </button>
-                          <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 cursor-pointer select-none">
-                            <input
-                              type="checkbox"
-                              checked={allCatOn}
-                              onChange={(e) => toggleCatBi(catModKeys, e.target.checked)}
-                              className="w-3.5 h-3.5 rounded text-brand-600 focus:ring-brand-500/40"
-                            />
-                            <span>Select category</span>
-                          </label>
-                        </div>
-                        {!isCollapsed && (
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-2 bg-slate-50/30">
-                            {catGroup.modules.map((m) => {
-                              const checked = selectedBi.has(m.key);
-                              return (
-                                <div
-                                  key={m.key}
-                                  onClick={() => toggleSingleBi(m.key)}
-                                  className={`flex items-start gap-2 p-2 rounded-md border cursor-pointer select-none transition-all ${
-                                    checked
-                                      ? 'border-brand-200 bg-brand-50/40 hover:bg-brand-50/70'
-                                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-400'
-                                  }`}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={() => {}}
-                                    className="mt-0.5 w-3.5 h-3.5 rounded text-brand-600 focus:ring-brand-500/40 pointer-events-none shrink-0"
-                                  />
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex items-center justify-between gap-1">
-                                      <span className={`text-xs font-semibold truncate ${checked ? 'text-slate-800' : 'text-slate-500'}`}>
-                                        {m.label}
-                                      </span>
-                                    </div>
-                                    <span className="text-[10px] text-slate-400 line-clamp-1">
-                                      {m.pages?.[0] ? `/${m.pages[0]}` : m.category}
-                                    </span>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })
-                )
-              ) : (
-                /* Retail Categories */
-                filteredRetailCategories.length === 0 ? (
-                  <p className="text-center text-xs text-slate-400 py-8">No Retail menus match your search.</p>
-                ) : (
-                  filteredRetailCategories.map((catGroup) => {
-                    const isCollapsed = collapsedCats.has(catGroup.id);
-                    const itemIds = catGroup.items.map((i: any) => i.id);
-                    const enabledCount = itemIds.filter((id: string) => selectedRetail.has(id)).length;
-                    const allCatOn = itemIds.length > 0 && enabledCount === itemIds.length;
-
-                    return (
-                      <div key={catGroup.id} className="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-2xs">
-                        <div className="flex items-center justify-between px-2.5 py-1.5 bg-slate-50/90 border-b border-slate-100">
-                          <button
-                            type="button"
-                            onClick={() => toggleCollapseCat(catGroup.id)}
-                            className="flex items-center gap-1.5 text-xs font-bold text-slate-800 hover:text-emerald-600 transition-colors"
-                          >
-                            {isCollapsed ? <ChevronRight size={13} className="text-slate-400" /> : <ChevronDown size={13} className="text-slate-400" />}
-                            <span className="uppercase tracking-wider text-[11px]">{catGroup.label}</span>
-                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-200/70 text-slate-600 ml-1">
-                              {enabledCount}/{itemIds.length}
-                            </span>
-                          </button>
-                          <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 cursor-pointer select-none">
-                            <input
-                              type="checkbox"
-                              checked={allCatOn}
-                              onChange={(e) => toggleCatRetail(itemIds, e.target.checked)}
-                              className="w-3.5 h-3.5 rounded text-emerald-600 focus:ring-emerald-500/40"
-                            />
-                            <span>Select category</span>
-                          </label>
-                        </div>
-                        {!isCollapsed && (
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-2 bg-slate-50/30">
-                            {catGroup.items.map((item: any) => {
-                              const checked = selectedRetail.has(item.id);
-                              return (
-                                <div
-                                  key={item.id}
-                                  onClick={() => toggleSingleRetail(item.id)}
-                                  className={`flex items-start gap-2 p-2 rounded-md border cursor-pointer select-none transition-all ${
-                                    checked
-                                      ? 'border-emerald-200 bg-emerald-50/40 hover:bg-emerald-50/70'
-                                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-400'
-                                  }`}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={() => {}}
-                                    className="mt-0.5 w-3.5 h-3.5 rounded text-emerald-600 focus:ring-emerald-500/40 pointer-events-none shrink-0"
-                                  />
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex items-center justify-between gap-1">
-                                      <span className={`text-xs font-semibold truncate ${checked ? 'text-slate-800' : 'text-slate-500'}`}>
-                                        {item.label}
-                                      </span>
-                                    </div>
-                                    <span className="text-[10px] text-slate-400 line-clamp-1">
-                                      {item.path || item.id}
-                                    </span>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })
-                )
-              )}
-            </div>
-          </div>
+            ) : null}
+            toolbarExtra={
+              <select
+                value=""
+                disabled={copyingFrom || loadingAccess}
+                onChange={(e) => { if (e.target.value) copyAccessFrom(e.target.value); }}
+                title="Reuse the menu choices of an existing company"
+                className="h-6 max-w-[170px] px-1.5 text-[11px] font-semibold rounded border border-slate-200 bg-white text-slate-700 focus:outline-none focus:ring-1 focus:ring-brand-500/40"
+              >
+                <option value="">{copyingFrom ? 'Copying…' : 'Copy from company…'}</option>
+                {(companies as CompanyRow[]).filter((c) => c.id !== form.id).map((c) => (
+                  <option key={c.id} value={c.id}>{c.company_name}</option>
+                ))}
+              </select>
+            }
+          />
         </div>
       </Modal>
       <Modal open={!!toDelete} onClose={() => !deleting && setToDelete(null)} title="Delete company permanently?" size="sm"
@@ -2581,6 +2380,31 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
   }, [userId]);
   useEffect(() => { load(); }, [load]);
 
+  const [packages, setPackages] = useState<AccessPackage[]>([]);
+  useEffect(() => {
+    let live = true;
+    void fetchAccessPackages().then((list) => { if (live) setPackages(list); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
+
+  const applyPackageViews = (pkgId: string) => {
+    const pkg = packages.find((p) => p.id === pkgId);
+    if (!pkg || isSuperTarget) return;
+    const modSet = new Set(pkg.bi_modules);
+    setMatrix((prev) => {
+      const next = { ...prev };
+      activeModules.forEach((m) => {
+        if (lockedForCaller(m.key)) return;
+        const on = modSet.has(m.key);
+        next[m.key] = on
+          ? { ...next[m.key], view: true }
+          : { view: false, create: false, edit: false, delete: false, approve: false, export: false };
+      });
+      return next;
+    });
+    setNotice(`Applied "${pkg.name}" BI views (${pkg.bi_modules.length} modules). Press Save Permissions to commit.`);
+  };
+
   const dirty = saved !== null && JSON.stringify(matrix) !== JSON.stringify(saved);
   const grantedCount = activeModules.filter((m) => matrix[m.key]?.view).length;
 
@@ -2636,6 +2460,19 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
           <p className="text-[11px] text-slate-500">{grantedCount} of {activeModules.length} modules enabled{dirty ? ' · unsaved changes' : ''}</p>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          {!isSuperTarget && packages.length > 0 && (
+            <select
+              value=""
+              aria-label="Apply saved package views to user"
+              onChange={(e) => { if (e.target.value) applyPackageViews(e.target.value); }}
+              className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 focus:border-brand-500 focus:outline-none"
+            >
+              <option value="">Apply Package Views…</option>
+              {packages.map((p) => (
+                <option key={p.id} value={p.id}>{p.name} ({p.bi_modules.length} BI)</option>
+              ))}
+            </select>
+          )}
           <Button variant="secondary" size="sm" onClick={selectAll}>Select All Allowed</Button>
           <Button variant="secondary" size="sm" onClick={() => setMatrix(emptyMatrix())}>Clear</Button>
           <Button variant="secondary" size="sm" disabled={!dirty} onClick={() => saved && setMatrix(JSON.parse(JSON.stringify(saved)))}>Cancel</Button>
@@ -2879,19 +2716,67 @@ export function AccessPage() {
   const selectedUser = users.find((u) => u.id === selectedUserId) ?? null;
   const canManage = (u: AccessUser) =>
     u.id !== profile?.id && (isSuperAdmin || (u.role !== 'SUPER_ADMIN' && u.company_id === profile?.company_id));
+  const activeTab: 'users' | 'packages' = isSuperAdmin && searchParams.get('tab') === 'packages' ? 'packages' : 'users';
+  const switchTab = (tab: 'users' | 'packages') => {
+    const next = new URLSearchParams(searchParams);
+    if (tab === 'packages') next.set('tab', 'packages');
+    else next.delete('tab');
+    setSearchParams(next, { replace: true });
+  };
 
   // Title lives in the top bar (same line as date/profile); nothing rendered here.
   const { setHeader } = useHeaderKpis();
   useEffect(() => {
     setHeader({
       title: 'Company & Access Management',
-      subtitle: isSuperAdmin ? 'All Companies → Company → Users → Permissions' : `${company?.company_name ?? 'Your company'} → Users → Permissions`,
+      subtitle: activeTab === 'packages'
+        ? 'Menu Packages → Name Packages, Choose BI & Retail Menus, and Reuse While Creating Companies'
+        : (isSuperAdmin ? 'All Companies → Company → Users → Permissions' : `${company?.company_name ?? 'Your company'} → Users → Permissions`),
     });
     return () => setHeader(null);
-  }, [setHeader, isSuperAdmin, company?.company_name]);
+  }, [setHeader, isSuperAdmin, activeTab, company?.company_name]);
 
   return (
-    <div className="p-3 bg-grid min-h-full">
+    <div className="p-3 bg-grid min-h-full space-y-2.5">
+      {isSuperAdmin && (
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-xl border border-slate-200 px-3 py-2 shadow-sm">
+          <div role="tablist" aria-label="Access management mode" className="inline-flex rounded-lg bg-slate-100 p-1 gap-1">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'users'}
+              onClick={() => switchTab('users')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
+                activeTab === 'users' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <KeyRound size={13} className="text-brand-600" />
+              User Permissions
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'packages'}
+              onClick={() => switchTab('packages')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition-all ${
+                activeTab === 'packages' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Package size={13} className="text-brand-600" />
+              Menu Packages
+            </button>
+          </div>
+          <p className="text-[11px] text-slate-500">
+            {activeTab === 'packages'
+              ? 'Save named menu presets here, then pick a package while creating or editing a company.'
+              : 'Expand a company on the left to adjust individual user permissions, or switch to Menu Packages to create reusable presets.'}
+          </p>
+        </div>
+      )}
+      {activeTab === 'packages' ? (
+        <AccessPackagesPanel companies={companies} />
+      ) : (
+        <>
       {focusedCompany && (
         <div className="mb-2">
           <Button variant="secondary" size="sm" onClick={() => { const n = new URLSearchParams(searchParams); n.delete('company'); n.delete('user'); setSearchParams(n, { replace: true }); }}>← All companies</Button>
@@ -2986,6 +2871,8 @@ export function AccessPage() {
           )}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

@@ -331,6 +331,7 @@ catch { db = seed(); try { fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2)
 if (!Array.isArray(db.quotations)) { db.quotations = []; }
 if (!Array.isArray(db.roles)) { db.roles = defaultRoles(); }
 if (!Array.isArray(db.globalDisabledMenus)) { db.globalDisabledMenus = []; }
+if (!Array.isArray(db.accessPackages)) { db.accessPackages = []; }
 if (!Array.isArray(db.email_accounts)) { db.email_accounts = []; }
 if (!Array.isArray(db.email_permissions)) { db.email_permissions = []; }
 if (!Array.isArray(db.received_emails)) { db.received_emails = []; }
@@ -358,6 +359,7 @@ async function syncFromStorage(force = false) {
         const remoteDb = JSON.parse(text);
         if (remoteDb && Array.isArray(remoteDb.products)) {
           Object.assign(db, remoteDb);
+          if (!Array.isArray(db.accessPackages)) { db.accessPackages = []; }
           ensureRolePermissions();
           lastSyncTime = Date.now();
         }
@@ -2234,6 +2236,8 @@ app.post('/api/permissions/global-disabled', (req, res) => {
     disabled: db.globalDisabledMenus
   });
 });
+
+require('./accessPackages.cjs')(app, { ok, db, save, audit, SB });
 
 /* BI Chat — Company user directory & participant resolution */
 app.get('/api/bi-chat/colleagues', async (req, res) => {
