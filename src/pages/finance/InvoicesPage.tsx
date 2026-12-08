@@ -26,6 +26,7 @@ import { HeaderSelect } from '../../components/ui/HeaderFilter';
 import { isNonSalesDoc, isSalesInvoiceType, invoiceDocTitle } from '@/lib/invoiceTypes';
 import { HsnDatalist } from '@/components/HsnDatalist';
 import { HSN_LIST_ID } from '@/lib/hsnMaster';
+import { inventoryApi } from '@/lib/inventory';
 
 const PAGE_SIZE_OPTIONS: { value: number; label: string }[] = [
   { value: 10, label: '10' },
@@ -129,6 +130,10 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
   const [partsList, setPartsList] = useState<any[]>([]);
   const [quotesList, setQuotesList] = useState<any[]>([]);
   const [salesOrdersList, setSalesOrdersList] = useState<any[]>([]);
+  // Inventory items in the Finished Goods category that have stock (invoiced straight, without a DC)
+  const [fgItems, setFgItems] = useState<any[]>([]);
+  // Reference boxes typed into (not picked from the list): filled in from the text when the box is left
+  const refTyped = useRef<Set<number>>(new Set());
   const [selectedDcNos, setSelectedDcNos] = useState<string[]>([]);
   const [dcDropdownOpen, setDcDropdownOpen] = useState(false);
   const [dcSearch, setDcSearch] = useState('');
@@ -311,6 +316,13 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
         return !(ordered > 0 && (billedQty.get(String(o.id)) || 0) >= ordered);
       }));
     }).catch(() => {});
+    // Finished Goods category of the Inventory register, only the items with stock
+    inventoryApi.filters().then(async (fl) => {
+      const fg = (fl.categories || []).filter(c => String(c.code ?? '').toUpperCase() === 'FG' || /finish/i.test(String(c.name)));
+      const pages = await Promise.all(fg.map(c => inventoryApi.items({ categoryId: c.id, search: null, supplierId: null, status: null, warehouseId: null, page: 1, pageSize: 500 })));
+      if (!active) return;
+      setFgItems(pages.flatMap(p => p.rows).filter(r => Number(r.current_stock) > 0 && r.name && r.item_status !== 'Inactive'));
+    }).catch(() => { if (active) setFgItems([]); });
     return () => { active = false; };
   }, [company?.id, rows.length]);   // refreshed when an invoice is added, so billed items leave the list
 
@@ -1024,6 +1036,41 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [rows, customers, companyOptions]);
+  /** What the Reference box offers: open delivery challans, every item of open sales orders (invoice without a DC),
+   *  and Finished Goods in stock. */
+  const refOptions = useMemo(() => {
+    const out: { key: string; value: string; label: string }[] = [];
+    const seen = new Set<string>();
+    const add = (key: string, value: string, label: string) => {
+      const v = value.trim();
+      if (!v || seen.has(v)) return;
+      seen.add(v); out.push({ key, value: v, label });
+    };
+    deliveries.forEach((d: any) => {
+      const sp = splitProductAndRef(d.part_name || '', allCompanies, d.customer_name);
+      const dt = sp.dateTime || (d.delivery_date ? formatDate(d.delivery_date) : '');
+      const disp = formatFullReference(sp.original, d.customer_name, dt || d.delivery_no, d.dispatch_qty ?? d.quantity);
+      add(`dlv-${d.id}`, disp, `DC ${d.delivery_no || ''}`.trim());
+    });
+    salesOrdersList.forEach((so: any) => {
+      let items: any[] = [];
+      try { items = typeof so.items === 'string' ? JSON.parse(so.items) : (so.items || []); } catch { items = []; }
+      const named = Array.isArray(items) ? items.filter((it: any) => String(it?.partName || it?.productName || it?.part_name || it?.description || '').trim()) : [];
+      if (named.length) {
+        named.forEach((it: any, i: number) => {
+          const nm = String(it.partName || it.productName || it.part_name || it.description).trim();
+          const sp = splitProductAndRef(nm, allCompanies, so.customer);
+          add(`so-${so.id}-${i}`, formatFullReference(sp.original, so.customer, so.order_no, it.quantity ?? it.qty ?? ''), `Sales order ${so.order_no || ''} (no DC needed)`);
+        });
+      } else {
+        const sp = splitProductAndRef(so.part_name || '', allCompanies, so.customer);
+        add(`so-${so.id}`, formatFullReference(sp.original, so.customer, sp.dateTime || so.order_no, so.quantity), `Sales order ${so.order_no || ''} (no DC needed)`);
+      }
+    });
+    fgItems.forEach((it: any) => add(`fg-${it.kind}-${it.id}`, String(it.name), `Finished Goods · in stock: ${Number(it.current_stock)} ${it.unit || ''}`.trim()));
+    return out;
+  }, [deliveries, salesOrdersList, fgItems, allCompanies]);
+  const refOptionValues = useMemo(() => new Set(refOptions.map(o => o.value)), [refOptions]);
 
   const allStatuses = ['Paid', 'Partially Paid', 'Overdue', 'Pending', 'Proforma', 'Credit Note', 'Cancelled'];
 
@@ -1296,18 +1343,8 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
           const gst = Number(line.gst_rate) || 0;
           const baseAmt = q * r * (1 - disc / 100);
           const totalAmt = baseAmt * (1 + gst / 100);
-          return (
-            <div key={index} className="flex flex-wrap items-center gap-1.5 rounded border border-slate-200/90 bg-white/70 px-1.5 py-0.5">
-              <span className={invLbl}>Reference:</span>
-              <input
-                autoComplete="off"
-                className={`${invInput} flex-1 min-w-[24rem] sm:min-w-[30rem]`}
-                list="inv-product-list"
-                placeholder="Product - Company - Date/Time - Qty"
-                title={line.reference || "Full Reference (Product - Company - Date/Time - Qty)"}
-                value={line.reference ?? (splitProductAndRef(line.description || '', allCompanies, form.customer_name, line.quantity).reference || '')}
-                onChange={e => {
-                  const val = e.target.value;
+          /** Fills the line (and the header) from a reference: a picked list entry, or text typed and then left. */
+          const resolveReference = (val: string, picked: boolean) => {
                   // read the reference on its own: the Company already on the form (from an earlier pick)
                   // must not be taken as the company of this reference
                   const split = splitProductAndRef(val, allCompanies, '', line.quantity);
@@ -1324,7 +1361,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
                     const dOrig = splitProductAndRef(d.part_name || '').original.toLowerCase();
                     const dNo = String(d.delivery_no || '').trim().toLowerCase();
                     const custMatches = !compKey || dCust === compKey;
-                    return custMatches && (dPart === key || dOrig === key || dNo === key || dPart.includes(key));
+                    return custMatches && (dPart === key || dOrig === key || dNo === key || (picked && dPart.includes(key)));
                   }) || deliveries.find(d => {
                     const dPart = String(d.part_name || '').trim().toLowerCase();
                     const dOrig = splitProductAndRef(d.part_name || '').original.toLowerCase();
@@ -1354,7 +1391,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
                     const custMatches = !compKey || qCust === compKey;
                     const qPart = String(q.part_name || '').trim().toLowerCase();
                     const qOrig = splitProductAndRef(q.part_name || '').original.toLowerCase();
-                    return custMatches && (qPart === key || qOrig === key || qPart.includes(key));
+                    return custMatches && (qPart === key || qOrig === key || (picked && qPart.includes(key)));
                   });
 
                   // Look up matching parts master
@@ -1384,7 +1421,8 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
                   else if (soMatch?.quantity != null && Number(soMatch.quantity) > 0) resolvedQty = String(soMatch.quantity);
                   else if (qMatch?.quantity != null && Number(qMatch.quantity) > 0) resolvedQty = String(qMatch.quantity);
 
-                  const resolvedUnit = pMatch?.unit || dMatch?.unit || soMatch?.unit || 'Nos';
+                  const fgMatch = !pMatch ? fgItems.find(it => String(it.name || '').trim().toLowerCase() === key || String(it.code || '').trim().toLowerCase() === key) : undefined;
+                  const resolvedUnit = pMatch?.unit || fgMatch?.unit || dMatch?.unit || soMatch?.unit || 'Nos';
                   const resolvedHsn = pMatch?.hsn || pMatch?.hsn_code || dMatch?.hsn || (soMatch as any)?.hsn || '';
 
                   // Resolve unit price / rate
@@ -1392,6 +1430,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
                   if (dMatch?.unit_price != null && Number(dMatch.unit_price) > 0) resolvedRate = String(dMatch.unit_price);
                   else if (dMatch?.price != null && Number(dMatch.price) > 0) resolvedRate = String(dMatch.price);
                   else if (pMatch?.unit_price != null && Number(pMatch.unit_price) > 0) resolvedRate = String(pMatch.unit_price);
+                  else if (fgMatch && Number(fgMatch.rate) > 0) resolvedRate = String(fgMatch.rate);
                   else if (qMatch?.unit_price != null && Number(qMatch.unit_price) > 0) resolvedRate = String(qMatch.unit_price);
                   else if (soMatch?.value && soMatch?.quantity && Number(soMatch.quantity) > 0) resolvedRate = String((Number(soMatch.value) / Number(soMatch.quantity)).toFixed(2));
 
@@ -1428,6 +1467,32 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
                     payment_terms: qTerms || prev.payment_terms,
                     due_days: (days && (!prev.due_days || prev.due_days === '0')) ? days : prev.due_days,
                   }));
+          };
+          return (
+            <div key={index} className="flex flex-wrap items-center gap-1.5 rounded border border-slate-200/90 bg-white/70 px-1.5 py-0.5">
+              <span className={invLbl}>Reference:</span>
+              <input
+                autoComplete="off"
+                className={`${invInput} flex-1 min-w-[24rem] sm:min-w-[30rem]`}
+                list="inv-product-list"
+                placeholder="Product - Company - Date/Time - Qty"
+                title={line.reference || "Full Reference (Product - Company - Date/Time - Qty)"}
+                value={line.reference ?? (splitProductAndRef(line.description || '', allCompanies, form.customer_name, line.quantity).reference || '')}
+                onChange={e => {
+                  const val = e.target.value;
+                  // typing only filters the list; the line is filled when an entry is picked (or the box is left)
+                  if (!refOptionValues.has(val.trim())) {
+                    refTyped.current.add(index);
+                    setLines(lines.map((x, i) => i === index ? { ...x, reference: val } : x));
+                    return;
+                  }
+                  refTyped.current.delete(index);
+                  resolveReference(val, true);
+                }}
+                onBlur={e => {
+                  if (!refTyped.current.has(index)) return;
+                  refTyped.current.delete(index);
+                  if (e.target.value.trim()) resolveReference(e.target.value, false);
                 }}
               />
               <span className={invLbl}>Part Name:</span>
@@ -1480,21 +1545,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
       </div>
 
       <datalist id="inv-product-list">
-        {deliveries.map((d: any) => {
-          const s = splitProductAndRef(d.part_name || '', allCompanies, d.customer_name);
-          const dt = s.dateTime || (d.delivery_date ? formatDate(d.delivery_date) : '');
-          const qty = d.dispatch_qty ?? d.quantity;
-          const disp = formatFullReference(s.original, d.customer_name, dt || d.delivery_no, qty);
-          return <option key={`dlv-${d.id}`} value={disp}>{disp}</option>;
-        })}
-        {salesOrdersList.map((so: any) => {
-          const s = splitProductAndRef(so.part_name || '', allCompanies, so.customer);
-          const disp = formatFullReference(s.original, so.customer, s.dateTime || so.order_no, so.quantity);
-          return <option key={`so-${so.id}`} value={disp}>{disp}</option>;
-        })}
-        {partsList.filter((p: any) => Number(p.stock_qty) > 0 && p.part_name).map((p: any) => (
-          <option key={`prt-${p.id}`} value={p.part_name}>{`In stock: ${Number(p.stock_qty)} ${p.unit || ''} · ${p.kind}`}</option>
-        ))}
+        {refOptions.map(o => <option key={o.key} value={o.value}>{o.label}</option>)}
       </datalist>
       <HsnDatalist />
 
