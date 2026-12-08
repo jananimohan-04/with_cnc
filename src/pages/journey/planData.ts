@@ -1,5 +1,5 @@
-// Product Blueprint: the plan for making one product (what to buy, which process / machine and for how many hours,
-// outside work, inspection, delivery), one blueprint per product per company. The Product Roadmap shows it on the
+// Product Routing: the plan for making one product (what to buy, which process / machine and for how many hours,
+// outside work, inspection, delivery), one routing per product per company. The Product Roadmap shows it on the
 // left of the road and what really happened on the right, and marks each planned step done / late / overdue.
 
 import { supabase } from '@/lib/supabase';
@@ -45,7 +45,7 @@ export const newStep = (kind: PlanKind, after?: PlanStep): PlanStep => ({
   setup_hrs: null, run_hrs: null, cost: null, day: after ? Math.max(0, (after.day || 0) + (after.days || 0)) : 0, days: 1, owner: '', notes: '',
 });
 
-/** "Table not there yet": the SQL for the blueprints has not been run. */
+/** "Table not there yet": the SQL for the product routings has not been run. */
 export const isMissingTable = (e: any) => /product_plans|schema cache|does not exist|PGRST205|42P01/i.test(`${e?.code ?? ''} ${e?.message ?? ''}`);
 
 export async function listPlans(): Promise<{ plans: ProductPlan[]; missing: boolean }> {
@@ -72,7 +72,7 @@ export async function savePlan(plan: ProductPlan, userName?: string): Promise<Pr
     ? supabase.from('product_plans').update(row).eq('id', plan.id).select().single()
     : supabase.from('product_plans').insert(row).select().single();
   const { data, error } = await q;
-  if (error) throw new Error(isMissingTable(error) ? 'The Product Blueprint table is not in the database yet. Run the SQL 20261219000000_product_plans.sql in Supabase first.' : error.message);
+  if (error) throw new Error(isMissingTable(error) ? 'The Product Routing table is not in the database yet. Run the SQL 20261219000000_product_plans.sql in Supabase first.' : error.message);
   return data as ProductPlan;
 }
 

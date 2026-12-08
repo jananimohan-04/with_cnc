@@ -44,7 +44,7 @@ export const MODULE_CATALOG: ModuleDef[] = [
   { key: 'clarity', label: 'Clarity (Vision, Mission, Goals, To Do)', category: 'Overview', actions: [...VCED], pages: ['clarity'], defaultOn: true },
   { key: 'customer-journey', label: 'Customer Roadmap (history of a customer)', category: 'Overview', actions: [...V], pages: ['customer-journey'], defaultOn: true },
   { key: 'product-roadmap', label: 'Product Roadmap (how a product was made, per company)', category: 'Overview', actions: [...V], pages: ['product-roadmap'], defaultOn: true },
-  { key: 'product-blueprint', label: 'Product Blueprint (the plan for making each product)', category: 'Overview', actions: [...VCED], pages: ['product-blueprint'], defaultOn: true },
+  { key: 'product-blueprint', label: 'Product Routing (the plan for making each product)', category: 'Overview', actions: [...VCED], pages: ['product-blueprint'], defaultOn: true },
   { key: 'mind-map', label: 'Mind Map', category: 'Overview', actions: [...VCEDX], pages: ['mind-map', 'mind-map/workspace', 'mind-map/create', 'mind-map/editor', 'mind-map/bi'], defaultOn: true },
   { key: 'reports', label: 'Reports', category: 'Overview', actions: ['view', 'export'], pages: ['reports/production', 'reports/order-tracking', 'reports/sales', 'reports/inventory', 'reports/quality', 'reports/machine-utilization', 'reports/cost-analysis', 'reports/pipeline-report'] },
 

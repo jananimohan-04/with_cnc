@@ -100,7 +100,7 @@ function RoadmapPage({ mode }: { mode: 'customer' | 'product' }) {
   const [prodCompanies, setProdCompanies] = useState<ProductCompany[]>([]);
   const [prodCoLoading, setProdCoLoading] = useState(false);
   const [customers, setCustomers] = useState<JourneyCustomer[]>([]);
-  // product mode: the product's blueprint (Overview > Product Blueprint), shown on the left of the road against what happened
+  // product mode: the product's routing (Overview > Product Routing), shown on the left of the road against what happened
   const [plan, setPlan] = useState<ProductPlan | null>(null);
   const [planOn, setPlanOn] = useState(true);
   useEffect(() => {
@@ -318,7 +318,7 @@ function RoadmapPage({ mode }: { mode: 'customer' | 'product' }) {
         {isProduct && product && pick && data && !loading && (plan && planKpi ? (
           <span className="flex items-center gap-1 text-[11px]">
             <button type="button" onClick={() => { setPlanOn((v) => !v); setSelected(null); setReplayAt(null); setPlay((p) => p + 1); }}
-              title={planOn ? 'Show only what happened' : 'Show the blueprint on the left of the road'}
+              title={planOn ? 'Show only what happened' : 'Show the routing on the left of the road'}
               className={`h-6 px-2 rounded-full border font-bold flex items-center gap-1 ${planOn ? 'bg-lime-600 text-white border-lime-600' : 'bg-white text-lime-700 border-lime-300'}`}>
               <ClipboardList size={12} /> Plan vs actual
             </button>
@@ -326,7 +326,7 @@ function RoadmapPage({ mode }: { mode: 'customer' | 'product' }) {
           </span>
         ) : (
           <Link to="/product-blueprint" className="h-6 px-2 rounded-full border border-dashed border-lime-400 text-[11px] font-bold text-lime-700 flex items-center gap-1 hover:bg-lime-50" title="Plan how this product is made, to compare with what happened">
-            <ClipboardList size={12} /> Add a blueprint
+            <ClipboardList size={12} /> Add a routing
           </Link>
         ))}
 
@@ -627,7 +627,7 @@ function JourneyMap({ levels: allLevels, selected, onSelect, play, lastEvent, cu
       {/* 2. the road: the customer's messages on the left (white), ours on the right (green), like a WhatsApp chat */}
       <div ref={boxRef} onScroll={checkEdge} className="flex-1 min-h-0 overflow-y-auto flex flex-col rounded-xl border border-slate-200 shadow-sm bg-[#efeae2]">
         <div className="sticky top-0 z-20 shrink-0 grid grid-cols-[minmax(0,1fr)_96px_minmax(0,1fr)] text-[10px] font-bold uppercase tracking-wider bg-[#efeae2]/95 backdrop-blur border-b border-slate-200">
-          <span className={`px-3 py-1 text-right truncate ${planMode ? 'text-lime-700' : 'text-slate-600'}`}>{planMode ? 'The plan (blueprint)' : customer || 'Customer'}</span>
+          <span className={`px-3 py-1 text-right truncate ${planMode ? 'text-lime-700' : 'text-slate-600'}`}>{planMode ? 'The plan (routing)' : customer || 'Customer'}</span>
           <span />
           <span className="px-3 py-1 text-emerald-700">{planMode ? `What actually happened · ${customer}` : 'Our side'}</span>
         </div>

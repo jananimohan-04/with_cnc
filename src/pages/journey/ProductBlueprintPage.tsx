@@ -1,4 +1,4 @@
-// Overview → Product Blueprint: for every product, the plan of how to make it — what to buy (item, quantity, supplier,
+// Overview → Product Routing: for every product, the plan of how to make it — what to buy (item, quantity, supplier,
 // cost), which process / machine and for how many hours, outside work, inspection and delivery, each on a planned day.
 // The Product Roadmap shows this plan on the left of the road and what actually happened on the right.
 
@@ -90,7 +90,7 @@ export function ProductBlueprintPage() {
   }, [products, plans, q, filter, planByKey]);
 
   const open = (p: { name: string; key: string }) => {
-    if (dirty && !window.confirm('The blueprint has changes that are not saved. Leave them?')) return;
+    if (dirty && !window.confirm('The routing has changes that are not saved. Leave them?')) return;
     const existing = planByKey.get(p.key);
     setPlan(existing ? JSON.parse(JSON.stringify({ ...existing, steps: Array.isArray(existing.steps) ? existing.steps : [] })) : { product_key: p.key, product_name: p.name, target_days: null, notes: '', steps: [] });
     setDirty(false); setMsg(null);
@@ -125,12 +125,12 @@ export function ProductBlueprintPage() {
       setPlan(next); setDirty(false);
       setPlans((l) => [...l.filter((x) => x.product_key !== next.product_key), next].sort((a, b) => a.product_name.localeCompare(b.product_name)));
       setMissing(false);
-      setMsg({ ok: true, text: 'Blueprint saved. The Product Roadmap now shows it on the left of the road.' });
+      setMsg({ ok: true, text: 'Routing saved. The Product Roadmap now shows it on the left of the road.' });
     } catch (e: any) { setMsg({ ok: false, text: e?.message ?? String(e) }); }
     finally { setSaving(false); }
   };
   const del = async () => {
-    if (!plan?.id || !window.confirm(`Delete the blueprint of ${plan.product_name}?`)) return;
+    if (!plan?.id || !window.confirm(`Delete the routing of ${plan.product_name}?`)) return;
     try { await deletePlan(plan.id); setPlans((l) => l.filter((x) => x.id !== plan.id)); setPlan(null); setDirty(false); }
     catch (e: any) { setMsg({ ok: false, text: e?.message ?? String(e) }); }
   };
@@ -146,14 +146,14 @@ export function ProductBlueprintPage() {
         <motion.span initial={{ rotate: -20, scale: 0.6 }} animate={{ rotate: 0, scale: 1 }} className="w-7 h-7 rounded-lg bg-gradient-to-br from-teal-500 to-indigo-500 text-white flex items-center justify-center shadow">
           <ClipboardList size={16} />
         </motion.span>
-        <h1 className="text-sm font-extrabold text-slate-800">Product Blueprint</h1>
+        <h1 className="text-sm font-extrabold text-slate-800">Product Routing</h1>
         <span className="text-[11px] text-slate-500">The plan for making each product — the Product Roadmap compares it with what really happened.</span>
-        <span className="ml-auto text-[11px] font-semibold px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">{plans.length} blueprint{plans.length === 1 ? '' : 's'}</span>
+        <span className="ml-auto text-[11px] font-semibold px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">{plans.length} routing{plans.length === 1 ? '' : 's'}</span>
       </div>
 
       {missing && (
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          The blueprint table is not in the database yet. Run <b>supabase/migrations/20261219000000_product_plans.sql</b> in the Supabase SQL editor, then reload.
+          The product routing table is not in the database yet. Run <b>supabase/migrations/20261219000000_product_plans.sql</b> in the Supabase SQL editor, then reload.
         </p>
       )}
 
@@ -214,8 +214,8 @@ export function ProductBlueprintPage() {
                   <Link to={`/product-roadmap?p=${encodeURIComponent(plan.product_name)}`} className="h-8 px-2.5 flex items-center gap-1 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"><RouteIcon size={13} /> Roadmap</Link>
                   {plan.id && canDelete && <button type="button" onClick={() => void del()} className="h-8 px-2.5 flex items-center gap-1 rounded-lg border border-rose-200 bg-white text-rose-600 text-xs font-semibold hover:bg-rose-50"><Trash2 size={13} /> Delete</button>}
                   <button type="button" onClick={() => void save()} disabled={!writable || saving || (!dirty && !!plan.id)}
-                    title={writable ? undefined : 'Your access does not allow changing blueprints'}
-                    className="h-8 px-3 flex items-center gap-1 rounded-lg bg-teal-600 text-white text-xs font-bold hover:bg-teal-700 disabled:opacity-50"><Save size={13} /> {saving ? 'Saving…' : 'Save blueprint'}</button>
+                    title={writable ? undefined : 'Your access does not allow changing product routings'}
+                    className="h-8 px-3 flex items-center gap-1 rounded-lg bg-teal-600 text-white text-xs font-bold hover:bg-teal-700 disabled:opacity-50"><Save size={13} /> {saving ? 'Saving…' : 'Save routing'}</button>
                 </div>
               </div>
               {msg && <p className={`mx-3 mt-2 rounded-lg px-3 py-1.5 text-xs ${msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-700'}`}>{msg.text}</p>}
