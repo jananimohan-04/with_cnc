@@ -365,36 +365,38 @@ module.exports = function mountFramework(app, ctx, adapters) {
   });
 
   // ------------------------------------------------------------------ publish (explicit confirmation)
-  app.post(`${base}/channels/:provider/publish`, async (req, res) => {
+  async function publishChannel(companyId, userId, key, body = {}) {
     let postId = null;
     try {
-      const me = await caller(req, MANAGE_ROLES);
-      const key = String(req.params.provider || '');
       const a = adapterOr404(key);
       if (!a.publish) throw new CrmError(501, 'not_implemented', 'Publishing is not built for this channel yet.');
-      const b = req.body || {};
+      const b = body || {};
       if (b.confirm !== true) throw new CrmError(422, 'confirmation_required', 'Confirm that this should be published now.');
       const input = {
-        text: String(b.text || '').trim(), link: String(b.link || '').trim() || null,
-        image_url: String(b.image_url || '').trim() || null, title: String(b.title || '').trim() || null,
+        text: String(b.text || '').trim(),
+        link: String(b.link || '').trim() || null,
+        image_url: String(b.image_url || '').trim() || null,
+        video_url: String(b.video_url || '').trim() || null,
+        title: String(b.title || '').trim() || null,
         scheduled_at: b.scheduled_at ? new Date(String(b.scheduled_at)) : null,
       };
+      const fields = a.publishFields || {};
       if (input.scheduled_at) {
-        if (!(a.publishFields || {}).schedule) throw new CrmError(422, 'validation_error', `${R.PROVIDERS[key].name} posts cannot be scheduled from here.`);
+        if (!fields.schedule) throw new CrmError(422, 'validation_error', `${R.PROVIDERS[key].name} posts cannot be scheduled from here.`);
         const t = input.scheduled_at.getTime();
         if (!Number.isFinite(t) || t < Date.now() + 6 * 60000 || t > Date.now() + 365 * 86400000) throw new CrmError(422, 'validation_error', 'Pick a time at least 6 minutes ahead and within a year.');
         input.scheduled_at = input.scheduled_at.toISOString();
       }
-      for (const u of [input.link, input.image_url]) if (u && !/^https:\/\/\S+$/i.test(u)) throw new CrmError(422, 'validation_error', 'Links and image addresses must start with https://');
-      const conn = await connectionOf(me.companyId, key);
-      await allowed(me.companyId, key, 'publish', conn);
-      const fields = a.publishFields || {};
+      for (const u of [input.link, input.image_url, input.video_url]) if (u && !/^https:\/\/\S+$/i.test(u)) throw new CrmError(422, 'validation_error', 'Links and media addresses must start with https://');
+      if (input.video_url && !fields.video_url) throw new CrmError(422, 'validation_error', `${R.PROVIDERS[key].name} does not support video posts from here yet.`);
+      const conn = await connectionOf(companyId, key);
+      await allowed(companyId, key, 'publish', conn);
       if (fields.max_text && input.text.length > fields.max_text) throw new CrmError(422, 'validation_error', `${R.PROVIDERS[key].name} allows at most ${fields.max_text} characters.`);
       if (fields.image_required && !input.image_url) throw new CrmError(422, 'validation_error', `${R.PROVIDERS[key].name} needs an image address.`);
-      if (!input.text && !input.image_url) throw new CrmError(422, 'validation_error', 'Write something to publish.');
+      if (!input.text && !input.image_url && !input.video_url) throw new CrmError(422, 'validation_error', 'Write something or attach media to publish.');
       let account = null;
       if (fields.account_kind) {
-        const accs = (await accountsOf(me.companyId, key)).filter((x) => x.kind === fields.account_kind);
+        const accs = (await accountsOf(companyId, key)).filter((x) => x.kind === fields.account_kind);
         account = accs.find((x) => x.id === b.account_id) || accs.find((x) => x.is_selected) || null;
         if (!account) throw new CrmError(422, 'validation_error', `Choose a ${fields.account_label || fields.account_kind} first (press Sync to load them).`);
       }
@@ -410,21 +412,36 @@ module.exports = function mountFramework(app, ctx, adapters) {
         u.searchParams.set('utm_content', newId);
         input.link = u.toString();
       }
+      const media = [];
+      if (input.image_url) media.push({ type: 'image', url: input.image_url });
+      if (input.video_url) media.push({ type: 'video', url: input.video_url });
+      const postKind = String(b.post_kind || '').trim().slice(0, 32) || fields.kind || 'post';
       const draft = must(await db().from('additional_social_posts').insert({
         id: newId,
-        company_id: me.companyId, provider: key, account_id: account ? account.id : null, kind: fields.kind || 'post',
-        body: input.text, link: input.link, media: input.image_url ? [{ type: 'image', url: input.image_url }] : [], status: 'publishing', created_by: me.userId,
+        company_id: companyId, provider: key, account_id: account ? account.id : null, kind: postKind,
+        body: input.text, link: input.link, media, status: 'publishing', created_by: userId,
       }).select('id'));
       postId = draft && draft[0] && draft[0].id;
       let out;
       try { out = await a.publish({ token, conn, account, input }); } catch (e) { throw await failed(conn, e, 'Publishing failed'); }
+      const status = input.scheduled_at ? 'scheduled' : 'published';
       must(await db().from('additional_social_posts').update(input.scheduled_at
         ? { status: 'scheduled', external_id: String(out.external_id), scheduled_at: input.scheduled_at, url: out.url || null, error: null }
         : { status: 'published', external_id: String(out.external_id), url: out.url || null, published_at: nowIso(), error: null }).eq('id', postId));
-      await log(me.companyId, key, input.scheduled_at ? 'scheduled' : 'published', `${input.scheduled_at ? `Scheduled for ${input.scheduled_at} on` : 'Published to'} ${R.PROVIDERS[key].name}${out.url ? `: ${out.url}` : ''}.`, { connectionId: conn.id, createdBy: me.userId });
-      res.json({ ok: true, external_id: out.external_id, url: out.url || null });
+      await log(companyId, key, status, `${input.scheduled_at ? `Scheduled for ${input.scheduled_at} on` : 'Published to'} ${R.PROVIDERS[key].name}${out.url ? `: ${out.url}` : ''}.`, { connectionId: conn.id, createdBy: userId });
+      return { ok: true, post_id: postId, status, external_id: out.external_id, url: out.url || null };
     } catch (e) {
       if (postId) { try { await db().from('additional_social_posts').update({ status: 'failed', error: String(e.message).slice(0, 2000) }).eq('id', postId); } catch { /* keep the first error */ } }
+      throw e;
+    }
+  }
+
+  app.post(`${base}/channels/:provider/publish`, async (req, res) => {
+    try {
+      const me = await caller(req, MANAGE_ROLES);
+      const out = await publishChannel(me.companyId, me.userId, String(req.params.provider || ''), req.body || {});
+      res.json({ ok: true, external_id: out.external_id, url: out.url || null });
+    } catch (e) {
       send(res, e);
     }
   });
@@ -930,5 +947,5 @@ module.exports = function mountFramework(app, ctx, adapters) {
     } catch (e) { send(res, e); }
   });
 
-  return { webhookUrl, secretOf };
+  return { webhookUrl, secretOf, publishChannel };
 };

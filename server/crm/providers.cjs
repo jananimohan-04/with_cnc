@@ -55,7 +55,7 @@ const DIALOG = 'https://www.facebook.com';
 const META_SCOPES = ['pages_show_list', 'pages_manage_metadata', 'pages_manage_ads', 'leads_retrieval', 'instagram_basic', 'instagram_manage_messages'];
 // Asked for too, but not required for lead capture: Campaign Manager (ads_read / ads_management, which need Meta app
 // review) and the Social Inbox (pages_messaging). Features that need them explain what is missing when Meta refuses.
-const META_OPTIONAL_SCOPES = ['ads_read', 'ads_management', 'business_management', 'pages_messaging', 'pages_read_engagement'];
+const META_OPTIONAL_SCOPES = ['ads_read', 'ads_management', 'business_management', 'pages_messaging', 'pages_read_engagement', 'pages_manage_posts', 'instagram_content_publish'];
 
 const LI_AUTH = 'https://www.linkedin.com/oauth/v2/authorization';
 const LI_TOKEN = 'https://www.linkedin.com/oauth/v2/accessToken';

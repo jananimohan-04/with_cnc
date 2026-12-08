@@ -935,7 +935,7 @@ function sourceTagLabel(item: MediaLibraryItem): string {
  */
 export function MediaLibraryPicker({
   companyId, adAccountId, pageId, pageName, igId, igUsername,
-  selectedImageHash, selectedVideoId, selectedStoragePath, onSelect, onError,
+  selectedImageHash, selectedVideoId, selectedStoragePath, mode = "ad", onSelect, onError,
 }: {
   companyId?: string;
   adAccountId: string;
@@ -946,6 +946,7 @@ export function MediaLibraryPicker({
   selectedImageHash: string;
   selectedVideoId: string;
   selectedStoragePath?: string;
+  mode?: "ad" | "post";
   onSelect: (picked: PickedCreativeMedia) => void;
   onError?: (msg: string) => void;
 }) {
@@ -1000,6 +1001,26 @@ export function MediaLibraryPicker({
 
   async function pick(item: MediaLibraryItem) {
     setLocalError(null);
+    if (mode === "post") {
+      if (!item.storage_path && !item.media_url) {
+        const msg = "That item has no downloadable URL to attach.";
+        setLocalError(msg);
+        onError?.(msg);
+        return;
+      }
+      onSelect({
+        media_kind: item.kind,
+        ...(item.kind === "image"
+          ? { image_hash: item.image_hash ?? "", image_name: item.title }
+          : { video_id: item.video_id ?? "", video_name: item.title, image_hash: item.image_hash ?? undefined }),
+        preview_url: item.media_url ?? item.thumbnail_url ?? undefined,
+        thumbnail_url: item.thumbnail_url ?? item.media_url ?? undefined,
+        storage_path: item.storage_path ?? undefined,
+        storage_bucket: item.storage_bucket ?? undefined,
+        primary_text_suggestion: item.caption || undefined,
+      });
+      return;
+    }
     if (!adAccountId) {
       const msg = "Choose an Ad account in Step 1 first.";
       setLocalError(msg);

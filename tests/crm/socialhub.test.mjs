@@ -438,3 +438,83 @@ test('Meta WhatsApp number: accepts empty or country-coded numbers and rejects b
   const tooShort = metaAds.normalizeWhatsAppNumber('12345');
   assert.match(tooShort.error, /8-15 digits/i);
 });
+
+const socialPublisher = require('../../server/crm/socialPublisher.cjs');
+const threadsAdapter = require('../../server/crm/additional/threads/index.cjs');
+
+test('Create Post scopes & Threads video: optional Meta publishing scopes and Threads video_url are registered', () => {
+  assert.equal(P.META_OPTIONAL_SCOPES.includes('pages_manage_posts'), true);
+  assert.equal(P.META_OPTIONAL_SCOPES.includes('instagram_content_publish'), true);
+  const t = threadsAdapter({ form: async () => ({}), today: () => '2026-12-08', soft: async (_w, _l, fn) => fn() });
+  assert.equal(t.publishFields.video_url, true);
+  assert.equal(t.publishFields.image_url, true);
+});
+
+test('Social publisher validation: enforces confirmation, format compatibility, character limits & scheduling rules', () => {
+  const unconfirmed = socialPublisher.validatePostInput({ post_kind: 'post', caption: 'Hi', targets: [{ provider: 'facebook' }] });
+  assert.equal(unconfirmed.code, 'confirmation_required');
+
+  const reelNoVideo = socialPublisher.validatePostInput({
+    confirm: true, post_kind: 'reel', caption: 'Watch',
+    media: { kind: 'image', external_url: 'https://example.com/a.jpg' },
+    targets: [{ provider: 'instagram' }],
+  });
+  assert.match(reelNoVideo.error, /require an uploaded video/i);
+
+  const reelWrongTarget = socialPublisher.validatePostInput({
+    confirm: true, post_kind: 'reel', caption: 'Watch',
+    media: { kind: 'video', storage_path: 'c1/posts-1.mp4' },
+    targets: [{ provider: 'facebook' }, { provider: 'linkedin' }],
+  });
+  assert.match(reelWrongTarget.error, /LinkedIn supports/i);
+
+  const overX = socialPublisher.validatePostInput({
+    confirm: true, post_kind: 'post', caption: 'a'.repeat(281),
+    targets: [{ provider: 'facebook' }, { provider: 'x' }],
+  });
+  assert.match(overX.error, /at most 280/i);
+
+  const badSchedule = socialPublisher.validatePostInput({
+    confirm: true, post_kind: 'photo', caption: 'Hi',
+    media: { kind: 'image', external_url: 'https://example.com/p.jpg' },
+    scheduled_at: new Date(Date.now() + 3600000).toISOString(),
+    targets: [{ provider: 'instagram' }],
+  });
+  assert.match(badSchedule.error, /Instagram does not support native scheduling/i);
+
+  const validReel = socialPublisher.validatePostInput({
+    confirm: true, post_kind: 'reel', caption: 'New drop!',
+    scheduled_at: new Date(Date.now() + 3600000).toISOString(),
+    media: { kind: 'video', storage_path: 'c1/posts-123.mp4', cover_url: 'https://example.com/cover.jpg' },
+    targets: [{ provider: 'facebook', account_id: '12345' }],
+  });
+  assert.equal(validReel.error, null);
+  assert.equal(validReel.value.post_kind, 'reel');
+  assert.equal(validReel.value.targets.length, 1);
+
+  const privateMedia = socialPublisher.validatePostInput({
+    confirm: true, post_kind: 'photo', caption: 'Test',
+    media: { kind: 'image', external_url: 'https://127.0.0.1/secret.jpg' },
+    targets: [{ provider: 'facebook' }],
+  });
+  assert.match(privateMedia.error, /valid public https/i);
+});
+
+test('Social publisher row normalizer: maps additional_social_posts media and provider labels cleanly', () => {
+  const row = socialPublisher.normalizePostMediaRow({
+    id: 'p-1',
+    provider: 'facebook',
+    kind: 'reel',
+    body: 'Summer reel',
+    link: null,
+    media: [{ type: 'video', url: 'https://cdn.example.com/v.mp4', storage_path: 'co/v.mp4', storage_bucket: 'crm-ad-media' }],
+    status: 'published',
+    external_id: 'vid_9',
+    url: 'https://www.facebook.com/reel/vid_9',
+    created_at: '2026-12-08T00:00:00Z',
+  });
+  assert.equal(row.provider_label, 'Facebook Page');
+  assert.equal(row.media_type, 'video');
+  assert.equal(row.storage_path, 'co/v.mp4');
+  assert.equal(row.kind, 'reel');
+});

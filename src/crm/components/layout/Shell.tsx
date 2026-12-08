@@ -22,6 +22,7 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
+  SquarePen,
 } from "lucide-react";
 import { useAuth } from "../../providers/AuthProvider";
 import { initials, hueFor } from "../../lib/format";
@@ -185,6 +186,7 @@ export function Sidebar({
     { to: "/crm/leads", label: "Leads", icon: Contact },
     { to: "/crm/pipeline", label: "Sales Pipeline", icon: GitBranch },
     { to: "/crm/campaigns", label: "Campaign Manager", icon: Megaphone },
+    { to: "/crm/posts", label: "Create Post", icon: SquarePen },
     { to: "/crm/inbox", label: "Social Inbox", icon: MessagesSquare },
     { to: "/crm/channel-inbox", label: "Channel Inbox", icon: MessageSquareShare },
     { to: "/crm/automations", label: "Automations", icon: Workflow },

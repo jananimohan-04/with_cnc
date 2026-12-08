@@ -68,7 +68,32 @@ export const integrationRoutes: Route[] = [
   },
   { method: 'POST', path: '/meta/lead-forms', handler: async (ctx, req) => { publisher(ctx); return server(ctx, 'POST', '/meta/lead-forms', req.body ?? {}); } },
   { method: 'POST', path: '/meta/media', handler: async (ctx, req) => { publisher(ctx); return server(ctx, 'POST', '/meta/media', req.body ?? {}); } },
+  {
+    method: 'GET', path: '/meta/media-library',
+    handler: async (ctx, req) => {
+      marketing(ctx);
+      const qs = new URLSearchParams();
+      for (const k of ['ad_account_id', 'page_id', 'ig_id']) {
+        const v = String(req.query.get(k) ?? '').trim();
+        if (v) qs.set(k, v);
+      }
+      const q = qs.toString();
+      return server(ctx, 'GET', `/meta/media-library${q ? `?${q}` : ''}`);
+    },
+  },
+  { method: 'POST', path: '/meta/preview', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'POST', '/meta/preview', req.body ?? {}); } },
   { method: 'POST', path: '/meta/publish', handler: async (ctx, req) => { publisher(ctx); return server(ctx, 'POST', '/meta/publish', req.body ?? {}); } },
+  // ---- Create Post (Social Content Studio, server/crm/socialPublisher.cjs): organic posts, photos, videos, Reels & Stories
+  { method: 'GET', path: '/posts/channels', handler: async (ctx) => { requirePerm(ctx, PERMISSIONS.CAMPAIGN_READ, 'Ask a manager to view publishing channels.'); return server(ctx, 'GET', '/posts/channels'); } },
+  { method: 'POST', path: '/posts/upload-url', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'POST', '/posts/upload-url', req.body ?? {}); } },
+  {
+    method: 'GET', path: '/posts/media-sign',
+    handler: async (ctx, req) => {
+      requirePerm(ctx, PERMISSIONS.CAMPAIGN_READ, 'Ask a manager to preview media.');
+      return server(ctx, 'GET', `/posts/media-sign?${new URLSearchParams({ path: String(req.query.get('path') ?? ''), bucket: String(req.query.get('bucket') ?? '') })}`);
+    },
+  },
+  { method: 'POST', path: '/posts/publish', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'POST', '/posts/publish', req.body ?? {}); } },
   // ---- LinkedIn Marketing API (server/crm/linkedinAds.cjs)
   { method: 'GET', path: '/linkedin-ads/accounts', handler: async (ctx) => { marketing(ctx); return server(ctx, 'GET', '/linkedin-ads/accounts'); } },
   { method: 'POST', path: '/linkedin-ads/accounts/select', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'POST', '/linkedin-ads/accounts/select', req.body ?? {}); } },

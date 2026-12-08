@@ -996,5 +996,6 @@ module.exports = function mountCrm(app, SB) {
   const inbox = require('./inbox.cjs')(app, helpers);
 
   // ------------------------------------------------------------------ Additional Channels (independent module, additive)
-  require('./additional/index.cjs')(app, { ...helpers, appKeys: { signedIn, save: saveAppKeys, tableReady: () => keysTableReady } });
+  const additional = require('./additional/index.cjs')(app, { ...helpers, appKeys: { signedIn, save: saveAppKeys, tableReady: () => keysTableReady } });
+  require('./socialPublisher.cjs')(app, { ...helpers, additionalPublish: additional.publishChannel });
 };

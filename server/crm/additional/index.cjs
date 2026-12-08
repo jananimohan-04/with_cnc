@@ -131,6 +131,7 @@ module.exports = function mountAdditional(app, h) {
     } catch (e) { send(res, e); }
   });
 
-  require('./framework.cjs')(app, ctx, adapters);
+  const fw = require('./framework.cjs')(app, ctx, adapters);
   require('./inbox.cjs')(app, ctx, adapters);   // phase E: Channel Inbox + Channel Analytics
+  return { publishChannel: fw.publishChannel };
 };

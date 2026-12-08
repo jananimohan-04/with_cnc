@@ -1381,6 +1381,7 @@ mountMetaAds.buildAdSetSchedule = buildAdSetSchedule;
 mountMetaAds.normalizeWhatsAppNumber = normalizeWhatsAppNumber;
 mountMetaAds.classifyMediaExt = classifyMediaExt;
 mountMetaAds.validateRemoteMediaUrl = validateRemoteMediaUrl;
+mountMetaAds.isPrivateIpAddress = isPrivateIpAddress;
 mountMetaAds.normalizeInstagramMedia = normalizeInstagramMedia;
 mountMetaAds.normalizeFacebookPageMedia = normalizeFacebookPageMedia;
 mountMetaAds.extractPreviewIframeSrc = extractPreviewIframeSrc;

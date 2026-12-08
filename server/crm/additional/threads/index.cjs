@@ -44,22 +44,32 @@ module.exports = (P, H) => {
       },
     },
 
-    publishFields: { text: true, link: true, image_url: true, max_text: 500, kind: 'thread' },
+    publishFields: { text: true, link: true, image_url: true, video_url: true, max_text: 500, kind: 'thread' },
 
     async publish({ token, conn, input }) {
       const uid = conn.external_account_id;
       const text = [input.text, input.link].filter(Boolean).join('\n');
       if (text.length > 500) throw new P.CrmError(422, 'validation_error', 'Threads allows at most 500 characters (the link counts).');
+      const mediaType = input.video_url ? 'VIDEO' : input.image_url ? 'IMAGE' : 'TEXT';
+      const mediaParam = input.video_url
+        ? { video_url: input.video_url }
+        : input.image_url
+          ? { image_url: input.image_url }
+          : {};
       const container = await H.form(`${V}/${uid}/threads`, {
-        media_type: input.image_url ? 'IMAGE' : 'TEXT', ...(input.image_url ? { image_url: input.image_url } : {}), text, access_token: token,
+        media_type: mediaType, ...mediaParam, ...(text ? { text } : {}), access_token: token,
       });
-      if (input.image_url) {
-        // Threads fetches the image first; wait for it (a few seconds) before publishing
-        for (let i = 0; i < 8; i++) {
+      if (input.image_url || input.video_url) {
+        // Threads fetches the image/video asynchronously; poll status before publishing
+        const maxPolls = input.video_url ? 20 : 8;
+        const delayMs = input.video_url ? 2000 : 1500;
+        for (let i = 0; i < maxPolls; i++) {
           const s = await P.httpGet(`${V}/${container.id}`, { fields: 'status,error_message', access_token: token });
           if (s.status === 'FINISHED') break;
-          if (s.status === 'ERROR' || s.status === 'EXPIRED') throw new P.CrmError(422, 'upstream_error', `Threads could not use the image: ${s.error_message || s.status}`);
-          await new Promise((r) => setTimeout(r, 1500));
+          if (s.status === 'ERROR' || s.status === 'EXPIRED') {
+            throw new P.CrmError(422, 'upstream_error', `Threads could not use the ${input.video_url ? 'video' : 'image'}: ${s.error_message || s.status}`);
+          }
+          await new Promise((r) => setTimeout(r, delayMs));
         }
       }
       const done = await H.form(`${V}/${uid}/threads_publish`, { creation_id: container.id, access_token: token });
