@@ -559,18 +559,49 @@ export async function* streamProviderChat(
   messages: AiChatMessage[],
   opts: AiRequestOpts = {},
 ): AsyncGenerator<string> {
-  let req = { system, messages, opts };
-  for (let level = 0; ; level += 1) {
+  const limitKey = `${provider.id}:${provider.model || presetFor(provider.provider).defaultModel}`;
+  // a limit this provider stated before: send the right size straight away instead of spending the minute's tokens on a refusal
+  const known = learnedLimit(limitKey);
+  let req = known ? shrinkRequest(system, messages, opts, `limit ${known}`, 1) : { system, messages, opts };
+  let waited = false;
+  for (let level = known ? 1 : 0; ; ) {
     let yielded = false;
     try {
       for await (const piece of streamProviderChatOnce(provider, req.system, req.messages, req.opts)) { yielded = true; yield piece; }
       return;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (yielded || level >= 2 || !TOO_LARGE_RE.test(msg)) throw err;
-      req = shrinkRequest(system, messages, opts, msg, level + 1);
+      if (yielded) throw err;
+      const stated = Number((msg.match(/limitD{0,12}(d{3,7})/i) || [])[1]);
+      if (stated && TOO_LARGE_RE.test(msg)) rememberLimit(limitKey, stated);
+      // per-minute limit used up: wait the time the provider names (up to 25 s) and send a smaller request once
+      const wait = retryAfterMs(msg);
+      if (/HTTP 429|rate.?limit/i.test(msg) && wait !== null && wait <= 25000 && !waited) {
+        waited = true;
+        await new Promise((r) => setTimeout(r, wait + 400));
+        if (level < 2) { level += 1; req = shrinkRequest(system, messages, opts, msg, level); }
+        continue;
+      }
+      if (level >= 2 || !TOO_LARGE_RE.test(msg)) throw err;
+      level += 1;
+      req = shrinkRequest(system, messages, opts, msg, level);
     }
   }
+}
+
+/** "Please try again in 7.5s" / "in 1m2.3s" / "in 450ms" → milliseconds (null when not stated). */
+function retryAfterMs(msg: string): number | null {
+  const m = msg.match(/try again ins*(?:(d+)m(?!s))?s*(?:(d+(?:.d+)?)(ms|s))?/i);
+  if (!m || (!m[1] && !m[2])) return null;
+  return (Number(m[1] || 0) * 60000) + (m[2] ? Number(m[2]) * (m[3] === 'ms' ? 1 : 1000) : 0);
+}
+
+const LIMITS_KEY = 'argus-ai-token-limits';
+function learnedLimit(key: string): number | null {
+  try { const v = Number((JSON.parse(localStorage.getItem(LIMITS_KEY) || '{}') as Record<string, number>)[key]); return v > 0 ? v : null; } catch { return null; }
+}
+function rememberLimit(key: string, limit: number) {
+  try { const all = JSON.parse(localStorage.getItem(LIMITS_KEY) || '{}') as Record<string, number>; all[key] = limit; localStorage.setItem(LIMITS_KEY, JSON.stringify(all)); } catch { /* storage blocked */ }
 }
 
 /** Streams text pieces from a LinkedAiProvider; falls back to /api/adviser/proxy if browser CORS blocks direct access. */

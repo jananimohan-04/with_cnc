@@ -180,7 +180,10 @@ module.exports = function mountAdviser(app, SB) {
     }
     if (!up.ok || !up.body) {
       const t = await up.text().catch(() => '');
-      return res.status(502).json({ error: `AI error (HTTP ${up.status}): ${t.slice(0, 140)}` });
+      // keep the provider's own sentence whole: it carries the limit and the "try again in 7s" the browser uses to retry
+      let m = '';
+      try { const j = JSON.parse(t); m = (j && j.error && (j.error.message || (typeof j.error === 'string' ? j.error : ''))) || (j && j.message) || ''; } catch { /* plain text */ }
+      return res.status(502).json({ error: `AI error (HTTP ${up.status}): ${String(m || t).slice(0, 600)}` });
     }
     res.status(200);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
