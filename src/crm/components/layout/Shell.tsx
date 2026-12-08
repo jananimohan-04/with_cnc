@@ -142,7 +142,7 @@ export function CompanySwitcher() {
             })}
           </ul>
           <a
-            href="/dashboard"
+            href="/"
             role="menuitem"
             onClick={() => setOpen(false)}
             className="flex items-center gap-2 border-t border-line px-4 py-3 text-sm font-bold text-brand-600 hover:bg-brand-50 transition cursor-pointer"
@@ -303,7 +303,7 @@ export function Sidebar({
         {/* Back to the rest of BI */}
         <div className={`shrink-0 ${collapsed && !mobileOpen ? "lg:px-3" : "px-3"} pb-3`}>
           <a
-            href="/dashboard"
+            href="/"
             title="Back to Business Intelligence"
             className={`flex items-center gap-2.5 rounded-xl bg-brand-600 px-3 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-brand-700 ${collapsed && !mobileOpen ? "lg:justify-center lg:px-0" : ""}`}
           >

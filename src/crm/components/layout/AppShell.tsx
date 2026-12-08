@@ -88,7 +88,7 @@ export function AppShell() {
               ? "Please ask your administrator to run the SQL file 20261202000000_leads_crm.sql, then refresh this page."
               : "Ask your Company Admin to give you Leads CRM in BI Access Management."}
         />
-        <a href="/dashboard" className="text-sm font-semibold text-brand-600 hover:underline">Back to BI</a>
+        <a href="/" className="text-sm font-semibold text-brand-600 hover:underline">Back to BI</a>
       </div>
     );
   }
