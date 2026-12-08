@@ -1163,6 +1163,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     };
     const push = (piece: string) => { full += piece; show(full); speakReady(false); };
     const unreachable = (msg: string) => /failed to fetch|networkerror|load failed|not deployed|HTTP 404|HTTP 5\d\d|Please sign in/i.test(msg);
+    let customWhy = '';
     try {
       // 0) User-linked Default AI API (when a custom provider such as Gemini, Claude, Groq, ChatGPT, etc. is set as Default)
       let servedFirst = false;
@@ -1176,7 +1177,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
       let customFailed = false;
       if (customProvider) {
         try {
-          for await (const piece of streamProviderChat(customProvider, sysPrompt, chatHist, chatOpts)) {
+          for await (const piece of streamProviderChat(customProvider, sysPrompt, chatHist, { ...chatOpts, onStatus: (m: string) => setNote(m) })) {
             if (!activeRef.current) break;
             servedFirst = true; push(piece);
           }
@@ -1184,7 +1185,8 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
           if (servedFirst) throw eC;
           // the linked API did not answer (wrong key, limit reached, offline): the built-in AI answers with the same rules
           customFailed = true;
-          setNote(`${customProvider.label || 'The linked AI'} did not answer (${(eC instanceof Error ? eC.message : String(eC)).slice(0, 140)}), so the built-in AI answered.`);
+          customWhy = `${customProvider.label || 'The linked AI'} did not answer (${(eC instanceof Error ? eC.message : String(eC)).slice(0, 220)})`;
+          setNote(`${customWhy}, so the built-in AI answered.`);
         }
         if (!servedFirst && activeRef.current) customFailed = true;   // an empty answer counts as no answer
       }
@@ -1273,7 +1275,10 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
       } else { failed = true; show('No answer came back. Please try again.', true); }
     } catch (e) {
       failed = true;
-      show(e instanceof Error ? e.message : String(e), true);
+      const why = e instanceof Error ? e.message : String(e);
+      // both the linked AI and the built-in one refused: say both, not only the built-in one's reason
+      const linked = customWhy;
+      show(linked ? `${linked}. The built-in AI could not answer either: ${why}` : why, true);
     } finally {
       streamDone = true;
       setMsgs((ms) => ms.map((x) => (x.id === aid ? { ...x, pending: false } : x)));

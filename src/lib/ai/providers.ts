@@ -323,7 +323,11 @@ export function upsertOpenAiProviderFromKey(key: string): void {
 /* ---------- Network adapters for OpenAI-compatible, Gemini, and Anthropic ---------- */
 
 export interface AiChatMessage { role: 'user' | 'assistant'; text: string }
-export interface AiRequestOpts { maxTokens?: number; temperature?: number; jsonMode?: boolean }
+export interface AiRequestOpts {
+  maxTokens?: number; temperature?: number; jsonMode?: boolean;
+  /** Progress for the user, e.g. "Groq is at its per-minute limit, waiting 20 s" (never sent to the provider). */
+  onStatus?: (message: string) => void;
+}
 
 const WEB_ORIGIN = 'https://with-cnc.vercel.app';
 
@@ -542,8 +546,9 @@ ${tail ? text.slice(-tail) : ''}`;
 function shrinkRequest(system: string, messages: AiChatMessage[], opts: AiRequestOpts, errMsg: string, level: number) {
   // Groq and others say "Limit 8000, Requested 12345": size the request to the stated limit (the reply counts too)
   const limit = Number((errMsg.match(/limitD{0,12}(d{3,7})/i) || [])[1]) || (level === 1 ? 12000 : 6000);
-  const factor = level === 1 ? 0.8 : 0.55;
-  const maxTokens = Math.max(300, Math.min(opts.maxTokens ?? 1800, Math.floor(limit * 0.3)));
+  const small = limit <= 12000;
+  const factor = level === 1 ? (small ? 0.6 : 0.8) : (small ? 0.45 : 0.55);
+  const maxTokens = Math.max(300, Math.min(opts.maxTokens ?? 1800, Math.floor(limit * (small ? 0.18 : 0.3))));
   const inputChars = Math.max(2000, Math.floor((limit * factor - maxTokens) * 2.5));   // ~2.5 characters a token (Tamil uses more tokens)
   const keep = level === 1 ? 4 : 2;
   const last = messages.slice(-keep).map((m, i, a) => ({ ...m, text: i === a.length - 1 ? cutMiddle(m.text, 3000) : cutMiddle(m.text, 600) }));
@@ -576,9 +581,12 @@ export async function* streamProviderChat(
       if (stated && TOO_LARGE_RE.test(msg)) rememberLimit(limitKey, stated);
       // per-minute limit used up: wait the time the provider names (up to 25 s) and send a smaller request once
       const wait = retryAfterMs(msg);
-      if (/HTTP 429|rate.?limit/i.test(msg) && wait !== null && wait <= 25000 && !waited) {
+      if (/HTTP 429|rate.?limit/i.test(msg) && wait !== null && wait <= 65000 && !waited) {
         waited = true;
+        const name = provider.label || presetFor(provider.provider).shortName;
+        opts.onStatus?.(`${name} is at its per-minute limit (free plan). Waiting ${Math.ceil(wait / 1000)} s, then it answers...`);
         await new Promise((r) => setTimeout(r, wait + 400));
+        opts.onStatus?.('');
         if (level < 2) { level += 1; req = shrinkRequest(system, messages, opts, msg, level); }
         continue;
       }
