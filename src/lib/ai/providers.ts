@@ -524,8 +524,57 @@ async function* streamViaServerProxy(
   });
 }
 
-/** Streams text pieces from a LinkedAiProvider; falls back to /api/adviser/proxy if browser CORS blocks direct access. */
+/** "Request too large" / context or per-minute token limit: the request can be sent again in a smaller form. */
+const TOO_LARGE_RE = /HTTP 413|request too large|too many tokens|context.?length|context window|maximum context|tokens per minute|TPM|prompt is too long|input.{0,20}too long|reduce the length/i;
+
+function cutMiddle(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const head = Math.floor(max * 0.65);
+  const tail = Math.max(0, max - head - 60);
+  return `${text.slice(0, head)}
+
+[... shortened to fit the linked AI's size limit ...]
+
+${tail ? text.slice(-tail) : ''}`;
+}
+
+/** A smaller copy of the request: shorter instructions/data, fewer earlier messages, shorter reply budget. */
+function shrinkRequest(system: string, messages: AiChatMessage[], opts: AiRequestOpts, errMsg: string, level: number) {
+  // Groq and others say "Limit 8000, Requested 12345": size the request to the stated limit (the reply counts too)
+  const limit = Number((errMsg.match(/limitD{0,12}(d{3,7})/i) || [])[1]) || (level === 1 ? 12000 : 6000);
+  const factor = level === 1 ? 0.8 : 0.55;
+  const maxTokens = Math.max(300, Math.min(opts.maxTokens ?? 1800, Math.floor(limit * 0.3)));
+  const inputChars = Math.max(2000, Math.floor((limit * factor - maxTokens) * 2.5));   // ~2.5 characters a token (Tamil uses more tokens)
+  const keep = level === 1 ? 4 : 2;
+  const last = messages.slice(-keep).map((m, i, a) => ({ ...m, text: i === a.length - 1 ? cutMiddle(m.text, 3000) : cutMiddle(m.text, 600) }));
+  const used = last.reduce((n, m) => n + m.text.length, 0);
+  return { system: cutMiddle(system, Math.max(1200, inputChars - used)), messages: last, opts: { ...opts, maxTokens } };
+}
+
+/** Streams text pieces from a LinkedAiProvider. If the provider says the request is too large (e.g. Groq's free
+ *  per-minute token limit), it is sent again in a smaller form, up to two times, before giving up. */
 export async function* streamProviderChat(
+  provider: LinkedAiProvider,
+  system: string,
+  messages: AiChatMessage[],
+  opts: AiRequestOpts = {},
+): AsyncGenerator<string> {
+  let req = { system, messages, opts };
+  for (let level = 0; ; level += 1) {
+    let yielded = false;
+    try {
+      for await (const piece of streamProviderChatOnce(provider, req.system, req.messages, req.opts)) { yielded = true; yield piece; }
+      return;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (yielded || level >= 2 || !TOO_LARGE_RE.test(msg)) throw err;
+      req = shrinkRequest(system, messages, opts, msg, level + 1);
+    }
+  }
+}
+
+/** Streams text pieces from a LinkedAiProvider; falls back to /api/adviser/proxy if browser CORS blocks direct access. */
+async function* streamProviderChatOnce(
   provider: LinkedAiProvider,
   system: string,
   messages: AiChatMessage[],
