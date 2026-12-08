@@ -107,6 +107,7 @@ import { PipelineReportPage } from './pages/reports/PipelineReportPage';
 import {
   UsersPage, CompaniesPage, SettingsPage, AuditLogsPage, AccessPage, EmailIntegrationPage
 } from './pages/admin/AdminPages';
+import { UserAdminPage } from './pages/admin/UserAdminPage';
 import { JdBuildPage } from '@/pages/admin/JdBuildPage';
 import { SupportCenterPage } from './pages/support/SupportCenterPage';
 import { ClarityPage } from './pages/clarity/ClarityPage';
@@ -395,6 +396,7 @@ function MainLayout() {
             <Route path="/reports/cost-analysis" element={<CostAnalysisReportsPage />} />
 
             {/* Administration */}
+            <Route path="/admin/user-admin" element={<RequireRole roles={['SUPER_ADMIN', 'COMPANY_ADMIN']}><UserAdminPage /></RequireRole>} />
             <Route path="/admin/users" element={<RequireRole roles={['SUPER_ADMIN', 'COMPANY_ADMIN']}><UsersPage /></RequireRole>} />
             <Route path="/admin/jd-build" element={<JdBuildPage />} />
             <Route path="/admin/companies" element={<RequireRole roles={['SUPER_ADMIN']}><CompaniesPage /></RequireRole>} />
@@ -405,9 +407,11 @@ function MainLayout() {
             <Route path="/updates" element={<UpdatesSettingsPage />} />
             <Route path="/admin/audit-logs" element={<AuditLogsPage />} />
             <Route path="/admin/email-integration" element={<EmailIntegrationPage />} />
-            <Route path="/support/center" element={<SupportCenterPage />} />
-            <Route path="/support/technical" element={<SupportCenterPage defaultType="technical" />} />
-            <Route path="/support/onsite" element={<SupportCenterPage defaultType="onsite" />} />
+            <Route path="/support/center" element={<SupportCenterPage mode="raiser" />} />
+            <Route path="/support/raise" element={<SupportCenterPage mode="raiser" />} />
+            <Route path="/support/receive" element={<SupportCenterPage mode="receiver" />} />
+            <Route path="/support/technical" element={<SupportCenterPage mode="raiser" defaultType="technical" />} />
+            <Route path="/support/onsite" element={<SupportCenterPage mode="receiver" />} />
 
             {/* Fallback */}
             <Route path="*" element={<PlaceholderPage title="Page Not Found" />} />

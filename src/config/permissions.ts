@@ -99,6 +99,7 @@ export const MODULE_CATALOG: ModuleDef[] = [
   { key: 'maintenance', label: 'Maintenance', category: 'Inventory & Purchasing', actions: [...VCED], pages: ['maintenance/machines', 'maintenance/preventive', 'maintenance/breakdown', 'maintenance/history', 'maintenance/downtime'] },
 
   { key: 'admin-users', label: 'User Management', category: 'Administration', actions: [...V], pages: ['admin/users'] },
+  { key: 'admin-user-admin', label: 'User Admin (Employee Directory & Biometrics)', category: 'Administration', actions: ['view', 'create', 'edit', 'delete', 'export'], pages: ['admin/user-admin'] },
   { key: 'jd-build', label: 'JD Build', category: 'Administration', actions: [...VCEDX], pages: ['admin/jd-build'] },
   { key: 'admin-access', label: 'Access Management', category: 'Administration', actions: [...V], pages: ['admin/access', 'admin/roles', 'admin/permissions'] },
   { key: 'admin-companies', label: 'Company Management', category: 'Administration', actions: [...V], pages: ['admin/companies'] },
@@ -106,12 +107,12 @@ export const MODULE_CATALOG: ModuleDef[] = [
   { key: 'audit-logs', label: 'Audit Logs', category: 'Administration', actions: [...V], pages: ['admin/audit-logs'] },
   { key: 'email-integration', label: 'Mail Integration', category: 'Administration', actions: [...VCEDX], pages: ['admin/email-integration'] },
 
-  { key: 'support', label: 'Technical Support', category: 'Administration', actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'], pages: ['support/center', 'support/technical'] },
+  { key: 'support', label: 'Support Raiser (send queries & track yours)', category: 'Administration', actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'], pages: ['support/center', 'support/raise', 'support/technical'] },
   { key: 'ai-teaching', label: 'Teaching (AI)', category: 'AI Assistants', actions: [...V], pages: [], defaultOn: true },
   { key: 'ai-guide', label: 'Guide (AI)', category: 'AI Assistants', actions: [...V], pages: [], defaultOn: true },
   { key: 'ai-coworker', label: 'Co-worker (AI)', category: 'AI Assistants', actions: [...V], pages: [], defaultOn: true },
   { key: 'ai-adviser', label: 'Adviser (AI)', category: 'AI Assistants', actions: [...V], pages: [], defaultOn: true },
-  { key: 'onsite-support', label: 'On-site Support', category: 'Administration', actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'], pages: ['support/onsite'], parent: 'support' },
+  { key: 'onsite-support', label: 'Support Receiver (view all raised queries & resolve)', category: 'Administration', actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'], pages: ['support/receive', 'support/onsite'], parent: 'support' },
 ];
 
 /** The rows shown in Access Management: one per menu entry. */

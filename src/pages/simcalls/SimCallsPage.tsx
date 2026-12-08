@@ -55,7 +55,7 @@ const AUTO_KEY = 'sim-auto-transcribed';   // calls already tried on this browse
 const fromOf = (k: string) => { const d = new Date(); d.setHours(0, 0, 0, 0); const r = RANGES.find((x) => x.k === k); if (r && r.days) d.setDate(d.getDate() - r.days + 1); return d.toISOString(); };
 
 export function SimCallsPage() {
-  const { canDo, profile } = useAuth();
+  const { canDo, profile, isSuperAdmin } = useAuth();
   const canExport = canDo('sim-calls', 'export');
   const [isManager, setIsManager] = useState(false);
   const [range, setRange] = useState<string>('7');
@@ -157,6 +157,7 @@ export function SimCallsPage() {
   }, [loading, calls, settings]);
 
   const deleteCall = async (c: SimCall) => {
+    if (!isSuperAdmin) return;
     if (!confirm(`Delete the call with ${c.contact_name || c.number || 'a private number'} on ${fmtTime(c.started_at)}?
 
 Its recording, transcript and shares are deleted too. This cannot be undone.`)) return;
@@ -325,7 +326,7 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
                     <div className="text-[11px] text-slate-400 text-right whitespace-nowrap">{fmtTime(c.started_at)}</div>
                     {c.recording_path && <PlayRecording path={c.recording_path} playing={play?.id === c.id} onPlay={(url) => setPlay(url ? { id: c.id, url } : null)} />}
                     {c.recording_path && <button onClick={() => setDetail(c)} className={`p-2 rounded-full shrink-0 ${c.transcript_at ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`} aria-label="Transcript and share">{autoId === c.id ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />}</button>}
-                    <button onClick={() => void deleteCall(c)} className="p-2 rounded-full bg-rose-50 text-rose-600 shrink-0" aria-label="Delete call"><Trash2 size={14} /></button>
+                    {isSuperAdmin && <button onClick={() => void deleteCall(c)} className="p-2 rounded-full bg-rose-50 text-rose-600 shrink-0" aria-label="Delete call"><Trash2 size={14} /></button>}
                     {simCallsAvailable() && c.number && <button onClick={() => void simNative.dial(c.number).catch((e) => alert(e.message))} className="p-2 rounded-full bg-emerald-600 text-white shrink-0" aria-label="Call back"><Phone size={14} /></button>}
                   </div>
                   {play?.id === c.id && <audio src={play.url} controls autoPlay className="mt-2 w-full h-10" />}
@@ -376,7 +377,7 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
                             <span title="This answered call came without a recording. See Recording check above." className="h-8 px-2 rounded-full text-[11px] font-semibold flex items-center gap-1 shrink-0 bg-rose-50 text-rose-600"><Mic size={12} />Not recorded</span>
                           )}
                           <button onClick={() => setDetail(c)} title="Share with the team" className="p-2 rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0" aria-label="Share"><Share2 size={13} /></button>
-                          <button onClick={() => void deleteCall(c)} title="Delete this call" className="p-2 rounded-full bg-rose-50 text-rose-600 hover:bg-rose-100 shrink-0" aria-label="Delete call"><Trash2 size={13} /></button>
+                          {isSuperAdmin && <button onClick={() => void deleteCall(c)} title="Delete this call" className="p-2 rounded-full bg-rose-50 text-rose-600 hover:bg-rose-100 shrink-0" aria-label="Delete call"><Trash2 size={13} /></button>}
                         </div>
                       </td>
                       {simCallsAvailable() && <td className="px-2 py-2">{c.number && <button onClick={() => void simNative.dial(c.number).catch((e) => alert(e.message))} className="p-1.5 rounded-lg bg-emerald-600 text-white" aria-label="Call back"><Phone size={13} /></button>}</td>}

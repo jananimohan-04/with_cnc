@@ -129,7 +129,7 @@ export const EmployeeModal: React.FC<Props> = ({ companyId, employee, onClose, o
   const [employeeName, setEmployeeName] = useState(initialName);
   const [mobileNumber, setMobileNumber] = useState(employee?.phone || '');
   const [emailId, setEmailId] = useState(employee?.email || '');
-  const [emailRequired, setEmailRequired] = useState(true);
+  const [emailRequired, setEmailRequired] = useState(employee ? Boolean(employee.email) : true);
   const [dateOfBirth, setDateOfBirth] = useState<string>((employee?.profile as any)?.date_of_birth || '');
   const [aadharNumber, setAadharNumber] = useState<string>((employee?.profile as any)?.aadhaar_number || '');
   const [emergencyContact, setEmergencyContact] = useState<string>((employee?.profile as any)?.emergency_contact || '');
@@ -138,10 +138,12 @@ export const EmployeeModal: React.FC<Props> = ({ companyId, employee, onClose, o
   const [department, setDepartment] = useState<string>(employee?.department || 'Production');
   const [designation, setDesignation] = useState<string>(employee?.designation || 'CNC Operator');
   const [employeeStatus, setEmployeeStatus] = useState<'Active' | 'Inactive'>(
-    employee ? (employee.is_active ? 'Active' : 'Inactive') : 'Active'
+    employee ? (employee.is_active !== false ? 'Active' : 'Inactive') : 'Active'
   );
   const [employeeType, setEmployeeType] = useState<string>(
-    (employee?.employment_type as string) === 'FIELD_WORKER' || (employee?.profile as any)?.employee_type === 'field_worker'
+    (employee?.employment_type as string) === 'FIELD_WORKER' ||
+    (employee?.employment_type as string) === 'CONTRACT' ||
+    (employee?.profile as any)?.employee_type === 'field_worker'
       ? 'field_worker'
       : 'standard'
   );
@@ -149,23 +151,33 @@ export const EmployeeModal: React.FC<Props> = ({ companyId, employee, onClose, o
   const [joiningDate, setJoiningDate] = useState<string>((employee?.profile as any)?.joining_date || '');
 
   // Section 03: Salary & Payroll
-  const [salaryType, setSalaryType] = useState<'daily' | 'hourly' | 'half_day'>(
-    (employee?.profile as any)?.salary_type || 'daily'
+  const normaliseSalaryBasis = (raw?: string): 'daily' | 'hourly' | 'half_day' | 'monthly' => {
+    const v = String(raw || '').toLowerCase();
+    if (v === 'hourly') return 'hourly';
+    if (v === 'half_day') return 'half_day';
+    if (v === 'monthly') return 'monthly';
+    return 'daily';
+  };
+  const [salaryType, setSalaryType] = useState<'daily' | 'hourly' | 'half_day' | 'monthly'>(
+    normaliseSalaryBasis((employee?.profile as any)?.salary_type || employee?.salary_type)
   );
   const [hourlySalary, setHourlySalary] = useState<string>(
-    String(employee?.hourly_rate || (employee?.profile as any)?.hourly_salary || '150.50')
+    String((employee?.profile as any)?.hourly_salary ?? employee?.hourly_salary ?? employee?.hourly_rate ?? '150.50')
   );
   const [daySalary, setDaySalary] = useState<string>(
-    String((employee?.profile as any)?.day_salary || employee?.day_salary || '1000')
+    String((employee?.profile as any)?.day_salary ?? employee?.day_salary ?? '1000')
   );
   const [halfDaySalary, setHalfDaySalary] = useState<string>(
-    String((employee?.profile as any)?.half_day_salary || '500')
+    String((employee?.profile as any)?.half_day_salary ?? employee?.half_day_salary ?? '500')
+  );
+  const [monthlySalary, setMonthlySalary] = useState<string>(
+    String((employee?.profile as any)?.monthly_salary ?? employee?.monthly_salary ?? '25000')
   );
 
   // Section 04: Shift & Overtime
   const [noShift, setNoShift] = useState<boolean>(Boolean((employee?.profile as any)?.no_shift));
-  const [shiftStart, setShiftStart] = useState<string>(employee?.shift_start || '09:00 AM');
-  const [shiftEnd, setShiftEnd] = useState<string>(employee?.shift_end || '05:00 PM');
+  const [shiftStart, setShiftStart] = useState<string>(employee?.shift_start || '09:00');
+  const [shiftEnd, setShiftEnd] = useState<string>(employee?.shift_end || '18:00');
   const [shiftHours, setShiftHours] = useState<string>((employee?.profile as any)?.shift_hours || '08:00');
   const [calculateOvertime, setCalculateOvertime] = useState<boolean>(
     Boolean((employee?.profile as any)?.calculate_overtime)
@@ -333,9 +345,10 @@ export const EmployeeModal: React.FC<Props> = ({ companyId, employee, onClose, o
     setHourlySalary('150.50');
     setDaySalary('1000');
     setHalfDaySalary('500');
+    setMonthlySalary('25000');
     setNoShift(false);
-    setShiftStart('09:00 AM');
-    setShiftEnd('05:00 PM');
+    setShiftStart('09:00');
+    setShiftEnd('18:00');
     setShiftHours('08:00');
     setCalculateOvertime(false);
     setAccountHolderName('');
@@ -395,15 +408,17 @@ export const EmployeeModal: React.FC<Props> = ({ companyId, employee, onClose, o
         profile: {
           ...(employee?.profile || {}),
           full_name: employeeName.trim(),
+          employee_type: employeeType,
           date_of_birth: dateOfBirth,
           aadhaar_number: aadharNumber,
           emergency_contact: emergencyContact,
           branch_id: branchId,
           joining_date: joiningDate,
-          salary_type: (salaryType === 'hourly' ? 'HOURLY' : salaryType === 'half_day' ? 'DAILY' : 'DAILY') as any,
+          salary_type: salaryType,
           hourly_salary: Number(hourlySalary) || 0,
           day_salary: Number(daySalary) || 0,
           half_day_salary: Number(halfDaySalary) || 0,
+          monthly_salary: Number(monthlySalary) || 0,
           no_shift: noShift,
           shift_hours: shiftHours,
           calculate_overtime: calculateOvertime,
@@ -760,7 +775,9 @@ export const EmployeeModal: React.FC<Props> = ({ companyId, employee, onClose, o
                     ? 'DAY BASED'
                     : salaryType === 'hourly'
                       ? 'HOURLY BASED'
-                      : 'HALF-DAY BASED'}
+                      : salaryType === 'monthly'
+                        ? 'MONTHLY BASED'
+                        : 'HALF-DAY BASED'}
                 </span>
               </div>
 
@@ -778,6 +795,7 @@ export const EmployeeModal: React.FC<Props> = ({ companyId, employee, onClose, o
                     <option value="daily">Day-Based</option>
                     <option value="hourly">Hourly-Based</option>
                     <option value="half_day">Half-Day-Based</option>
+                    <option value="monthly">Monthly</option>
                   </select>
                 </div>
 
@@ -817,6 +835,19 @@ export const EmployeeModal: React.FC<Props> = ({ companyId, employee, onClose, o
                     min="0"
                     value={halfDaySalary}
                     onChange={(e) => setHalfDaySalary(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-md focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label className="text-xs font-bold text-slate-700">Monthly Salary</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={monthlySalary}
+                    onChange={(e) => setMonthlySalary(e.target.value)}
                     placeholder="0.00"
                     className="w-full h-9 px-3 text-xs bg-white border border-slate-300 rounded-md focus:border-blue-600 focus:outline-none"
                   />

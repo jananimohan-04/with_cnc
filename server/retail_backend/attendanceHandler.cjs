@@ -87,7 +87,7 @@ module.exports = function mountAttendanceSubsystem({ app, SB, db, save, uid }) {
 
     const { data: rows } = await SB.admin
       .from('company_users')
-      .select('id, email, full_name, role, status, company_id')
+      .select('id, email, full_name, role, status, company_id, active_company_id')
       .eq('email', String(user.email || '').toLowerCase())
       .limit(5);
 
@@ -108,9 +108,35 @@ module.exports = function mountAttendanceSubsystem({ app, SB, db, save, uid }) {
       name: bi.full_name || '',
       role,
       companyId: bi.company_id,
+      activeCompanyId: bi.active_company_id || null,
       isSuper,
       isAdmin,
     };
+  }
+
+  const resolveTargetCompanyId = (u, requestedId) => {
+    const reqId = requestedId ? String(requestedId).trim() : '';
+    if (u.isSuper) return reqId || u.activeCompanyId || u.companyId || '';
+    return u.companyId || '';
+  };
+
+  function normaliseEmployeeRow(e) {
+    const p = e && typeof e.profile === 'object' && e.profile !== null ? e.profile : {};
+    const enrolledCount = Number(e.enrolled_samples_count) || (Array.isArray(e.face_embeddings) ? e.face_embeddings.length : 0);
+    const out = {
+      ...e,
+      profile: p,
+      employee_name: `${e.first_name || ''} ${e.last_name || ''}`.trim() || e.employee_code || '',
+      salary_type: p.salary_type || e.salary_type || 'daily',
+      hourly_salary: Number(p.hourly_salary ?? e.hourly_rate ?? 0),
+      day_salary: Number(p.day_salary ?? e.day_salary ?? 0),
+      half_day_salary: Number(p.half_day_salary ?? e.half_day_salary ?? 0),
+      monthly_salary: Number(p.monthly_salary ?? e.monthly_salary ?? 0),
+      is_enrolled: (Array.isArray(e.face_embeddings) && e.face_embeddings.length > 0) || enrolledCount > 0,
+      embeddings_count: enrolledCount,
+    };
+    delete out.face_embeddings;
+    return out;
   }
 
   // -------------------------------------------------------------------------
@@ -233,39 +259,56 @@ module.exports = function mountAttendanceSubsystem({ app, SB, db, save, uid }) {
   });
 
   // -------------------------------------------------------------------------
-  // 3. EMPLOYEES: LIST, CREATE, UPDATE, DELETE
+  // 3. EMPLOYEES: LIST, GET, CREATE, UPDATE, DELETE
   // -------------------------------------------------------------------------
   app.get('/api/attendance/employees', async (req, res) => {
     try {
       const u = await authUser(req, res);
       if (!u) return;
 
-      const companyId = req.query.company_id || u.companyId;
+      const companyId = resolveTargetCompanyId(u, req.query.company_id);
       if (!companyId) return res.json({ ok: true, employees: [] });
 
       const { data, error } = await SB.admin
         .from('bi_attendance_employees')
         .select('*')
         .eq('company_id', companyId)
-        .order('employee_code', { ascending: true });
+        .order('first_name', { ascending: true });
 
       if (error) {
         console.warn('[Attendance API] Employee query fallback:', error.message);
-        const list = db.attendance_employees.filter((e) => e.company_id === companyId);
+        const list = db.attendance_employees
+          .filter((e) => e.company_id === companyId)
+          .map(normaliseEmployeeRow);
         return res.json({ ok: true, employees: list });
       }
 
-      // Hide raw embedding arrays from light list query for bandwidth efficiency
-      const sanitized = (data || []).map((e) => ({
-        ...e,
-        is_enrolled: Array.isArray(e.face_embeddings) && e.face_embeddings.length > 0,
-        embeddings_count: Array.isArray(e.face_embeddings) ? e.face_embeddings.length : 0,
-        face_embeddings: undefined, // strip from response
-      }));
-
-      res.json({ ok: true, employees: sanitized });
+      res.json({ ok: true, employees: (data || []).map(normaliseEmployeeRow) });
     } catch (err) {
       console.error('[Attendance API] /employees GET error:', err);
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.get('/api/attendance/employees/:id', async (req, res) => {
+    try {
+      const u = await authUser(req, res);
+      if (!u) return;
+
+      const empId = req.params.id;
+      let q = SB.admin.from('bi_attendance_employees').select('*').eq('id', empId);
+      if (!u.isSuper) q = q.eq('company_id', u.companyId);
+      const { data, error } = await q.maybeSingle();
+
+      if (error) {
+        const local = db.attendance_employees.find(
+          (e) => e.id === empId && (u.isSuper || e.company_id === u.companyId),
+        );
+        return res.json({ ok: true, employee: local ? normaliseEmployeeRow(local) : null });
+      }
+      res.json({ ok: true, employee: data ? normaliseEmployeeRow(data) : null });
+    } catch (err) {
+      console.error('[Attendance API] /employees/:id GET error:', err);
       res.status(500).json({ ok: false, error: err.message });
     }
   });
@@ -277,17 +320,21 @@ module.exports = function mountAttendanceSubsystem({ app, SB, db, save, uid }) {
       if (!u.isAdmin) return res.status(403).json({ ok: false, error: 'Admin permission required.' });
 
       const b = req.body || {};
-      const companyId = b.company_id || u.companyId;
+      const companyId = resolveTargetCompanyId(u, b.company_id);
       if (!companyId) return res.status(400).json({ ok: false, error: 'Company ID is required.' });
-      if (!b.employee_code || !b.first_name) {
-        return res.status(400).json({ ok: false, error: 'Employee code and first name are required.' });
+
+      const rawFirst = String(b.first_name || '').trim() || String(b.employee_name || '').trim().split(/\s+/)[0] || '';
+      const rawLast = String(b.last_name ?? '').trim() || (b.employee_name ? String(b.employee_name).trim().split(/\s+/).slice(1).join(' ') : '');
+      const code = String(b.employee_code || '').trim().toUpperCase() || `EMP-${Math.floor(100000 + Math.random() * 900000)}`;
+      if (!rawFirst) {
+        return res.status(400).json({ ok: false, error: 'Employee name is required.' });
       }
 
       const payload = {
         company_id: companyId,
-        employee_code: String(b.employee_code).trim().toUpperCase(),
-        first_name: String(b.first_name).trim(),
-        last_name: String(b.last_name || '').trim(),
+        employee_code: code,
+        first_name: rawFirst,
+        last_name: rawLast,
         email: b.email ? String(b.email).trim().toLowerCase() : null,
         phone: b.phone ? String(b.phone).trim() : null,
         department: b.department || 'General',
@@ -298,38 +345,78 @@ module.exports = function mountAttendanceSubsystem({ app, SB, db, save, uid }) {
         shift_end: b.shift_end || '18:00',
         hourly_rate: parseFloat(b.hourly_rate) || 250.0,
         is_active: b.is_active !== false,
+        avatar_url: b.avatar_url || null,
+        profile: b.profile && typeof b.profile === 'object' ? b.profile : {},
         updated_at: new Date().toISOString(),
       };
 
-      if (b.id) {
-        // Update existing
-        const { data, error } = await SB.admin
-          .from('bi_attendance_employees')
-          .update(payload)
-          .eq('id', b.id)
-          .eq('company_id', companyId)
-          .select()
-          .single();
+      const isMissingProfileCol = (err) =>
+        err && /profile/i.test(String(err.message || '')) && (/does not exist/i.test(String(err.message || '')) || err.code === 'PGRST204');
 
-        if (error) throw error;
-        return res.json({ ok: true, employee: data });
+      if (b.id) {
+        let q = SB.admin.from('bi_attendance_employees').update(payload).eq('id', b.id);
+        if (!u.isSuper) q = q.eq('company_id', companyId);
+        let { data, error } = await q.select().single();
+        if (isMissingProfileCol(error)) {
+          const noProf = { ...payload };
+          delete noProf.profile;
+          let q2 = SB.admin.from('bi_attendance_employees').update(noProf).eq('id', b.id);
+          if (!u.isSuper) q2 = q2.eq('company_id', companyId);
+          ({ data, error } = await q2.select().single());
+          if (data) data = { ...data, profile: payload.profile };
+        }
+        if (error) {
+          const idx = db.attendance_employees.findIndex(
+            (e) => e.id === b.id && (u.isSuper || e.company_id === companyId),
+          );
+          if (idx >= 0) {
+            db.attendance_employees[idx] = { ...db.attendance_employees[idx], ...payload };
+            save();
+            return res.json({ ok: true, employee: normaliseEmployeeRow(db.attendance_employees[idx]) });
+          }
+          throw error;
+        }
+        return res.json({ ok: true, employee: normaliseEmployeeRow(data) });
       }
 
-      // Insert new
-      const { data, error } = await SB.admin
+      let { data, error } = await SB.admin
         .from('bi_attendance_employees')
         .insert({ ...payload, face_embeddings: [] })
         .select()
         .single();
 
+      if (isMissingProfileCol(error)) {
+        const noProf = { ...payload };
+        delete noProf.profile;
+        ({ data, error } = await SB.admin
+          .from('bi_attendance_employees')
+          .insert({ ...noProf, face_embeddings: [] })
+          .select()
+          .single());
+        if (data) data = { ...data, profile: payload.profile };
+      }
+
       if (error) {
         if (error.code === '23505') {
           return res.status(409).json({ ok: false, error: `Employee code '${payload.employee_code}' already exists.` });
         }
+        if (error.code === '42P01' || error.code === 'PGRST205') {
+          const localEmp = {
+            id: uid('EMP-', db.attendance_employees),
+            ...payload,
+            face_embeddings: [],
+            enrolled_samples_count: 0,
+            biometric_consent: false,
+            created_at: new Date().toISOString(),
+          };
+          db.attendance_employees.unshift(localEmp);
+          save();
+          return res.json({ ok: true, employee: normaliseEmployeeRow(localEmp) });
+        }
         throw error;
       }
 
-      res.json({ ok: true, employee: data });
+      res.json({ ok: true, employee: normaliseEmployeeRow(data) });
     } catch (err) {
       console.error('[Attendance API] /employees POST error:', err);
       res.status(500).json({ ok: false, error: err.message });
@@ -343,13 +430,20 @@ module.exports = function mountAttendanceSubsystem({ app, SB, db, save, uid }) {
       if (!u.isAdmin) return res.status(403).json({ ok: false, error: 'Admin permission required.' });
 
       const empId = req.params.id;
-      const { error } = await SB.admin
-        .from('bi_attendance_employees')
-        .delete()
-        .eq('id', empId)
-        .eq('company_id', u.companyId);
+      let q = SB.admin.from('bi_attendance_employees').delete().eq('id', empId);
+      if (!u.isSuper) q = q.eq('company_id', u.companyId);
+      const { error } = await q;
 
-      if (error) throw error;
+      if (error) {
+        if (error.code === '42P01' || error.code === 'PGRST205') {
+          db.attendance_employees = db.attendance_employees.filter(
+            (e) => !(e.id === empId && (u.isSuper || e.company_id === u.companyId)),
+          );
+          save();
+          return res.json({ ok: true, deleted: empId });
+        }
+        throw error;
+      }
       res.json({ ok: true, deleted: empId });
     } catch (err) {
       console.error('[Attendance API] /employees DELETE error:', err);
@@ -368,7 +462,7 @@ module.exports = function mountAttendanceSubsystem({ app, SB, db, save, uid }) {
 
       const b = req.body || {};
       const employeeId = b.employee_id;
-      const vectors = b.vectors; // Array of 128-d arrays or single 128-d array
+      const vectors = b.vectors;
       const biometricConsent = !!b.biometric_consent;
 
       if (!employeeId) return res.status(400).json({ ok: false, error: 'Employee ID is required.' });
@@ -377,10 +471,8 @@ module.exports = function mountAttendanceSubsystem({ app, SB, db, save, uid }) {
       let embeddingsList = [];
       if (Array.isArray(vectors) && vectors.length > 0) {
         if (typeof vectors[0] === 'number') {
-          // Single 128-d vector
           embeddingsList = [vectors];
         } else if (Array.isArray(vectors[0])) {
-          // Multiple 128-d vectors (e.g. 3 consecutive capture angles)
           embeddingsList = vectors;
         }
       }
@@ -389,7 +481,6 @@ module.exports = function mountAttendanceSubsystem({ app, SB, db, save, uid }) {
         return res.status(400).json({ ok: false, error: 'At least one valid 128-dimensional face embedding is required.' });
       }
 
-      // Compute normalized consensus vector
       const vectorLen = embeddingsList[0].length;
       const consensus = new Array(vectorLen).fill(0);
       for (const vec of embeddingsList) {
@@ -407,7 +498,6 @@ module.exports = function mountAttendanceSubsystem({ app, SB, db, save, uid }) {
         for (let i = 0; i < vectorLen; i++) consensus[i] /= norm;
       }
 
-      // Store in Supabase
       const updatePayload = {
         face_embeddings: [consensus, ...embeddingsList],
         enrolled_samples_count: embeddingsList.length,
@@ -417,28 +507,32 @@ module.exports = function mountAttendanceSubsystem({ app, SB, db, save, uid }) {
         updated_at: new Date().toISOString(),
       };
 
-      const { data, error } = await SB.admin
+      let q = SB.admin
         .from('bi_attendance_employees')
         .update(updatePayload)
-        .eq('id', employeeId)
-        .eq('company_id', u.companyId)
-        .select('id, employee_code, first_name, last_name, department, enrolled_samples_count, biometric_consent')
+        .eq('id', employeeId);
+      if (!u.isSuper) q = q.eq('company_id', u.companyId);
+
+      const { data, error } = await q
+        .select('id, company_id, employee_code, first_name, last_name, department, enrolled_samples_count, biometric_consent')
         .single();
 
       if (error) throw error;
 
-      // Log biometric audit trail
-      await SB.admin.from('bi_attendance_audit_logs').insert({
-        company_id: u.companyId,
-        action: 'ENROLLMENT',
-        actor_email: u.email,
-        employee_id: employeeId,
-        details: {
-          samples_count: embeddingsList.length,
-          vector_dimension: vectorLen,
-          consent_granted: true,
-        },
-      }).then(() => {}).catch(() => {});
+      const auditCompanyId = data.company_id || resolveTargetCompanyId(u, b.company_id);
+      if (auditCompanyId) {
+        await SB.admin.from('bi_attendance_audit_logs').insert({
+          company_id: auditCompanyId,
+          action: 'ENROLLMENT',
+          actor_email: u.email,
+          employee_id: employeeId,
+          details: {
+            samples_count: embeddingsList.length,
+            vector_dimension: vectorLen,
+            consent_granted: true,
+          },
+        }).then(() => {}).catch(() => {});
+      }
 
       res.json({
         ok: true,

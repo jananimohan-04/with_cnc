@@ -196,7 +196,7 @@ const BRANCHES: MindBranch[] = [
       { id: 'users-access', label: 'Users & Access Control', route: '/admin/access' },
       { id: 'companies', label: 'Company & Settings', route: '/admin/settings' },
       { id: 'jd-audit', label: 'JD Build & Audit Logs', route: '/admin/audit-logs' },
-      { id: 'support', label: 'Technical & On-site Support', route: '/support/technical' },
+      { id: 'support', label: 'Support Raiser & Receiver', route: '/support/raise' },
     ],
   },
 ];

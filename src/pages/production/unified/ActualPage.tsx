@@ -119,7 +119,7 @@ export function ActualTimeline() {
       </div>
       <TimelineGrid key={signal} days={nav.days} blocks={blocks} testId="actual-grid" onDragRange={openRun} />
       {!data.loading && !anyActual && (
-        <p className="text-sm text-slate-500">Nothing has run yet. A job shows here from the moment it is started in Production → Job Cards until it is completed. Press Add runs (or drag on the calendar) to add a run, or use the Job Board tab to assign jobs to machines and operators.</p>
+        <p className="text-sm text-slate-500">Nothing has run yet. A job shows here from the moment it is started in Production → Job Cards until it is completed. Press Add runs (or drag on the calendar) to add a run, or save tasks under Unscheduled Tasks to schedule them onto a timeline later.</p>
       )}
       <AddRunsModal open={showAdd} onClose={() => setShowAdd(false)} initial={slot} mode="actual" onSaved={(firstDate) => { void data.reload(); nav.setAnchor(firstDate); }} />
       <AddTaskModal

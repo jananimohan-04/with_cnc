@@ -19,12 +19,13 @@ function fmtDate(iso: string | null): string {
  * playback, downloads), reply thread, reply box, and role-aware status
  * controls. All enforcement is backend-side; this only mirrors it.
  */
-export function TicketDetail({ ticket, isAdmin, isCreator, companyName, onChanged }: {
+export function TicketDetail({ ticket, isAdmin, isCreator, companyName, onChanged, showStatusControls = true }: {
   ticket: SupportTicket;
   isAdmin: boolean;
   isCreator: boolean;
   companyName: string;
   onChanged: () => void;
+  showStatusControls?: boolean;
 }) {
   const { profile } = useAuth();
   const chatEnd = useRef<HTMLDivElement>(null);
@@ -264,7 +265,7 @@ export function TicketDetail({ ticket, isAdmin, isCreator, companyName, onChange
         )}
       </div>
 
-      {isAdmin ? (
+      {showStatusControls && (isAdmin ? (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Status</span>
           <select value={status} onChange={(e) => setStatus(e.target.value)} className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold">
@@ -290,7 +291,7 @@ export function TicketDetail({ ticket, isAdmin, isCreator, companyName, onChange
             )}
           </div>
         )
-      )}
+      ))}
 
       {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
     </div>

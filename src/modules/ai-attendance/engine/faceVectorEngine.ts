@@ -45,7 +45,7 @@ export function extract128VectorFromCanvas(
   const rawVec = new Array(128).fill(0);
   const totalPixels = 112 * 112;
 
-  // Compute grayscale luminance + gradients
+  // Compute grayscale luminance + horizontal gradient across all 128 dimensions (64 luminance + 64 edge bins)
   for (let i = 0; i < totalPixels; i++) {
     const idx = i * 4;
     const r = data[idx];
@@ -56,12 +56,16 @@ export function extract128VectorFromCanvas(
     const x = i % 112;
     const y = Math.floor(i / 112);
 
-    // Map into 128 dimensions via spatial-radial distribution
     const cellX = Math.floor(x / 14); // 8 cells
     const cellY = Math.floor(y / 14); // 8 cells
-    const vecIdx = (cellY * 8 + cellX) % 128;
+    const cellIdx = cellY * 8 + cellX; // 0..63
+    rawVec[cellIdx] += lum / 255;
 
-    rawVec[vecIdx] += lum / 255;
+    if (x > 0) {
+      const prevIdx = (i - 1) * 4;
+      const prevLum = 0.299 * data[prevIdx] + 0.587 * data[prevIdx + 1] + 0.114 * data[prevIdx + 2];
+      rawVec[64 + cellIdx] += Math.abs(lum - prevLum) / 255;
+    }
   }
 
   return normalizeVector(rawVec);

@@ -29,7 +29,7 @@ export const AttendanceHeader: React.FC<HeaderProps> = ({ companyName, onToggleS
 
       <div className="att-nav-center">
         <div className="att-nav-title">
-          MATT TECH
+          {companyName || 'ARGUS CNC'}
         </div>
       </div>
 

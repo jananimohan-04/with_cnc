@@ -1,136 +1,117 @@
 import { supabase } from './supabaseClient';
+import { resolveUrl, universalFetch } from '@/retail/api';
 import type { AttendanceEmployee } from '../types/employee.types';
+
+async function authHeaders(): Promise<Record<string, string>> {
+  let token: string | null = null;
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    token = session?.access_token ?? null;
+  } catch {
+    token = null;
+  }
+  return {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+async function apiJson<T>(url: string, init: RequestInit = {}): Promise<T> {
+  const headers = await authHeaders();
+  const res = await universalFetch(resolveUrl(url), {
+    ...init,
+    headers: { ...headers, ...(init.headers || {}) },
+  });
+  const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; detail?: string };
+  if (!res.ok || body.ok === false) {
+    throw new Error(body.error || body.detail || `Request failed (${res.status})`);
+  }
+  return body as T;
+}
+
+export function normaliseAttendanceEmployee(raw: Record<string, unknown>): AttendanceEmployee {
+  const p = (raw.profile && typeof raw.profile === 'object' ? raw.profile : {}) as Record<string, unknown>;
+  const first = String(raw.first_name ?? '');
+  const last = String(raw.last_name ?? '');
+  const code = String(raw.employee_code ?? '');
+  const enrolledCount =
+    Number(raw.enrolled_samples_count ?? raw.embeddings_count ?? 0) ||
+    (Array.isArray(raw.face_embeddings) ? raw.face_embeddings.length : 0);
+  const salaryBasisRaw = String(p.salary_type ?? raw.salary_type ?? 'daily').toLowerCase();
+
+  return {
+    ...(raw as unknown as AttendanceEmployee),
+    profile: p,
+    employee_name: String(raw.employee_name ?? (`${first} ${last}`.trim() || code)),
+    salary_type: salaryBasisRaw,
+    hourly_salary: Number(p.hourly_salary ?? raw.hourly_salary ?? raw.hourly_rate ?? 0),
+    day_salary: Number(p.day_salary ?? raw.day_salary ?? 0),
+    half_day_salary: Number(p.half_day_salary ?? raw.half_day_salary ?? 0),
+    monthly_salary: Number(p.monthly_salary ?? raw.monthly_salary ?? 0),
+    enrolled_samples_count: enrolledCount,
+    is_enrolled: Boolean(raw.is_enrolled) || enrolledCount > 0,
+  };
+}
 
 export const employeeService = {
   async getEmployees(companyId: string): Promise<AttendanceEmployee[]> {
     if (!companyId) return [];
-    const { data, error } = await supabase
-      .from('bi_attendance_employees')
-      .select('*')
-      .eq('company_id', companyId)
-      .order('first_name', { ascending: true });
-
-    if (error) {
-      console.error('[employeeService] getEmployees error:', error);
-      throw error;
-    }
-
-    return (data || []).map((row) => ({
-      ...row,
-      employee_name: `${row.first_name || ''} ${row.last_name || ''}`.trim() || row.employee_code,
-    })) as AttendanceEmployee[];
+    const data = await apiJson<{ employees?: Record<string, unknown>[] }>(
+      `/api/attendance/employees?company_id=${encodeURIComponent(companyId)}`,
+    );
+    return (data.employees ?? []).map(normaliseAttendanceEmployee);
   },
 
   async getEmployeeById(id: string): Promise<AttendanceEmployee | null> {
-    const { data, error } = await supabase
-      .from('bi_attendance_employees')
-      .select('*')
-      .eq('id', id)
-      .maybeSingle();
-
-    if (error) {
-      console.error('[employeeService] getEmployeeById error:', error);
-      throw error;
-    }
-    if (!data) return null;
-
-    return {
-      ...data,
-      employee_name: `${data.first_name || ''} ${data.last_name || ''}`.trim() || data.employee_code,
-    } as AttendanceEmployee;
+    const data = await apiJson<{ employee?: Record<string, unknown> | null }>(
+      `/api/attendance/employees/${encodeURIComponent(id)}`,
+    );
+    return data.employee ? normaliseAttendanceEmployee(data.employee) : null;
   },
 
   async createEmployee(employee: Partial<AttendanceEmployee>): Promise<AttendanceEmployee> {
-    const payload = {
-      company_id: employee.company_id,
-      employee_code: employee.employee_code,
-      first_name: employee.first_name,
-      last_name: employee.last_name || '',
-      email: employee.email || null,
-      phone: employee.phone || null,
-      department: employee.department || 'General',
-      designation: employee.designation || 'Staff',
-      employment_type: employee.employment_type || 'FULL_TIME',
-      shift_type: employee.shift_type || 'FIXED',
-      shift_start: employee.shift_start || '09:00',
-      shift_end: employee.shift_end || '18:00',
-      hourly_rate: Number(employee.hourly_rate) || 250,
-      is_active: employee.is_active !== false,
-      biometric_consent: employee.biometric_consent || false,
-      avatar_url: employee.avatar_url || null,
-      face_embeddings: employee.face_embeddings || [],
-      profile: employee.profile || {},
-    };
-
-    const { data, error } = await supabase
-      .from('bi_attendance_employees')
-      .insert(payload)
-      .select()
-      .single();
-
-    if (error) {
-      console.error('[employeeService] createEmployee error:', error);
-      throw error;
-    }
-
-    return {
-      ...data,
-      employee_name: `${data.first_name || ''} ${data.last_name || ''}`.trim() || data.employee_code,
-    } as AttendanceEmployee;
+    const data = await apiJson<{ employee: Record<string, unknown> }>(
+      '/api/attendance/employees',
+      {
+        method: 'POST',
+        body: JSON.stringify(employee),
+      },
+    );
+    return normaliseAttendanceEmployee(data.employee);
   },
 
   async updateEmployee(id: string, updates: Partial<AttendanceEmployee>): Promise<AttendanceEmployee> {
-    const { employee_name, created_at, updated_at, ...cleanUpdates } = updates as any;
-    const { data, error } = await supabase
-      .from('bi_attendance_employees')
-      .update({
-        ...cleanUpdates,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) {
-      console.error('[employeeService] updateEmployee error:', error);
-      throw error;
-    }
-
-    return {
-      ...data,
-      employee_name: `${data.first_name || ''} ${data.last_name || ''}`.trim() || data.employee_code,
-    } as AttendanceEmployee;
+    const cleanUpdates = Object.fromEntries(
+      Object.entries(updates as Record<string, unknown>).filter(
+        ([k]) => k !== 'employee_name' && k !== 'created_at' && k !== 'updated_at',
+      ),
+    );
+    const data = await apiJson<{ employee: Record<string, unknown> }>(
+      '/api/attendance/employees',
+      {
+        method: 'POST',
+        body: JSON.stringify({ ...cleanUpdates, id }),
+      },
+    );
+    return normaliseAttendanceEmployee(data.employee);
   },
 
   async deleteEmployee(id: string): Promise<boolean> {
-    const { error } = await supabase
-      .from('bi_attendance_employees')
-      .delete()
-      .eq('id', id);
-
-    if (error) {
-      console.error('[employeeService] deleteEmployee error:', error);
-      throw error;
-    }
+    await apiJson(`/api/attendance/employees/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
     return true;
   },
 
   async saveFaceEmbeddings(id: string, embeddings: number[][]): Promise<boolean> {
-    const { error } = await supabase
-      .from('bi_attendance_employees')
-      .update({
-        face_embeddings: embeddings,
-        enrolled_samples_count: embeddings.length,
+    await apiJson('/api/attendance/enroll', {
+      method: 'POST',
+      body: JSON.stringify({
+        employee_id: id,
+        vectors: embeddings,
         biometric_consent: true,
-        consent_timestamp: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', id);
-
-    if (error) {
-      console.error('[employeeService] saveFaceEmbeddings error:', error);
-      throw error;
-    }
+      }),
+    });
     return true;
   },
 };

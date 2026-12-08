@@ -27,8 +27,9 @@ const BUCKET = 'sim-recordings';
 const MAX_BYTES = 50 * 1024 * 1024;
 const EXT = new Set(['m4a', 'amr', 'mp3', 'aac', 'wav', '3gp', 'ogg', 'opus', 'awb', 'mp4']);
 
-module.exports = function mountSimCalls(app, SB) {
+module.exports = function mountSimCalls(app, SB, deps = {}) {
   const db = () => (SB && SB.enabled ? SB.admin : null);
+  const createUserClient = deps.createClient || createClient;
   const fail = (res, e, code = 500) => res.status(code).json({ ok: false, error: e && e.message ? e.message : String(e) });
 
   async function lineOf(token) {
@@ -100,8 +101,8 @@ module.exports = function mountSimCalls(app, SB) {
   });
 
   // ---------------------------------------------------------------- transcripts (signed-in BI users)
-  const SB_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
-  const SB_PUB = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
+  const SB_URL = deps.supabaseUrl || process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
+  const SB_PUB = deps.supabaseAnonKey || process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
   // Speech-to-text: Google Gemini (GEMINI_API_KEY) first, Groq (GROQ_API_KEY) as the backup.
   const geminiKey = () => String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
   const groqKey = () => String(process.env.GROQ_API_KEY || '').trim();
@@ -379,9 +380,39 @@ module.exports = function mountSimCalls(app, SB) {
     } catch (e) { fail(res, e); }
   });
 
-  // ---------------------------------------------------------------- delete a call (signed-in BI users)
-  // The call, its recording and transcript, and its shares. Whoever can open the call (its own caller,
-  // or people with Approve on SIM Calls) may delete it; the database's own rules decide that.
+  async function isSuperAdminUser(user, asUser) {
+    if (!user) return false;
+    const admin = db();
+    if (admin) {
+      const { data: byUid, error: uidErr } = await admin
+        .from('company_users')
+        .select('role, status')
+        .eq('auth_user_id', user.id)
+        .maybeSingle();
+      if (!uidErr && byUid) {
+        return byUid.status === 'Active' && byUid.role === 'SUPER_ADMIN';
+      }
+      const email = String(user.email || '').trim().toLowerCase();
+      if (email) {
+        const { data: byEmail, error: emailErr } = await admin
+          .from('company_users')
+          .select('role, status')
+          .eq('email', email)
+          .maybeSingle();
+        if (!emailErr && byEmail) {
+          return byEmail.status === 'Active' && byEmail.role === 'SUPER_ADMIN';
+        }
+      }
+    }
+    if (asUser && typeof asUser.rpc === 'function') {
+      const { data, error } = await asUser.rpc('erp_is_super_admin');
+      if (!error && data === true) return true;
+    }
+    return false;
+  }
+
+  // ---------------------------------------------------------------- delete a call (Super Admin only)
+  // The call, its recording and transcript, and its shares. Restricted to active SUPER_ADMIN users.
   app.post('/api/simcalls/delete', async (req, res) => {
     try {
       if (!db() || !SB_URL || !SB_PUB) return fail(res, new Error('Not available'), 503);
@@ -389,9 +420,12 @@ module.exports = function mountSimCalls(app, SB) {
       const token = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
       const user = token ? await SB.authUserFromToken(token) : null;
       if (!user) return fail(res, new Error('Your BI session has ended. Sign in again.'), 401);
+      const asUser = createUserClient(SB_URL, SB_PUB, { global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false } });
+      if (!(await isSuperAdminUser(user, asUser))) {
+        return fail(res, new Error('Only Super Admin can delete SIM calls.'), 403);
+      }
       const ids = (Array.isArray(req.body && req.body.callIds) ? req.body.callIds : [req.body && req.body.callId]).map(String).filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 200);
       if (!ids.length) return fail(res, new Error('Call not found'), 400);
-      const asUser = createClient(SB_URL, SB_PUB, { global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false } });
       const { data: mine, error: seeErr } = await asUser.from('sim_calls').select('id, recording_path').in('id', ids);
       if (seeErr) throw seeErr;
       if (!mine || !mine.length) return fail(res, new Error('You cannot delete this call.'), 404);

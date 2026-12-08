@@ -38,8 +38,8 @@ export function isNavItemActive(currentPage: string, itemPage: string): boolean 
   if (currentPage.startsWith(itemPage + '/')) return true;
   if (itemPage === 'sales/in-house' && (currentPage === 'sales/pipeline' || currentPage === 'sales/in-house' || currentPage === 'sales/customers')) return true;
   if (itemPage === 'sales/pipeline' && (currentPage.startsWith('sales/') || currentPage === 'sales')) return true;
-  if (itemPage === 'support/technical' && currentPage === 'support/technical') return true;
-  if (itemPage === 'support/onsite' && currentPage === 'support/onsite') return true;
+  if (itemPage === 'support/raise' && (currentPage === 'support/raise' || currentPage === 'support/technical' || currentPage === 'support/center')) return true;
+  if (itemPage === 'support/receive' && (currentPage === 'support/receive' || currentPage === 'support/onsite')) return true;
   return false;
 }
 

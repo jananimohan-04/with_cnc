@@ -20,7 +20,6 @@ import {
   Scale,
   Landmark,
   Wallet,
-  LifeBuoy,
   Archive,
   Store,
   Package,
@@ -40,6 +39,8 @@ import {
   Smartphone,
   MessageCircle,
   Contact,
+  Send,
+  Inbox,
 } from 'lucide-react';
 import type { ErpRole } from '@/contexts/AuthContext';
 
@@ -138,6 +139,7 @@ export const navSections: NavSection[] = [
   {
     label: 'Administration',
     items: [
+      { label: 'User Admin', icon: Users, page: 'admin/user-admin', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN'], iconClass: 'text-sky-400', module: 'admin-user-admin' },
       { label: 'User Management', icon: Users, page: 'admin/users', roles: ['COMPANY_ADMIN'], iconClass: 'text-cyan-400', module: 'admin-users' },
       { label: 'JD Build', icon: Briefcase, page: 'admin/jd-build', iconClass: 'text-purple-400', module: 'jd-build' },
       { label: 'Access Management', icon: Users, page: 'admin/access', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN'], iconClass: 'text-emerald-400', module: 'admin-access' },
@@ -145,8 +147,8 @@ export const navSections: NavSection[] = [
       { label: 'Settings', icon: Settings, page: 'admin/settings', iconClass: 'text-gray-400', module: 'settings' },
       { label: 'Audit Logs', icon: ShieldCheck, page: 'admin/audit-logs', iconClass: 'text-slate-300', module: 'audit-logs' },
       { label: 'Mail Integration', icon: Mail, page: 'admin/email-integration', iconClass: 'text-amber-400', module: 'email-integration' },
-      { label: 'Technical Support', icon: LifeBuoy, page: 'support/technical', iconClass: 'text-cyan-400', module: 'support' },
-      { label: 'On-site Support', icon: Wrench, page: 'support/onsite', iconClass: 'text-emerald-400', module: 'onsite-support' },
+      { label: 'Support Raiser', icon: Send, page: 'support/raise', iconClass: 'text-cyan-400', module: 'support' },
+      { label: 'Support Receiver', icon: Inbox, page: 'support/receive', iconClass: 'text-emerald-400', module: 'onsite-support' },
       { label: 'Retail Store', icon: Store, page: 'store/home', iconClass: 'text-orange-400' },
       { label: 'AI Attendance', icon: Camera, page: 'attendance/dashboard', iconClass: 'text-orange-500' },
     ],
@@ -255,6 +257,7 @@ export const pageTitles: Record<string, string> = {
   'finance/petty-cash': 'Petty Cash Entry',
   'finance/ledger-dashboard': 'Ledger Dashboard',
   'accounts/opening-balances': 'Opening Balances',
+  'admin/user-admin': 'User Admin',
   'admin/users': 'User Management',
   'admin/companies': 'Company Management',
   'admin/roles': 'Roles',
@@ -263,9 +266,11 @@ export const pageTitles: Record<string, string> = {
   'updates': 'App Updates & Version History',
   'admin/audit-logs': 'Audit Logs',
   'admin/email-integration': 'Email & Mailbox Integration',
-  'support/center': 'Support Center',
-  'support/technical': 'Technical Support',
-  'support/onsite': 'On-site Support',
+  'support/center': 'Support Raiser',
+  'support/raise': 'Support Raiser',
+  'support/receive': 'Support Receiver',
+  'support/technical': 'Support Raiser',
+  'support/onsite': 'Support Receiver',
   'store/home': 'Retail Store',
   'store/listing': 'Product Catalog',
   'store/cart': 'Shopping Cart',
