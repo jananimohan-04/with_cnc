@@ -19,6 +19,8 @@ export interface ProcessMaster {
   machineType: string;
   description: string;
   costPerHour: number;  // Machine cost = Cost Per Hour × Hours run
+  /** Amount to show for this process (separate from the cost); null when not set. */
+  displayAmount: number | null;
   status: 'Active' | 'Inactive';
   notes: string;
   createdAt: string;
@@ -31,6 +33,7 @@ interface ProcessForm {
   machineType: string;
   description: string;
   costPerHour: string;  // Machine cost = Cost Per Hour × Hours run
+  displayAmount: string;
   status: 'Active' | 'Inactive';
   notes: string;
 }
@@ -42,6 +45,7 @@ const EMPTY_FORM: ProcessForm = {
   machineType: '',
   description: '',
   costPerHour: '',
+  displayAmount: '',
   status: 'Active',
   notes: '',
 };
@@ -58,6 +62,7 @@ function mapRow(r: any): ProcessMaster {
     machineType: r.machine_type ?? '',
     description: r.description ?? '',
     costPerHour: Number(r.cost_per_hour) || 0,
+    displayAmount: r.display_amount == null || r.display_amount === '' ? null : Number(r.display_amount),
     status: r.status === 'Inactive' ? 'Inactive' : 'Active',
     notes: r.notes ?? '',
     createdAt: r.created_at ?? '',
@@ -151,6 +156,7 @@ export function ProcessMasterPage() {
       machineType: row.machineType,
       description: row.description,
       costPerHour: String(row.costPerHour),
+      displayAmount: row.displayAmount == null ? '' : String(row.displayAmount),
       status: row.status,
       notes: row.notes,
     });
@@ -167,6 +173,7 @@ export function ProcessMasterPage() {
       machineType: row.machineType,
       description: row.description,
       costPerHour: String(row.costPerHour),
+      displayAmount: row.displayAmount == null ? '' : String(row.displayAmount),
       status: 'Active',
       notes: row.notes,
     });
@@ -218,6 +225,12 @@ export function ProcessMasterPage() {
     else if (cph === null || !Number.isFinite(cph as number)) next.costPerHour = 'Cost Per Hour must be a number.';
     else if ((cph as number) < 0) next.costPerHour = 'Cost Per Hour cannot be negative.';
 
+    if (form.displayAmount.trim() !== '') {
+      const da = Number(form.displayAmount);
+      if (!Number.isFinite(da)) next.displayAmount = 'Display Amount must be a number.';
+      else if (da < 0) next.displayAmount = 'Display Amount cannot be negative.';
+    }
+
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -234,17 +247,23 @@ export function ProcessMasterPage() {
         machine_type: form.machineType.trim() || null,
         description: form.description.trim() || null,
         cost_per_hour: Number(form.costPerHour),  // Machine cost = Cost Per Hour × Hours run
+        display_amount: form.displayAmount.trim() === '' ? null : Number(form.displayAmount),
         status: form.status,
         notes: form.notes.trim() || null,
         updated_at: new Date().toISOString(),
       };
-      if (editId) {
-        const { error } = await supabase.from('cnc_processes').update(payload).eq('id', editId);
-        if (error) throw error;
-      } else {
-        const { error } = await supabase.from('cnc_processes').insert([{ id: crypto.randomUUID(), ...payload }]);
-        if (error) throw error;
+      const write = (row: Record<string, unknown>) => editId
+        ? supabase.from('cnc_processes').update(row).eq('id', editId)
+        : supabase.from('cnc_processes').insert([{ id: crypto.randomUUID(), ...row }]);
+      let { error } = await write(payload);
+      // the Display Amount column comes with 20261222000000_process_display_amount.sql: until it is run, save the rest
+      if (error && /display_amount/i.test(error.message ?? '')) {
+        const { display_amount: _skip, ...rest } = payload;
+        void _skip;
+        ({ error } = await write(rest));
+        if (!error && payload.display_amount != null) alert('Saved, but the Display Amount was not stored: run the SQL file 20261222000000_process_display_amount.sql in Supabase first.');
       }
+      if (error) throw error;
       setShowForm(false);
       fetchData();
     } catch (err: any) {
@@ -312,6 +331,17 @@ export function ProcessMasterPage() {
       render: (r) => (
         <span className="font-semibold text-slate-800 whitespace-nowrap">
           {formatINR(r.costPerHour)}<span className="text-xs font-medium text-slate-400">/hour</span>
+        </span>
+      ),
+    },
+    {
+      key: 'displayAmount',
+      label: 'Display Amount',
+      sortable: true,
+      align: 'right',
+      render: (r) => (
+        <span className="font-semibold text-slate-800 whitespace-nowrap">
+          {r.displayAmount == null ? <span className="text-slate-400">—</span> : formatINR(r.displayAmount)}
         </span>
       ),
     },
@@ -503,6 +533,20 @@ export function ProcessMasterPage() {
                 />
               </FormField>
               {errText('costPerHour')}
+            </div>
+            <div>
+              <FormField label="Display Amount (₹)">
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={form.displayAmount}
+                  onChange={(e) => set('displayAmount', e.target.value)}
+                  placeholder="e.g. 750 (optional)"
+                  className={`${inputClass} ${errors.displayAmount ? 'border-red-400' : ''}`}
+                />
+              </FormField>
+              {errText('displayAmount')}
             </div>
             <FormField label="Status">
               <select value={form.status} onChange={(e) => set('status', e.target.value)} className={inputClass}>
