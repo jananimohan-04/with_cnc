@@ -6,6 +6,7 @@ import { MetalCalculatorPage, type BomMetalItem } from './MetalCalculatorPage';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { Modal } from '@/components/ui/Modal';
+import { displayAmountOf } from '@/lib/processDisplay';
 
 interface ProcessMasterOption {
   id: string;
@@ -13,6 +14,8 @@ interface ProcessMasterOption {
   processName: string;
   processCategory: string;
   costPerHour: number;
+  /** Process Master Display Amount (shown instead of the cost per hour); null when not set. */
+  displayAmount: number | null;
 }
 
 const cell = 'w-full h-8 px-2 text-xs bg-white border border-slate-200 rounded focus:outline-none focus:border-orange-500';
@@ -73,6 +76,7 @@ export function ProductWorkingsPage({ title, initial, onBack, onSave }: {
               processName: String(r.process_name).trim(),
               processCategory: r.process_category ?? '',
               costPerHour: Number(r.cost_per_hour) || 0,
+              displayAmount: displayAmountOf(r),
             }));
           setProcessMaster(list);
         }
@@ -168,6 +172,7 @@ export function ProductWorkingsPage({ title, initial, onBack, onSave }: {
         processName: name,
         processCategory: 'Outsource Process',
         costPerHour: rateNum,
+        displayAmount: null,
       };
       setProcessMaster(prev =>
         [...prev, created].sort((a, b) => a.processName.localeCompare(b.processName, undefined, { sensitivity: 'base' }))
@@ -256,7 +261,7 @@ export function ProductWorkingsPage({ title, initial, onBack, onSave }: {
                     <option key={pm.id} value={pm.processName}>
                       {pm.processCode ? `${pm.processName} (${pm.processCode})` : pm.processName}
                       {pm.processCategory === 'Outsource Process' ? ' [Outsource]' : ''}
-                      {pm.costPerHour > 0 ? ` — ₹${pm.costPerHour}/hr` : ''}
+                      {(pm.displayAmount ?? pm.costPerHour) > 0 ? ` — ₹${pm.displayAmount ?? pm.costPerHour}/hr` : ''}
                     </option>
                   ))}
                 </select>

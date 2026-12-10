@@ -30,6 +30,8 @@ import {
 } from '@/lib/costingEngine';
 import { CheckCheck, Save, AlertTriangle, X, Plus, Trash2, Pencil, ChevronDown } from 'lucide-react';
 import { inwardNetAmount } from '@/lib/inwardAmount';
+import { shownHoursRate, displayAmountOf } from '@/lib/processDisplay';
+import { displayRateOf } from '@/lib/costingEngine';
 
 const cellInputClass = `${inputClass} text-xs !px-2 !py-1 w-full min-w-[3.5rem] tabular-nums`;
 
@@ -1486,7 +1488,7 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
                         <td className={cellTd}>{o.machine || '—'}</td>
                         <td className={cellTd}>{o.qty != null && o.qty > 0 ? o.qty : baseQty}</td>
                         <td className={cellTd} title={o.cycle_estimated ? 'Worked out from the hours run ÷ quantity (no cycle time was entered)' : undefined}>{o.cycle_estimated ? `≈ ${o.cycle_time}` : o.cycle_time}</td>
-                        <td className={cellTd}>{editOps ? <EditNum aria="Cost per hour" value={o.cost_per_hour} onChange={(v) => patchOp(o.key, { cost_per_hour: v, machine_rate: v })} /> : inr(o.cost_per_hour)}</td>
+                        <td className={cellTd}>{editOps ? <EditNum aria="Cost per hour" value={o.cost_per_hour} onChange={(v) => patchOp(o.key, { cost_per_hour: v, machine_rate: v })} /> : inr(shownHoursRate(o.machine_cost, o.machine_hours, o.cost_per_hour, displayRateOf(o, processes)).rate)}</td>
                         <td className={`${cellTd} text-right font-bold`}>{inr(o.process_cost)}</td>
                       </tr>
                     ))}
@@ -1515,8 +1517,8 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
                     {effOpLines.map((o) => (
                       <tr key={o.key} className="border-t border-slate-100">
                         <td className={`${cellText} font-medium text-slate-700`}>{o.machine || '—'}{o.manual && <ManualTag />}</td>
-                        <td className={cellTd}>{editOps ? <EditNum aria="Machine hours" value={o.machine_hours} onChange={(v) => patchOp(o.key, { machine_hours: v })} /> : Math.round(o.machine_hours * 100) / 100}</td>
-                        <td className={cellTd}>{editOps ? <EditNum aria="Machine rate" value={o.machine_rate} onChange={(v) => patchOp(o.key, { machine_rate: v, cost_per_hour: v })} /> : inr(o.machine_rate)}</td>
+                        <td className={cellTd}>{editOps ? <EditNum aria="Machine hours" value={o.machine_hours} onChange={(v) => patchOp(o.key, { machine_hours: v })} /> : shownHoursRate(o.machine_cost, o.machine_hours, o.machine_rate, displayRateOf(o, processes)).hours}</td>
+                        <td className={cellTd}>{editOps ? <EditNum aria="Machine rate" value={o.machine_rate} onChange={(v) => patchOp(o.key, { machine_rate: v, cost_per_hour: v })} /> : inr(shownHoursRate(o.machine_cost, o.machine_hours, o.machine_rate, displayRateOf(o, processes)).rate)}</td>
                         <td className={`${cellTd} font-semibold`}>{inr(o.machine_cost)}</td>
                         <td className={cellText}>{o.operator || '—'}</td>
                         <td className={cellTd}>{editOps ? <EditNum aria="Man hours" value={o.labour_hours} onChange={(v) => patchOp(o.key, { labour_hours: v })} /> : Math.round(o.labour_hours * 100) / 100}</td>
@@ -1550,7 +1552,7 @@ export function FgCostingModal({ card, onClose, onMoved, mode = 'add', pickOptio
                   <datalist id="costing-proc-list">
                     {processes.map((p: any) => (
                       <option key={p.id || p.process_code} value={p.process_name || p.process_code}>
-                        {p.process_name} (₹{p.cost_per_hour || 0}/hr)
+                        {p.process_name} (₹{displayAmountOf(p) ?? (p.cost_per_hour || 0)}/hr)
                       </option>
                     ))}
                   </datalist>

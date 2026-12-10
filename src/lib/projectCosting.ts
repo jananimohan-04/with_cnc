@@ -1,3 +1,4 @@
+import { displayAmountOf } from './processDisplay';
 // Product Costing: the machine-cost and planned-cost rules, kept free of React so they can be tested.
 
 /** Minutes between two timestamps (a run still open counts up to `now`); null when it cannot be worked out. */
@@ -17,6 +18,7 @@ export interface ProcessRate {
   setup_cost?: number | string | null;
   minimum_charge?: number | string | null;
   machine_type?: string | null;
+  display_amount?: number | string | null;
 }
 
 export interface ValuedOperation {
@@ -26,6 +28,8 @@ export interface ValuedOperation {
   compSetup: number;
   cost: number;
   matched: boolean;
+  /** Process Master Display Amount (shown rate); null when not set. */
+  display_rate: number | null;
 }
 
 export function matchProcessRate(procRates: ProcessRate[] | null | undefined, nameOrCode: unknown, machine?: unknown): ProcessRate | null {
@@ -169,6 +173,7 @@ export function valueOperations(ops: Record<string, unknown>[], procRates: Proce
       compSetup,
       cost,
       matched,
+      display_rate: displayAmountOf(p),
     };
   });
 }

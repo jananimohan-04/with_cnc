@@ -21,6 +21,8 @@ import {
   applyMatPatch, applyOpPatch, buildVersionPayload, buildCostingPdfInput, parseQuoteProducts,
   type MaterialLine, type OpLine,
 } from '@/lib/costingEngine';
+import { shownHoursRate } from '@/lib/processDisplay';
+import { displayRateOf, withDisplayRates } from '@/lib/costingEngine';
 
 export function QuoteCostingPage() {
   const { company, profile } = useAuth() as any;
@@ -248,7 +250,7 @@ export function QuoteCostingPage() {
     date: todayISO(),
     quote, so, product, productCode, baseQty,
     status: versions[0]?.status ?? 'Draft',
-    matLines, opLines, totals,
+    matLines, opLines: withDisplayRates(opLines, processes), totals,
     approved: approvedNum, latestVersion: versions[0] ?? null, userName,
   });
 
@@ -263,9 +265,9 @@ export function QuoteCostingPage() {
       <h3>2. Material Cost — ${inr(totals.material)}</h3>
       ${tbl(['Code', 'Material', 'Req Qty', 'Unit Cost', 'Total'], matLines.map((m) => row([m.material_code, m.material_name, `${m.req_qty} ${m.unit}`, inr(m.unit_cost), inr(m.total)])).join(''))}
       <h3>3. Machine & Labour — ${inr(totals.machineLabour)}</h3>
-      ${tbl(['Op', 'Machine', 'Mc Hrs', 'Mc Rate', 'Mc Cost', 'Operator', 'Lab Hrs', 'Lab Rate', 'Lab Cost'], opLines.map((o) => row([`${o.seq} ${o.process_name}`, o.machine, String(o.machine_hours), inr(o.machine_rate), inr(o.machine_cost), o.operator, String(o.labour_hours), inr(o.labour_rate), inr(o.labour_cost)])).join(''))}
+      ${tbl(['Op', 'Machine', 'Mc Hrs', 'Mc Rate', 'Mc Cost', 'Operator', 'Lab Hrs', 'Lab Rate', 'Lab Cost'], opLines.map((o) => { const sh = shownHoursRate(o.machine_cost, o.machine_hours, o.machine_rate, displayRateOf(o, processes)); return row([`${o.seq} ${o.process_name}`, o.machine, String(sh.hours), inr(sh.rate), inr(o.machine_cost), o.operator, String(o.labour_hours), inr(o.labour_rate), inr(o.labour_cost)]); }).join(''))}
       <h3>4. Process Costing — ${inr(totals.process)}</h3>
-      ${tbl(['Seq', 'Process', 'Cycle (min)', 'Setup (min)', 'Cost/Hour', 'Process Cost'], opLines.map((o) => row([String(o.seq), o.process_name, String(o.cycle_time), String(o.setup_time), inr(o.cost_per_hour), inr(o.process_cost)])).join(''))}
+      ${tbl(['Seq', 'Process', 'Cycle (min)', 'Setup (min)', 'Cost/Hour', 'Process Cost'], opLines.map((o) => row([String(o.seq), o.process_name, String(o.cycle_time), String(o.setup_time), inr(shownHoursRate(o.machine_cost, o.machine_hours, o.cost_per_hour, displayRateOf(o, processes)).rate), inr(o.process_cost)])).join(''))}
       <h3>5. Final Price — Calculated ${inr(totals.calculated)} | Approved ${approvedNum == null ? '—' : inr(approvedNum)}</h3>`);
   };
 
@@ -464,10 +466,10 @@ export function QuoteCostingPage() {
                             <td className="py-2">{o.machine || '—'}</td>
                             <td className="py-2 text-right">{editMode
                               ? <input type="number" min="0" step="0.01" value={o.machine_hours} onChange={(e) => setOp(o.key, { machine_hours: num(e.target.value) })} className="w-20 text-right text-xs rounded border border-slate-300 px-1.5 py-1" />
-                              : Math.round(o.machine_hours * 100) / 100}</td>
+                              : shownHoursRate(o.machine_cost, o.machine_hours, o.machine_rate, displayRateOf(o, processes)).hours}</td>
                             <td className="py-2 text-right">{editMode
                               ? <input type="number" min="0" value={o.machine_rate} onChange={(e) => setOp(o.key, { machine_rate: num(e.target.value) })} className="w-20 text-right text-xs rounded border border-slate-300 px-1.5 py-1" />
-                              : inr(o.machine_rate)}</td>
+                              : inr(shownHoursRate(o.machine_cost, o.machine_hours, o.machine_rate, displayRateOf(o, processes)).rate)}</td>
                             <td className="py-2 text-right font-semibold">{inr(o.machine_cost)}</td>
                             <td className="py-2">{o.operator || '—'}</td>
                             <td className="py-2 text-right">{editMode
@@ -514,7 +516,7 @@ export function QuoteCostingPage() {
                             <td className="py-2">{o.machine || '—'}</td>
                             <td className="py-2 text-right">{o.cycle_time}</td>
                             <td className="py-2 text-right">{o.setup_time}</td>
-                            <td className="py-2 text-right">{inr(o.cost_per_hour)}</td>
+                            <td className="py-2 text-right">{inr(shownHoursRate(o.machine_cost, o.machine_hours, o.cost_per_hour, displayRateOf(o, processes)).rate)}</td>
                             <td className="py-2 text-right font-bold">{inr(o.process_cost)}</td>
                           </tr>
                         ))}

@@ -8,6 +8,7 @@ import { exportCsv, escapeHtml, printHtml, printGrid } from '@/lib/reportExport'
 import { supabase } from '@/lib/supabase';
 import { machineCostTotal, quoteNameKey, valueOperations } from '@/lib/projectCosting';
 import { calcJobCardHours } from '@/lib/costingEngine';
+import { shownHoursRate } from '@/lib/processDisplay';
 import { useAuth } from '@/contexts/AuthContext';
 import { useHeaderKpis } from '@/contexts/HeaderKpiContext';
 
@@ -1051,12 +1052,16 @@ function ProjectCostingBox({
           ) : (
             <div className="space-y-2">
               <CostSection tone="machine" icon="⚙️" title="Machine" total={processOpsTotal} money={money}
-                rows={processOps.map((op: any) => ({
-                  key: `op-${op.id}`,
-                  name: op.operation || 'Operation',
-                  sub: `${op.machine || '—'} · ${Number(op.hours).toFixed(2).replace(/\.00$/, '')}h @ ${op.matched ? money(op.rate) : '—'}/h`,
-                  amount: op.cost,
-                }))} />
+                rows={processOps.map((op: any) => {
+                  // the Display Amount is shown as the rate; the hours are the cost spread over it (the cost does not change)
+                  const shown = shownHoursRate(op.cost, op.hours, op.rate, op.display_rate);
+                  return {
+                    key: `op-${op.id}`,
+                    name: op.operation || 'Operation',
+                    sub: `${op.machine || '—'} · ${shown.hours.toFixed(2).replace(/\.00$/, '')}h @ ${op.matched ? money(shown.rate) : '—'}/h`,
+                    amount: op.cost,
+                  };
+                })} />
               <CostSection tone="goods" icon="📦" title="Goods Purchase" total={totalMaterialsAmount} money={money}
                 rows={materials.map((m: any) => ({
                   key: `mat-${m.id}`,

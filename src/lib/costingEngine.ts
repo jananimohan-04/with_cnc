@@ -5,6 +5,7 @@
 
 import type { CostingDocumentInput } from '@/lib/brandedDocument';
 import { formatINR, todayISO } from '@/lib/format';
+import { displayAmountOf, shownHoursRate } from './processDisplay';
 
 export interface MaterialLine {
   key: string; material_code: string; material_name: string;
@@ -24,6 +25,8 @@ export interface OpLine {
   cycle_estimated?: boolean;
   cost_per_hour: number;  // Machine Cost = Cost Per Hour × Hours run
   process_cost: number; manual: boolean;
+  /** Process Master Display Amount: shown as the rate instead of the cost per hour (the cost is unchanged). */
+  display_rate?: number | null;
   warn_machine: boolean; warn_labour: boolean;
 }
 
@@ -286,6 +289,7 @@ export function buildOpLines(
       qty: costNum(qty),
       setup_time: costNum(setupMin),
       cost_per_hour: mRate,
+      display_rate: displayAmountOf(p),
       process_cost: machineCost + labourCost,
       manual: false,
       warn_machine: roundedMh > 0 && mRate <= 0,
@@ -541,6 +545,18 @@ export function buildVersionPayload(args: {
   };
 }
 
+/** The Display Amount shown for an operation line: its own (new lines), else the matching Process Master process
+ *  (lines saved before Display Amount existed); null when none is set. */
+export function displayRateOf(o: OpLine, processes: any[] | null | undefined): number | null {
+  if (o.display_rate !== undefined) return o.display_rate ?? null;
+  if (!processes?.length) return null;
+  return displayAmountOf(matchProcess(processes, o.process_name || o.process_code, o.machine));
+}
+
+/** The lines with their Display Amount filled in (for the PDF). */
+export const withDisplayRates = (ops: OpLine[], processes: any[] | null | undefined): OpLine[] =>
+  ops.map((o) => ({ ...o, display_rate: displayRateOf(o, processes) }));
+
 export function buildCostingPdfInput(args: {
   companyName: string; documentNo: string; date: string;
   quote: any; so: any; product: ProductOption | null; productCode: string; baseQty: number;
@@ -580,16 +596,16 @@ export function buildCostingPdfInput(args: {
       qty: `${m.req_qty} ${m.unit}`, unit: m.unit,
       rate: costPdfInr(m.unit_cost), total: costPdfInr(m.total),
     })),
-    ops: opLines.map((o) => ({
+    ops: opLines.map((o) => { const sh = shownHoursRate(o.machine_cost, o.machine_hours, o.machine_rate, o.display_rate); return {
       op: `${o.seq} ${o.process_name || o.process_code}`, machine: o.machine || '',
-      mHours: String(Math.round(o.machine_hours * 100) / 100), mRate: costPdfInr(o.machine_rate), mCost: costPdfInr(o.machine_cost),
+      mHours: String(sh.hours), mRate: costPdfInr(sh.rate), mCost: costPdfInr(o.machine_cost),
       operator: o.operator || '', lHours: String(Math.round(o.labour_hours * 100) / 100),
       lRate: costPdfInr(o.labour_rate), lCost: costPdfInr(o.labour_cost),
-    })),
+    }; }),
     processes: opLines.map((o) => ({
       seq: String(o.seq), process: `${o.process_code} ${o.process_name}`.trim(), machine: o.machine || '',
       cycle: String(o.cycle_time), setup: String(o.setup_time),
-      rate: costPdfInr(o.cost_per_hour), comp: '-', cost: costPdfInr(o.process_cost),  // Machine Cost = Rate × Hours
+      rate: costPdfInr(shownHoursRate(o.machine_cost, o.machine_hours, o.cost_per_hour, o.display_rate).rate), comp: '-', cost: costPdfInr(o.process_cost),  // Machine Cost = Rate × Hours
     })),
     summary: [
       ['Product Costing', costPdfInr(totals.calculated)],
