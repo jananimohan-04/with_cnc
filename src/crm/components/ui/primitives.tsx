@@ -24,9 +24,9 @@ const VARIANTS: Record<Variant, string> = {
 };
 
 const SIZES: Record<Size, string> = {
-  sm: "h-8 px-3 text-xs font-semibold gap-1.5 rounded-lg",
-  md: "h-9.5 px-4 text-sm font-semibold gap-2 rounded-xl",
-  lg: "h-11 px-5 text-base font-semibold gap-2.5 rounded-xl",
+  sm: "h-7 px-2.5 text-[11px] font-semibold gap-1 rounded-md",
+  md: "h-8 px-3 text-xs font-semibold gap-1.5 rounded-lg",
+  lg: "h-9 px-4 text-sm font-semibold gap-2 rounded-lg",
 };
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -91,27 +91,27 @@ export function Field({
   children: ReactNode;
 }) {
   return (
-    <div className={`space-y-1.5 ${className}`}>
-      <label htmlFor={htmlFor} className="block text-xs font-bold uppercase tracking-wider text-ink-2">
+    <div className={`space-y-0.5 ${className}`}>
+      <label htmlFor={htmlFor} className="block text-[10px] font-bold uppercase tracking-wide text-ink-2">
         {label}
         {required ? <span className="ml-1 text-danger font-bold" aria-hidden>*</span> : null}
         {required ? <span className="sr-only"> (required)</span> : null}
       </label>
       {children}
       {error ? (
-        <p className="text-xs font-medium text-danger animate-in" role="alert">
+        <p className="text-[11px] font-medium text-danger animate-in" role="alert">
           {error}
         </p>
       ) : hint ? (
-        <p className="text-xs text-ink-3">{hint}</p>
+        <p className="text-[10px] text-ink-3">{hint}</p>
       ) : null}
     </div>
   );
 }
 
 const CONTROL =
-  "w-full rounded-xl border border-line bg-surface px-3.5 py-2 text-sm text-ink placeholder:text-ink-3 " +
-  "transition-all duration-150 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15 " +
+  "w-full rounded-md border border-line bg-surface px-2.5 py-1 text-xs text-ink placeholder:text-ink-3 " +
+  "transition-all duration-150 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15 " +
   "disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-ink-3 shadow-xs";
 
 function controlClass(error: boolean, className: string): string {
@@ -131,7 +131,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement> & { invalid?: boolean }>(
   function Textarea({ invalid, className = "", ...rest }, ref) {
-    return <textarea ref={ref} aria-invalid={invalid || undefined} className={controlClass(Boolean(invalid), `${className} min-h-24`)} {...rest} />;
+    return <textarea ref={ref} aria-invalid={invalid || undefined} className={controlClass(Boolean(invalid), `${className} min-h-16`)} {...rest} />;
   },
 );
 
@@ -166,7 +166,7 @@ export function StatusBadge({ status, className = "" }: { status: LeadStatus; cl
   const cfg = STATUS_CONFIG[status] ?? STATUS_CONFIG.new;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${cfg.bg} ${cfg.text} ${cfg.ring} ${className}`}
+      className={`inline-flex items-center gap-1 rounded-full px-2 py-px text-[11px] font-semibold ring-1 ring-inset ${cfg.bg} ${cfg.text} ${cfg.ring} ${className}`}
     >
       <span className={`size-1.5 rounded-full ${cfg.dot}`} aria-hidden />
       {STATUS_LABELS[status]}
@@ -185,7 +185,7 @@ export function PriorityBadge({ priority, className = "" }: { priority: LeadPrio
   const cfg = PRIORITY_CONFIG[priority] ?? PRIORITY_CONFIG.medium;
   return (
     <span
-      className={`inline-flex items-center rounded-lg px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${cfg.bg} ${cfg.text} ${cfg.ring} ${className}`}
+      className={`inline-flex items-center rounded-md px-1.5 py-px text-[11px] font-semibold ring-1 ring-inset ${cfg.bg} ${cfg.text} ${cfg.ring} ${className}`}
     >
       {PRIORITY_LABELS[priority]}
     </span>
@@ -251,7 +251,7 @@ export function Card({
   return (
     <Tag
       className={[
-        "rounded-2xl border border-line/90 bg-surface shadow-card transition-all duration-200",
+        "rounded-xl border border-line/90 bg-surface shadow-card transition-all duration-200",
         hoverLift ? "card-hover-lift" : "",
         className,
       ].join(" ")}
@@ -273,10 +273,10 @@ export function CardHeader({
   className?: string;
 }) {
   return (
-    <header className={`flex flex-wrap items-start justify-between gap-3 border-b border-line/80 px-6 py-4.5 ${className}`}>
+    <header className={`flex flex-wrap items-start justify-between gap-2 border-b border-line/80 px-3 py-2 ${className}`}>
       <div className="min-w-0">
-        <h2 className="font-display text-base font-bold text-ink tracking-tight">{title}</h2>
-        {subtitle ? <p className="mt-0.5 text-xs text-ink-3">{subtitle}</p> : null}
+        <h2 className="font-display text-sm font-bold text-ink tracking-tight">{title}</h2>
+        {subtitle ? <p className="text-[11px] text-ink-3">{subtitle}</p> : null}
       </div>
       {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
     </header>

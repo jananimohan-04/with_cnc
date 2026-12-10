@@ -411,7 +411,7 @@ export default function Leads() {
   const memberOptions = members.data?.data ?? [];
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
+    <div className="w-full space-y-2">
       <PageHeader
         title="Leads"
         subtitle={
@@ -705,7 +705,7 @@ export default function Leads() {
                         />
                       </Td>
                       <Td>
-                        <Link to={`/crm/leads/${lead.id}`} className="flex items-center gap-3 group/link">
+                        <Link to={`/crm/leads/${lead.id}`} className="flex items-center gap-2 group/link">
                           <Avatar name={lead.full_name} email={lead.email} size="sm" />
                           <span className="min-w-0">
                             <span className="block truncate font-semibold text-ink group-hover/link:text-brand-600 transition-colors">

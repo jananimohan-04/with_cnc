@@ -113,7 +113,7 @@ export function AppShell() {
         ].join(" ")}
       >
         <Topbar onOpenMobile={() => setMobileOpen(true)} />
-        <main id="main-content" className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        <main id="main-content" className="min-w-0 flex-1 px-3 py-3 sm:px-4">
           <Outlet />
         </main>
       </div>

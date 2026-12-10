@@ -15,17 +15,17 @@ export function PageHeader({
   badge?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2">
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
       <div className="min-w-0">
         <div className="flex items-center gap-3">
-          <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-ink">
+          <h1 className="font-display text-lg font-bold tracking-tight text-ink">
             {title}
           </h1>
           {badge && <div className="shrink-0">{badge}</div>}
         </div>
-        {subtitle ? <p className="mt-1 text-sm text-ink-2 leading-relaxed">{subtitle}</p> : null}
+        {subtitle ? <p className="text-xs text-ink-2">{subtitle}</p> : null}
       </div>
-      {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2.5">{actions}</div> : null}
+      {actions ? <div className="flex shrink-0 flex-wrap items-center gap-1.5">{actions}</div> : null}
     </div>
   );
 }
@@ -68,7 +68,7 @@ export function StatCard({
 }) {
   const cfg = TONES[tone] ?? TONES.neutral;
   return (
-    <div className="rounded-2xl border border-line/90 bg-surface p-5.5 shadow-card card-hover-lift flex flex-col justify-between">
+    <div className="rounded-xl border border-line/90 bg-surface p-3 shadow-card card-hover-lift flex flex-col justify-between">
       <div className="flex items-start justify-between gap-3">
         <p className="text-xs font-bold uppercase tracking-wider text-ink-3">{label}</p>
         {icon ? (
@@ -77,8 +77,8 @@ export function StatCard({
           </span>
         ) : null}
       </div>
-      <div className="mt-3">
-        <p className={`font-display text-3xl sm:text-3.5xl font-extrabold tracking-tight ${cfg.text}`}>
+      <div className="mt-1">
+        <p className={`font-display text-xl font-extrabold tracking-tight ${cfg.text}`}>
           {value}
         </p>
         {hint ? <p className="mt-1.5 text-xs text-ink-3 font-medium">{hint}</p> : null}
@@ -90,9 +90,9 @@ export function StatCard({
 /** Horizontal scroll container that keeps tables readable with subtle border & shadow. */
 export function TableWrap({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
-    <div className={`overflow-hidden rounded-2xl border border-line/90 bg-surface shadow-card ${className}`}>
+    <div className={`overflow-hidden rounded-xl border border-line/90 bg-surface shadow-card ${className}`}>
       <div className="overflow-x-auto scroll-thin">
-        <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+        <table className="w-full min-w-[640px] border-collapse text-left text-xs">
           {children}
         </table>
       </div>
@@ -134,7 +134,7 @@ export function Th({
     return (
       <th
         scope="col"
-        className={`border-b border-line/80 bg-slate-50/70 px-5 py-3.5 text-xs font-bold uppercase tracking-wider text-ink-3 ${className}`}
+        className={`border-b border-line/80 bg-slate-50/70 px-3 py-2 text-[11px] font-bold uppercase tracking-wide text-ink-3 ${className}`}
       >
         {content}
       </th>
@@ -142,12 +142,12 @@ export function Th({
   }
 
   return (
-    <th scope="col" className={`border-b border-line/80 bg-slate-50/70 px-5 py-3.5 ${className}`}>
+    <th scope="col" className={`border-b border-line/80 bg-slate-50/70 px-3 py-2 ${className}`}>
       <button
         type="button"
         onClick={onSort}
         aria-label={`Sort by ${typeof children === "string" ? children : "this column"}`}
-        className={`text-xs font-bold uppercase tracking-wider transition hover:text-ink cursor-pointer ${
+        className={`text-[11px] font-bold uppercase tracking-wide transition hover:text-ink cursor-pointer ${
           active ? "text-brand-600 font-extrabold" : "text-ink-3"
         }`}
       >
@@ -158,7 +158,7 @@ export function Th({
 }
 
 export function Td({ children, className = "" }: { children?: ReactNode; className?: string }) {
-  return <td className={`px-5 py-3.5 align-middle border-b border-line/50 transition-colors ${className}`}>{children}</td>;
+  return <td className={`px-3 py-1 align-middle border-b border-line/50 transition-colors ${className}`}>{children}</td>;
 }
 
 /** Pagination footer shared by every list endpoint's UI. */
@@ -183,7 +183,7 @@ export function Pagination({
   const to = Math.min(page * pageSize, total);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/80 bg-slate-50/50 px-5 py-3.5">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/80 bg-slate-50/50 px-3 py-1.5">
       <p className="text-xs font-medium text-ink-3">
         {total === 0 ? `No ${label}` : `Showing ${from}–${to} of ${total} ${label}`}
       </p>

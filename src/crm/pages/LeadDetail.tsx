@@ -330,7 +330,7 @@ export default function LeadDetail() {
 
   if (lead.error && !record) {
     return (
-      <div className="mx-auto max-w-6xl">
+      <div className="w-full">
         <ErrorState
           title="Couldn't load this lead"
           description={lead.errorMessage ?? "It may have been deleted, or you may not have access."}
@@ -350,7 +350,7 @@ export default function LeadDetail() {
   const memberOptions = members.data?.data ?? [];
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="w-full space-y-2">
       <div className="flex items-center justify-between">
         <Link
           to="/crm/leads"
@@ -411,7 +411,7 @@ export default function LeadDetail() {
         }
       />
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-3 lg:grid-cols-3">
         {/* ------------------------------------------------------- edit panel */}
         <Card className="lg:col-span-2">
           <CardHeader
@@ -434,7 +434,7 @@ export default function LeadDetail() {
             }
           />
 
-          <form onSubmit={save} className="grid gap-4 p-5 sm:grid-cols-2">
+          <form onSubmit={save} className="grid gap-x-3 gap-y-2 p-3 sm:grid-cols-2 xl:grid-cols-4">
             <Field label="Full name" htmlFor="full_name" required error={errors.full_name}>
               <Input
                 id="full_name"
@@ -574,7 +574,7 @@ export default function LeadDetail() {
                   </Field>
                 ) : null}
                 {record.platform_account_name || record.campaign_id || record.ad_name || record.form_name || record.ad_set_name ? (
-                  <div className="rounded-xl border border-line/80 bg-slate-50/70 p-3 text-xs sm:col-span-2">
+                  <div className="rounded-xl border border-line/80 bg-slate-50/70 p-3 text-xs sm:col-span-2 xl:col-span-4">
                     <p className="mb-1.5 font-bold uppercase tracking-wider text-ink-3">Where this lead came from</p>
                     <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
                       {([
@@ -632,7 +632,7 @@ export default function LeadDetail() {
               label="Tags"
               htmlFor="tags"
               hint="Comma separated — e.g. vip, enterprise, uk"
-              className="sm:col-span-2"
+              className="sm:col-span-2 xl:col-span-4"
             >
               <Input
                 id="tags"
@@ -643,7 +643,7 @@ export default function LeadDetail() {
               />
             </Field>
 
-            <div className="sm:col-span-2">
+            <div className="sm:col-span-2 xl:col-span-4">
               <Field label="Internal notes" htmlFor="lead-notes" hint="Visible to your team only.">
                 <Textarea
                   id="lead-notes"
@@ -661,7 +661,7 @@ export default function LeadDetail() {
             </div>
 
             {canEdit && dirty ? (
-              <div className="flex justify-end gap-2 sm:col-span-2">
+              <div className="flex justify-end gap-2 sm:col-span-2 xl:col-span-4">
                 <Button
                   variant="ghost"
                   type="button"
@@ -682,11 +682,11 @@ export default function LeadDetail() {
         </Card>
 
         {/* ----------------------------------------------------- context panel */}
-        <div className="space-y-5">
+        <div className="space-y-3">
           <Card>
             <CardHeader title="Ownership" />
-            <dl className="divide-y divide-line px-5 text-sm">
-              <div className="flex items-center justify-between gap-3 py-3">
+            <dl className="divide-y divide-line px-3 text-xs">
+              <div className="flex items-center justify-between gap-3 py-1.5">
                 <dt className="text-ink-3">Assigned to</dt>
                 <dd className="flex items-center gap-2 font-medium text-ink">
                   {record.assignee ? (
@@ -699,15 +699,15 @@ export default function LeadDetail() {
                   )}
                 </dd>
               </div>
-              <div className="flex items-center justify-between gap-3 py-3">
+              <div className="flex items-center justify-between gap-3 py-1.5">
                 <dt className="text-ink-3">Created by</dt>
                 <dd className="font-medium text-ink">{displayName(record.creator ?? null)}</dd>
               </div>
-              <div className="flex items-center justify-between gap-3 py-3">
+              <div className="flex items-center justify-between gap-3 py-1.5">
                 <dt className="text-ink-3">Created</dt>
                 <dd className="font-medium text-ink">{formatDateTime(record.created_at)}</dd>
               </div>
-              <div className="flex items-center justify-between gap-3 py-3">
+              <div className="flex items-center justify-between gap-3 py-1.5">
                 <dt className="text-ink-3">External ID</dt>
                 <dd className="flex items-center gap-1 font-mono text-xs text-ink-2">
                   {record.external_id ? (
@@ -722,7 +722,7 @@ export default function LeadDetail() {
               </div>
             </dl>
             {record.tags && record.tags.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5 border-t border-line px-5 py-3">
+              <div className="flex flex-wrap gap-1.5 border-t border-line px-3 py-2">
                 {record.tags.map((tag) => (
                   <span
                     key={tag}
@@ -737,7 +737,7 @@ export default function LeadDetail() {
 
           <Card>
             <CardHeader title="Quick follow-up" />
-            <div className="p-5">
+            <div className="p-3">
               <p className="text-sm text-ink-2">
                 {record.next_follow_up_at ? (
                   <>
@@ -791,7 +791,7 @@ export default function LeadDetail() {
 
         {activeTab === "activity" ? (
           activity.loading && !activity.data ? (
-            <div className="space-y-3 p-5">
+            <div className="space-y-2 p-3">
               {Array.from({ length: 5 }).map((_, i) => (
                 <Skeleton key={i} className="h-10 w-full" />
               ))}
@@ -811,7 +811,7 @@ export default function LeadDetail() {
           ) : (
             <ol className="divide-y divide-line/75">
               {activity.data!.map((entry) => (
-                <li key={entry.id} className="flex gap-3 px-5 py-3.5 transition-colors hover:bg-surface-2/40">
+                <li key={entry.id} className="flex gap-2 px-3 py-2 transition-colors hover:bg-surface-2/40">
                   <Avatar name={entry.actor?.full_name} email={entry.actor?.email} size="xs" />
                   <div className="min-w-0 flex-1">
                     <p className="text-xs text-ink leading-relaxed">
@@ -828,7 +828,7 @@ export default function LeadDetail() {
         {activeTab === "notes" ? (
           <>
             {can(role, PERMISSIONS.NOTE_CREATE) ? (
-              <form onSubmit={addNote} className="border-b border-line bg-surface-2/30 p-5">
+              <form onSubmit={addNote} className="border-b border-line bg-surface-2/30 p-3">
                 <Field label="Add a note" htmlFor="new-note" hint="Visible to everyone in this company.">
                   <Textarea
                     id="new-note"
@@ -855,7 +855,7 @@ export default function LeadDetail() {
             ) : null}
 
             {notes.loading && !notes.data ? (
-              <div className="space-y-3 p-5">
+              <div className="space-y-2 p-3">
                 {Array.from({ length: 3 }).map((_, i) => (
                   <Skeleton key={i} className="h-20 w-full" />
                 ))}
@@ -935,7 +935,7 @@ export default function LeadDetail() {
 
         {activeTab === "duplicates" ? (
           duplicates.loading && !duplicates.data ? (
-            <div className="space-y-3 p-5">
+            <div className="space-y-2 p-3">
               {Array.from({ length: 3 }).map((_, i) => (
                 <Skeleton key={i} className="h-14 w-full" />
               ))}
@@ -955,7 +955,7 @@ export default function LeadDetail() {
           ) : (
             <ul className="divide-y divide-line">
               {duplicates.data!.map((dup) => (
-                <li key={dup.id} className="flex flex-wrap items-center gap-3 px-5 py-3.5">
+                <li key={dup.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
                   <Avatar name={dup.full_name} email={dup.email} size="sm" />
                   <div className="min-w-0 flex-1">
                     <Link
