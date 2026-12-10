@@ -39,7 +39,42 @@ const STORAGE_COMPANY_PREF_KEY = 'argus_company_invoice_series_pref_v1';
 const STORAGE_HIDDEN_SERIES_KEY = 'argus_invoice_hidden_series_v1';
 const STORAGE_GLOBAL_DEFAULT_KEY = 'argus_invoice_global_default_prefix_v1';
 
+const STORAGE_TYPE_FORMAT_KEY = 'argus_invoice_type_format_v1';
+
 export type InvoiceSeriesDefaultScope = 'all' | 'company' | 'none';
+
+/** The document types an invoice can be (Finance › Invoices, the pipeline, the DC invoice). */
+export const INVOICE_DOC_TYPES = ['Sales Invoice', 'Estimated', 'Proforma Invoice', 'Quotation', 'Credit Note'] as const;
+
+/** Which number format each document type uses: { 'Estimated': 'E/{n}/26/27', ... }. Set once per type. */
+export function loadTypeFormats(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(STORAGE_TYPE_FORMAT_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Ties a format to a document type (null / '' = the type follows the default format again). */
+export function setTypeFormat(docType: string, seriesId: string | null): void {
+  if (!docType) return;
+  try {
+    const map = loadTypeFormats();
+    if (seriesId) map[docType] = seriesId;
+    else delete map[docType];
+    localStorage.setItem(STORAGE_TYPE_FORMAT_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/** The format id set for this document type, if any. */
+export function typeFormatOf(docType?: string | null): string {
+  if (!docType) return '';
+  return loadTypeFormats()[docType] || '';
+}
 
 export function loadGlobalDefaultPrefix(): string {
   try {
@@ -347,7 +382,9 @@ export function unhideInvoiceSeries(prefix: string): void {
  */
 export async function getInvoiceSeriesState(
   customerName?: string,
-  excludeInvoiceNo?: string
+  excludeInvoiceNo?: string,
+  /** Document type (Sales Invoice, Estimated, ...): a format set for the type wins over every default. */
+  docType?: string
 ): Promise<{
   seriesList: InvoiceSeriesConfig[];
   activeSeries: InvoiceSeriesConfig;
@@ -582,6 +619,13 @@ export async function getInvoiceSeriesState(
     }
   }
 
+  // A format set for this document type (e.g. Estimated -> E/##/26/27) wins over the global and customer defaults.
+  const typeId = typeFormatOf(docType);
+  if (typeId) {
+    const match = seriesList.find((s) => s.id === typeId || (!s.suffix && s.prefix === typeId));
+    if (match) activeSeries = match;
+  }
+
   return {
     seriesList,
     activeSeries,
@@ -795,6 +839,10 @@ export function updateInvoiceSeries(
     if (loadGlobalDefaultPrefix() === originalId || loadGlobalDefaultPrefix() === original.prefix) {
       saveGlobalDefaultPrefix(targetId);
     }
+    // document types that used the old pattern follow it to the new one
+    for (const [t, v] of Object.entries(loadTypeFormats())) {
+      if (v === originalId || v === original.prefix) setTypeFormat(t, targetId);
+    }
   }
 
   unhideInvoiceSeries(targetId);
@@ -943,6 +991,10 @@ export function deleteInvoiceSeries(seriesIdOrPrefix: string): void {
 
   if (loadGlobalDefaultPrefix() === seriesIdOrPrefix) {
     saveGlobalDefaultPrefix('INV-');
+  }
+  // a deleted format is no longer any document type's format
+  for (const [t, v] of Object.entries(loadTypeFormats())) {
+    if (v === seriesIdOrPrefix) setTypeFormat(t, null);
   }
 
   const prefs = loadStoredCompanyPrefs();

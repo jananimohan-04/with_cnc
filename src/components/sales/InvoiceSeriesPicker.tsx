@@ -33,6 +33,8 @@ import {
   loadStoredCompanyPrefs,
   normalizeCompanyName,
   clearInvoiceSeriesManualOverride,
+  loadTypeFormats,
+  setTypeFormat,
 } from '@/lib/invoiceNumberFormats';
 
 interface InvoiceSeriesPickerProps {
@@ -49,6 +51,8 @@ interface InvoiceSeriesPickerProps {
   label?: string;
   hideLabelIcon?: boolean;
   popoverAlign?: 'left' | 'right';
+  /** Document type of this invoice (Sales Invoice, Estimated, ...). Each type can have its own format, picked automatically. */
+  docType?: string;
 }
 
 export const InvoiceSeriesPicker: React.FC<InvoiceSeriesPickerProps> = ({
@@ -63,7 +67,9 @@ export const InvoiceSeriesPicker: React.FC<InvoiceSeriesPickerProps> = ({
   label = 'Invoice Number',
   hideLabelIcon = false,
   popoverAlign = 'right',
+  docType,
 }) => {
+  const [typeFormats, setTypeFormats] = useState<Record<string, string>>(() => loadTypeFormats());
   const [seriesList, setSeriesList] = useState<InvoiceSeriesConfig[]>([]);
   const [activeSeries, setActiveSeries] = useState<InvoiceSeriesConfig | null>(null);
   const [showRenumber, setShowRenumber] = useState(false);
@@ -136,7 +142,7 @@ export const InvoiceSeriesPicker: React.FC<InvoiceSeriesPickerProps> = ({
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    getInvoiceSeriesState(customerName, excludeInvoiceNo)
+    getInvoiceSeriesState(customerName, excludeInvoiceNo, docType)
       .then((state) => {
         if (cancelled) return;
         setSeriesList(state.seriesList);
@@ -168,6 +174,45 @@ export const InvoiceSeriesPicker: React.FC<InvoiceSeriesPickerProps> = ({
     };
   }, [customerName, excludeInvoiceNo]);
 
+  // The document type changed: take that type's format automatically.
+  // A new invoice always moves to the type's next number (or the default format's, when the type has none).
+  // A saved invoice moves only when its new type has a format set, and is saved through onCommit.
+  const lastDocType = useRef(docType);
+  useEffect(() => {
+    if (lastDocType.current === docType) return;
+    lastDocType.current = docType;
+    const typeId = docType ? loadTypeFormats()[docType] : '';
+    const isSaved = !!excludeInvoiceNo && !!onCommit;
+    if (isSaved && !typeId) return;
+    let cancelled = false;
+    getInvoiceSeriesState(customerName, excludeInvoiceNo, docType).then((state) => {
+      if (cancelled) return;
+      setSeriesList(state.seriesList);
+      const target = state.activeSeries;
+      const p = value ? parseInvoiceNumber(value, customPatterns) : null;
+      if (p && getSeriesId(p.prefix, p.suffix) === target.id) return; // already in that format
+      setActiveSeries(target);
+      onChange(target.nextNumber);
+      if (onSeriesSelected) onSeriesSelected(target);
+      if (onCommit) void onCommit(target.nextNumber);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [docType]);
+
+  // Tie (or untie) a format to the current document type; a new invoice takes its number at once.
+  const handleSetForType = (s: InvoiceSeriesConfig, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!docType) return;
+    const isSet = typeFormats[docType] === s.id;
+    setTypeFormat(docType, isSet ? null : s.id);
+    setTypeFormats(loadTypeFormats());
+    if (!isSet && !(excludeInvoiceNo && onCommit)) {
+      setActiveSeries(s);
+      onChange(s.nextNumber);
+      if (onSeriesSelected) onSeriesSelected(s);
+    }
+  };
+
   // Keep the displayed active series in sync if `value` changes externally
   useEffect(() => {
     const parsedVal = value ? parseInvoiceNumber(value, customPatterns) : null;
@@ -197,7 +242,7 @@ export const InvoiceSeriesPicker: React.FC<InvoiceSeriesPickerProps> = ({
     e.stopPropagation();
     setConfirmDeletePrefix(null);
     setGlobalDefaultInvoiceSeries(s.id, seriesList, customerName);
-    const state = await getInvoiceSeriesState(customerName, excludeInvoiceNo);
+    const state = await getInvoiceSeriesState(customerName, excludeInvoiceNo, docType);
     setSeriesList(state.seriesList);
     const updated = state.seriesList.find((x) => x.id === s.id) || { ...s, isDefault: true, companyName: undefined };
     // On an existing saved invoice row, changing default format shouldn't silently renumber that invoice.
@@ -252,7 +297,7 @@ export const InvoiceSeriesPicker: React.FC<InvoiceSeriesPickerProps> = ({
     deleteInvoiceSeries(s.id);
     setConfirmDeletePrefix(null);
 
-    const state = await getInvoiceSeriesState(customerName, excludeInvoiceNo);
+    const state = await getInvoiceSeriesState(customerName, excludeInvoiceNo, docType);
     setSeriesList(state.seriesList);
 
     const parsedVal = parseInvoiceNumber(value, customPatterns);
@@ -309,7 +354,7 @@ export const InvoiceSeriesPicker: React.FC<InvoiceSeriesPickerProps> = ({
           }
         );
 
-        const state = await getInvoiceSeriesState(customerName, excludeInvoiceNo);
+        const state = await getInvoiceSeriesState(customerName, excludeInvoiceNo, docType);
         setSeriesList(state.seriesList);
 
         if (updated) {
@@ -357,7 +402,7 @@ export const InvoiceSeriesPicker: React.FC<InvoiceSeriesPickerProps> = ({
       );
 
       if (registered) {
-        const state = await getInvoiceSeriesState(customerName, excludeInvoiceNo);
+        const state = await getInvoiceSeriesState(customerName, excludeInvoiceNo, docType);
         setSeriesList(state.seriesList);
         const refreshed =
           state.seriesList.find((x) => x.id === registered.id) || registered;
@@ -379,7 +424,7 @@ export const InvoiceSeriesPicker: React.FC<InvoiceSeriesPickerProps> = ({
   const handleRenumbered = () => {
     const targetId = activeSeries?.id;
     if (targetId) clearInvoiceSeriesManualOverride(targetId);
-    getInvoiceSeriesState(customerName, excludeInvoiceNo).then((state) => {
+    getInvoiceSeriesState(customerName, excludeInvoiceNo, docType).then((state) => {
       setSeriesList(state.seriesList);
       const matched = targetId ? state.seriesList.find((s) => s.id === targetId) || state.activeSeries : state.activeSeries;
       setActiveSeries(matched);
@@ -396,7 +441,7 @@ export const InvoiceSeriesPicker: React.FC<InvoiceSeriesPickerProps> = ({
     if (targetId) {
       clearInvoiceSeriesManualOverride(targetId);
     }
-    getInvoiceSeriesState(customerName, excludeInvoiceNo).then((state) => {
+    getInvoiceSeriesState(customerName, excludeInvoiceNo, docType).then((state) => {
       setSeriesList(state.seriesList);
       const matched = targetId
         ? state.seriesList.find((s) => s.id === targetId) || state.activeSeries
@@ -428,6 +473,7 @@ export const InvoiceSeriesPicker: React.FC<InvoiceSeriesPickerProps> = ({
           type="button"
           onClick={() => {
             if (disabled) return;
+            setTypeFormats(loadTypeFormats());
             setShowMenu((v) => !v);
             setConfirmDeletePrefix(null);
             resetFormState();
@@ -511,6 +557,11 @@ export const InvoiceSeriesPicker: React.FC<InvoiceSeriesPickerProps> = ({
               <p className="text-[10px] text-slate-500">
                 Choose, edit, or set default format for all customers
               </p>
+              {docType && (
+                <p className="text-[10px] text-violet-700 mt-0.5">
+                  Each document type can have its own format: press <b>For {docType}</b> on a format once, and every {docType} takes it automatically.
+                </p>
+              )}
             </div>
             <div className="flex items-center gap-1">
             {activeSeries && !activeSeries.isSystemStandard && (
@@ -579,6 +630,13 @@ export const InvoiceSeriesPicker: React.FC<InvoiceSeriesPickerProps> = ({
                             <Globe size={9} /> Default (All)
                           </span>
                         )}
+                        {Object.entries(typeFormats)
+                          .filter(([, id]) => id === s.id)
+                          .map(([t]) => (
+                            <span key={t} className="shrink-0 text-[9px] px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 font-bold" title={`Every ${t} uses this format`}>
+                              {t}
+                            </span>
+                          ))}
                         {isCompanySpecific && (
                           <span className="shrink-0 text-[9px] px-1 py-0.2 rounded bg-blue-100 text-blue-700 font-semibold flex items-center gap-0.5">
                             <Building size={9} /> {s.companyName}
@@ -621,6 +679,24 @@ export const InvoiceSeriesPicker: React.FC<InvoiceSeriesPickerProps> = ({
                         </>
                       ) : (
                         <>
+                          {docType && (
+                            <button
+                              type="button"
+                              onClick={(e) => handleSetForType(s, e)}
+                              title={
+                                typeFormats[docType] === s.id
+                                  ? `Every ${docType} uses this format. Click to stop (${docType} then follows the default format).`
+                                  : `Use this format for every ${docType}`
+                              }
+                              className={`px-1.5 py-1 rounded border text-[9px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                                typeFormats[docType] === s.id
+                                  ? 'border-violet-600 bg-violet-600 text-white hover:bg-violet-700'
+                                  : 'border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100'
+                              }`}
+                            >
+                              {typeFormats[docType] === s.id ? <span className="flex items-center gap-0.5"><Check size={9} /> {docType}</span> : `For ${docType}`}
+                            </button>
+                          )}
                           {!s.isDefault && (
                             <button
                               type="button"

@@ -816,6 +816,7 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
                   customerName={customer}
                   inputClassName={inputClass}
                   disabled={saving}
+                  docType={docType}
                 />
               </div>
               <div><p className="text-[10px] uppercase tracking-wider text-slate-400">DC Number</p><p className="font-semibold" data-testid="inv-dcno">{dcNo || '—'}</p></div>

@@ -304,10 +304,12 @@ function InlineInvoiceNoCell({
   savedValue,
   customerName,
   onSaveInvoiceNo,
+  docType,
 }: {
   invoiceId: string;
   savedValue: string;
   customerName: string;
+  docType?: string;
   onSaveInvoiceNo: (nextVal: string) => Promise<{ ok: boolean; errorMessage?: string }>;
 }) {
   const [draft, setDraft] = useState(savedValue);
@@ -364,6 +366,7 @@ function InlineInvoiceNoCell({
       onCommit={(val) => void handleCommit(val)}
       customerName={customerName}
       excludeInvoiceNo={savedValue}
+      docType={docType}
       label="Invoice No"
       hideLabelIcon
       popoverAlign="left"
@@ -3570,6 +3573,7 @@ export function SalesPipelinePage() {
                     invoiceId={String(raw.id || '')}
                     savedValue={String(displayVal ?? '')}
                     customerName={String(raw.customer_name || raw.customer || '')}
+                    docType={String(raw.invoice_type || 'Sales Invoice')}
                     onSaveInvoiceNo={(nextVal) =>
                       handleInlineEdit('Invoice', raw.id, 'invoice_no', nextVal, true)
                     }
@@ -3592,6 +3596,7 @@ export function SalesPipelinePage() {
                       }}
                     >
                       <option value="Sales Invoice">Sales Invoice</option>
+                      <option value="Estimated">Estimated</option>
                       <option value="Proforma Invoice">Proforma Invoice</option>
                       <option value="Quotation">Quotation</option>
                       <option value="Credit Note">Credit Note</option>
@@ -6260,7 +6265,7 @@ export function SalesPipelinePage() {
         aggregated.invoice = { ...card.raw };
         if (!aggregated.invoice.invoice_no && card.raw?.id) {
           const compName = card.raw?.customer_name || card.raw?.customer || '';
-          const seriesState = await getInvoiceSeriesState(compName);
+          const seriesState = await getInvoiceSeriesState(compName, undefined, String(card.raw?.invoice_type || 'Sales Invoice'));
           const autoNo = seriesState.suggestedNumber || `INV-${String(card.raw.id).substring(0, 5).toUpperCase()}`;
           aggregated.invoice.invoice_no = autoNo;
           void supabase.from('cnc_invoices').update({ invoice_no: autoNo }).eq('id', card.raw.id);

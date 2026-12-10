@@ -27,6 +27,7 @@ import { isNonSalesDoc, isSalesInvoiceType, invoiceDocTitle } from '@/lib/invoic
 import { HsnDatalist } from '@/components/HsnDatalist';
 import { HSN_LIST_ID } from '@/lib/hsnMaster';
 import { inventoryApi } from '@/lib/inventory';
+import { getInvoiceSeriesState, typeFormatOf } from '@/lib/invoiceNumberFormats';
 
 const PAGE_SIZE_OPTIONS: { value: number; label: string }[] = [
   { value: 10, label: '10' },
@@ -131,6 +132,17 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
   const [payOpen, setPayOpen] = useState(false);
   const [editId, setEditId] = useState('');
   const [form, setForm] = useState<any>({ invoice_type: 'Sales Invoice', invoice_date: todayISO(), customer_name: '', customer_id: '', due_days: '', po_no: '', dc_no: '', delivery_id: '', payment_terms: '' });
+  // A new invoice whose document type has its own number format (set in Invoice Number Formats > "For <type>")
+  // takes that format's next number when Invoice No is left blank; shown as the box's placeholder.
+  const [typeAutoNo, setTypeAutoNo] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    if (editId || !typeFormatOf(form.invoice_type)) { setTypeAutoNo(''); return; }
+    getInvoiceSeriesState(form.customer_name || undefined, undefined, form.invoice_type)
+      .then((st) => { if (!cancelled) setTypeAutoNo(st.suggestedNumber || ''); })
+      .catch(() => { if (!cancelled) setTypeAutoNo(''); });
+    return () => { cancelled = true; };
+  }, [form.invoice_type, form.customer_name, editId]);
   const [lines, setLines] = useState<any[]>([{ description: '', hsn: '', quantity: '', unit: '', rate: '', gst_rate: '', discount_pct: '0' }]);
   const [payment, setPayment] = useState<any>({ account_id: '', amount: '', txn_date: todayISO(), mode: '', reference_no: '' });
   const [partsList, setPartsList] = useState<any[]>([]);
@@ -527,6 +539,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
 
       const result = await financeApi.saveInvoice({
         ...form,
+        invoice_no: String(form.invoice_no || '').trim() || (!editId ? typeAutoNo : '') || form.invoice_no,
         customer_id: customerId || null,
         customer_gstin: gstin || null,
         billing_address: address || null,
@@ -1135,7 +1148,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
           </select>
         ))}
         {renderInvField("Invoice No", (
-          <input className={`${invInput} w-[6.5rem]`} value={form.invoice_no||''} onChange={e=>setForm({...form,invoice_no:e.target.value})} placeholder="Auto if blank"/>
+          <input className={`${invInput} w-[6.5rem]`} value={form.invoice_no||''} onChange={e=>setForm({...form,invoice_no:e.target.value})} placeholder={typeAutoNo || "Auto if blank"} title={typeAutoNo ? `Left blank, this ${form.invoice_type} gets ${typeAutoNo} (its own number format)` : undefined}/>
         ))}
         {renderInvField("Delivery Challan", (
           <div className="relative inline-flex items-center" ref={dcDropdownRef}>
