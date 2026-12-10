@@ -57,9 +57,9 @@ export const MODULE_CATALOG: ModuleDef[] = [
   { key: 'sales-orders', label: 'Sales Order column', category: 'Sales Pipeline Columns', actions: [...VCEDX], pages: [] },
   { key: 'companies', label: 'All Company Library', category: 'Sales', actions: [...VCEDX], pages: ['sales/leads', 'sales/customers'] },
   { key: 'tele-crm', label: 'Tele CRM (calls, contacts, recordings, follow-ups)', category: 'Sales', actions: [...VCEDX], pages: ['telecrm'] },
-  { key: 'sim-calls', label: "SIM Calls (company SIM call history from the mobile app; Approve = see everyone's calls)", category: 'Sales', actions: ['view', 'approve', 'export'], pages: ['sim-calls'] },
+  { key: 'sim-calls', label: "Calls (company SIM call history from the mobile app; Approve = see everyone's calls)", category: 'Sales', actions: ['view', 'approve', 'export'], pages: ['sim-calls'] },
   { key: 'whatsapp', label: 'WhatsApp (View = read chats, Create = send messages and documents, Edit = templates, Approve = link the number and bulk send)', category: 'Sales', actions: ['view', 'create', 'edit', 'approve'], pages: ['whatsapp'] },
-  { key: 'leads-crm', label: 'Leads CRM (leads, pipeline, follow-ups; roles are set on the CRM Team page)', category: 'Sales', actions: ['view'], pages: ['crm'] },
+  { key: 'leads-crm', label: 'CRM (leads, pipeline, follow-ups; roles are set on the CRM Team page)', category: 'Sales', actions: ['view'], pages: ['crm'] },
   { key: 'enquiries', label: 'Enquiry column', category: 'Sales Pipeline Columns', actions: [...VCEDX], pages: [] },
 
   { key: 'production', label: 'Production', category: 'Production', actions: [...VCED], pages: ['production/planning', 'production/work-orders', 'production/job-cards'] },
@@ -99,7 +99,7 @@ export const MODULE_CATALOG: ModuleDef[] = [
   { key: 'maintenance', label: 'Maintenance', category: 'Inventory & Purchasing', actions: [...VCED], pages: ['maintenance/machines', 'maintenance/preventive', 'maintenance/breakdown', 'maintenance/history', 'maintenance/downtime'] },
 
   { key: 'admin-users', label: 'User Management', category: 'Administration', actions: [...V], pages: ['admin/users'] },
-  { key: 'admin-user-admin', label: 'User Admin (Employee Directory & Biometrics)', category: 'Administration', actions: ['view', 'create', 'edit', 'delete', 'export'], pages: ['admin/user-admin'] },
+  { key: 'admin-user-admin', label: 'Employee and Company Management (Employee Directory & Biometrics)', category: 'Administration', actions: ['view', 'create', 'edit', 'delete', 'export'], pages: ['admin/user-admin'] },
   { key: 'jd-build', label: 'JD Build', category: 'Administration', actions: [...VCEDX], pages: ['admin/jd-build'] },
   { key: 'admin-access', label: 'Access Management', category: 'Administration', actions: [...V], pages: ['admin/access', 'admin/roles', 'admin/permissions'] },
   { key: 'admin-companies', label: 'Company Management', category: 'Administration', actions: [...V], pages: ['admin/companies'] },

@@ -581,6 +581,26 @@ aside.att-sidebar.attendance-sidebar {
   color: #f87171;
 }
 
+/* Back to BI: the way out of AI Attendance to the main BI app */
+.att-back-bi-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  background: #ea580c;
+  border: 1px solid #f97316;
+  cursor: pointer;
+  transition: background-color .15s;
+}
+.att-back-bi-btn:hover { background: #c2410c; }
+.att-sidebar.collapsed .att-back-bi-btn { justify-content: center; padding: 9px 0; }
+
 /* ---------------- Main Content Area ---------------- */
 .att-main-content {
   flex: 1;

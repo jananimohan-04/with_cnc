@@ -15,6 +15,7 @@ import {
   ExternalLink,
   LogOut,
   MapPin,
+  ArrowLeft,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -105,6 +106,17 @@ export const AttendanceSidebar: React.FC<SidebarProps> = ({ collapsed = false })
             <ExternalLink className="w-3.5 h-3.5 text-amber-500 flex-shrink-0" />
           </button>
         )}
+
+        {/* Back to the rest of BI (same as the CRM and Retail Store) */}
+        <button
+          type="button"
+          onClick={() => navigate('/')}
+          className="att-back-bi-btn"
+          title="Back to Business Intelligence"
+        >
+          <ArrowLeft className="w-4 h-4 flex-shrink-0" />
+          {!collapsed && <span>Back to BI</span>}
+        </button>
 
         <button
           type="button"

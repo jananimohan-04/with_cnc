@@ -81,12 +81,12 @@ export function AppShell() {
       <div className="flex min-h-full flex-col items-center justify-center gap-3 p-6">
         <EmptyState
           icon={<Building2 className="size-6" />}
-          title={needsCompany ? "Choose a company first" : setupNeeded ? "Leads CRM is not set up yet" : "No access to the Leads CRM"}
+          title={needsCompany ? "Choose a company first" : setupNeeded ? "CRM is not set up yet" : "No access to the CRM"}
           description={needsCompany
-            ? "Pick a company in the BI top bar, then open the Leads CRM again."
+            ? "Pick a company in the BI top bar, then open the CRM again."
             : setupNeeded
               ? "Please ask your administrator to run the SQL file 20261202000000_leads_crm.sql, then refresh this page."
-              : "Ask your Company Admin to give you Leads CRM in BI Access Management."}
+              : "Ask your Company Admin to give you CRM in BI Access Management."}
         />
         <a href="/" className="text-sm font-semibold text-brand-600 hover:underline">Back to BI</a>
       </div>

@@ -92,7 +92,7 @@ export function SimCallsPage() {
       supabase.rpc('sim_is_manager'),
     ]);
     const e = c.error || l.error;
-    if (e) setErr(missingSimTable(e.message) ? 'SIM Calls is not set up in the database yet. Ask your administrator to run the SIM Calls update.' : e.message);
+    if (e) setErr(missingSimTable(e.message) ? 'Calls is not set up in the database yet. Ask your administrator to run the Calls update.' : e.message);
     setCalls((c.data ?? []) as unknown as SimCall[]);
     const st = await supabase.from('sim_settings').select('save_recordings, recording_days').maybeSingle();
     setSettings(st.error ? null : ((st.data as SimSettings | null) ?? { save_recordings: true, recording_days: 90 }));
@@ -244,7 +244,7 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
         <div className="flex items-center gap-2 mr-auto min-w-0 flex-1">
           <div className="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center"><Smartphone size={18} /></div>
           <div>
-            <h1 className="text-lg font-bold text-slate-800 leading-tight">SIM Calls</h1>
+            <h1 className="text-lg font-bold text-slate-800 leading-tight">Calls</h1>
             <p className="text-xs text-slate-500">Calls on company SIMs, saved from the mobile app{isManager ? ' (whole company)' : ' (your calls)'}</p>
           </div>
         </div>
@@ -417,7 +417,7 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
               <tr><th className="text-left font-semibold px-3 py-2">Person</th><th className="text-left font-semibold px-3 py-2">Company SIM</th><th className="text-left font-semibold px-3 py-2">Phone</th><th className="text-left font-semibold px-3 py-2">Last sent</th><th className="text-left font-semibold px-3 py-2">Status</th><th className="text-left font-semibold px-3 py-2">Recordings ({RANGES.find((r) => r.k === range)?.label})</th><th className="px-3 py-2" /></tr>
             </thead>
             <tbody>
-              {!lines.length && <tr><td colSpan={7} className="px-3 py-8 text-center text-slate-400">No phones yet. Staff connect their company SIM in the mobile app (Sales → SIM Calls).</td></tr>}
+              {!lines.length && <tr><td colSpan={7} className="px-3 py-8 text-center text-slate-400">No phones yet. Staff connect their company SIM in the mobile app (Sales → Calls).</td></tr>}
               {lines.map((l) => (
                 <tr key={l.id} className="border-t border-slate-100">
                   <td className="px-3 py-2 font-medium text-slate-800">{nameOf(l.user_id)}</td>

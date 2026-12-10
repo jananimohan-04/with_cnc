@@ -15,7 +15,7 @@ interface Person { id: string; full_name: string; email: string; can_open: boole
 
 const fmtDur = (s: number) => { if (!s) return '0s'; const m = Math.floor(s / 60), r = s % 60; return m ? `${m}m ${r}s` : `${r}s`; };
 const missingCol = (m: string) => /transcript|sim_call_shares|sim_share/i.test(m) && /(does not exist|schema cache|could not find)/i.test(m);
-const SETUP_MSG = 'Transcripts and sharing are not set up yet. Ask your administrator to run the SIM Calls transcripts update.';
+const SETUP_MSG = 'Transcripts and sharing are not set up yet. Ask your administrator to run the Calls transcripts update.';
 
 export const callLink = (id: string) => `${window.location.origin}/sim-calls?call=${id}`;
 
@@ -232,7 +232,7 @@ function ShareBox({ call, myId, onCopyLink, linkCopied }: { call: DetailCall; my
     const { error } = await supabase.rpc('sim_share_call', { p_call_id: call.id, p_user_ids: [...pick], p_note: note });
     setBusy(false);
     if (error) { setMsg(missingCol(error.message) ? SETUP_MSG : error.message); return; }
-    setMsg(`Shared with ${pick.size} ${pick.size === 1 ? 'person' : 'people'}. They find it in SIM Calls → Shared with me.`);
+    setMsg(`Shared with ${pick.size} ${pick.size === 1 ? 'person' : 'people'}. They find it in Calls → Shared with me.`);
     setPick(new Set()); setNote(''); void load();
   };
   const unshare = async (s: Share) => {
@@ -273,7 +273,7 @@ function ShareBox({ call, myId, onCopyLink, linkCopied }: { call: DetailCall; my
                   <input type="checkbox" checked={pick.has(x.id)} onChange={() => setPick((old) => { const n = new Set(old); if (n.has(x.id)) n.delete(x.id); else n.add(x.id); return n; })} />
                   <span className="font-semibold text-slate-700">{x.full_name}</span>
                   <span className="text-slate-400 truncate flex-1">{x.email}</span>
-                  {!x.can_open && <span className="text-[10px] text-amber-700 whitespace-nowrap">needs SIM Calls access</span>}
+                  {!x.can_open && <span className="text-[10px] text-amber-700 whitespace-nowrap">needs Calls access</span>}
                 </label>
               ))}
             </div>

@@ -239,7 +239,7 @@ export default function Team() {
         }
       />
       <PageGuide id="team"
-        intro="Who can use the Leads CRM in this company, and what each person may do."
+        intro="Who can use the CRM in this company, and what each person may do."
         steps={[
           { text: "Press Add person (top right) and pick a BI user of this company, or Invite someone by e-mail." },
           { text: "Give them a role: Organization Admin, Sales Manager, Marketing Manager, Sales Executive or Viewer." },
@@ -251,7 +251,7 @@ export default function Team() {
       <Card>
         <CardHeader
           title="Members"
-          subtitle="Everyone with Leads CRM access in this company. BI Super Admins and Company Admins are always owners."
+          subtitle="Everyone with CRM access in this company. BI Super Admins and Company Admins are always owners."
           actions={
             canManage ? (
               <Button size="sm" variant="secondary" onClick={() => setInviteOpen(true)} icon={<Mail className="size-4" aria-hidden />}>

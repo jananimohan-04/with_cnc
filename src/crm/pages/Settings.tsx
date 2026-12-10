@@ -281,7 +281,7 @@ export default function Settings() {
         <CardHeader title="Account and company" subtitle="Managed in Business Intelligence" />
         <div className="p-5 text-sm text-ink-2">
           Your name and sign-in (Google) are managed in BI Access Management, and the company details in BI Company Management.
-          Leads CRM roles are set on the <a href="/crm/team" className="font-semibold text-brand-600 hover:underline">Team</a> page.
+          CRM roles are set on the <a href="/crm/team" className="font-semibold text-brand-600 hover:underline">Team</a> page.
         </div>
       </Card>
 

@@ -98,7 +98,7 @@ export function RecordingCheck({ problems, nameOf, mine }: { problems: Problem[]
                   {p.kind === 'silent' ? (
                     <ol className="list-decimal pl-4 space-y-1">
                       <li>On that phone, open the <b>Argus</b> app and sign in.</li>
-                      <li>Go to <b>Sales → SIM Calls</b> and tap <b>Send now</b>.</li>
+                      <li>Go to <b>Sales → Calls</b> and tap <b>Send now</b>.</li>
                       <li>In the phone's <b>Settings → Apps → Argus → Battery</b>, choose <b>Unrestricted</b> (or "Don't optimise") so the phone does not stop the app.</li>
                     </ol>
                   ) : (
@@ -107,7 +107,7 @@ export function RecordingCheck({ problems, nameOf, mine }: { problems: Problem[]
                       <ol className="list-decimal pl-4 space-y-1">
                         {brand.steps.map((s) => <li key={s}>{s}</li>)}
                         {p.kind === 'partial' && <li><b>Choose all calls.</b> If only "Selected numbers" or "Numbers not in contacts" is on, calls with saved contacts are not recorded.</li>}
-                        <li>Open the <b>Argus</b> app → <b>Sales → SIM Calls</b>. If it asks, tap <b>Allow</b> so it can read the recordings.</li>
+                        <li>Open the <b>Argus</b> app → <b>Sales → Calls</b>. If it asks, tap <b>Allow</b> so it can read the recordings.</li>
                         <li>Make a short test call (over 10 seconds) on the company SIM, then tap <b>Send now</b>. A recording should appear here within a minute.</li>
                       </ol>
                       <p className="text-[11px] text-slate-500">Let staff and customers know calls are recorded.</p>

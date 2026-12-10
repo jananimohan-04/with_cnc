@@ -52,7 +52,7 @@ export function SimSetup({ onDone, onLater, compact = false }: { onDone: () => v
       onDone();
     } catch (e) {
       const m = e instanceof Error ? e.message : String(e);
-      setErr(missingSimTable(m) ? 'SIM Calls is not set up in BI yet. Ask your administrator to run the SIM Calls update.' : m);
+      setErr(missingSimTable(m) ? 'Calls is not set up in BI yet. Ask your administrator to run the Calls update.' : m);
     } finally { setBusy(false); }
   };
 
