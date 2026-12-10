@@ -553,7 +553,7 @@ const HEADER_ALIASES: Record<string, string[]> = {
   organization: ['organization', 'organisation', 'company', 'account', 'business', 'org', 'company name', 'account name'],
   job_title: ['job_title', 'job title', 'title', 'designation', 'position', 'role'],
   website: ['website', 'web', 'url', 'site', 'company website', 'web site'],
-  source: ['source', 'lead source', 'channel', 'origin', 'lead_source'],
+  source: ['source', 'lead source', 'channel', 'origin', 'lead_source', 'platform'],
   campaign: ['campaign', 'campaign name', 'utm_campaign', 'ad campaign'],
   external_id: ['external_id', 'external id', 'id', 'lead id', 'leadgen_id', 'external id ', 'source id', 'reference', 'ref'],
   status: ['status', 'lead status', 'stage', 'pipeline stage'],
@@ -588,7 +588,7 @@ const STATUS_ALIASES: Record<string, string> = {
   converted: 'converted', won: 'converted', closed: 'converted',
   'closed won': 'converted', customer: 'converted',
   lost: 'lost', dead: 'lost', unqualified: 'lost', 'closed lost': 'lost',
-  new: 'new', open: 'new', inbox: 'new',
+  new: 'new', open: 'new', inbox: 'new', created: 'new',
 };
 const VALID_PRIORITIES = new Set<string>(LEAD_PRIORITIES);
 const PRIORITY_ALIASES: Record<string, string> = {
@@ -619,7 +619,8 @@ function detectMapping(headers: string[]): { mapping: Record<string, string>; un
   const unmapped: string[] = [];
   const taken = new Set<string>();
   for (const header of headers) {
-    let canonical = normToCanonical.get(normHeader(header));
+    // Meta / Google exports write headers with underscores (phone_number, campaign_name, lead_status)
+    let canonical = normToCanonical.get(normHeader(header)) ?? normToCanonical.get(normHeader(header).replace(/_/g, ' '));
     if (canonical === undefined && CANONICAL_COLUMNS.includes(header.trim())) canonical = header.trim();
     if (canonical && !taken.has(canonical)) { mapping[header] = canonical; taken.add(canonical); }
     else unmapped.push(header);
@@ -682,9 +683,11 @@ function parseWhen(value: string): string | null {
 }
 
 /** normalise_row: one raw CSV record -> a validated crm_leads payload. */
-function normaliseRow(mapping: Record<string, string>, raw: Record<string, string | null>): { values: Record<string, CsvValue>; errors: string[] } {
+function normaliseRow(mapping: Record<string, string>, raw: Record<string, string | null>, extraNotes: string[] = []): { values: Record<string, CsvValue>; errors: string[] } {
   const values: Record<string, CsvValue> = {};
   const errors: string[] = [];
+  // text that does not fit a field (a free-text Priority such as "High Intent", form answers) is kept in the notes
+  const keep: string[] = [];
   const get = (column: string): string => {
     const header = Object.keys(mapping).find((h) => mapping[h] === column);
     return header ? (raw[header] ?? '').trim() : '';
@@ -703,7 +706,7 @@ function normaliseRow(mapping: Record<string, string>, raw: Record<string, strin
   if (email && !EMAIL_RE.test(email)) errors.push(`invalid e-mail address: ${email}`);
   values.email = email ? email.slice(0, 320) : null;
 
-  const phone = get('phone');
+  const phone = get('phone').replace(/^p:\s*/i, ''); // Meta lead exports write phones as p:+91...
   if (strLen(phone) > 50) errors.push('phone must be 50 characters or fewer');
   values.phone = phone ? phone.slice(0, 50) : null;
 
@@ -713,9 +716,6 @@ function normaliseRow(mapping: Record<string, string>, raw: Record<string, strin
     values[column] = text ? text.slice(0, limit) : null;
   }
 
-  const notes = get('notes');
-  if (strLen(notes) > 20_000) errors.push('notes must be 20000 characters or fewer');
-  values.notes = notes ? notes.slice(0, 20_000) : null;
 
   const sourceRaw = get('source');
   const sourceKey = normHeader(sourceRaw);
@@ -730,7 +730,7 @@ function normaliseRow(mapping: Record<string, string>, raw: Record<string, strin
     const key = normHeader(statusRaw).replace(/_/g, ' ');
     if (VALID_STATUSES.has(key)) values.status = key;
     else if (key in STATUS_ALIASES) values.status = STATUS_ALIASES[key];
-    else errors.push(`unknown status: ${statusRaw}`);
+    else { values.status = 'new'; keep.push(`Status: ${statusRaw}`); }
   }
 
   const priorityRaw = get('priority');
@@ -739,8 +739,12 @@ function normaliseRow(mapping: Record<string, string>, raw: Record<string, strin
     const key = normHeader(priorityRaw);
     if (VALID_PRIORITIES.has(key)) values.priority = key;
     else if (key in PRIORITY_ALIASES) values.priority = PRIORITY_ALIASES[key];
-    else errors.push(`unknown priority: ${priorityRaw}`);
+    else { values.priority = 'medium'; keep.push(`Priority: ${priorityRaw}`); }
   }
+
+  const notes = [get('notes'), ...keep, ...extraNotes].filter((x) => x && x.trim()).join('\n');
+  if (strLen(notes) > 20_000) errors.push('notes must be 20000 characters or fewer');
+  values.notes = notes ? notes.slice(0, 20_000) : null;
 
   const tagsRaw = get('tags');
   const tags: string[] = [];
@@ -765,6 +769,13 @@ function normaliseRow(mapping: Record<string, string>, raw: Record<string, strin
 
 /** Decode like the API: utf-8 (BOM stripped), falling back to cp1252. */
 function decodeCsv(bytes: Uint8Array): string | null {
+  // Meta (Facebook / Instagram) lead downloads are UTF-16 text: by the byte-order mark, or by the zero bytes of plain ASCII
+  const le = bytes[0] === 0xff && bytes[1] === 0xfe;
+  const be = bytes[0] === 0xfe && bytes[1] === 0xff;
+  const zeros = (start: number) => { let z = 0; let n = 0; for (let i = start; i < Math.min(bytes.length, 400); i += 2) { n++; if (bytes[i] === 0) z++; } return n ? z / n : 0; };
+  if (le || be || zeros(1) > 0.6 || zeros(0) > 0.6) {
+    try { return new TextDecoder(be || (!le && zeros(0) > 0.6) ? 'utf-16be' : 'utf-16le').decode(bytes).replace(/^\uFEFF/, ''); } catch { /* fall through */ }
+  }
   try {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     return text.replace(/^\uFEFF/, '');
@@ -835,6 +846,16 @@ function importInvalid(message: string, details?: Record<string, unknown>): neve
   return fail(422, 'validation_error', message, details);
 }
 
+/** Meta lead-ads columns that are only ids / flags: not copied into the notes. */
+const META_SKIP = new Set(['ad_id', 'adset_id', 'campaign_id', 'form_id', 'is_organic']);
+/** A Meta column heading as a readable label: created_time -> Lead created, form question_with_underscores -> words. */
+function metaLabel(h: string): string {
+  const named: Record<string, string> = { created_time: 'Lead created', ad_name: 'Ad', adset_name: 'Ad set', form_name: 'Form' };
+  if (named[h.toLowerCase()]) return named[h.toLowerCase()];
+  const t = h.replace(/_/g, ' ').replace(/["]+/g, '').replace(/\s+/g, ' ').trim();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
 /** parse_csv */
 function parseCsv(bytes: Uint8Array, filename: string): ParsedFile {
   if (bytes.length > CSV_UPLOAD_MAX_BYTES) {
@@ -849,6 +870,9 @@ function parseCsv(bytes: Uint8Array, filename: string): ParsedFile {
 
   const { mapping, unmapped } = detectMapping(headers);
   const mapped = Object.values(mapping);
+  // A Facebook / Instagram lead-ads download (Meta Leads Center / Ads Manager): read as is
+  const lower = new Set(headers.map((h) => h.toLowerCase()));
+  const isMeta = lower.has('ad_id') && lower.has('form_id');
   if (!mapped.includes('full_name') && !mapped.includes('email')) {
     importInvalid("Could not find a name or e-mail column. Expected headers such as 'name', 'full_name', 'email', 'phone'.", {
       headers, detected: mapping,
@@ -864,13 +888,26 @@ function parseCsv(bytes: Uint8Array, filename: string): ParsedFile {
     const raw: Record<string, string | null> = {};
     fieldnames.forEach((h, i) => { const key = h.trim(); if (key) raw[key] = i < rec.length ? rec[i] : null; });
     if (!Object.values(raw).some((v) => v !== null && v.trim())) continue; // skip blank lines
-    const { values, errors } = normaliseRow(mapping, raw);
+    const extra: string[] = [];
+    if (isMeta) {
+      // the lead form's own questions (and the lead time, ad, form) go into the notes, one line each
+      for (const h of unmapped) {
+        if (META_SKIP.has(h.toLowerCase())) continue;
+        const v = (raw[h] ?? '').trim();
+        if (v) extra.push(`${metaLabel(h)}: ${v}`);
+      }
+      // remarks typed into columns with no heading, after the last named column
+      const loose = rec.filter((v, i) => !(fieldnames[i] ?? '').trim() && v && v.trim()).map((v) => v.trim());
+      if (loose.length) extra.push(`Remarks: ${loose.join(' | ')}`);
+    }
+    const { values, errors } = normaliseRow(mapping, raw, extra);
     rows.push({ index, values, errors, duplicate_of: null });
   }
   if (!rows.length) importInvalid('The file contains no data rows.');
 
   const suggestions: string[] = [];
-  if (unmapped.length) suggestions.push('Ignored columns: ' + unmapped.join(', '));
+  if (isMeta) suggestions.push('Facebook / Instagram lead-ads file: the form answers, lead time, ad and form names and any remarks are kept in each lead\'s notes.');
+  else if (unmapped.length) suggestions.push('Ignored columns: ' + unmapped.join(', '));
   if (mapped.includes('assigned_to')) suggestions.push("'assigned_to' is applied by e-mail or user id lookup on import.");
   return { filename, headers, mapping, rows, unmapped, suggestions };
 }

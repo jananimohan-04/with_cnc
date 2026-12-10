@@ -64,8 +64,8 @@ export default function ImportLeads() {
     setReport(null);
     setError(null);
     if (!picked) return;
-    if (!/\.(csv|txt)$/i.test(picked.name)) {
-      setError("Pick a .csv file. Export from your tool as CSV (comma separated).");
+    if (!/\.(csv|tsv|txt)$/i.test(picked.name)) {
+      setError("Pick a .csv file. Export from your tool as CSV (comma separated), or the Facebook / Instagram lead download as is.");
       return;
     }
     if (picked.size > 20 * 1024 * 1024) {
@@ -159,7 +159,7 @@ export default function ImportLeads() {
       <Card>
         <CardHeader
           title="1 · Choose a file"
-          subtitle="Header row required. Column names are matched automatically and shown back to you."
+          subtitle="Header row required. Column names are matched automatically and shown back to you. A Facebook / Instagram lead-ads download (Meta Leads Center or Ads Manager) can be uploaded as it is: form answers and remarks go into each lead's notes."
           actions={
             <Button variant="outline" size="sm" onClick={downloadTemplate} icon={<Download className="size-4" aria-hidden />}>
               Download template
@@ -185,7 +185,7 @@ export default function ImportLeads() {
           <input
             ref={fileInput}
             type="file"
-            accept=".csv,text/csv"
+            accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"
             className="sr-only"
             aria-label="CSV file"
             onChange={(event) => onPick(event.target.files?.[0])}
