@@ -1155,6 +1155,8 @@ export function ProjectCostingPage() {
   const [search, setSearch] = useState('');
   const [selectedProjectKey, setSelectedProjectKey] = useState<string>('all');
   const [projects, setProjects] = useState<ProjectRow[]>([]);
+  /** Every product / work order (all pages), for the "Filter by Product / Work Order" list. */
+  const [allProjects, setAllProjects] = useState<ProjectRow[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -1302,6 +1304,34 @@ export function ProjectCostingPage() {
     void loadData(1, search, pageSize);
   }, [company?.id]);
 
+  // The filter list shows every product / work order, not only the cards on this page (the server sends 100 at a time).
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const all: ProjectRow[] = [];
+      for (let pg = 1; pg <= 200; pg++) {
+        const { data, error: e } = await supabase.rpc('erp_costing_projects', { p_search: null, p_page: pg, p_page_size: 100 } as never);
+        if (e || cancelled) break;
+        const res = data as { total?: number; rows?: ProjectRow[] } | null;
+        const got = res?.rows ?? [];
+        all.push(...got);
+        if (got.length < 100 || all.length >= Number(res?.total ?? 0)) break;
+      }
+      if (!cancelled) setAllProjects(all);
+    })();
+    return () => { cancelled = true; };
+  }, [company?.id]);
+
+  /** Picking a product from the list: one that is not on this page is loaded by itself; "All" goes back to the pages. */
+  const pickProject = (key: string) => {
+    setSelectedProjectKey(key);
+    if (key === 'all') { void loadData(1, search, pageSize); return; }
+    if (projects.some((p) => projectKey(p) === key)) return;
+    const proj = allProjects.find((p) => projectKey(p) === key);
+    if (proj) void loadData(1, proj.project_name, pageSize);
+  };
+  const pickList = allProjects.length ? allProjects : projects;
+
   // Filter projects based on top dropdown selection and search
   const filteredProjects = useMemo(() => {
     let list = projects;
@@ -1429,11 +1459,11 @@ export function ProjectCostingPage() {
               <div className="relative">
                 <select
                   value={selectedProjectKey}
-                  onChange={(e) => setSelectedProjectKey(e.target.value)}
+                  onChange={(e) => pickProject(e.target.value)}
                   className="w-full text-xs font-bold !text-slate-900 !bg-white !border-white/20 border rounded-xl px-3 py-2 pr-8 focus:ring-2 focus:ring-violet-500 focus:!border-violet-500 transition-all cursor-pointer shadow-2xs"
                 >
-                  <option value="all">📁 All Products / Work Orders ({projects.length})</option>
-                  {projects.map((p) => {
+                  <option value="all">📁 All Products / Work Orders ({Math.max(total, pickList.length)})</option>
+                  {pickList.map((p) => {
                     const k = projectKey(p);
                     return (
                       <option key={k} value={k}>
@@ -1482,6 +1512,7 @@ export function ProjectCostingPage() {
                   onChange={(e) => {
                     const sz = Number(e.target.value);
                     setPageSize(sz);
+                    setSelectedProjectKey('all');
                     void loadData(1, search, sz);
                   }}
                   className="rounded-lg border !border-white/20 !bg-white px-2 py-1 text-xs font-bold !text-slate-900 cursor-pointer shadow-2xs"
@@ -1499,7 +1530,7 @@ export function ProjectCostingPage() {
               <div className="flex items-center gap-1 ml-1">
                 <button
                   disabled={page <= 1}
-                  onClick={() => void loadData(page - 1, search, pageSize)}
+                  onClick={() => { setSelectedProjectKey('all'); void loadData(page - 1, search, pageSize); }}
                   className="px-2 py-1 rounded-lg bg-gradient-to-br from-violet-500 to-indigo-600 text-white shadow-sm hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed font-bold"
                 >
                   ‹
@@ -1507,7 +1538,7 @@ export function ProjectCostingPage() {
                 <span className="px-1.5 font-black font-mono text-white">{page}</span>
                 <button
                   disabled={page * pageSize >= total}
-                  onClick={() => void loadData(page + 1, search, pageSize)}
+                  onClick={() => { setSelectedProjectKey('all'); void loadData(page + 1, search, pageSize); }}
                   className="px-2 py-1 rounded-lg bg-gradient-to-br from-violet-500 to-indigo-600 text-white shadow-sm hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed font-bold"
                 >
                   ›
