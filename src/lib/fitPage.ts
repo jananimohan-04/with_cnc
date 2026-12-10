@@ -42,7 +42,8 @@ export function useFitPage(main: RefObject<HTMLElement | null>, page: RefObject<
       //    (the box a table sits in; tables inside another table or inside a popup are left alone)
       const boxes = [...m.querySelectorAll<HTMLTableElement>('table')]
         .map((t) => t.parentElement)
-        .filter((el): el is HTMLElement => !!el && el !== p && !el.closest('table, [role="dialog"], .fixed') && el.offsetParent !== null);
+        // a box marked .no-height-cap (e.g. the Invoices list: one page of 10 rows) always shows whole
+        .filter((el): el is HTMLElement => !!el && el !== p && !el.classList.contains('no-height-cap') && !el.closest('table, [role="dialog"], .fixed') && el.offsetParent !== null);
       if (!boxes.length) {
         m.scrollTop = prevMainTop;
         return;
