@@ -1700,9 +1700,11 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
     )}
  
         <div className="w-full">
-      <Card className="overflow-hidden">
-        {/* no height cap + short rows: a page of 10 invoices shows whole, without scrolling inside the table */}
-        <div className="overflow-auto no-height-cap">
+      <Card className="overflow-hidden xl:overflow-clip">
+        {/* no height cap + short rows: a page of 10 invoices shows whole, without scrolling inside the table.
+            On wide screens nothing around the table scrolls (clip, not hidden/auto), so the column headings stick to the top
+            of the page while it scrolls; narrower screens keep sideways scrolling. */}
+        <div className="overflow-auto xl:overflow-visible no-height-cap">
           <table className="inv-list-fit w-full min-w-[1000px] text-left">
             <thead>
               <tr className="bg-slate-50 border-b text-[10px] uppercase text-slate-500">
