@@ -102,7 +102,9 @@ export function ProductWorkingsPage({ title, initial, onBack, onSave }: {
     const currentRow = w.processes.find(x => x.id === rowId);
     const patch: Partial<WorkRow> = { description: selectedName };
     if (match) {
-      if (match.costPerHour > 0) patch.rate = String(match.costPerHour);
+      // quotations are priced at the Display Amount when the process has one, else at its Cost Per Hour
+      const quoteRate = match.displayAmount ?? match.costPerHour;
+      if (quoteRate > 0) patch.rate = String(quoteRate);
       if (!currentRow?.qty?.trim()) patch.qty = '1';
     }
     upd('processes', rowId, patch);
