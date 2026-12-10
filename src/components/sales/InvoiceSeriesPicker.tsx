@@ -11,7 +11,9 @@ import {
   Trash2,
   X,
   Globe,
+  ListOrdered,
 } from 'lucide-react';
+import { RenumberInvoicesModal } from './RenumberInvoicesModal';
 import {
   InvoiceSeriesConfig,
   InvoiceSeriesDefaultScope,
@@ -64,6 +66,7 @@ export const InvoiceSeriesPicker: React.FC<InvoiceSeriesPickerProps> = ({
 }) => {
   const [seriesList, setSeriesList] = useState<InvoiceSeriesConfig[]>([]);
   const [activeSeries, setActiveSeries] = useState<InvoiceSeriesConfig | null>(null);
+  const [showRenumber, setShowRenumber] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingSeries, setEditingSeries] = useState<InvoiceSeriesConfig | null>(null);
@@ -371,6 +374,22 @@ export const InvoiceSeriesPicker: React.FC<InvoiceSeriesPickerProps> = ({
     }
   };
 
+  // After old invoices were renumbered: forget the typed starting number (the database now decides) and reload the formats.
+  // Only a new-invoice form takes the new suggestion; an invoice being edited keeps its own number (onCommit would save it).
+  const handleRenumbered = () => {
+    const targetId = activeSeries?.id;
+    if (targetId) clearInvoiceSeriesManualOverride(targetId);
+    getInvoiceSeriesState(customerName, excludeInvoiceNo).then((state) => {
+      setSeriesList(state.seriesList);
+      const matched = targetId ? state.seriesList.find((s) => s.id === targetId) || state.activeSeries : state.activeSeries;
+      setActiveSeries(matched);
+      if (!onCommit) {
+        onChange(matched.nextNumber);
+        if (onSeriesSelected) onSeriesSelected(matched);
+      }
+    });
+  };
+
   // Regenerate to next number in the currently active series (resyncing with live DB max)
   const handleRefreshNext = () => {
     const targetId = activeSeries?.id;
@@ -493,6 +512,18 @@ export const InvoiceSeriesPicker: React.FC<InvoiceSeriesPickerProps> = ({
                 Choose, edit, or set default format for all customers
               </p>
             </div>
+            <div className="flex items-center gap-1">
+            {activeSeries && !activeSeries.isSystemStandard && (
+              <button
+                type="button"
+                onClick={() => setShowRenumber(true)}
+                title={`Give old sales invoices the right ${formatSeriesPatternLabel(activeSeries.prefix, activeSeries.suffix)} numbers, oldest first`}
+                className="px-2 py-1 rounded border border-orange-300 bg-white hover:bg-orange-50 text-orange-700 font-bold text-[10px] flex items-center gap-1 transition-colors cursor-pointer"
+              >
+                <ListOrdered size={11} />
+                <span>Renumber</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -513,6 +544,7 @@ export const InvoiceSeriesPicker: React.FC<InvoiceSeriesPickerProps> = ({
               <Plus size={11} />
               <span>{showAddForm ? 'View Formats' : 'Add Format'}</span>
             </button>
+            </div>
           </div>
 
           {/* List of existing formats */}
@@ -816,6 +848,17 @@ export const InvoiceSeriesPicker: React.FC<InvoiceSeriesPickerProps> = ({
             </div>
           )}
         </div>
+      )}
+      {showRenumber && activeSeries && (
+        <RenumberInvoicesModal
+          open
+          onClose={() => setShowRenumber(false)}
+          onDone={handleRenumbered}
+          prefix={activeSeries.prefix}
+          suffix={activeSeries.suffix || ''}
+          padding={activeSeries.padding || 1}
+          formatLabel={formatSeriesPatternLabel(activeSeries.prefix, activeSeries.suffix)}
+        />
       )}
     </div>
   );
