@@ -51,7 +51,13 @@ const diffDaysISO = (from: string, to: string): string => {
 };
 const emptySummary: InvoiceSummary = { total_invoices: 0, total_value: '0', total_received: '0', outstanding: '0', overdue_count: 0, overdue_amount: '0', by_status: {}, ageing: { current: '0', d31_60: '0', d61_90: '0', d90_plus: '0' }, top_customers: [], monthly: [] };
 
-export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: () => void; onView?: (record: any) => void; onEdit?: (record: any) => void; onDelete?: (record: any) => void } = {}) {
+export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = false, onSaved }: {
+  onBack?: () => void; onView?: (record: any) => void; onEdit?: (record: any) => void; onDelete?: (record: any) => void;
+  /** Only the new-invoice entry form (used by the Sales Pipeline's "+ Add Invoice" popup): same fields, checks and save. */
+  entryOnly?: boolean;
+  /** Called with the invoice number after a new invoice is saved. */
+  onSaved?: (invoiceNo: string) => void;
+} = {}) {
   const { company, canDo, isSuperAdmin, isCompanyAdmin } = useAuth();
   const canCreateInv: boolean = isSuperAdmin || isCompanyAdmin || (typeof canDo === 'function' ? (Boolean(canDo('invoices', 'create')) || Boolean(canDo('menu-invoices', 'create'))) : true);
   const canEditInv: boolean = isSuperAdmin || isCompanyAdmin || (typeof canDo === 'function' ? (Boolean(canDo('invoices', 'edit')) || Boolean(canDo('menu-invoices', 'edit'))) : true);
@@ -584,6 +590,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
         setSavedNote(invNum);
         alert(`Invoice ${invNum} saved successfully!`);
         startNew();
+        onSaved?.(String(invNum));
       }
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Unable to save invoice.';
@@ -1610,6 +1617,17 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete }: { onBack?: ()
       </div>
   </>);
  
+  if (entryOnly) {
+    return (
+      <section className={`rounded-lg border shadow-sm ${tint('Invoice').panel} p-2 text-xs`} data-testid="invoice-entry-form">
+        <div className="space-y-1.5">
+          {error && <div className="rounded border border-rose-200 bg-rose-50 p-2 text-sm text-rose-700">{error}</div>}
+          {invoiceFormBody}
+        </div>
+      </section>
+    );
+  }
+
   return <div className="p-3 sm:p-4 lg:px-4 lg:pt-2 lg:pb-4 space-y-2.5 bg-slate-50 min-h-full">
     {/* Line 1: Back, Title, Tabs, and Export/Print buttons */}
     <div className="head-bar flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2">

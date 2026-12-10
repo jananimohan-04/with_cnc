@@ -12,7 +12,6 @@ import { desktopToast } from '@/lib/desktop/toast';
 import { refreshSavedProducts } from '@/lib/savedProducts';
 import { productWithCompany, productOnly, splitProductAndRef, combineProductAndRef, registerKnownCompanies, formatFullReference } from '@/lib/productLabel';
 import { todayISO, formatDate } from '@/lib/format';
-import { financeApi } from '@/lib/finance';
 import { baseNo, downstreamOfLead, enquiryColumnLeads, usedProjectNumbers } from '@/lib/pipelineLinks';
 import { Button } from '@/components/ui/Card';
 import { Modal, FormField, inputClass } from '@/components/ui/Modal';
@@ -50,6 +49,7 @@ import { QuantityTrackingPage } from '../reports/QuantityTrackingPage';
 import { PipelineReportPage } from '../reports/PipelineReportPage';
 import { FgCostingModal } from './FgCostingModal';
 import { DcInvoiceModal } from './DcInvoiceModal';
+import { InvoicesPage } from '@/pages/finance/InvoicesPage';
 import { SignaturePad } from '@/components/ui/SignaturePad';
 import { SalesOrderSection } from './SalesOrderSection';
 import { InvoiceTemplateButton } from '@/components/InvoiceTemplateButton';
@@ -2949,7 +2949,6 @@ export function SalesPipelinePage() {
   const [soSaveNotice, setSoSaveNotice] = useState<string | null>(null);
   const [soForm, setSoForm] = useState<any>({});
 
-  const [invoiceForm, setInvoiceForm] = useState<any>({});
   const [recentActivities, setRecentActivities] = useState<any[]>([]);
   const [viewModalTarget, setViewModalTarget] = useState<KanbanCard | null>(null);
   const [viewModalData, setViewModalData] = useState<any>(null);
@@ -6117,23 +6116,6 @@ export function SalesPipelinePage() {
                       setDcSaveNotice(null);
                       setAddPopup('DC');
                     } else if (stageId === 'Invoice') {
-                      setInvoiceForm({
-                        invoiceNo: '',
-                        partyName: '',
-                        partyGstin: '',
-                        customer_gstin: '',
-                        partyAddress: '',
-                        billing_address: '',
-                        customer_id: '',
-                        dcNumber: '',
-                        date: new Date().toISOString().split('T')[0],
-                        partName: '',
-                        quantity: '',
-                        price: '',
-                        cgst: '',
-                        sgst: '',
-                        igst: ''
-                      });
                       setInvoiceModalTarget({ id: 'dummy', stage: 'DC', type: 'dc', refNo: '', customer: '', part: '', qty: 1, value: 0, date: '', raw: {} });
                     }
   };
@@ -7870,58 +7852,6 @@ export function SalesPipelinePage() {
     }
   };
   
-  const saveInvoice = async () => {
-    if (!invoiceModalTarget) return;
-    const q = Number(invoiceForm.quantity) || 0;
-    const p = Number(invoiceForm.price) || 0;
-    if (!invoiceForm.partyName?.trim() || !invoiceForm.partName?.trim() || q <= 0 || p < 0) {
-      alert('Company, item, positive quantity and a valid unit price are required.');
-      return;
-    }
-    try {
-      const rates = [invoiceForm.cgst, invoiceForm.sgst, invoiceForm.igst]
-        .map((value: string) => value === '' ? null : Number(value));
-      const gstRate = rates.some((value: number | null) => value !== null)
-        ? rates.reduce((sum: number, value: number | null) => sum + (value || 0), 0)
-        : null;
-      const target = invoiceModalTarget.raw || {};
-      const deliveryId = invoiceModalTarget.type === 'dc' && target.id !== 'dummy' ? String(target.id) : null;
-      const coDetails = lookupCompanyDetails(invoiceForm.partyName.trim());
-      const custMatch: any = (customerList || []).find((c: any) =>
-        String(c.name || '').trim().toLowerCase() === invoiceForm.partyName.trim().toLowerCase()
-      ) || {};
-      const finalGstin = String(invoiceForm.partyGstin || invoiceForm.customer_gstin || coDetails?.gstin || custMatch.gst || custMatch.gstin || custMatch.gst_number || '').trim();
-      const finalAddress = String(invoiceForm.partyAddress || invoiceForm.billing_address || coDetails?.address || custMatch.address || [custMatch.city, custMatch.state, custMatch.pincode].filter(Boolean).join(', ') || custMatch.city || '').trim();
-      const finalCustId = String(invoiceForm.customer_id || coDetails?.partyCode || custMatch.id || target.customer_id || '').trim();
-
-      await financeApi.saveInvoice({
-        invoice_no: invoiceForm.invoiceNo || null,
-        invoice_type: 'Sales Invoice',
-        customer_name: invoiceForm.partyName.trim(),
-        customer_id: finalCustId || null,
-        customer_gstin: finalGstin || null,
-        billing_address: finalAddress || null,
-        part_name: invoiceForm.partName.trim(),
-        quantity: q,
-        invoice_date: invoiceForm.date || null,
-        dc_no: invoiceForm.dcNumber || null,
-        delivery_id: deliveryId,
-        sales_order_id: target.sales_order_id || null,
-      }, [{ description: invoiceForm.partName.trim(), quantity: q, unit: target.unit || null, rate: p, gst_rate: gstRate }]);
-      if (deliveryId) {
-        const { error: dcErr } = await supabase.from('cnc_deliveries').update({ status: 'Billed' }).eq('id', deliveryId);
-        if (dcErr) throw dcErr;
-      }
-      setInvoiceModalTarget(null);
-      fetchPipeline();
-    } catch (error: any) {
-      const msg = String(error?.message || 'Please try again.');
-      // already billed on another invoice: say so plainly, close the form and refresh (the DC is now marked Billed)
-      if (/already billed on invoice/i.test(msg)) { alert(msg); setInvoiceModalTarget(null); fetchPipeline(); return; }
-      alert('Error creating invoice: ' + msg);
-    }
-  };
-
   const calcQuoteTotal = () => {
     if (quoteForm.items && Array.isArray(quoteForm.items)) {
       return quoteForm.items.reduce((total: number, item: any) => {
@@ -10636,116 +10566,11 @@ export function SalesPipelinePage() {
       )}
 
       {/* Invoice Modal */}
-      <Modal open={!!invoiceModalTarget} onClose={() => setInvoiceModalTarget(null)} accent={tint('Invoice')} title="Invoice Entry" size="lg" width={780} footer={<><Button variant="secondary" onClick={() => setInvoiceModalTarget(null)}>Cancel</Button><Button onClick={saveInvoice}>Submit</Button></>}>
-        <div className="grid grid-cols-2 gap-4">
-          <FormField label="Document Type" required><select className={inputClass}><option>Tax Invoice</option></select></FormField>
-          <CustomerAutocomplete
-            label="Company Name"
-            required
-            value={invoiceForm.partyName || ''}
-            onChange={val => {
-              const details = lookupCompanyDetails(val);
-              const cm = (customerList || []).find((c: any) => String(c.name || '').trim().toLowerCase() === String(val).trim().toLowerCase()) || {};
-              const gstin = details?.gstin || cm.gst || cm.gstin || cm.gst_number || '';
-              const address = details?.address || cm.address || cm.billing_address || cm.city || '';
-              const custId = details?.partyCode || cm.id || '';
-              setInvoiceForm((prev: any) => ({
-                ...prev,
-                partyName: val,
-                customer_id: custId || prev.customer_id,
-                partyGstin: gstin || prev.partyGstin,
-                customer_gstin: gstin || prev.customer_gstin,
-                partyAddress: address || prev.partyAddress,
-                billing_address: address || prev.billing_address,
-              }));
-            }}
-            onSelectCustomer={(c: any) => {
-              const nm = String(c.company || c.name || '');
-              const details = lookupCompanyDetails(nm);
-              const cm = (customerList || []).find((x: any) => String(x.name || '').trim().toLowerCase() === nm.toLowerCase()) || {};
-              const gstin = details?.gstin || c.gst || c.gstin || (c as any).gst_number || cm.gst || cm.gstin || '';
-              const address = details?.address || c.address || c.city || cm.address || cm.city || '';
-              const custId = details?.partyCode || c.id || cm.id || '';
-              setInvoiceForm((prev: any) => ({
-                ...prev,
-                partyName: nm,
-                customer_id: custId || prev.customer_id,
-                partyGstin: gstin || prev.partyGstin,
-                customer_gstin: gstin || prev.customer_gstin,
-                partyAddress: address || prev.partyAddress,
-                billing_address: address || prev.billing_address,
-              }));
-            }}
-            companies={allKnownCompanies}
-            inputClass={inputClass}
-            placeholder="Type or select company..."
-          />
-          <FormField label="DC Number"><input className={inputClass} value={invoiceForm.dcNumber || ''} onChange={e=>setInvoiceForm({...invoiceForm, dcNumber: e.target.value})} /></FormField>
-          <FormField label="Date" required><input type="date" className={inputClass} value={invoiceForm.date || ''} onChange={e=>setInvoiceForm({...invoiceForm, date: e.target.value})} /></FormField>
-          <FormField label="Company GSTIN">
-            <input
-              className={inputClass}
-              placeholder="e.g. 33AAAAA0000A1Z5"
-              value={invoiceForm.partyGstin || invoiceForm.customer_gstin || ''}
-              onChange={e=>setInvoiceForm((prev: any) => ({ ...prev, partyGstin: e.target.value, customer_gstin: e.target.value }))}
-            />
-          </FormField>
-          <FormField label="Billing Address">
-            <input
-              className={inputClass}
-              placeholder="Billing Address / City"
-              value={invoiceForm.partyAddress || invoiceForm.billing_address || ''}
-              onChange={e=>setInvoiceForm((prev: any) => ({ ...prev, partyAddress: e.target.value, billing_address: e.target.value }))}
-            />
-          </FormField>
-          <div className="col-span-2 border-t border-slate-100 mt-2 pt-4">
-            <h4 className="font-semibold text-sm text-slate-800 mb-3">Product Details</h4>
-            <div className="grid grid-cols-4 gap-4">
-              <div className="col-span-2"><FormField label="Product Name" required><input className={inputClass} list="saved-products" value={invoiceForm.partName || ''} onChange={e=>setInvoiceForm({...invoiceForm, partName: e.target.value})} /></FormField></div>
-              <FormField label="Qty" required><input type="number" className={inputClass} value={invoiceForm.quantity || ''} onChange={e=>setInvoiceForm({...invoiceForm, quantity: e.target.value})} /></FormField>
-              <FormField label="Unit Price" required><input type="number" className={inputClass} value={invoiceForm.price || ''} onChange={e=>setInvoiceForm({...invoiceForm, price: e.target.value})} /></FormField>
-              <FormField label="CGST (%)"><input type="number" className={inputClass} value={invoiceForm.cgst || ''} onChange={e=>setInvoiceForm({...invoiceForm, cgst: e.target.value})} /></FormField>
-              <FormField label="SGST (%)"><input type="number" className={inputClass} value={invoiceForm.sgst || ''} onChange={e=>setInvoiceForm({...invoiceForm, sgst: e.target.value})} /></FormField>
-              <FormField label="IGST (%)"><input type="number" className={inputClass} value={invoiceForm.igst || ''} onChange={e=>setInvoiceForm({...invoiceForm, igst: e.target.value})} /></FormField>
-              <FormField label="Tax / Total"><div className={`${inputClass} bg-slate-50 text-xs`}>
-              {(() => {
-                const q = Number(invoiceForm.quantity) || 0;
-                const p = Number(invoiceForm.price) || 0;
-                const basic = q * p;
-                const num = (v: any) => (v === '' || v == null ? null : Number(v) || 0);
-                const c = num(invoiceForm.cgst);
-                const s = num(invoiceForm.sgst);
-                const ig = num(invoiceForm.igst);
-                const tax = basic * ((c || 0) + (s || 0) + (ig || 0)) / 100;
-                const row = (label: string, amount: number) => (
-                  <div key={label} className="flex justify-between">
-                    <span className="text-slate-500">{label}</span>
-                    <span className="font-medium text-slate-700">{formatINR(amount)}</span>
-                  </div>
-                );
-                return (
-                  <div className="space-y-1">
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Basic</span>
-                      <span className="font-semibold text-slate-800">{formatINR(basic)}</span>
-                    </div>
-                    {c !== null && row(`CGST (${c}%)`, basic * c / 100)}
-                    {s !== null && row(`SGST (${s}%)`, basic * s / 100)}
-                    {ig !== null && row(`IGST (${ig}%)`, basic * ig / 100)}
-                    {c === null && s === null && ig === null && (
-                      <div className="text-slate-400">GST applied from company settings on save.</div>
-                    )}
-                    <div className="flex justify-between border-t border-slate-200 pt-1">
-                      <span className="font-bold text-slate-800">Total</span>
-                      <span className="font-bold text-brand-700">{formatINR(basic + tax)}</span>
-                    </div>
-                  </div>
-                );
-              })()}
-            </div></FormField>
-            </div>
-          </div>
-        </div>
+      {/* "+ Add Invoice": the same entry form as Finance > Invoices (fields, Pick DC, products, Save / Save & Print) */}
+      <Modal open={!!invoiceModalTarget} onClose={() => setInvoiceModalTarget(null)} accent={tint('Invoice')} title="Invoice Entry" size="full" width={1600}>
+        {invoiceModalTarget && (
+          <InvoicesPage entryOnly onSaved={() => { setInvoiceModalTarget(null); fetchPipeline(); }} />
+        )}
       </Modal>
 
       
