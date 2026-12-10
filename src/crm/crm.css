@@ -249,3 +249,9 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Leads list: fixed column widths (Lead takes the room left, long text is cut with ...) and the rows scroll inside
+   the table, so the page header, filters and the page buttons stay on one screen without scrolling the page. */
+.crm-leads-table table { table-layout: fixed; }
+.crm-leads-table .overflow-x-auto { max-height: calc(100dvh - 300px); overflow-y: auto; }
+.crm-leads-table thead th { position: sticky; top: 0; z-index: 2; }

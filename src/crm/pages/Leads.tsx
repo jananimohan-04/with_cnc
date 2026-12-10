@@ -650,7 +650,7 @@ export default function Leads() {
           />
         ) : (
           <>
-            <TableWrap>
+            <TableWrap className="crm-leads-table">
               <thead>
                 <tr>
                   <Th className="w-10">
@@ -665,21 +665,21 @@ export default function Leads() {
                       className="size-4 rounded border-line-strong accent-brand-600"
                     />
                   </Th>
-                  <Th sortable active={sort === "full_name"} desc={order === "desc"} onSort={() => onSortClick("full_name")}>
+                  <Th className="whitespace-nowrap" sortable active={sort === "full_name"} desc={order === "desc"} onSort={() => onSortClick("full_name")}>
                     Lead
                   </Th>
-                  <Th sortable active={sort === "status"} desc={order === "desc"} onSort={() => onSortClick("status")}>
+                  <Th className="w-24 whitespace-nowrap" sortable active={sort === "status"} desc={order === "desc"} onSort={() => onSortClick("status")}>
                     Status
                   </Th>
-                  <Th sortable active={sort === "priority"} desc={order === "desc"} onSort={() => onSortClick("priority")}>
+                  <Th className="w-24 whitespace-nowrap" sortable active={sort === "priority"} desc={order === "desc"} onSort={() => onSortClick("priority")}>
                     Priority
                   </Th>
-                  <Th>Source</Th>
-                  <Th>Assigned to</Th>
-                  <Th sortable active={sort === "next_follow_up_at"} desc={order === "desc"} onSort={() => onSortClick("next_follow_up_at")}>
-                    Next follow-up
+                  <Th className="w-[24%] whitespace-nowrap">Source</Th>
+                  <Th className="w-36 whitespace-nowrap">Assigned to</Th>
+                  <Th className="w-32 whitespace-nowrap" sortable active={sort === "next_follow_up_at"} desc={order === "desc"} onSort={() => onSortClick("next_follow_up_at")}>
+                    Follow-up
                   </Th>
-                  <Th sortable active={sort === "created_at"} desc={order === "desc"} onSort={() => onSortClick("created_at")}>
+                  <Th className="w-28 whitespace-nowrap" sortable active={sort === "created_at"} desc={order === "desc"} onSort={() => onSortClick("created_at")}>
                     Created
                   </Th>
                 </tr>
@@ -706,12 +706,12 @@ export default function Leads() {
                       </Td>
                       <Td>
                         <Link to={`/crm/leads/${lead.id}`} className="flex items-center gap-2 group/link">
-                          <Avatar name={lead.full_name} email={lead.email} size="sm" />
-                          <span className="min-w-0">
-                            <span className="block truncate font-semibold text-ink group-hover/link:text-brand-600 transition-colors">
+                          <Avatar name={lead.full_name} email={lead.email} size="xs" />
+                          <span className="flex min-w-0 items-baseline gap-2 whitespace-nowrap">
+                            <span className="truncate font-semibold text-ink group-hover/link:text-brand-600 transition-colors">
                               {lead.full_name}
                             </span>
-                            <span className="block truncate text-xs text-ink-3">
+                            <span className="truncate text-[11px] text-ink-2">
                               {lead.organization || lead.email || lead.phone || "—"}
                             </span>
                           </span>
@@ -724,12 +724,14 @@ export default function Leads() {
                         <PriorityBadge priority={lead.priority as LeadPriority} />
                       </Td>
                       <Td>
-                        <span className="inline-flex items-center rounded-full bg-surface-2 px-2 py-0.5 text-xs font-medium text-ink-2 border border-line">
-                          {SOURCE_LABELS[lead.source] ?? lead.source}
+                        <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+                          <span className="inline-flex shrink-0 items-center rounded-full bg-white/70 px-1.5 py-px text-[11px] font-semibold text-ink-2 border border-line">
+                            {SOURCE_LABELS[lead.source] ?? lead.source}
+                          </span>
+                          {lead.campaign ? (
+                            <span className="truncate text-[11px] text-ink-2" title={lead.campaign}>{lead.campaign}</span>
+                          ) : null}
                         </span>
-                        {lead.campaign ? (
-                          <span className="block truncate text-[11px] text-ink-3 mt-0.5">{lead.campaign}</span>
-                        ) : null}
                       </Td>
                       <Td>
                         {lead.assignee ? (
@@ -744,7 +746,7 @@ export default function Leads() {
                             </span>
                           </span>
                         ) : (
-                          <span className="text-xs text-ink-4 italic">Unassigned</span>
+                          <span className="text-[11px] text-ink-2">Unassigned</span>
                         )}
                       </Td>
                       <Td>
@@ -758,10 +760,10 @@ export default function Leads() {
                             {isOverdue ? <span className="ml-1 text-[10px] font-bold uppercase tracking-wider text-rose-500 bg-rose-50 px-1 py-0.2 rounded">Late</span> : null}
                           </span>
                         ) : (
-                          <span className="text-xs text-ink-4">—</span>
+                          <span className="text-xs text-ink-2">—</span>
                         )}
                       </Td>
-                      <Td className="text-xs text-ink-3">{formatRelative(lead.created_at)}</Td>
+                      <Td className="whitespace-nowrap text-[11px] text-ink-2">{formatRelative(lead.created_at)}</Td>
                     </tr>
                   );
                 })}
