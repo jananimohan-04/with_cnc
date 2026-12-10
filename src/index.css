@@ -372,6 +372,13 @@ body { font-size: 15px; }
   }
 }
 
+/* Invoices list (Finance > Invoices): short rows so a page of 10 fits without scrolling inside the table. */
+.inv-list-fit > tbody > tr > td { padding-top: 3px !important; padding-bottom: 3px !important; line-height: 1.25 !important; vertical-align: middle; }
+.inv-list-fit > tbody > tr > td button { padding: 3px !important; min-height: 0 !important; min-width: 0 !important; }
+.inv-list-fit > tbody > tr > td button svg { width: 14px; height: 14px; }
+.inv-list-fit > tbody > tr > td > span { padding-top: 1px !important; padding-bottom: 1px !important; }
+.inv-list-fit > thead th { padding-top: 6px !important; padding-bottom: 6px !important; }
+
 /* Inventory stock table: compact layout so all columns fit without sideways scrolling while full product names wrap cleanly. */
 .inv-compact { table-layout: auto; }
 .inv-compact :is(th, td) { padding-left: 4px !important; padding-right: 4px !important; }

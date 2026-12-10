@@ -1701,8 +1701,9 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
  
         <div className="w-full">
       <Card className="overflow-hidden">
-        <div className="overflow-auto">
-          <table className="w-full min-w-[1000px] text-left">
+        {/* no height cap + short rows: a page of 10 invoices shows whole, without scrolling inside the table */}
+        <div className="overflow-auto no-height-cap">
+          <table className="inv-list-fit w-full min-w-[1000px] text-left">
             <thead>
               <tr className="bg-slate-50 border-b text-[10px] uppercase text-slate-500">
                 <th className="px-2 py-2">#</th>
