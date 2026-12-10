@@ -9,9 +9,13 @@ export interface SearchOption { key: string; label: string }
  * products), the list is drawn on the page itself so no panel can clip it, and `onPick` gets the chosen key.
  * `value` is the text shown for the current choice ('' when nothing is chosen).
  */
-export function SearchSelect({ options, value, onPick, onClear, placeholder = 'Type or select', className = '', disabled = false, emptyText = 'Nothing matches', inputClassName }: {
+export function SearchSelect({ options, value, onPick, onClear, placeholder = 'Type or select', className = '', disabled = false, emptyText = 'Nothing matches', inputClassName, onTextChange, keepText = false }: {
   options: SearchOption[]; value: string; onPick: (key: string) => void; onClear?: () => void;
   placeholder?: string; className?: string; disabled?: boolean; emptyText?: string; inputClassName?: string;
+  /** Called with the typed text (a search box and a picker in one); '' when it is cleared. */
+  onTextChange?: (text: string) => void;
+  /** Keep the typed text when the list closes (with a ✕ to clear it) instead of going back to the chosen value. */
+  keepText?: boolean;
 }) {
   const [text, setText] = useState<string | null>(null); // null = show the chosen value
   const [open, setOpen] = useState(false);
@@ -24,14 +28,14 @@ export function SearchSelect({ options, value, onPick, onClear, placeholder = 'T
     const down = (e: MouseEvent) => {
       const t = e.target as HTMLElement | null;
       if (t?.closest?.('[data-search-select-list]') || box.current?.contains(t as Node)) return;
-      setOpen(false); setText(null);
+      setOpen(false); if (!keepText) setText(null);
     };
     const follow = () => setTick((n) => n + 1);
     document.addEventListener('mousedown', down);
     window.addEventListener('scroll', follow, true);
     window.addEventListener('resize', follow);
     return () => { document.removeEventListener('mousedown', down); window.removeEventListener('scroll', follow, true); window.removeEventListener('resize', follow); };
-  }, [open]);
+  }, [open, keepText]);
 
   const shown = text ?? value;
   const words = (text ?? '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -48,8 +52,12 @@ export function SearchSelect({ options, value, onPick, onClear, placeholder = 'T
         placeholder={placeholder}
         value={shown}
         onFocus={() => setOpen(true)}
-        onChange={(e) => { setText(e.target.value); setOpen(true); if (value && onClear) onClear(); }}
+        onChange={(e) => { setText(e.target.value); setOpen(true); onTextChange?.(e.target.value); if (value && onClear) onClear(); }}
       />
+      {keepText && (text || value) && (
+        <button type="button" tabIndex={-1} title="Clear" className="absolute right-7 top-1/2 -translate-y-1/2 px-1 text-xs font-bold text-slate-400 hover:text-slate-600"
+          onClick={() => { setText(null); onTextChange?.(''); onClear?.(); }}>✕</button>
+      )}
       <button type="button" tabIndex={-1} disabled={disabled} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600" onClick={() => { setOpen((o) => !o); input.current?.focus(); }}>
         <ChevronDown size={14} />
       </button>

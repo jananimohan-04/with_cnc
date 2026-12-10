@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Upload, Printer, Search, Package, ChevronDown, ChevronUp, ChevronsUpDown, Layers, Filter } from 'lucide-react';
+import { Upload, Printer, Package, ChevronDown, ChevronUp, ChevronsUpDown, Layers, Filter } from 'lucide-react';
 import { Badge, Button, Card, statusToVariant } from '@/components/ui/Card';
 import { inputClass } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -1337,6 +1337,11 @@ export function ProjectCostingPage() {
     if (proj) void loadData(1, proj.project_name, pageSize);
   };
   const pickList = allProjects.length ? allProjects : projects;
+  /** Typing in the box narrows the cards at once; a product picked before is let go (all pages come back). */
+  const typeSearch = (t: string) => {
+    setSearch(t);
+    if (selectedProjectKey !== 'all') { setSelectedProjectKey('all'); void loadData(1, '', pageSize); }
+  };
 
   // Filter projects based on top dropdown selection and search
   const filteredProjects = useMemo(() => {
@@ -1458,9 +1463,9 @@ export function ProjectCostingPage() {
           {/* Left: Project Selector Dropdown + Search Input */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-1">
             {/* Project / Work Order Dropdown */}
-            <div className="min-w-[280px] sm:min-w-[340px]">
+            <div className="flex-1 min-w-[280px] sm:min-w-[340px]">
               <label className="text-[10px] uppercase font-extrabold text-white tracking-wider mb-1 block">
-                Filter by Product / Work Order
+                Search / Filter by Product, Customer or Work Order
               </label>
               <div className="relative">
                 {/* type to search (any word: product, company or work order no.), then pick */}
@@ -1472,38 +1477,16 @@ export function ProjectCostingPage() {
                   value={selectedProjectKey === 'all'
                     ? ''
                     : (() => { const p = pickList.find((x) => projectKey(x) === selectedProjectKey); return p ? `${p.part_name} · ${p.party_name} (${p.project_name})` : ''; })()}
-                  onPick={(key) => pickProject(key)}
-                  placeholder={`📁 All Products / Work Orders (${Math.max(total, pickList.length)}) - type to search`}
+                  onPick={(key) => { setSearch(''); pickProject(key); }}
+                  onTextChange={typeSearch}
+                  keepText
+                  placeholder={`🔍 Search or pick: product, customer, work order (${Math.max(total, pickList.length)})`}
                   emptyText="No product or work order matches"
                   inputClassName="w-full h-9 text-xs font-bold !text-slate-900 !bg-white !border-white/20 border rounded-xl px-3 focus:ring-2 focus:ring-violet-500 focus:!border-violet-500 focus:outline-none shadow-2xs placeholder:text-slate-700"
                 />
               </div>
             </div>
 
-            {/* Quick Search */}
-            <div className="flex-1 min-w-[200px]">
-              <label className="text-[10px] uppercase font-extrabold text-white tracking-wider mb-1 block">
-                Search Part / Customer / Work Order
-              </label>
-              <div className="relative">
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search product, part, company..."
-                  className="w-full pl-8 pr-8 py-2 text-xs font-medium !text-slate-900 !bg-white !border-white/20 border rounded-xl focus:ring-2 focus:ring-sky-500 focus:!border-sky-500 transition-all shadow-2xs placeholder:text-slate-400"
-                />
-                <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
-                {search && (
-                  <button
-                    type="button"
-                    onClick={() => setSearch('')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold"
-                  >
-                    ✕
-                  </button>
-                )}
-              </div>
-            </div>
           </div>
 
           {/* Right: Global Tab Shortcut & Page Size */}
