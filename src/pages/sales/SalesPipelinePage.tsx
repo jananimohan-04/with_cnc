@@ -18,7 +18,7 @@ import { Modal, FormField, inputClass } from '@/components/ui/Modal';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { CustomerAutocomplete } from '@/components/ui/CustomerAutocomplete';
 import { CompanyFilterInput } from '@/components/ui/CompanyFilterInput';
-import { Plus, Trash2, Eye, UploadCloud, Edit2, Download, FileText, RefreshCcw, Copy, Calculator, Package as PackageIcon, ScrollText, FolderOpen, Building2, ArrowLeft, ChevronDown, Printer, Archive } from 'lucide-react';
+import { Plus, Trash2, Eye, UploadCloud, Edit2, Download, FileText, RefreshCcw, Copy, Calculator, Package as PackageIcon, ScrollText, FolderOpen, Building2, ArrowLeft, ChevronDown, Printer, Archive, TrendingDown } from 'lucide-react';
 import { archiveRecord } from '@/lib/pipelineArchive';
 import { uploadOrderFile } from '@/lib/orderFiles';
 import { CameraCaptureButton } from '@/components/ui/CameraModal';
@@ -43,6 +43,7 @@ import { RejectedModule } from './RejectedModule';
 import { FinishedGoodsModule } from './FinishedGoodsModule';
 import { DeliveryChallanModule } from './DeliveryChallanModule';
 import { PipelineTrashBoard } from './PipelineTrashBoard';
+import { CostToCompanyBoard } from './CostToCompanyBoard';
 import { moveToTrash, TRASH_MIGRATION, TRASH_STAGE_OF_TYPE } from './pipelineTrash';
 import { InvoiceModule } from './InvoiceModule';
 import { QuantityTrackingPage } from '../reports/QuantityTrackingPage';
@@ -2294,7 +2295,7 @@ function InwardGroupSection({
 export function SalesPipelinePage() {
   const { profile, company, canView, canDo, permissions, email: authEmail } = useAuth();
   const userName = profile?.full_name || '';
-  const [activeView, setActiveView] = useState<'pipeline' | 'enquiry_list' | 'quotation_list' | 'sales_order_list' | 'inward_list' | 'rejected_list' | 'fg_list' | 'dc_list' | 'invoice_list' | 'tracking_list' | 'pipeline_report' | 'trash'>('pipeline');
+  const [activeView, setActiveView] = useState<'pipeline' | 'enquiry_list' | 'quotation_list' | 'sales_order_list' | 'inward_list' | 'rejected_list' | 'fg_list' | 'dc_list' | 'invoice_list' | 'tracking_list' | 'pipeline_report' | 'trash' | 'cost_to_company'>('pipeline');
   const columns: Stage[] = ['Enquiry', 'Quotation', 'Sales Order', 'Inward', 'Finished Goods', 'DC', 'Invoice'];
   const [cards, setCards] = useState<KanbanCard[]>([]);
   // Records that are no longer on the Kanban board; the List View adds them so it shows everything ever entered.
@@ -9773,6 +9774,22 @@ export function SalesPipelinePage() {
     </div>
   );
 
+  const costToCompanyButton = canView('sales-pipeline') ? (
+    <button
+      type="button"
+      onClick={() => setActiveView(activeView === 'cost_to_company' ? 'pipeline' : 'cost_to_company')}
+      title="Cost to Company: losses caused by a person (breakage, poor work...), user wise or department wise"
+      className={`no-glass flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm font-bold rounded-lg border shadow-md transition-all cursor-pointer shrink-0 whitespace-nowrap ${
+        activeView === 'cost_to_company'
+          ? '!bg-amber-600 text-white border-amber-700 ring-2 ring-amber-400/50'
+          : '!bg-amber-500 text-white border-amber-600 hover:!bg-amber-600 shadow-amber-500/30'
+      }`}
+    >
+      <TrendingDown size={14} className="text-white" />
+      <span>Cost to Company</span>
+    </button>
+  ) : null;
+
   const trashButton = canView('sales-pipeline') ? (
     <button
       type="button"
@@ -9864,6 +9881,7 @@ export function SalesPipelinePage() {
           {/* 2. Right Side: Add Company + All Companies Button + Search and Card Actions */}
           <div className="flex w-full sm:w-auto flex-wrap sm:flex-nowrap items-center ml-auto gap-2 sm:gap-2.5 min-w-0">
             <div className="flex items-center gap-2 flex-1 sm:flex-initial w-full sm:w-auto">
+              {costToCompanyButton}
               {trashButton}
               {addCompanyButton}
               {allCompaniesButton}
@@ -9959,6 +9977,14 @@ export function SalesPipelinePage() {
       ) : activeView === 'tracking_list' ? (
         <div className="mb-2.5">
           <QuantityTrackingPage embedded />
+        </div>
+      ) : activeView === 'cost_to_company' ? (
+        <div className="mt-1">
+          <CostToCompanyBoard
+            onBack={() => setActiveView('pipeline')}
+            canEdit={canDo('sales-pipeline', 'edit') || profile?.role === 'SUPER_ADMIN' || profile?.role === 'COMPANY_ADMIN'}
+            userName={profile?.full_name || authEmail || ''}
+          />
         </div>
       ) : activeView === 'trash' ? (
         <div className="mt-1">
