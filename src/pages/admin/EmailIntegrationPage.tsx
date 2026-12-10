@@ -191,6 +191,7 @@ export function EmailIntegrationPage() {
       setConnAssignedUsers([]);
       setShowAdvancedSettings(false);
     }
+    setFeedback(null);
     setModalOpen(true);
   };
 
@@ -207,6 +208,15 @@ export function EmailIntegrationPage() {
   // Submit Connect / Edit Form
   const handleSaveConnection = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Google shows the App Password in 4 groups with spaces ("abcd efgh ijkl mnop"): the spaces are not part of it.
+    const pass = connProvider === 'gmail' ? connPass.replace(/\s+/g, '') : connPass;
+    if (connProvider === 'gmail' && pass && pass.length !== 16) {
+      setFeedback({
+        type: 'error',
+        message: `Gmail needs a 16-letter App Password, not your normal Gmail password (the one entered has ${pass.length} characters). Press "Generate Password", create one named "Argus ERP", and paste it here.`,
+      });
+      return;
+    }
     setConnecting(true);
     setFeedback(null);
 
@@ -222,11 +232,11 @@ export function EmailIntegrationPage() {
         smtp_host: connSmtpHost.trim(),
         smtp_port: Number(connSmtpPort) || 587,
         smtp_user: connEmail.trim(),
-        smtp_pass: connPass,
+        smtp_pass: pass,
         imap_host: connImapHost.trim(),
         imap_port: Number(connImapPort) || 993,
         imap_user: connEmail.trim(),
-        imap_pass: connPass,
+        imap_pass: pass,
         imap_ssl: connImapSsl,
         from_name: connFromName.trim() || profile?.full_name || '',
         company_id: company?.id,
@@ -1117,7 +1127,12 @@ export function EmailIntegrationPage() {
                 </div>
               </div>
 
-              {/* Modal Footer */}
+              {/* Modal Footer (an error also shows here: the page banner is hidden behind this popup) */}
+              {feedback?.type === 'error' && (
+                <div role="alert" className="mx-4 mt-3 px-3 py-2 rounded-lg border border-red-200 bg-red-50 text-[11px] font-semibold text-red-700 shrink-0">
+                  {feedback.message}
+                </div>
+              )}
               <div className="p-4 border-t border-slate-100 flex items-center justify-end gap-2.5 bg-slate-50/70 shrink-0">
                 <button
                   type="button"
