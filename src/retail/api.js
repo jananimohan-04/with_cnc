@@ -78,18 +78,20 @@ export function setGoogleToken(t) {
 }
 
 export async function getAuthToken() {
-  let t = googleToken();
-  if (!t) {
-    try {
-      const { supabase } = await import('@/lib/supabase');
-      const { data: { session } } = await supabase.auth.getSession();
-      t = session?.access_token || null;
-      if (t) setGoogleToken(t);
-    } catch {
-      // ignore
+  // The live sign-in first: Supabase refreshes it by itself. The saved copy is only refreshed while the Retail Store app is
+  // open, so on BI pages (Access Management...) it went stale after an hour and the server answered "Account pending approval".
+  try {
+    const { supabase } = await import('@/lib/supabase');
+    const { data: { session } } = await supabase.auth.getSession();
+    const live = session?.access_token || null;
+    if (live) {
+      if (live !== googleToken()) setGoogleToken(live);
+      return live;
     }
+  } catch {
+    // no Supabase session here: use the saved token below
   }
-  return t;
+  return googleToken();
 }
 
 export function headers() {
