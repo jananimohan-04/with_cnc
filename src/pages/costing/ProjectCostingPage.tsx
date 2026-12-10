@@ -9,6 +9,7 @@ import { supabase } from '@/lib/supabase';
 import { machineCostTotal, quoteNameKey, valueOperations } from '@/lib/projectCosting';
 import { calcJobCardHours } from '@/lib/costingEngine';
 import { shownHoursRate } from '@/lib/processDisplay';
+import { SearchSelect } from '@/components/ui/SearchSelect';
 import { useAuth } from '@/contexts/AuthContext';
 import { useHeaderKpis } from '@/contexts/HeaderKpiContext';
 
@@ -1462,21 +1463,20 @@ export function ProjectCostingPage() {
                 Filter by Product / Work Order
               </label>
               <div className="relative">
-                <select
-                  value={selectedProjectKey}
-                  onChange={(e) => pickProject(e.target.value)}
-                  className="w-full text-xs font-bold !text-slate-900 !bg-white !border-white/20 border rounded-xl px-3 py-2 pr-8 focus:ring-2 focus:ring-violet-500 focus:!border-violet-500 transition-all cursor-pointer shadow-2xs"
-                >
-                  <option value="all">📁 All Products / Work Orders ({Math.max(total, pickList.length)})</option>
-                  {pickList.map((p) => {
-                    const k = projectKey(p);
-                    return (
-                      <option key={k} value={k}>
-                        {p.part_name} · {p.party_name} ({p.project_name})
-                      </option>
-                    );
-                  })}
-                </select>
+                {/* type to search (any word: product, company or work order no.), then pick */}
+                <SearchSelect
+                  options={[
+                    { key: 'all', label: `📁 All Products / Work Orders (${Math.max(total, pickList.length)})` },
+                    ...pickList.map((p) => ({ key: projectKey(p), label: `${p.part_name} · ${p.party_name} (${p.project_name})` })),
+                  ]}
+                  value={selectedProjectKey === 'all'
+                    ? ''
+                    : (() => { const p = pickList.find((x) => projectKey(x) === selectedProjectKey); return p ? `${p.part_name} · ${p.party_name} (${p.project_name})` : ''; })()}
+                  onPick={(key) => pickProject(key)}
+                  placeholder={`📁 All Products / Work Orders (${Math.max(total, pickList.length)}) - type to search`}
+                  emptyText="No product or work order matches"
+                  inputClassName="w-full h-9 text-xs font-bold !text-slate-900 !bg-white !border-white/20 border rounded-xl px-3 focus:ring-2 focus:ring-violet-500 focus:!border-violet-500 focus:outline-none shadow-2xs placeholder:text-slate-700"
+                />
               </div>
             </div>
 
