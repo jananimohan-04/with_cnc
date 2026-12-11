@@ -1,4 +1,5 @@
-// Finance › Money Flow: the month's money as animated rupee notes, in four coloured lanes.
+// Finance › Money Flow: the month's money as animated rupee notes. MONEY IN on the left (invoices to receive, money
+// received in the bank), MONEY OUT on the right (paid out from the bank, salary), the balance in the middle.
 //   red     To receive: the month's invoices (unpaid red, part paid orange, paid green: from the real receipts)
 //   green   Received in bank: money that came into any bank / cash account (Bank Entry)
 //   orange  Paid out from bank: money that went out of any bank / cash account
@@ -14,7 +15,7 @@ import { Link } from 'react-router-dom';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import {
   ArrowDownCircle, ArrowUpCircle, Banknote, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Clock, ExternalLink,
-  FileText, RefreshCw, Users, Wallet,
+  FileText, RefreshCw, Wallet,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { financeApi, type BankRow, type InvoiceRow } from '@/lib/finance';
@@ -252,36 +253,93 @@ function TxCard({ c, i, changed, isNew }: { c: Card; i: number; changed: boolean
   );
 }
 
-function Lane({ tone, icon, title, total, cards, empty, summary, changed, fresh }: {
-  tone: Tone; icon: ReactNode; title: string; total: number; cards: Card[]; empty: string; summary?: ReactNode;
+/** One list inside a side: a coloured heading (sticky while scrolling) and its cards. */
+function Section({ tone, icon, title, total, cards, empty, chips, changed, fresh }: {
+  tone: Tone; icon: ReactNode; title: string; total: number; cards: Card[]; empty: string; chips?: ReactNode;
   changed: Set<string>; fresh: Set<string>;
 }) {
   const t = THEME[tone];
   return (
-    <section className="flex max-h-[75vh] min-h-[260px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/60 shadow-sm xl:max-h-none xl:min-h-0">
-      <div className={`relative overflow-hidden bg-gradient-to-r ${t.grad} px-3 py-2.5 text-white`}>
-        <div className="pointer-events-none absolute -right-6 -top-8 size-24 rounded-full bg-white/15" />
-        <div className="relative flex items-center gap-2">
-          <motion.span className="grid size-8 place-items-center rounded-lg bg-white/20 [&>svg]:size-5" animate={{ y: [0, -2, 0] }} transition={{ repeat: Infinity, duration: 2.4 }}>{icon}</motion.span>
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-[13px] font-extrabold leading-tight">{title}</div>
-            <div className="text-[11px] opacity-90">{cards.length} transaction{cards.length === 1 ? '' : 's'}</div>
-          </div>
-          <div className="text-right text-lg font-black tabular-nums"><CountUp value={total} /></div>
+    <div>
+      <div className={`sticky top-0 z-20 mb-1.5 flex items-center gap-2 rounded-xl bg-gradient-to-r ${t.grad} px-2.5 py-1.5 text-white shadow`}>
+        <span className="grid size-7 place-items-center rounded-lg bg-white/20 [&>svg]:size-4">{icon}</span>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[12px] font-extrabold leading-tight">{title}</div>
+          <div className="flex flex-wrap gap-1 text-[10px] opacity-95">{chips ?? <span>{cards.length} transaction{cards.length === 1 ? '' : 's'}</span>}</div>
         </div>
-        {summary ? <div className="relative mt-1.5 flex flex-wrap gap-1">{summary}</div> : null}
+        <div className="text-right text-[15px] font-black tabular-nums"><CountUp value={total} /></div>
       </div>
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2">
-        {!cards.length ? <div className="p-6 text-center text-xs text-slate-400">{empty}</div> : null}
+      <div className="space-y-1.5">
+        {!cards.length ? <div className="rounded-xl border border-dashed border-slate-200 p-3 text-center text-[11px] text-slate-400">{empty}</div> : null}
         {cards.map((c, i) => <TxCard key={c.key} c={c} i={i} changed={changed.has(c.key)} isNew={fresh.has(c.key)} />)}
       </div>
+    </div>
+  );
+}
+
+/** A side of the page: MONEY IN (left) or MONEY OUT (right). */
+function Side({ tone, title, icon, total, totalLabel, children }: { tone: 'in' | 'out'; title: string; icon: ReactNode; total: number; totalLabel: string; children: ReactNode }) {
+  const grad = tone === 'in' ? 'from-emerald-500 via-teal-500 to-cyan-600' : 'from-orange-500 via-rose-500 to-fuchsia-600';
+  return (
+    <section className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className={`relative overflow-hidden bg-gradient-to-r ${grad} px-3 py-2 text-white`}>
+        <div className="pointer-events-none absolute -right-8 -top-10 size-28 rounded-full bg-white/15" />
+        <div className="relative flex items-center gap-2">
+          <span className="grid size-9 place-items-center rounded-xl bg-white/20 [&>svg]:size-5">{icon}</span>
+          <div className="min-w-0 flex-1">
+            <div className="text-[15px] font-black tracking-wide">{title}</div>
+            <div className="text-[11px] opacity-90">{totalLabel}</div>
+          </div>
+          <div className="text-right text-xl font-black tabular-nums"><CountUp value={total} /></div>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-slate-50/70 p-2">{children}</div>
     </section>
   );
 }
 
-const Pill = ({ children }: { children: ReactNode }) => (
-  <span className="rounded-full bg-white/20 px-2 py-px text-[10px] font-bold">{children}</span>
-);
+/** The middle strip: what came in, what went out, and what is left. */
+function NetStrip({ inAmt, outAmt, toReceive, salaryLeft }: { inAmt: number; outAmt: number; toReceive: number; salaryLeft: number }) {
+  const net = inAmt - outAmt;
+  const Row = ({ label, value, cls }: { label: string; value: number; cls: string }) => (
+    <div className="rounded-xl bg-white/80 px-2 py-1.5 text-center shadow-sm ring-1 ring-slate-200">
+      <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{label}</div>
+      <div className={`text-[13px] font-black tabular-nums ${cls}`}><CountUp value={value} /></div>
+    </div>
+  );
+  return (
+    <aside className="flex flex-col items-stretch gap-2 rounded-2xl border border-slate-200 bg-gradient-to-b from-indigo-50 via-white to-violet-50 p-2 shadow-sm lg:w-44">
+      <div className="text-center text-[11px] font-black uppercase tracking-widest text-indigo-700">Balance</div>
+      <Row label="Came in" value={inAmt} cls="text-green-600" />
+      {/* notes flowing: in from the left, out to the right */}
+      <div className="relative h-12 overflow-hidden" aria-hidden>
+        {[0, 1, 2].map((k) => (
+          <motion.div key={`i${k}`} className="absolute top-1" initial={{ x: -60, opacity: 0 }} animate={{ x: 70, opacity: [0, 1, 0] }}
+            transition={{ repeat: Infinity, duration: 2.4, delay: k * 0.8, ease: 'easeInOut' }}>
+            <NoteFace value={500} small />
+          </motion.div>
+        ))}
+        {[0, 1, 2].map((k) => (
+          <motion.div key={`o${k}`} className="absolute bottom-1" initial={{ x: 40, opacity: 0 }} animate={{ x: 170, opacity: [0, 1, 0] }}
+            transition={{ repeat: Infinity, duration: 2.4, delay: 0.4 + k * 0.8, ease: 'easeInOut' }}>
+            <NoteFace value={200} small />
+          </motion.div>
+        ))}
+      </div>
+      <Row label="Went out" value={outAmt} cls="text-orange-600" />
+      <div className={`rounded-xl px-2 py-2 text-center text-white shadow-md bg-gradient-to-br ${net >= 0 ? 'from-emerald-500 to-green-600' : 'from-rose-500 to-red-600'}`}>
+        <div className="text-[10px] font-bold uppercase tracking-wide opacity-90">{net >= 0 ? 'Saved this month' : 'Short this month'}</div>
+        <div className="text-base font-black tabular-nums"><CountUp value={Math.abs(net)} /></div>
+      </div>
+      <div className="mt-auto space-y-2">
+        <Row label="Still to receive" value={toReceive} cls="text-red-600" />
+        <Row label="Salary still to pay" value={salaryLeft} cls="text-violet-600" />
+      </div>
+    </aside>
+  );
+}
+
+const Chip = ({ children }: { children: ReactNode }) => <span className="rounded-full bg-white/25 px-1.5 font-bold">{children}</span>;
 
 // ================================================================== data helpers
 const NOT_SALES = /quotation|proforma|estimat|credit/i;
@@ -425,34 +483,49 @@ export function MoneyFlowPage() {
         ],
       };
     };
+    // bank payments of the kind "Salary" belong to the salary side (not listed twice under paid out)
+    const isSalary = (b: BankRow) => /salar|wage|payroll/i.test(b.kind || '');
     const inCards = real.filter((b) => b.direction === 'IN').map((b) => bankCard(b, false));
-    const outCards = real.filter((b) => b.direction === 'OUT').map((b) => bankCard(b, true));
+    const outCards = real.filter((b) => b.direction === 'OUT' && !isSalary(b)).map((b) => bankCard(b, true));
+    const salaryBank = real.filter((b) => b.direction === 'OUT' && isSalary(b));
     const tIn = inCards.reduce((n, c) => n + c.amount, 0);
     const tOut = outCards.reduce((n, c) => n + c.amount, 0);
     const accounts = new Set(real.map((b) => b.account_name)).size;
 
-    // ---------------- salary: expected (AI Attendance) against SALARY payments dated in the month
+    // ---------------- salary: expected (AI Attendance) against the salary paid in the month
+    //   paid = AI Attendance SALARY payments dated in the month + bank "Salary" payments matched to the employee by name
     const paidBy = new Map<string, number>();
+    const addPaid = (id: string, v: number) => paidBy.set(id, (paidBy.get(id) ?? 0) + v);
     for (const p of salaryPaid) {
       if (String(p.payment_type || 'SALARY').toUpperCase() !== 'SALARY') continue;
       const d = String(p.payment_date || '').slice(0, 10);
       if (d < range.from || d > range.to) continue;
-      paidBy.set(String(p.employee_id), (paidBy.get(String(p.employee_id)) ?? 0) + num(p.amount));
+      addPaid(String(p.employee_id), num(p.amount));
     }
-    const salCards: Card[] = staff.map((e) => {
+    const people = staff.map((e) => {
       const x = e as unknown as Record<string, unknown>;
+      const name = [x.first_name, x.last_name].filter(Boolean).join(' ').trim() || String(x.employee_name ?? x.full_name ?? x.name ?? 'Employee');
+      return { e, id: String(x.id), name, key: name.toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim() };
+    });
+    const unmatched: BankRow[] = [];
+    for (const b of salaryBank) {
+      const text = ` ${(b.party_name || '')} ${(b.description || '')} `.toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ');
+      const who = people.find((p) => p.key && (text.includes(` ${p.key} `) || (p.key.split(' ')[0].length > 2 && text.includes(` ${p.key.split(' ')[0]} `))));
+      if (who) addPaid(who.id, num(b.amount)); else unmatched.push(b);
+    }
+    type SalCard = Card & { _expected: number; _paid: number };
+    const salCards: SalCard[] = people.map(({ e, id, name }): SalCard => {
       const s = monthlySalary(e);
-      const paidAmt = paidBy.get(String(x.id)) ?? 0;
+      const paidAmt = paidBy.get(id) ?? 0;
       const remaining = Math.max(0, s.amount - paidAmt);
       const state = s.amount > 0 && paidAmt >= s.amount - 0.5 ? 'paid' : paidAmt > 0 ? 'part' : upcoming ? 'upcoming' : 'unpaid';
-      const name = [x.first_name, x.last_name].filter(Boolean).join(' ') || String(x.full_name ?? x.name ?? 'Employee');
       return {
-        key: `sal:${String(x.id)}`,
+        key: `sal:${id}`,
         tone: state === 'paid' ? 'green' : state === 'part' ? 'orange' : state === 'upcoming' ? 'purple' : 'red',
         status: state === 'paid' ? 'Paid' : state === 'part' ? 'Part paid' : state === 'upcoming' ? 'Expected' : 'Not paid',
         title: name,
         sub: s.basis || 'No salary set',
-        amount: state === 'paid' ? s.amount : remaining,
+        amount: state === 'paid' ? Math.max(s.amount, paidAmt) : remaining,
         amountLabel: state === 'paid' ? 'Salary' : 'Remaining salary',
         progress: { done: paidAmt, of: s.amount },
         details: [
@@ -463,13 +536,21 @@ export function MoneyFlowPage() {
         ],
         _expected: s.amount,
         _paid: paidAmt,
-      } as Card & { _expected: number; _paid: number };
-    }).filter((c) => (c as Card & { _expected: number })._expected > 0)
+      };
+    }).filter((c) => c._expected > 0 || c._paid > 0)
       .sort((a, b) => SAL_ORDER[a.tone] - SAL_ORDER[b.tone] || b.amount - a.amount);
-    const sExpected = salCards.reduce((n, c) => n + (c as Card & { _expected: number })._expected, 0);
-    const sPaid = salCards.reduce((n, c) => n + Math.min((c as Card & { _paid: number })._paid, (c as Card & { _expected: number })._expected), 0);
+    // salary paid from the bank to someone not set up in AI Attendance: still shown, as paid
+    for (const b of unmatched) {
+      const c = bankCard(b, true);
+      salCards.push({ ...c, key: `salbank:${b.id}`, tone: 'green', status: 'Salary paid', amountLabel: 'Salary paid', _expected: 0, _paid: num(b.amount) });
+    }
+    const sExpected = salCards.reduce((n, c) => n + c._expected, 0);
+    const sPaid = salCards.reduce((n, c) => n + c._paid, 0);
 
-    return { invCards, unpaid, part, paid, tReceive, inCards, outCards, tIn, tOut, accounts, salCards, sExpected, sPaid, sRemaining: Math.max(0, sExpected - sPaid) };
+    return {
+      invCards, unpaid, part, paid, tReceive, inCards, outCards, tIn, tOut, accounts, salCards, sExpected, sPaid,
+      sRemaining: Math.max(0, salCards.reduce((n, c) => n + Math.max(0, c._expected - c._paid), 0)),
+    };
   }, [invoices, bank, staff, salaryPaid, range.from, range.to, upcoming]);
 
   // what changed since the last load (not on the first load of a month)
@@ -494,32 +575,23 @@ export function MoneyFlowPage() {
     if (!loading) lastStatus.current = now;
   }, [data, loading]);
 
-  const tiles: { tone: Tone; label: string; value: number; note: string; icon: ReactNode }[] = [
-    { tone: 'red', label: 'To receive', value: data.tReceive, note: `${data.unpaid + data.part} invoice${data.unpaid + data.part === 1 ? '' : 's'} pending`, icon: <FileText /> },
-    { tone: 'green', label: 'Received in bank', value: data.tIn, note: `${data.inCards.length} receipt${data.inCards.length === 1 ? '' : 's'}`, icon: <ArrowDownCircle /> },
-    { tone: 'orange', label: 'Paid out from bank', value: data.tOut, note: `${data.outCards.length} payment${data.outCards.length === 1 ? '' : 's'}`, icon: <ArrowUpCircle /> },
-    { tone: 'purple', label: 'Salary this month', value: data.sExpected, note: `${inr(data.sPaid)} paid · ${inr(data.sRemaining)} left`, icon: <Users /> },
-  ];
+  const outTotal = data.tOut + data.sPaid;
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="flex min-h-full flex-col gap-3 bg-gradient-to-br from-slate-50 via-white to-indigo-50/40 p-3">
-        {/* ---------------- title + month */}
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2">
-            <motion.span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 text-white shadow-md" animate={{ rotate: [0, -8, 8, 0] }} transition={{ repeat: Infinity, repeatDelay: 3, duration: 0.8 }}>
-              <Banknote size={20} />
-            </motion.span>
-            <div>
-              <div className="text-base font-black leading-tight text-slate-800">Money Flow</div>
-              <div className="text-[11px] text-slate-500">{range.label}{upcoming ? ' · upcoming month' : ''}</div>
-            </div>
-          </div>
-          <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+      <div className="flex h-full min-h-0 flex-col gap-2 bg-gradient-to-br from-slate-50 via-white to-indigo-50/40 p-3">
+        {/* ---------------- one header: title, month, refresh */}
+        <div className="flex flex-wrap items-center gap-2">
+          <motion.span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 text-white shadow-md" animate={{ rotate: [0, -8, 8, 0] }} transition={{ repeat: Infinity, repeatDelay: 3, duration: 0.8 }}>
+            <Banknote size={20} />
+          </motion.span>
+          <div className="mr-2 text-base font-black text-slate-800">Money Flow</div>
+          <div className="flex items-center gap-0.5 rounded-xl border border-slate-200 bg-white p-0.5 shadow-sm">
             <button type="button" onClick={() => setYm((v) => shiftMonth(v, -1))} className="grid size-8 place-items-center rounded-lg hover:bg-slate-100" title="Previous month"><ChevronLeft size={18} /></button>
             <input type="month" value={ym} onChange={(e) => e.target.value && setYm(e.target.value)} className="h-8 rounded-lg border-0 px-2 text-sm font-bold text-slate-800 focus:ring-0" />
             <button type="button" onClick={() => setYm((v) => shiftMonth(v, 1))} className="grid size-8 place-items-center rounded-lg hover:bg-slate-100" title="Next month"><ChevronRight size={18} /></button>
           </div>
+          {upcoming ? <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-bold text-violet-700">Upcoming month</span> : null}
           <button type="button" onClick={() => void load(false)} className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 shadow-sm hover:bg-slate-50" title="Refresh (it also refreshes by itself every minute)">
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
           </button>
@@ -530,37 +602,23 @@ export function MoneyFlowPage() {
           {error ? <div className="rounded-lg bg-red-50 px-2 py-1 text-xs font-semibold text-red-700">{error}</div> : null}
         </div>
 
-        {/* ---------------- totals */}
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {tiles.map((t, i) => (
-            <motion.div key={t.label} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.07 }}
-              whileHover={{ y: -2 }}
-              className={`relative overflow-hidden rounded-2xl bg-gradient-to-br ${THEME[t.tone].grad} p-3 text-white shadow-lg`}>
-              <div className="pointer-events-none absolute -bottom-6 -right-4 size-20 rounded-full bg-white/15" />
-              <div className="relative flex items-center gap-3">
-                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/20 [&>svg]:size-6">{t.icon}</span>
-                <div className="min-w-0">
-                  <div className="text-[11px] font-semibold uppercase tracking-wide opacity-90">{t.label}</div>
-                  <div className="text-xl font-black tabular-nums leading-tight"><CountUp value={t.value} /></div>
-                  <div className="truncate text-[11px] opacity-90">{t.note}</div>
-                </div>
-              </div>
-            </motion.div>
-          ))}
-        </div>
-
-        {/* ---------------- lanes */}
-        <div key={ym} className="grid flex-1 grid-cols-1 gap-3 md:grid-cols-2 xl:h-[calc(100dvh-270px)] xl:min-h-[420px] xl:grid-cols-4">
-          <Lane tone="red" icon={<FileText />} title="To receive · invoices" total={data.tReceive} cards={data.invCards}
-            empty="No invoices this month." changed={changed} fresh={fresh}
-            summary={<><Pill>{data.unpaid} not paid</Pill><Pill>{data.part} part paid</Pill><Pill>{data.paid} paid</Pill></>} />
-          <Lane tone="green" icon={<ArrowDownCircle />} title="Received in bank" total={data.tIn} cards={data.inCards}
-            empty="No money received this month." changed={changed} fresh={fresh} />
-          <Lane tone="orange" icon={<ArrowUpCircle />} title="Paid out from bank" total={data.tOut} cards={data.outCards}
-            empty="Nothing paid out this month." changed={changed} fresh={fresh} />
-          <Lane tone="purple" icon={<Wallet />} title="Salary this month" total={data.sExpected} cards={data.salCards}
-            empty="No salaries set in AI Attendance." changed={changed} fresh={fresh}
-            summary={<><Pill>{data.salCards.length} employees</Pill><Pill>Paid {inr(data.sPaid)}</Pill><Pill>Left {inr(data.sRemaining)}</Pill></>} />
+        {/* ---------------- MONEY IN (left) · balance (middle) · MONEY OUT (right) */}
+        <div key={ym} className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[1fr_auto_1fr] lg:h-[calc(100dvh-215px)] lg:min-h-[440px]">
+          <Side tone="in" title="MONEY IN" icon={<ArrowDownCircle />} total={data.tIn} totalLabel={`Received in bank · ${inr(data.tReceive)} still to receive`}>
+            <Section tone="red" icon={<FileText />} title="To receive · invoices" total={data.tReceive} cards={data.invCards}
+              empty="No invoices this month." changed={changed} fresh={fresh}
+              chips={<><Chip>{data.unpaid} not paid</Chip><Chip>{data.part} part paid</Chip><Chip>{data.paid} paid</Chip></>} />
+            <Section tone="green" icon={<ArrowDownCircle />} title="Received in bank" total={data.tIn} cards={data.inCards}
+              empty="No money received this month." changed={changed} fresh={fresh} />
+          </Side>
+          <NetStrip inAmt={data.tIn} outAmt={outTotal} toReceive={data.tReceive} salaryLeft={data.sRemaining} />
+          <Side tone="out" title="MONEY OUT" icon={<ArrowUpCircle />} total={outTotal} totalLabel={`Paid from bank + salary paid · ${inr(data.sRemaining)} salary still to pay`}>
+            <Section tone="orange" icon={<ArrowUpCircle />} title="Paid out from bank" total={data.tOut} cards={data.outCards}
+              empty="Nothing paid out this month." changed={changed} fresh={fresh} />
+            <Section tone="purple" icon={<Wallet />} title="Salary this month" total={data.sExpected || data.sPaid} cards={data.salCards}
+              empty="No salary set in AI Attendance and no bank entry of type Salary this month." changed={changed} fresh={fresh}
+              chips={<><Chip>{data.salCards.length} people</Chip><Chip>Paid {inr(data.sPaid)}</Chip><Chip>Left {inr(data.sRemaining)}</Chip></>} />
+          </Side>
         </div>
       </div>
     </MotionConfig>
