@@ -67,25 +67,11 @@ import { summarizeSalesOrder, fetchOrderQty, recordProductionBatch, REJECTION_TY
 import { QtyProgress, QtySummaryGrid, QtyBreakdown } from '@/components/ui/QuantitySummary';
 import { isNonSalesDoc } from '@/lib/invoiceTypes';
 
-export type Stage = 'Enquiry' | 'Quotation' | 'Sales Order' | 'Inward' | 'Finished Goods' | 'DC' | 'Returnable' | 'Invoice';
+export type Stage = 'Enquiry' | 'Quotation' | 'Sales Order' | 'Inward' | 'Finished Goods' | 'DC' | 'Invoice';
 
-/** A DC whose category is "TO BE RETURNED" (goods that must come back) sits in its own board column, after Delivery Challan,
- *  until it is marked returned. */
+/** A DC whose category is "TO BE RETURNED" (goods that must come back): stays in the Delivery Challan column with an amber
+ *  tag and a Returned button until the goods are back. */
 export const isToBeReturnedDc = (d: any) => String(d?.category ?? '').toUpperCase().replace(/[^A-Z]/g, '') === 'TOBERETURNED';
-const RETURNABLE_COLUMN = {
-  id: 'Returnable',
-  title: 'TO BE RETURNED',
-  desc: 'Delivery challans with category TO BE RETURNED: goods that must come back. Press Returned on a card when they are back.',
-  bg: 'no-glass !bg-white !shadow-[0_10px_26px_-14px_theme(colors.amber.500)]',
-  border: '!border-[6px] border-amber-300',
-  text: 'text-slate-950',
-  card: 'no-glass !bg-[linear-gradient(160deg,theme(colors.amber.200)_0%,theme(colors.amber.300)_100%)] !border-[3px] border-amber-500 hover:border-amber-700 text-slate-950 shadow-md',
-  code: 'bg-white/80 text-amber-900 border border-white',
-  amount: 'text-slate-950',
-  badge: 'bg-amber-500 text-white border-amber-500',
-  button: 'bg-amber-100 hover:bg-amber-200 text-amber-900 !border-2 border-amber-300',
-  search: 'no-glass !bg-white !border-[3px] !border-amber-300 text-slate-800 placeholder-amber-700/60',
-};
 
 async function uploadEnquiryProductFile(companyId: string, file: File) {
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_') || 'attachment';
@@ -524,7 +510,6 @@ export const NEXT_STAGE: Record<Stage, Stage | null> = {
   'Inward': 'Finished Goods',
   'Finished Goods': 'DC',
   'DC': 'Invoice',
-  'Returnable': null,
   'Invoice': null,
 };
 
@@ -5073,7 +5058,7 @@ export function SalesPipelinePage() {
       }
       const names = Array.from(new Set(list.map(x => x.part_name).filter(Boolean)));
       newCards.push({
-        id: `dc_${first.id}`, stage: list.some(isToBeReturnedDc) ? 'Returnable' : 'DC', type: 'dc', refNo: ref,
+        id: `dc_${first.id}`, stage: 'DC', type: 'dc', refNo: ref,
         customer: first.customer_name || first.party_name || 'Customer',
         part: names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3} more` : ''),
         qty: list.reduce((s, x) => s + (Number(x.dispatch_qty ?? x.quantity) || 0), 0), value: 0,
@@ -10128,9 +10113,8 @@ export function SalesPipelinePage() {
             MODULE_THEMES.Inward.kanban,
             MODULE_THEMES['Finished Goods'].kanban,
             MODULE_THEMES.DC.kanban,
-            RETURNABLE_COLUMN,
             MODULE_THEMES.Invoice.kanban,
-          ].filter(stage => canView(stage.id === 'Returnable' ? (STAGE_MODULE['DC'] ?? 'delivery') : (STAGE_MODULE[stage.id] ?? 'sales-pipeline'))).map(stage => {
+          ].filter(stage => canView(STAGE_MODULE[stage.id] ?? 'sales-pipeline')).map(stage => {
             // the column's own search and the top "Search cards" box both filter the board (every word must match)
             const words = `${columnSearch[stage.id] || ''} ${listSearch || ''}`.toLowerCase().split(/\s+/).filter(Boolean);
             const cardText = (c: any) => {
@@ -10153,7 +10137,7 @@ export function SalesPipelinePage() {
               <div key={stage.id} 
                 className={`w-[85vw] max-w-[320px] sm:w-[280px] shrink-0 snap-center sm:snap-align-none ${stage.bg} rounded-xl p-2.5 sm:p-3 flex flex-col border ${stage.border} shadow-sm h-full`}
                 onDragOver={(e) => e.preventDefault()} 
-                onDrop={(e) => { if (stage.id !== 'Returnable') handleDrop(e, stage.id as Stage); }}
+                onDrop={(e) => handleDrop(e, stage.id as Stage)}
               >
                 <div className="flex items-center gap-2 mb-3 px-1">
                   <h3 title={stage.desc} className={`min-w-0 flex-1 truncate text-xl font-extrabold leading-tight tracking-wide ${stage.text}`}>{stage.title}</h3>
@@ -10183,7 +10167,7 @@ export function SalesPipelinePage() {
                   )}
                 </div>
 
-                {stage.id !== 'Quotation' && stage.id !== 'Returnable' && canDo(STAGE_MODULE[stage.id] ?? 'sales-pipeline', 'create') && (
+                {stage.id !== 'Quotation' && canDo(STAGE_MODULE[stage.id] ?? 'sales-pipeline', 'create') && (
                 <button className={`w-full ${stage.button} border border-dashed text-xs font-semibold py-2 rounded-lg mb-3 shadow-sm transition-all flex items-center justify-center gap-1`}
                   onClick={() => addForStage(stage.id)}
                 >
@@ -10196,7 +10180,7 @@ export function SalesPipelinePage() {
                   {stageCards.map(card => (
                     <div 
                       key={card.id} 
-                      draggable={card.stage !== 'Returnable'}
+                      draggable
                       onDragStart={(e) => handleDragStart(e, card)}
                         onDragEnd={() => setDraggedCard(null)} 
                       onClick={() => handleCardClick(card)}
@@ -10222,6 +10206,9 @@ export function SalesPipelinePage() {
                         <span className="text-[10px] text-slate-800 font-semibold">{card.date || 'No Date'}</span>
                       </div>
                       
+                      {card.type === 'dc' && isToBeReturnedDc(card.raw) && (
+                        <span className="mb-1 inline-block rounded bg-amber-400 px-1.5 py-px text-[9px] font-black uppercase tracking-wide text-amber-950 ring-1 ring-amber-600" title="Category TO BE RETURNED: these goods must come back. Press Returned when they are back.">To be returned</span>
+                      )}
                       <h4 className="font-bold text-[13px] text-slate-900 mb-0.5 line-clamp-1">{card.customer}</h4>
                       <p className="text-xs text-slate-800 mb-3 line-clamp-1">{card.part}</p>
                       
@@ -10246,7 +10233,7 @@ export function SalesPipelinePage() {
                           })()}
                         </div>
                         <div className="flex items-center gap-2">
-                          {card.stage === 'Returnable' && (
+                          {card.type === 'dc' && isToBeReturnedDc(card.raw) && (
                             <button onClick={(e) => { e.stopPropagation(); void handleDcReturned(card); }} className="px-1.5 py-0.5 text-[10px] font-bold bg-white text-amber-800 hover:bg-amber-50 rounded border border-amber-500 transition-colors" title="The goods are back: mark this challan Returned (it leaves the board)">
                               Returned
                             </button>
