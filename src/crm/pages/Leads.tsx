@@ -17,7 +17,7 @@ import { useAsync, useDebounced } from "../lib/hooks";
 import { describeError } from "../lib/hooks";
 import { useToast } from "../providers/ToastProvider";
 import { useAuth } from "../providers/AuthProvider";
-import { can, canAny, PERMISSIONS } from "../lib/permissions";
+import { can, canAny, mayTouchLead, PERMISSIONS } from "../lib/permissions";
 import {
   LEAD_PRIORITIES,
   LEAD_SOURCES,
@@ -45,7 +45,7 @@ import {
 import { Avatar } from "../components/layout/Shell";
 import { Pagination, PageHeader, TableWrap, Td, Th } from "../components/ui/pagebits";
 import { Modal } from "../components/ui/Modal";
-import { displayName, formatRelative, fromLocalInputValue } from "../lib/format";
+import { displayName, formatRelative, fromLocalInputValue, toLocalInputValue } from "../lib/format";
 
 const VIEW_TABS = [
   { key: "active", label: "Active" },
@@ -210,8 +210,25 @@ export default function Leads() {
         { data: { user_id: string; profile?: { full_name?: string | null; email?: string | null } | null; role: string }[] }
       >,
     [],
-    { enabled: can(role, PERMISSIONS.LEAD_BULK) },
+    { enabled: canAny(role, PERMISSIONS.LEAD_BULK, PERMISSIONS.LEAD_UPDATE_ANY, PERMISSIONS.LEAD_UPDATE_OWN) },
   );
+
+  // ---- change status / priority / assignee / follow-up right in the table row ----------------
+  const [savingCell, setSavingCell] = useState<string | null>(null);
+  async function patchRow(lead: Lead, field: string, payload: Record<string, unknown>) {
+    const key = `${lead.id}:${field}`;
+    setSavingCell(key);
+    try {
+      const updated = await api.patch<Lead>(`/leads/${lead.id}`, payload);
+      leads.setData((current) =>
+        current ? { ...current, data: current.data.map((row) => (row.id === lead.id ? { ...row, ...updated } : row)) } : current,
+      );
+    } catch (error) {
+      toast.fromError(error, "Could not save the change.");
+    } finally {
+      setSavingCell((k) => (k === key ? null : k));
+    }
+  }
 
   // ---- create lead (opened by ?new=1 from the Dashboard, Pipeline and here) --
   const navigate = useNavigate();
@@ -668,18 +685,18 @@ export default function Leads() {
                   <Th className="whitespace-nowrap" sortable active={sort === "full_name"} desc={order === "desc"} onSort={() => onSortClick("full_name")}>
                     Lead
                   </Th>
-                  <Th className="w-24 whitespace-nowrap" sortable active={sort === "status"} desc={order === "desc"} onSort={() => onSortClick("status")}>
+                  <Th className="w-28 whitespace-nowrap" sortable active={sort === "status"} desc={order === "desc"} onSort={() => onSortClick("status")}>
                     Status
                   </Th>
                   <Th className="w-24 whitespace-nowrap" sortable active={sort === "priority"} desc={order === "desc"} onSort={() => onSortClick("priority")}>
                     Priority
                   </Th>
-                  <Th className="w-[24%] whitespace-nowrap">Source</Th>
-                  <Th className="w-36 whitespace-nowrap">Assigned to</Th>
-                  <Th className="w-32 whitespace-nowrap" sortable active={sort === "next_follow_up_at"} desc={order === "desc"} onSort={() => onSortClick("next_follow_up_at")}>
+                  <Th className="w-[20%] whitespace-nowrap">Source</Th>
+                  <Th className="w-40 whitespace-nowrap">Assigned to</Th>
+                  <Th className="w-44 whitespace-nowrap" sortable active={sort === "next_follow_up_at"} desc={order === "desc"} onSort={() => onSortClick("next_follow_up_at")}>
                     Follow-up
                   </Th>
-                  <Th className="w-28 whitespace-nowrap" sortable active={sort === "created_at"} desc={order === "desc"} onSort={() => onSortClick("created_at")}>
+                  <Th className="w-24 whitespace-nowrap" sortable active={sort === "created_at"} desc={order === "desc"} onSort={() => onSortClick("created_at")}>
                     Created
                   </Th>
                 </tr>
@@ -718,10 +735,38 @@ export default function Leads() {
                         </Link>
                       </Td>
                       <Td>
-                        <StatusBadge status={lead.status} />
+                        {mayTouchLead(role, lead, user?.id ?? null) ? (
+                          <select
+                            aria-label={`Status of ${lead.full_name}`}
+                            value={lead.status}
+                            disabled={savingCell === `${lead.id}:status`}
+                            onChange={(e) => void patchRow(lead, "status", { status: e.target.value })}
+                            className="crm-cell-select w-full"
+                          >
+                            {LEAD_STATUSES.map((st) => (
+                              <option key={st} value={st}>{STATUS_LABELS[st]}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <StatusBadge status={lead.status} />
+                        )}
                       </Td>
                       <Td>
-                        <PriorityBadge priority={lead.priority as LeadPriority} />
+                        {mayTouchLead(role, lead, user?.id ?? null) ? (
+                          <select
+                            aria-label={`Priority of ${lead.full_name}`}
+                            value={lead.priority}
+                            disabled={savingCell === `${lead.id}:priority`}
+                            onChange={(e) => void patchRow(lead, "priority", { priority: e.target.value })}
+                            className="crm-cell-select w-full"
+                          >
+                            {LEAD_PRIORITIES.map((pr) => (
+                              <option key={pr} value={pr}>{PRIORITY_LABELS[pr]}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <PriorityBadge priority={lead.priority as LeadPriority} />
+                        )}
                       </Td>
                       <Td>
                         <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
@@ -734,30 +779,50 @@ export default function Leads() {
                         </span>
                       </Td>
                       <Td>
-                        {lead.assignee ? (
+                        {mayTouchLead(role, lead, user?.id ?? null) && memberOptions.length ? (
+                          <select
+                            aria-label={`Assignee of ${lead.full_name}`}
+                            value={lead.assigned_to ?? ""}
+                            disabled={savingCell === `${lead.id}:assigned_to`}
+                            onChange={(e) => void patchRow(lead, "assigned_to", { assigned_to: e.target.value || null })}
+                            className="crm-cell-select w-full"
+                          >
+                            <option value="">Unassigned</option>
+                            {memberOptions.map((m) => (
+                              <option key={m.user_id} value={m.user_id}>
+                                {m.profile?.full_name || m.profile?.email || m.user_id.slice(0, 8)}
+                              </option>
+                            ))}
+                          </select>
+                        ) : lead.assignee ? (
                           <span className="flex items-center gap-2">
-                            <Avatar
-                              name={lead.assignee.full_name}
-                              email={lead.assignee.email}
-                              size="xs"
-                            />
-                            <span className="truncate text-xs font-medium text-ink-2">
-                              {displayName(lead.assignee)}
-                            </span>
+                            <Avatar name={lead.assignee.full_name} email={lead.assignee.email} size="xs" />
+                            <span className="truncate text-xs font-medium text-ink-2">{displayName(lead.assignee)}</span>
                           </span>
                         ) : (
                           <span className="text-[11px] text-ink-2">Unassigned</span>
                         )}
                       </Td>
                       <Td>
-                        {lead.next_follow_up_at ? (
-                          <span
-                            className={`inline-flex items-center text-xs font-medium ${
-                              isOverdue ? "text-rose-600 font-semibold" : "text-ink-2"
-                            }`}
-                          >
+                        {mayTouchLead(role, lead, user?.id ?? null) ? (
+                          <input
+                            type="datetime-local"
+                            aria-label={`Next follow-up for ${lead.full_name}`}
+                            key={`${lead.id}:${lead.next_follow_up_at ?? ""}`}
+                            defaultValue={toLocalInputValue(lead.next_follow_up_at)}
+                            disabled={savingCell === `${lead.id}:next_follow_up_at`}
+                            title={lead.next_follow_up_at ? formatRelative(lead.next_follow_up_at) : "No follow-up yet: pick a date and time"}
+                            onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+                            onBlur={(e) => {
+                              const next = e.target.value ? fromLocalInputValue(e.target.value) : null;
+                              const before = lead.next_follow_up_at ? fromLocalInputValue(toLocalInputValue(lead.next_follow_up_at)) : null;
+                              if (next !== before) void patchRow(lead, "next_follow_up_at", { next_follow_up_at: next });
+                            }}
+                            className={`crm-cell-select w-full ${isOverdue ? "!text-rose-600 !font-bold" : ""}`}
+                          />
+                        ) : lead.next_follow_up_at ? (
+                          <span className={`inline-flex items-center text-xs font-medium ${isOverdue ? "text-rose-600 font-semibold" : "text-ink-2"}`}>
                             {formatRelative(lead.next_follow_up_at)}
-                            {isOverdue ? <span className="ml-1 text-[10px] font-bold uppercase tracking-wider text-rose-500 bg-rose-50 px-1 py-0.2 rounded">Late</span> : null}
                           </span>
                         ) : (
                           <span className="text-xs text-ink-2">—</span>
