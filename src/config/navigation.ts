@@ -1,4 +1,5 @@
 import {
+  Banknote,
   Route,
   Milestone,
   ClipboardList,
@@ -108,6 +109,7 @@ export const navSections: NavSection[] = [
   {
     label: 'Finance',
     items: [
+      { label: 'Money Flow', icon: Banknote, page: 'accounts/money-flow', iconClass: 'text-emerald-400', module: 'money-flow' },
       { label: 'Commercial Invoices', icon: Receipt, page: 'finance/invoices', iconClass: 'text-teal-400', module: 'menu-invoices' },
       { label: 'Bank Entry', icon: Landmark, page: 'finance/bank-entry', iconClass: 'text-lime-400', module: 'bank-entry' },
       { label: 'Petty Cash', icon: Wallet, page: 'finance/petty-cash', iconClass: 'text-amber-400', module: 'petty-cash' },
@@ -249,6 +251,7 @@ export const pageTitles: Record<string, string> = {
   'accounts/ledger': 'Ledger Statement',
   'accounts/trial-balance': 'Trial Balance',
   'accounts/profit-loss': 'Profit & Loss',
+  'accounts/money-flow': 'Money Flow',
   'accounts/balance-sheet': 'Balance Sheet',
   'finance/invoices': 'Commercial Invoices',
   'finance/bank-entries': 'Bank & Cash',

@@ -80,6 +80,7 @@ export const MODULE_CATALOG: ModuleDef[] = [
   { key: 'petty-cash', label: 'Petty Cash', category: 'Finance', actions: [...VCEDX], pages: ['finance/petty-cash'] },
   { key: 'ledger', label: 'Ledger Statement', category: 'Finance', actions: [...VCEDX], pages: ['accounts/ledger', 'finance/ledger-dashboard'] },
   { key: 'trial-balance', label: 'Trial Balance', category: 'Finance', actions: [...VCEDX], pages: ['accounts/trial-balance'], parent: 'ledger' },
+  { key: 'money-flow', label: 'Money Flow', category: 'Finance', actions: [...VCEDX], pages: ['accounts/money-flow'], parent: 'ledger' },
   { key: 'profit-loss', label: 'Profit & Loss', category: 'Finance', actions: [...VCEDX], pages: ['accounts/profit-loss'], parent: 'ledger' },
   { key: 'balance-sheet', label: 'Balance Sheet', category: 'Finance', actions: [...VCEDX], pages: ['accounts/balance-sheet'], parent: 'ledger' },
   { key: 'opening-balances', label: 'Opening Balances', category: 'Finance', actions: [...VCEDX], pages: ['accounts/opening-balances'] },

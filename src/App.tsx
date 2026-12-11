@@ -71,6 +71,7 @@ import {
 } from './pages/quotation/QuotationToolPages';
 import { TrialBalancePage } from './pages/accounts/TrialBalancePage';
 import { ProfitLossPage } from './pages/accounts/ProfitLossPage';
+import { MoneyFlowPage } from './pages/accounts/MoneyFlowPage';
 import { InvoicesPage } from './pages/finance/InvoicesPage';
 import { BankCashPage } from './pages/finance/BankCashPage';
 import { BankEntryPage } from './pages/finance/BankEntryPage';
@@ -382,6 +383,7 @@ function MainLayout() {
             <Route path="/accounts/ledger" element={<LedgerPage />} />
             <Route path="/accounts/trial-balance" element={<TrialBalancePage />} />
             <Route path="/accounts/profit-loss" element={<ProfitLossPage />} />
+            <Route path="/accounts/money-flow" element={<MoneyFlowPage />} />
             <Route path="/accounts/balance-sheet" element={<BalanceSheetPage />} />
             <Route path="/accounts/opening-balances" element={<OpeningBalancesPage />} />
 
