@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { ArrowDownLeft, ArrowUpRight, Check, FileText, CheckCheck, ChevronLeft, ChevronRight, Clock, ExternalLink, RefreshCw } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Check, FileText, CheckCheck, ChevronLeft, ChevronRight, Clock, ExternalLink, FastForward, Maximize2, Minimize2, Pause, Play, RefreshCw, Rewind, Square } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { financeApi, type BankRow, type InvoiceRow } from '@/lib/finance';
 import { employeeService } from '@/modules/ai-attendance/services/employeeService';
@@ -237,10 +237,10 @@ function DayPill({ kind, amount, count, roomy, i }: { kind: keyof typeof PILL; a
     return (
       <motion.div initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.1 + i * 0.05 }}
         title={`${k.label}: ${count} ${k.unit[count === 1 ? 0 : 1]} · ${formatINR(amount)}`}
-        className={`flex items-center gap-1 rounded-md border-l-[3px] px-1 py-px ${k.cls}`}>
+        className={`flex min-w-0 max-w-full items-center gap-0.5 rounded-md border-l-[3px] px-1 py-0 leading-4 ${k.cls}`}>
         <span className="shrink-0 [&>svg]:size-[11px]">{k.icon}</span>
-        <span className={`shrink-0 rounded-full px-1 text-[9px] font-black leading-[14px] text-white ${k.chip}`}>{count}</span>
-        <span className="min-w-0 truncate text-[11px] font-black tabular-nums">{formatINR(amount)}</span>
+        <span className={`shrink-0 rounded-full px-1 text-[9px] font-black leading-[13px] text-white ${k.chip}`}>{count}</span>
+        <span className="min-w-0 truncate text-[10.5px] font-black tabular-nums">{formatINR(amount)}</span>
       </motion.div>
     );
   }
@@ -260,10 +260,13 @@ function DayPill({ kind, amount, count, roomy, i }: { kind: keyof typeof PILL; a
   );
 }
 
-/** The period as a money road: a road down the middle with a milestone for every day money moved, the cash balance
-    so far on each milestone, money coming in on the left of the road and money going out on the right. */
-function RoadView({ msgs, to, changed }: { msgs: Msg[]; to: string; changed: Set<string> }) {
-  const days = useMemo(() => {
+type RoadDay = { d: string; due: boolean; day: string; list: Msg[]; bal: number };
+const ROAD_SPEEDS = [0.5, 1, 2, 4];
+
+/** The road with its player: Replay draws the road again one day at a time (slower / pause / fast forward / stop),
+    and Full screen shows only the road, as on the Product Routing page. */
+function RoadStage({ msgs, to, changed }: { msgs: Msg[]; to: string; changed: Set<string> }) {
+  const days = useMemo<RoadDay[]>(() => {
     const m = new Map<string, Msg[]>();
     for (const x of msgs) {
       const d = x.scheduled ? `${to}~due` : x.date;
@@ -280,16 +283,108 @@ function RoadView({ msgs, to, changed }: { msgs: Msg[]; to: string; changed: Set
     });
   }, [msgs, to]);
 
-  if (!days.length) return <div className="p-10 text-center text-xs text-slate-400">No money moved in this period.</div>;
+  const [at, setAt] = useState<number | null>(null); // replay: days shown so far (null = everything)
+  const [paused, setPaused] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [full, setFull] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (at === null || paused) return;
+    if (at >= days.length - 1) { const t = setTimeout(() => setAt(null), 1500 / speed); return () => clearTimeout(t); }
+    const t = setTimeout(() => setAt(at + 1), 1400 / speed);
+    return () => clearTimeout(t);
+  }, [at, paused, speed, days.length]);
+  // follow the newest day while replaying
+  useEffect(() => {
+    if (at === null) return;
+    const el = scrollRef.current?.querySelector(`[data-road-day="${at}"]`);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [at]);
+
+  useEffect(() => {
+    const on = () => setFull(!!document.fullscreenElement && document.fullscreenElement === rootRef.current);
+    document.addEventListener('fullscreenchange', on);
+    return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
+  useEffect(() => {
+    if (!full || document.fullscreenElement) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setFull(false); };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [full]);
+  const toggleFull = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (full) setFull(false);
+      else if (rootRef.current?.requestFullscreen) await rootRef.current.requestFullscreen();
+      else setFull(true);
+    } catch { setFull((v) => !v); }
+  };
+
+  const start = () => { if (!days.length) return; setPaused(false); setAt(0); scrollRef.current?.scrollTo({ top: 0 }); };
+  const stop = () => { setAt(null); setPaused(false); };
+  const slower = () => setSpeed((v) => ROAD_SPEEDS[Math.max(0, ROAD_SPEEDS.indexOf(v) - 1)]);
+  const faster = () => setSpeed((v) => ROAD_SPEEDS[Math.min(ROAD_SPEEDS.length - 1, ROAD_SPEEDS.indexOf(v) + 1)]);
+  const shownDays = at === null ? days : days.slice(0, at + 1);
+  const btn = 'grid h-7 w-7 place-items-center rounded-full hover:bg-white/20 disabled:opacity-40';
+
   return (
-    <div className="relative px-2 py-3">
-      {/* the road */}
-      <div className="pointer-events-none absolute inset-y-0 left-1/2 w-40 -translate-x-1/2 rounded-[2rem] bg-gradient-to-b from-slate-600 via-slate-700 to-slate-800 shadow-inner">
+    <div ref={rootRef} className={`flex min-h-0 flex-1 flex-col ${full ? 'fixed inset-0 z-[100]' : ''}`}
+      style={{ backgroundColor: '#f0fdf4', backgroundImage: 'linear-gradient(90deg, #ecfdf5 0%, #f8fafc 50%, #fff7ed 100%)' }}>
+      <div ref={scrollRef} className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <div className="sticky top-0 z-20 grid grid-cols-[1fr_10rem_1fr] gap-2 bg-white/80 px-2 py-1 text-[10px] font-black uppercase tracking-widest backdrop-blur">
+          <div className="text-emerald-700">Money coming in</div><div className="text-center text-slate-500">Day · cash</div><div className="text-right text-orange-700">Money going out</div>
+        </div>
+        <RoadView days={shownDays} changed={changed} replaying={at !== null} />
+      </div>
+
+      {/* the player */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-3 z-30 flex justify-center">
+        <div className="pointer-events-auto flex items-center gap-0.5 rounded-full bg-slate-900/90 px-1.5 py-1 text-xs font-bold text-white shadow-xl backdrop-blur">
+          {at === null ? (
+            <button type="button" onClick={start} disabled={!days.length} title="Play the road from the first day to the last"
+              className="flex h-7 items-center gap-1 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 px-3 disabled:opacity-40">
+              <Play size={13} className="fill-current" /> Replay
+            </button>
+          ) : (
+            <>
+              <button type="button" onClick={slower} disabled={speed === ROAD_SPEEDS[0]} title="Slower" className={btn}><Rewind size={14} /></button>
+              <button type="button" onClick={() => setPaused((p) => !p)} title={paused ? 'Play' : 'Pause'}
+                className="grid h-7 w-7 place-items-center rounded-full bg-emerald-500 hover:bg-emerald-400">
+                {paused ? <Play size={13} className="fill-current" /> : <Pause size={13} className="fill-current" />}
+              </button>
+              <button type="button" onClick={faster} disabled={speed === ROAD_SPEEDS[ROAD_SPEEDS.length - 1]} title="Fast forward" className={btn}><FastForward size={14} /></button>
+              <span className="px-1.5 tabular-nums" title="Speed">{speed}x</span>
+              <span className="border-l border-white/20 px-2 tabular-nums text-white/70" title="Days shown">{Math.min(at + 1, days.length)} / {days.length}</span>
+              <button type="button" onClick={stop} title="Stop and show everything" className="flex h-7 items-center gap-1 rounded-full px-2 hover:bg-white/20">
+                <Square size={10} className="fill-current" /> Stop
+              </button>
+            </>
+          )}
+          <span className="mx-0.5 h-4 w-px bg-white/20" />
+          <button type="button" onClick={() => void toggleFull()} title={full ? 'Exit full screen' : 'Full screen'} className="flex h-7 items-center gap-1 rounded-full px-2 hover:bg-white/20">
+            {full ? <Minimize2 size={13} /> : <Maximize2 size={13} />} <span className="hidden sm:inline">{full ? 'Exit' : 'Full screen'}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The period as a money road: a road down the middle (always the full height) with a milestone for every day money
+    moved, the cash balance so far on each milestone, money coming in on the left of the road and going out on the right. */
+function RoadView({ days, changed, replaying }: { days: RoadDay[]; changed: Set<string>; replaying: boolean }) {
+  return (
+    <div className="relative flex-1 px-2 pb-16 pt-3">
+      {/* the road, from the top to the bottom even when there is little money moving */}
+      <div className="pointer-events-none absolute inset-y-0 left-1/2 w-40 -translate-x-1/2 overflow-hidden bg-gradient-to-b from-slate-600 via-slate-700 to-slate-800 shadow-inner">
         <div className="absolute inset-y-0 left-2 w-1.5 rounded bg-white/70" />
         <div className="absolute inset-y-0 right-2 w-1.5 rounded bg-white/70" />
         <motion.div className="absolute inset-y-0 left-1/2 w-1.5 -translate-x-1/2"
           style={{ backgroundImage: 'repeating-linear-gradient(to bottom, #facc15 0 14px, transparent 14px 28px)', backgroundSize: '6px 28px' }}
-          animate={{ backgroundPositionY: ['0px', '28px'] }} transition={{ repeat: Infinity, duration: 1, ease: 'linear' }} />
+          animate={{ backgroundPositionY: ['0px', '28px'] }} transition={{ repeat: Infinity, duration: replaying ? 0.5 : 1, ease: 'linear' }} />
         {/* a coin rolling down the road */}
         <motion.div className="absolute left-1/2 -translate-x-1/2" initial={{ top: '0%' }} animate={{ top: ['0%', '97%'] }}
           transition={{ repeat: Infinity, duration: 9, ease: 'linear' }}>
@@ -297,13 +392,18 @@ function RoadView({ msgs, to, changed }: { msgs: Msg[]; to: string; changed: Set
         </motion.div>
       </div>
 
+      {!days.length ? (
+        <div className="relative grid grid-cols-[1fr_10rem_1fr] gap-2 pt-10 text-center text-xs font-semibold text-slate-400">
+          <div>No money came in.</div><div /><div>No money went out.</div>
+        </div>
+      ) : null}
       <div className="relative space-y-3">
         {days.map(({ d, due, day, list, bal }, i) => {
           const ins = list.filter((x) => x.side === 'in');
           const outs = list.filter((x) => x.side === 'out');
           return (
-            <motion.div key={d} initial={{ opacity: 0, y: 14 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-30px' }}
-              transition={{ duration: 0.35, delay: Math.min(i, 6) * 0.03 }}
+            <motion.div key={d} data-road-day={i} initial={{ opacity: 0, y: 14 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-30px' }}
+              transition={{ duration: 0.35, delay: replaying ? 0 : Math.min(i, 6) * 0.03 }}
               className="grid grid-cols-[1fr_10rem_1fr] items-start gap-2">
               <div className="space-y-1 pt-1">{ins.map((m, k) => <Bubble key={m.key} m={m} i={k} changed={changed.has(m.key)} />)}</div>
               {/* milestone: the day and the cash balance so far */}
@@ -371,14 +471,14 @@ function CalendarView({ msgs, from, to, picked, onPick }: { msgs: Msg[]; from: s
           return (
             <motion.button key={d} type="button" disabled={!inside} onClick={() => onPick(d)}
               initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: i * 0.012 }}
-              className={`relative flex min-h-[64px] flex-col overflow-hidden rounded-xl border p-1.5 text-left transition
+              className={`relative flex min-h-[64px] flex-col overflow-hidden rounded-xl border text-left transition ${roomy ? 'p-1.5' : 'p-1'}
                 ${!inside ? 'border-transparent bg-slate-50/60 text-slate-300' : sel ? 'border-violet-500 bg-violet-50 ring-2 ring-violet-300' : 'border-slate-200 bg-white hover:border-violet-300 hover:shadow-md'}`}>
               <div className="flex items-center justify-between">
-                <span className={`grid size-5 place-items-center rounded-full text-[11px] font-black ${d === today ? 'bg-violet-600 text-white' : inside ? 'text-slate-700' : ''}`}>{Number(d.slice(8))}</span>
+                <span className={`grid place-items-center rounded-full font-black ${roomy ? 'size-5 text-[11px]' : 'size-4 text-[10px]'} ${d === today ? 'bg-violet-600 text-white' : inside ? 'text-slate-700' : ''}`}>{Number(d.slice(8))}</span>
                 {v && inside ? <span className="text-[9px] font-bold text-slate-400">{v.n}</span> : null}
               </div>
               {v && inside ? (
-                <div className={`mt-1 min-h-0 flex-1 overflow-hidden ${roomy ? 'space-y-1' : 'space-y-0.5'}`}>
+                <div className={`min-h-0 flex-1 overflow-hidden ${roomy ? 'mt-1 space-y-1' : 'mt-0.5 flex flex-wrap content-start gap-0.5'}`}>
                   {v.inAmt ? <DayPill kind="in" amount={v.inAmt} count={v.inN} roomy={roomy} i={0} /> : null}
                   {v.outAmt ? <DayPill kind="out" amount={v.outAmt} count={v.outN} roomy={roomy} i={1} /> : null}
                   {v.inv ? <DayPill kind="inv" amount={v.invAmt} count={v.inv} roomy={roomy} i={2} /> : null}
@@ -711,12 +811,8 @@ export function MoneyFlowPage() {
           </div>
 
           {view === 'road' ? (
-            <div key={`road-${periodKey}-${filter}`} className="min-h-0 flex-1 overflow-y-auto"
-              style={{ backgroundColor: '#f0fdf4', backgroundImage: 'linear-gradient(90deg, #ecfdf5 0%, #f8fafc 50%, #fff7ed 100%)' }}>
-              <div className="sticky top-0 z-20 grid grid-cols-[1fr_10rem_1fr] gap-2 bg-white/80 px-2 py-1 text-[10px] font-black uppercase tracking-widest backdrop-blur">
-                <div className="text-emerald-700">Money coming in</div><div className="text-center text-slate-500">Day · cash</div><div className="text-right text-orange-700">Money going out</div>
-              </div>
-              <RoadView msgs={shown} to={range.to} changed={changed} />
+            <div key={`road-${periodKey}-${filter}`} className="relative flex min-h-0 flex-1 flex-col">
+              <RoadStage msgs={shown} to={range.to} changed={changed} />
             </div>
           ) : null}
 
