@@ -27,7 +27,9 @@ import { isNonSalesDoc, isSalesInvoiceType, invoiceDocTitle } from '@/lib/invoic
 import { HsnDatalist } from '@/components/HsnDatalist';
 import { HSN_LIST_ID } from '@/lib/hsnMaster';
 import { inventoryApi } from '@/lib/inventory';
-import { getInvoiceSeriesState, typeFormatOf } from '@/lib/invoiceNumberFormats';
+import { getInvoiceSeriesState, typeFormatOf, clearInvoiceSeriesManualOverride, formatSeriesPatternLabel, type InvoiceSeriesConfig } from '@/lib/invoiceNumberFormats';
+import { RenumberInvoicesModal } from '@/components/sales/RenumberInvoicesModal';
+import { ListOrdered } from 'lucide-react';
 
 const PAGE_SIZE_OPTIONS: { value: number; label: string }[] = [
   { value: 10, label: '10' },
@@ -135,6 +137,16 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
   // A new invoice whose document type has its own number format (set in Invoice Number Formats > "For <type>")
   // takes that format's next number when Invoice No is left blank; shown as the box's placeholder.
   const [typeAutoNo, setTypeAutoNo] = useState('');
+  // Renumber (Super Admin): give old invoices the right numbers of the format this document type uses
+  const [renumberSeries, setRenumberSeries] = useState<InvoiceSeriesConfig | null>(null);
+  const openRenumber = async () => {
+    const st = await getInvoiceSeriesState(form.customer_name || undefined, undefined, form.invoice_type);
+    if (!st.activeSeries || st.activeSeries.isSystemStandard) {
+      alert('Renumber works on a number format such as S/##/26/27. Set one up first (Invoice Number Formats in the pipeline invoice), then try again.');
+      return;
+    }
+    setRenumberSeries(st.activeSeries);
+  };
   useEffect(() => {
     let cancelled = false;
     if (editId || !typeFormatOf(form.invoice_type)) { setTypeAutoNo(''); return; }
@@ -1150,6 +1162,13 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
         {renderInvField("Invoice No", (
           <input className={`${invInput} w-[6.5rem]`} value={form.invoice_no||''} onChange={e=>setForm({...form,invoice_no:e.target.value})} placeholder={typeAutoNo || "Auto if blank"} title={typeAutoNo ? `Left blank, this ${form.invoice_type} gets ${typeAutoNo} (its own number format)` : undefined}/>
         ))}
+        {isSuperAdmin && !editId && (
+          <button type="button" onClick={() => void openRenumber()}
+            title="Renumber old invoices in date order (Super Admin)"
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-orange-300 bg-white px-2 text-[11px] font-bold text-orange-700 hover:bg-orange-50">
+            <ListOrdered size={12} /> Renumber
+          </button>
+        )}
         {renderInvField("Delivery Challan", (
           <div className="relative inline-flex items-center" ref={dcDropdownRef}>
             <div
@@ -1965,6 +1984,17 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
     <Modal open={formOpen && !!editId} onClose={()=>!busy&&setFormOpen(false)} title="Edit Invoice" subtitle="Tax totals and ledger postings are calculated by the database." size="2xl" footer={<><Button variant="secondary" onClick={()=>setFormOpen(false)}>Cancel</Button><Button variant="secondary" onClick={()=>{ if (!canEditInv) { alert('You do not have permission to edit invoices.'); return; } void save(true); }} disabled={busy} title={!canEditInv ? 'Invoice edit permission is required' : 'Save invoice and print'}><Printer size={13}/> Save & Print</Button><Button onClick={()=>{ if (!canEditInv) { alert('You do not have permission to edit invoices.'); return; } void save(false); }} disabled={busy} title={!canEditInv ? 'Invoice edit permission is required' : undefined}>{busy?'Saving...':'Save Invoice'}</Button></>}>
       {invoiceFormBody}
     </Modal>
+    {renumberSeries && (
+      <RenumberInvoicesModal
+        open={!!renumberSeries}
+        onClose={() => setRenumberSeries(null)}
+        onDone={() => { clearInvoiceSeriesManualOverride(renumberSeries.id); setRenumberSeries(null); void reload(1); }}
+        prefix={renumberSeries.prefix}
+        suffix={renumberSeries.suffix}
+        padding={renumberSeries.padding || 1}
+        formatLabel={formatSeriesPatternLabel(renumberSeries.prefix, renumberSeries.suffix)}
+      />
+    )}
     <Modal open={payOpen} onClose={()=>!busy&&setPayOpen(false)} title="Record Company Receipt" subtitle={selected?.invoice_no} footer={<><Button variant="secondary" onClick={()=>setPayOpen(false)}>Cancel</Button><Button onClick={()=>void saveReceipt()} disabled={busy}>Record Receipt</Button></>}>
       <div className="grid md:grid-cols-2 gap-3"><FormField label="Bank / Cash Account"><select className={inputClass} value={payment.account_id} onChange={e=>setPayment({...payment,account_id:e.target.value})}>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></FormField><FormField label="Amount"><input type="number" min="0.01" max={selected?.balance} className={inputClass} value={payment.amount} onChange={e=>setPayment({...payment,amount:e.target.value})}/></FormField><FormField label="Date"><input type="date" className={inputClass} value={payment.txn_date} onChange={e=>setPayment({...payment,txn_date:e.target.value})}/></FormField><FormField label="Mode"><input className={inputClass} value={payment.mode} onChange={e=>setPayment({...payment,mode:e.target.value})}/></FormField><FormField label="Reference"><input className={inputClass} value={payment.reference_no} onChange={e=>setPayment({...payment,reference_no:e.target.value})}/></FormField></div>
     </Modal>

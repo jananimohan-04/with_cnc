@@ -14,6 +14,7 @@ import {
   ListOrdered,
 } from 'lucide-react';
 import { RenumberInvoicesModal } from './RenumberInvoicesModal';
+import { useAuth } from '@/contexts/AuthContext';
 import {
   InvoiceSeriesConfig,
   InvoiceSeriesDefaultScope,
@@ -69,6 +70,8 @@ export const InvoiceSeriesPicker: React.FC<InvoiceSeriesPickerProps> = ({
   popoverAlign = 'right',
   docType,
 }) => {
+  // Renumbering old invoices changes saved invoice numbers: Super Admins only
+  const { isSuperAdmin } = useAuth();
   const [typeFormats, setTypeFormats] = useState<Record<string, string>>(() => loadTypeFormats());
   const [seriesList, setSeriesList] = useState<InvoiceSeriesConfig[]>([]);
   const [activeSeries, setActiveSeries] = useState<InvoiceSeriesConfig | null>(null);
@@ -564,7 +567,7 @@ export const InvoiceSeriesPicker: React.FC<InvoiceSeriesPickerProps> = ({
               )}
             </div>
             <div className="flex items-center gap-1">
-            {activeSeries && !activeSeries.isSystemStandard && (
+            {isSuperAdmin && activeSeries && !activeSeries.isSystemStandard && (
               <button
                 type="button"
                 onClick={() => setShowRenumber(true)}
