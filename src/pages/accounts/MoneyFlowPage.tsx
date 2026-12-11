@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { ArrowDownLeft, ArrowUpRight, Banknote, Check, CheckCheck, ChevronLeft, ChevronRight, Clock, ExternalLink, RefreshCw } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Check, CheckCheck, ChevronLeft, ChevronRight, Clock, ExternalLink, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { financeApi, type BankRow, type InvoiceRow } from '@/lib/finance';
 import { employeeService } from '@/modules/ai-attendance/services/employeeService';
@@ -551,68 +551,54 @@ export function MoneyFlowPage() {
   const net = data.tIn - data.tOut;
   const flow = Math.max(1, data.tIn + data.tOut);
   const FILTERS: { key: Filter; label: string }[] = [
-    { key: 'all', label: 'All' }, { key: 'in', label: '↙ Money in' }, { key: 'out', label: '↗ Money out' }, { key: 'pending', label: '⏳ Pending' },
+    { key: 'all', label: 'All' }, { key: 'in', label: 'Money in' }, { key: 'out', label: 'Money out' }, { key: 'pending', label: 'Pending' },
   ];
 
   let lastDay = '';
   return (
     <MotionConfig reducedMotion="user">
       <div className="flex h-full min-h-0 flex-col p-1.5">
-        <div className="flex h-[calc(100dvh-132px)] min-h-[480px] w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg">
-          {/* ---------------- chat header */}
-          <div className="relative overflow-hidden bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 px-4 py-2 text-white">
-            <div className="pointer-events-none absolute -right-10 -top-16 size-44 rounded-full bg-white/10" />
-            <div className="pointer-events-none absolute -bottom-20 left-1/3 size-40 rounded-full bg-white/10" />
-            <div className="relative flex flex-wrap items-center gap-3">
-              <motion.span className="grid size-11 place-items-center rounded-full bg-white/20 ring-2 ring-white/40" animate={{ rotate: [0, -10, 10, 0] }} transition={{ repeat: Infinity, repeatDelay: 3, duration: 0.8 }}>
-                <Banknote size={22} />
-              </motion.span>
-              <div className="min-w-0">
-                <div className="text-lg font-black leading-tight">Money Flow</div>
-                <div className="flex items-center gap-1 text-[11px] text-white/80">
-                  <span className="size-1.5 rounded-full bg-emerald-300" />
-                  {loading ? 'loading…' : updatedAt ? `live · updated ${updatedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : ''}
-                  {data.accounts ? ` · ${data.accounts} account${data.accounts === 1 ? '' : 's'}` : ''}
-                </div>
-              </div>
-              <div className="ml-auto flex items-center gap-1 rounded-full bg-white/15 p-0.5 ring-1 ring-white/25">
-                <button type="button" onClick={() => setPeriod((v) => shiftPeriod(v, -1))} className="grid size-8 place-items-center rounded-full hover:bg-white/20" title={`Previous ${period.kind}`}><ChevronLeft size={18} /></button>
-                <span className="min-w-[9rem] text-center text-sm font-bold">{range.label}</span>
-                <button type="button" onClick={() => setPeriod((v) => shiftPeriod(v, 1))} className="grid size-8 place-items-center rounded-full hover:bg-white/20" title={`Next ${period.kind}`}><ChevronRight size={18} /></button>
-              </div>
-              <button type="button" onClick={() => void load(false)} className="grid size-9 place-items-center rounded-full bg-white/15 ring-1 ring-white/25 hover:bg-white/25" title="Refresh">
-                <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
-              </button>
+        <div className="flex h-[calc(100dvh-132px)] min-h-[440px] w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg">
+          {/* ---------------- one slim bar: period · filter · view (more room for the money below) */}
+          <div className="flex flex-wrap items-center gap-1.5 bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 px-2 py-1.5 text-white">
+            <span className="px-1 text-[13px] font-black">Money Flow</span>
+            <div className="flex items-center gap-0.5 rounded-full bg-black/15 p-0.5">
+              {PRESETS.map((x, idx) => (
+                <button key={x.label} type="button" onClick={() => setPeriod(x.make())}
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${activePreset === idx ? 'bg-amber-300 text-violet-900' : 'hover:bg-white/20'}`}>
+                  {x.label}
+                </button>
+              ))}
+              <input type="month" title="Pick a month" value={range.from.slice(0, 7)}
+                onChange={(e) => e.target.value && setPeriod({ kind: 'month', anchor: `${e.target.value}-01` })}
+                className="h-6 rounded-full border-0 bg-white/90 px-2 text-[11px] font-bold text-violet-800 focus:ring-2 focus:ring-amber-300" />
             </div>
-            <div className="relative mt-2 flex flex-wrap items-center gap-1.5">
-              <div className="flex flex-wrap items-center gap-1 rounded-full bg-black/15 p-0.5">
-                {PRESETS.map((x, idx) => (
-                  <button key={x.label} type="button" onClick={() => setPeriod(x.make())}
-                    className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${activePreset === idx ? 'bg-amber-300 text-violet-900 shadow' : 'text-white hover:bg-white/20'}`}>
-                    {x.label}
-                  </button>
-                ))}
-                <input type="month" title="Pick a month" value={range.from.slice(0, 7)}
-                  onChange={(e) => e.target.value && setPeriod({ kind: 'month', anchor: `${e.target.value}-01` })}
-                  className="h-7 rounded-full border-0 bg-white/90 px-2 text-[11px] font-bold text-violet-800 focus:ring-2 focus:ring-amber-300" />
-              </div>
-              <span className="mx-1 h-5 w-px bg-white/30" />
+            <div className="flex items-center rounded-full bg-black/15">
+              <button type="button" onClick={() => setPeriod((v) => shiftPeriod(v, -1))} className="grid size-6 place-items-center rounded-full hover:bg-white/20" title={`Previous ${period.kind}`}><ChevronLeft size={15} /></button>
+              <span className="min-w-[7.5rem] text-center text-[11px] font-bold">{range.label}</span>
+              <button type="button" onClick={() => setPeriod((v) => shiftPeriod(v, 1))} className="grid size-6 place-items-center rounded-full hover:bg-white/20" title={`Next ${period.kind}`}><ChevronRight size={15} /></button>
+            </div>
+            <div className="flex items-center gap-0.5 rounded-full bg-black/15 p-0.5">
               {FILTERS.map((f) => (
                 <button key={f.key} type="button" onClick={() => setFilter(f.key)}
-                  className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${filter === f.key ? 'bg-white text-violet-700 shadow' : 'bg-white/15 text-white hover:bg-white/25'}`}>
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${filter === f.key ? 'bg-white text-violet-700' : 'hover:bg-white/20'}`}>
                   {f.label}
                 </button>
               ))}
-              <div className="ml-auto flex items-center gap-0.5 rounded-full bg-black/15 p-0.5">
-                {([['chat', '💬 Chat'], ['calendar', '📅 Calendar']] as const).map(([k, label]) => (
-                  <button key={k} type="button" onClick={() => { setView(k); setPicked(null); }}
-                    className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${view === k ? 'bg-white text-violet-700 shadow' : 'text-white hover:bg-white/20'}`}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-              {error ? <span className="rounded-full bg-rose-500/90 px-3 py-1 text-[11px] font-bold">{error}</span> : null}
             </div>
+            {error ? <span className="rounded-full bg-rose-500/90 px-2 py-0.5 text-[11px] font-bold">{error}</span> : null}
+            <div className="ml-auto flex items-center gap-0.5 rounded-full bg-black/15 p-0.5">
+              {([['chat', 'Chat'], ['calendar', 'Calendar']] as const).map(([k, label]) => (
+                <button key={k} type="button" onClick={() => { setView(k); setPicked(null); }}
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${view === k ? 'bg-white text-violet-700' : 'hover:bg-white/20'}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button type="button" onClick={() => void load(false)} className="grid size-7 place-items-center rounded-full bg-black/15 hover:bg-white/20"
+              title={updatedAt ? `Refresh (updated ${updatedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}; it also refreshes every minute)` : 'Refresh'}>
+              <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+            </button>
           </div>
 
           {view === 'calendar' ? (
