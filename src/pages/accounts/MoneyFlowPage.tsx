@@ -163,7 +163,7 @@ function Bubble({ m, i, changed }: { m: Msg; i: number; changed: boolean }) {
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen((v) => !v); } }}
         animate={changed ? { scale: [1, 1.04, 1], boxShadow: ['0 0 0 0 rgba(16,185,129,0)', '0 0 0 6px rgba(16,185,129,.35)', '0 0 0 0 rgba(16,185,129,0)'] } : undefined}
         transition={changed ? { duration: 1.4 } : undefined}
-        className={`relative w-full max-w-[min(26rem,85%)] cursor-pointer rounded-2xl border px-3 py-2 text-left shadow-sm transition-shadow hover:shadow-md ${t.bubble}
+        className={`relative w-full max-w-[min(34rem,80%)] cursor-pointer rounded-2xl border px-3 py-2 text-left shadow-sm transition-shadow hover:shadow-md ${t.bubble}
           ${mine ? 'rounded-br-md' : 'rounded-bl-md'} ${m.scheduled ? 'border-dashed bg-white/70' : ''}`}>
         {changed ? (
           <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
@@ -228,17 +228,34 @@ const num = (v: unknown) => Number(v) || 0;
 const inr = (v: number) => formatINR(v);
 const dayLabel = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short' });
 const fmtDate = (d?: string | null) => (d ? new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
-function monthRange(ym: string) {
-  const [y, m] = ym.split('-').map(Number);
-  const last = new Date(y, m, 0).getDate();
-  return { from: `${ym}-01`, to: `${ym}-${String(last).padStart(2, '0')}`, label: new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }) };
+// ---------------- periods: a week (Monday to Sunday) or a month, around an anchor day
+type Period = { kind: 'week' | 'month'; anchor: string };
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const todayIso = () => iso(new Date());
+const dayOf = (s: string) => new Date(`${s}T00:00:00`);
+function periodRange(p: Period) {
+  const a = dayOf(p.anchor);
+  if (p.kind === 'week') {
+    const mon = new Date(a); mon.setDate(a.getDate() - ((a.getDay() + 6) % 7));
+    const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
+    const f = (d: Date) => d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+    return { from: iso(mon), to: iso(sun), label: `${f(mon)} – ${f(sun)}` };
+  }
+  const first = new Date(a.getFullYear(), a.getMonth(), 1);
+  const last = new Date(a.getFullYear(), a.getMonth() + 1, 0);
+  return { from: iso(first), to: iso(last), label: first.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }) };
 }
-const shiftMonth = (ym: string, d: number) => {
-  const [y, m] = ym.split('-').map(Number);
-  const x = new Date(y, m - 1 + d, 1);
-  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`;
-};
-const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+function shiftPeriod(p: Period, d: number): Period {
+  const a = dayOf(p.anchor);
+  if (p.kind === 'week') a.setDate(a.getDate() + 7 * d); else { a.setDate(1); a.setMonth(a.getMonth() + d); }
+  return { ...p, anchor: iso(a) };
+}
+const PRESETS: { label: string; make: () => Period }[] = [
+  { label: 'This week', make: () => ({ kind: 'week', anchor: todayIso() }) },
+  { label: 'Last week', make: () => { const d = new Date(); d.setDate(d.getDate() - 7); return { kind: 'week', anchor: iso(d) }; } },
+  { label: 'This month', make: () => ({ kind: 'month', anchor: todayIso() }) },
+  { label: 'Last month', make: () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return { kind: 'month', anchor: iso(d) }; } },
+];
 /** A month's salary from AI Attendance: monthly as is; daily / hourly estimated over 26 days of 8 h. */
 function monthlySalary(e: AttendanceEmployee): { amount: number; basis: string } {
   const x = e as unknown as Record<string, unknown>;
@@ -256,9 +273,12 @@ type Filter = 'all' | 'in' | 'out' | 'pending';
 // ================================================================== page
 export function MoneyFlowPage() {
   const { company } = useAuth();
-  const [ym, setYm] = useState(thisMonth);
-  const range = monthRange(ym);
-  const upcoming = ym > thisMonth();
+  const [period, setPeriod] = useState<Period>(PRESETS[0].make);
+  const range = periodRange(period);
+  const upcoming = range.from > todayIso();
+  const isMonth = period.kind === 'month';
+  const periodKey = `${period.kind}:${range.from}`;
+  const activePreset = PRESETS.findIndex((x) => { const q = x.make(); return q.kind === period.kind && periodRange(q).from === range.from; });
   const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
   const [bank, setBank] = useState<BankRow[]>([]);
   const [staff, setStaff] = useState<AttendanceEmployee[]>([]);
@@ -408,7 +428,8 @@ export function MoneyFlowPage() {
       });
     }
     let salaryLeft = 0, salaryExpected = 0;
-    for (const p of people) {
+    // salary still to pay is a month's figure: shown in a month view only
+    for (const p of isMonth ? people : []) {
       const s = monthlySalary(p.e);
       if (s.amount <= 0) continue;
       salaryExpected += s.amount;
@@ -430,7 +451,7 @@ export function MoneyFlowPage() {
 
     msgs.sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order);
     return { msgs, toReceive, unpaid, part, paid, tIn, tOut, salaryLeft, salaryExpected, accounts };
-  }, [invoices, bank, staff, salaryPaid, range.from, range.to, upcoming]);
+  }, [invoices, bank, staff, salaryPaid, range.from, range.to, upcoming, isMonth]);
 
   // an invoice / salary that became paid since the last refresh: animate it once
   useEffect(() => {
@@ -454,7 +475,7 @@ export function MoneyFlowPage() {
     if (loading) return;
     const el = scroller.current;
     if (el) requestAnimationFrame(() => el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }));
-  }, [loading, ym, filter]);
+  }, [loading, periodKey, filter]);
 
   const net = data.tIn - data.tOut;
   const flow = Math.max(1, data.tIn + data.tOut);
@@ -465,8 +486,8 @@ export function MoneyFlowPage() {
   let lastDay = '';
   return (
     <MotionConfig reducedMotion="user">
-      <div className="flex h-full min-h-0 flex-col p-3">
-        <div className="mx-auto flex h-[calc(100dvh-150px)] min-h-[520px] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl">
+      <div className="flex h-full min-h-0 flex-col p-1.5">
+        <div className="flex h-[calc(100dvh-132px)] min-h-[480px] w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg">
           {/* ---------------- chat header */}
           <div className="relative overflow-hidden bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 px-4 py-3 text-white">
             <div className="pointer-events-none absolute -right-10 -top-16 size-44 rounded-full bg-white/10" />
@@ -484,15 +505,27 @@ export function MoneyFlowPage() {
                 </div>
               </div>
               <div className="ml-auto flex items-center gap-1 rounded-full bg-white/15 p-0.5 ring-1 ring-white/25">
-                <button type="button" onClick={() => setYm((v) => shiftMonth(v, -1))} className="grid size-8 place-items-center rounded-full hover:bg-white/20" title="Previous month"><ChevronLeft size={18} /></button>
-                <span className="min-w-[8.5rem] text-center text-sm font-bold">{range.label}</span>
-                <button type="button" onClick={() => setYm((v) => shiftMonth(v, 1))} className="grid size-8 place-items-center rounded-full hover:bg-white/20" title="Next month"><ChevronRight size={18} /></button>
+                <button type="button" onClick={() => setPeriod((v) => shiftPeriod(v, -1))} className="grid size-8 place-items-center rounded-full hover:bg-white/20" title={`Previous ${period.kind}`}><ChevronLeft size={18} /></button>
+                <span className="min-w-[9rem] text-center text-sm font-bold">{range.label}</span>
+                <button type="button" onClick={() => setPeriod((v) => shiftPeriod(v, 1))} className="grid size-8 place-items-center rounded-full hover:bg-white/20" title={`Next ${period.kind}`}><ChevronRight size={18} /></button>
               </div>
               <button type="button" onClick={() => void load(false)} className="grid size-9 place-items-center rounded-full bg-white/15 ring-1 ring-white/25 hover:bg-white/25" title="Refresh">
                 <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
               </button>
             </div>
-            <div className="relative mt-2 flex flex-wrap gap-1.5">
+            <div className="relative mt-2 flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1 rounded-full bg-black/15 p-0.5">
+                {PRESETS.map((x, idx) => (
+                  <button key={x.label} type="button" onClick={() => setPeriod(x.make())}
+                    className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${activePreset === idx ? 'bg-amber-300 text-violet-900 shadow' : 'text-white hover:bg-white/20'}`}>
+                    {x.label}
+                  </button>
+                ))}
+                <input type="month" title="Pick a month" value={range.from.slice(0, 7)}
+                  onChange={(e) => e.target.value && setPeriod({ kind: 'month', anchor: `${e.target.value}-01` })}
+                  className="h-7 rounded-full border-0 bg-white/90 px-2 text-[11px] font-bold text-violet-800 focus:ring-2 focus:ring-amber-300" />
+              </div>
+              <span className="mx-1 h-5 w-px bg-white/30" />
               {FILTERS.map((f) => (
                 <button key={f.key} type="button" onClick={() => setFilter(f.key)}
                   className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${filter === f.key ? 'bg-white text-violet-700 shadow' : 'bg-white/15 text-white hover:bg-white/25'}`}>
@@ -504,7 +537,7 @@ export function MoneyFlowPage() {
           </div>
 
           {/* ---------------- the conversation */}
-          <div ref={scroller} key={`${ym}-${filter}`} className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 py-4 sm:px-6"
+          <div ref={scroller} key={`${periodKey}-${filter}`} className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 py-4 sm:px-6"
             style={{ backgroundColor: '#f6f3ff', backgroundImage: 'radial-gradient(rgba(124,58,237,.08) 1px, transparent 1px)', backgroundSize: '18px 18px' }}>
             {loading && !data.msgs.length ? (
               <div className="flex items-center gap-1.5 text-xs text-slate-500">
@@ -543,7 +576,7 @@ export function MoneyFlowPage() {
               <div className="flex items-center gap-1.5"><ArrowUpRight size={14} className="text-orange-600" /><span className="text-slate-500">Out</span><b className="text-orange-600 tabular-nums"><CountUp value={data.tOut} /></b></div>
               <div className="flex items-center gap-1.5"><span className="text-slate-500">{net >= 0 ? 'Saved' : 'Short'}</span><b className={`tabular-nums ${net >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}><CountUp value={Math.abs(net)} /></b></div>
               <div className="flex items-center gap-1.5"><span className="text-slate-500">To receive</span><b className="text-rose-600 tabular-nums"><CountUp value={data.toReceive} /></b><span className="text-slate-400">({data.unpaid + data.part})</span></div>
-              <div className="flex items-center gap-1.5"><span className="text-slate-500">Salary to pay</span><b className="text-violet-600 tabular-nums"><CountUp value={data.salaryLeft} /></b></div>
+              <div className="flex items-center gap-1.5"><span className="text-slate-500">Salary to pay</span>{isMonth ? <b className="text-violet-600 tabular-nums"><CountUp value={data.salaryLeft} /></b> : <span className="text-slate-400">see a month</span>}</div>
             </div>
           </div>
         </div>
