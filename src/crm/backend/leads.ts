@@ -600,7 +600,7 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 type CsvValue = string | string[] | null;
 interface ParsedRow { index: number; values: Record<string, CsvValue>; errors: string[]; duplicate_of: string | null }
-interface ParsedFile {
+export interface ParsedFile {
   filename: string; headers: string[]; mapping: Record<string, string>; rows: ParsedRow[];
   unmapped: string[]; suggestions: string[];
 }
@@ -856,8 +856,20 @@ function metaLabel(h: string): string {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
-/** parse_csv */
-function parseCsv(bytes: Uint8Array, filename: string): ParsedFile {
+/** A short fixed fingerprint of a row (FNV-1a, 2 x 32 bit): the same person in a linked Google Sheet always gets the
+    same id, so a sheet synced again and again never brings a lead in twice. */
+function rowFingerprint(text: string): string {
+  let a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    a = Math.imul(a ^ ch, 0x01000193) >>> 0;
+    b = Math.imul(b ^ ch, 0x5bd1e995) >>> 0;
+  }
+  return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0');
+}
+
+/** parse_csv. fingerprintPrefix (Google Sheet sync): a row with no id column gets external_id prefix+fingerprint. */
+export function parseCsv(bytes: Uint8Array, filename: string, opts: { fingerprintPrefix?: string } = {}): ParsedFile {
   if (bytes.length > CSV_UPLOAD_MAX_BYTES) {
     importInvalid(`File is larger than ${Math.floor(CSV_UPLOAD_MAX_BYTES / (1024 * 1024))} MB.`, { limit_bytes: CSV_UPLOAD_MAX_BYTES });
   }
@@ -901,6 +913,10 @@ function parseCsv(bytes: Uint8Array, filename: string): ParsedFile {
       if (loose.length) extra.push(`Remarks: ${loose.join(' | ')}`);
     }
     const { values, errors } = normaliseRow(mapping, raw, extra);
+    if (opts.fingerprintPrefix && !(typeof values.external_id === 'string' && values.external_id.trim())) {
+      const who = [values.full_name, values.email, values.phone].map((v) => (typeof v === 'string' ? v.trim().toLowerCase() : '')).join('|');
+      if (who.replace(/\|/g, '')) values.external_id = opts.fingerprintPrefix + rowFingerprint(who);
+    }
     rows.push({ index, values, errors, duplicate_of: null });
   }
   if (!rows.length) importInvalid('The file contains no data rows.');
@@ -996,17 +1012,18 @@ async function exportLeads(ctx: Ctx, req: Req): Promise<string> {
   })));
 }
 
-async function importLeads(ctx: Ctx, req: Req) {
+/** POST /leads/import. pre: an already-parsed file (a linked Google Sheet) instead of an uploaded one. */
+export async function importLeads(ctx: Ctx, req: Req, pre?: ParsedFile) {
   const c = new Check();
   const dryRun = qBool(c, req.query, 'dry_run') ?? true;
   const skipDuplicates = qBool(c, req.query, 'skip_duplicates') ?? true;
   const updateExisting = qBool(c, req.query, 'update_existing') ?? false;
-  const file = req.formData?.get('file');
-  if (!(file instanceof Blob)) c.add('file', 'Field required');
+  const file = pre ? null : req.formData?.get('file');
+  if (!pre && !(file instanceof Blob)) c.add('file', 'Field required');
   c.done();
   need(ctx, PERMISSIONS.LEAD_IMPORT);
   const upload = file as File;
-  const parsed = parseCsv(new Uint8Array(await upload.arrayBuffer()), upload.name || 'upload.csv');
+  const parsed = pre ?? parseCsv(new Uint8Array(await upload.arrayBuffer()), upload.name || 'upload.csv');
 
   // duplicates inside the file
   const seen = new Map<string, number>();
@@ -1488,7 +1505,7 @@ export const leadRoutes: Route[] = [
   { method: 'GET', path: '/leads', handler: listLeads },
   { method: 'POST', path: '/leads', handler: createLead },
   { method: 'GET', path: '/leads/export', handler: exportLeads },
-  { method: 'POST', path: '/leads/import', handler: importLeads },
+  { method: 'POST', path: '/leads/import', handler: (ctx, req) => importLeads(ctx, req) },
   { method: 'GET', path: '/leads/duplicates', handler: (ctx) => duplicateGroups(ctx) },
   { method: 'POST', path: '/leads/bulk', handler: bulkUpdate },
   { method: 'PATCH', path: '/leads/notes/:note_id', handler: updateNote },

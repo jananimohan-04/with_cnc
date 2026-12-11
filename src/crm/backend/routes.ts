@@ -2,6 +2,7 @@
 import type { Route } from './core';
 import { accountRoutes } from './account';
 import { leadRoutes } from './leads';
+import { googleSheetRoutes } from './googleSheets';
 import { followUpRoutes } from './followUps';
 import { notificationRoutes } from './notifications';
 import { analyticsRoutes } from './analytics';
@@ -12,6 +13,7 @@ import { additionalChannelRoutes } from '../integrations/additional/routes';
 export const routes: Route[] = [
   ...accountRoutes,
   ...leadRoutes,
+  ...googleSheetRoutes,
   ...followUpRoutes,
   ...notificationRoutes,
   ...analyticsRoutes,

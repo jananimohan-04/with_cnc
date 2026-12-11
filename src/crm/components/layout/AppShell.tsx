@@ -4,6 +4,8 @@ import { useAuth } from "../../providers/AuthProvider";
 import { Sidebar, Topbar } from "./Shell";
 import { EmptyState, PageLoader } from "../ui/primitives";
 import { Building2 } from "lucide-react";
+import { api } from "../../lib/api";
+import { can, PERMISSIONS } from "../../lib/permissions";
 
 const SIDEBAR_KEY = "argus.sidebar_collapsed";
 
@@ -24,7 +26,7 @@ function readCollapsed(): boolean {
  * page or a spinner that never resolves.
  */
 export function AppShell() {
-  const { status, needsCompany, noAccess, setupNeeded, configProblem, refreshing } = useAuth();
+  const { status, needsCompany, noAccess, setupNeeded, configProblem, refreshing, role } = useAuth();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -55,6 +57,33 @@ export function AppShell() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
+
+  // Linked Google Sheets: while the CRM is open, bring new sheet rows in every 5 minutes (rows already in are skipped).
+  // The Leads page listens for "crm:leads-synced" and reloads when something new came in.
+  const canImport = status === "signedIn" && !needsCompany && !!role && can(role, PERMISSIONS.LEAD_IMPORT);
+  useEffect(() => {
+    if (!canImport) return;
+    let busy = false;
+    const tick = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const out = await api.post<{ data: { created: number }[] }>("/google-sheets/sync", null, { query: { auto: 1 } });
+        const created = (out?.data ?? []).reduce((n, r) => n + (Number(r.created) || 0), 0);
+        if (created > 0) window.dispatchEvent(new CustomEvent("crm:leads-synced", { detail: { created } }));
+      } catch {
+        /* quiet: the Google Sheets window shows any problem */
+      } finally {
+        busy = false;
+      }
+    };
+    const first = window.setTimeout(() => void tick(), 15_000);
+    const every = window.setInterval(() => void tick(), 5 * 60_000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(every);
+    };
+  }, [canImport]);
 
   if (configProblem) {
     return (

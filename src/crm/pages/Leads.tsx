@@ -8,6 +8,7 @@ import {
   Inbox,
   Plus,
   Search,
+  Sheet,
   Trash2,
   Upload,
   X,
@@ -45,6 +46,7 @@ import {
 import { Avatar } from "../components/layout/Shell";
 import { Pagination, PageHeader, TableWrap, Td, Th } from "../components/ui/pagebits";
 import { Modal } from "../components/ui/Modal";
+import { GoogleSheetsModal } from "../components/GoogleSheetsModal";
 import { displayName, formatRelative, fromLocalInputValue, toLocalInputValue } from "../lib/format";
 
 const VIEW_TABS = [
@@ -203,6 +205,14 @@ export default function Leads() {
     (signal) => api.get<ListPayload>("/leads", query, { signal }),
     [JSON.stringify(query)],
   );
+  // Google Sheets: the window, and a reload when the automatic sync (AppShell) brought new leads in
+  const [sheetsOpen, setSheetsOpen] = useState(false);
+  const refetchLeads = leads.refetch;
+  useEffect(() => {
+    const onSynced = () => void refetchLeads();
+    window.addEventListener("crm:leads-synced", onSynced);
+    return () => window.removeEventListener("crm:leads-synced", onSynced);
+  }, [refetchLeads]);
 
   const members = useAsync<{ data: { user_id: string; profile?: { full_name?: string | null; email?: string | null } | null; role: string }[] }>(
     (signal) =>
@@ -447,6 +457,11 @@ export default function Leads() {
               Export CSV
             </Button>
             {can(role, PERMISSIONS.LEAD_IMPORT) ? (
+              <Button variant="secondary" onClick={() => setSheetsOpen(true)} icon={<Sheet className="size-4" aria-hidden />}>
+                Google Sheets
+              </Button>
+            ) : null}
+            {can(role, PERMISSIONS.LEAD_IMPORT) ? (
               <Link to="/crm/leads/import">
                 <Button variant="secondary" icon={<Upload className="size-4" aria-hidden />}>
                   Import CSV
@@ -463,6 +478,8 @@ export default function Leads() {
           </>
         }
       />
+
+      <GoogleSheetsModal open={sheetsOpen} onClose={() => setSheetsOpen(false)} onSynced={() => void leads.refetch()} />
 
       {/* ------------------------------------------------------------ view tabs */}
       {/* ------------------------------------------------------------ view tabs & search/filters */}
