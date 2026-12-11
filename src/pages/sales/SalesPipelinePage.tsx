@@ -67,7 +67,25 @@ import { summarizeSalesOrder, fetchOrderQty, recordProductionBatch, REJECTION_TY
 import { QtyProgress, QtySummaryGrid, QtyBreakdown } from '@/components/ui/QuantitySummary';
 import { isNonSalesDoc } from '@/lib/invoiceTypes';
 
-export type Stage = 'Enquiry' | 'Quotation' | 'Sales Order' | 'Inward' | 'Finished Goods' | 'DC' | 'Invoice';
+export type Stage = 'Enquiry' | 'Quotation' | 'Sales Order' | 'Inward' | 'Finished Goods' | 'DC' | 'Returnable' | 'Invoice';
+
+/** A DC whose category is "TO BE RETURNED" (goods that must come back) sits in its own board column, after Delivery Challan,
+ *  until it is marked returned. */
+export const isToBeReturnedDc = (d: any) => String(d?.category ?? '').toUpperCase().replace(/[^A-Z]/g, '') === 'TOBERETURNED';
+const RETURNABLE_COLUMN = {
+  id: 'Returnable',
+  title: 'TO BE RETURNED',
+  desc: 'Delivery challans with category TO BE RETURNED: goods that must come back. Press Returned on a card when they are back.',
+  bg: 'no-glass !bg-white !shadow-[0_10px_26px_-14px_theme(colors.amber.500)]',
+  border: '!border-[6px] border-amber-300',
+  text: 'text-slate-950',
+  card: 'no-glass !bg-[linear-gradient(160deg,theme(colors.amber.200)_0%,theme(colors.amber.300)_100%)] !border-[3px] border-amber-500 hover:border-amber-700 text-slate-950 shadow-md',
+  code: 'bg-white/80 text-amber-900 border border-white',
+  amount: 'text-slate-950',
+  badge: 'bg-amber-500 text-white border-amber-500',
+  button: 'bg-amber-100 hover:bg-amber-200 text-amber-900 !border-2 border-amber-300',
+  search: 'no-glass !bg-white !border-[3px] !border-amber-300 text-slate-800 placeholder-amber-700/60',
+};
 
 async function uploadEnquiryProductFile(companyId: string, file: File) {
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_') || 'attachment';
@@ -506,6 +524,7 @@ export const NEXT_STAGE: Record<Stage, Stage | null> = {
   'Inward': 'Finished Goods',
   'Finished Goods': 'DC',
   'DC': 'Invoice',
+  'Returnable': null,
   'Invoice': null,
 };
 
@@ -5054,7 +5073,7 @@ export function SalesPipelinePage() {
       }
       const names = Array.from(new Set(list.map(x => x.part_name).filter(Boolean)));
       newCards.push({
-        id: `dc_${first.id}`, stage: 'DC', type: 'dc', refNo: ref,
+        id: `dc_${first.id}`, stage: list.some(isToBeReturnedDc) ? 'Returnable' : 'DC', type: 'dc', refNo: ref,
         customer: first.customer_name || first.party_name || 'Customer',
         part: names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3} more` : ''),
         qty: list.reduce((s, x) => s + (Number(x.dispatch_qty ?? x.quantity) || 0), 0), value: 0,
@@ -5458,6 +5477,17 @@ export function SalesPipelinePage() {
 
     // DC tick: same as the Invoice tick. The challan is saved to the company's deal history and leaves the board
     // (it stays in List View history). Delivery quantities, status and invoicing are not changed.
+    // "TO BE RETURNED" challan: the goods came back. Status Returned takes it off the board (like a cancelled challan).
+    const handleDcReturned = async (card: KanbanCard) => {
+      if (!canDo(STAGE_MODULE['DC'] ?? 'delivery', 'edit')) { alert('Not authorized: your account cannot edit delivery challans.'); return; }
+      if (!window.confirm(`Have the goods on challan "${card.refNo}" come back? It will be marked Returned and leave the board.`)) return;
+      const raw: any = card.raw ?? {};
+      const ids: string[] = (Array.isArray(raw._groupIds) && raw._groupIds.length ? raw._groupIds : [raw.id]).filter(Boolean).map(String);
+      const { error } = await supabase.from('cnc_deliveries').update({ status: 'Returned' }).in('id', ids);
+      if (error) { alert(`Could not mark it returned: ${error.message}`); return; }
+      setCards((prev) => prev.filter((c) => c.id !== card.id));
+    };
+
     const handleCompleteDc = async (card: KanbanCard) => {
       if (!canDo(STAGE_MODULE['DC'] ?? 'delivery', 'edit')) { alert('Not authorized: your account cannot edit delivery challans.'); return; }
       if (!window.confirm(`Mark challan "${card.refNo}" as complete? This will save it to the deal history under the company record and remove it from the board.`)) return;
@@ -10098,8 +10128,9 @@ export function SalesPipelinePage() {
             MODULE_THEMES.Inward.kanban,
             MODULE_THEMES['Finished Goods'].kanban,
             MODULE_THEMES.DC.kanban,
+            RETURNABLE_COLUMN,
             MODULE_THEMES.Invoice.kanban,
-          ].filter(stage => canView(STAGE_MODULE[stage.id] ?? 'sales-pipeline')).map(stage => {
+          ].filter(stage => canView(stage.id === 'Returnable' ? (STAGE_MODULE['DC'] ?? 'delivery') : (STAGE_MODULE[stage.id] ?? 'sales-pipeline'))).map(stage => {
             // the column's own search and the top "Search cards" box both filter the board (every word must match)
             const words = `${columnSearch[stage.id] || ''} ${listSearch || ''}`.toLowerCase().split(/\s+/).filter(Boolean);
             const cardText = (c: any) => {
@@ -10122,7 +10153,7 @@ export function SalesPipelinePage() {
               <div key={stage.id} 
                 className={`w-[85vw] max-w-[320px] sm:w-[280px] shrink-0 snap-center sm:snap-align-none ${stage.bg} rounded-xl p-2.5 sm:p-3 flex flex-col border ${stage.border} shadow-sm h-full`}
                 onDragOver={(e) => e.preventDefault()} 
-                onDrop={(e) => handleDrop(e, stage.id as Stage)}
+                onDrop={(e) => { if (stage.id !== 'Returnable') handleDrop(e, stage.id as Stage); }}
               >
                 <div className="flex items-center gap-2 mb-3 px-1">
                   <h3 title={stage.desc} className={`min-w-0 flex-1 truncate text-xl font-extrabold leading-tight tracking-wide ${stage.text}`}>{stage.title}</h3>
@@ -10152,7 +10183,7 @@ export function SalesPipelinePage() {
                   )}
                 </div>
 
-                {stage.id !== 'Quotation' && canDo(STAGE_MODULE[stage.id] ?? 'sales-pipeline', 'create') && (
+                {stage.id !== 'Quotation' && stage.id !== 'Returnable' && canDo(STAGE_MODULE[stage.id] ?? 'sales-pipeline', 'create') && (
                 <button className={`w-full ${stage.button} border border-dashed text-xs font-semibold py-2 rounded-lg mb-3 shadow-sm transition-all flex items-center justify-center gap-1`}
                   onClick={() => addForStage(stage.id)}
                 >
@@ -10165,7 +10196,7 @@ export function SalesPipelinePage() {
                   {stageCards.map(card => (
                     <div 
                       key={card.id} 
-                      draggable 
+                      draggable={card.stage !== 'Returnable'}
                       onDragStart={(e) => handleDragStart(e, card)}
                         onDragEnd={() => setDraggedCard(null)} 
                       onClick={() => handleCardClick(card)}
@@ -10215,6 +10246,11 @@ export function SalesPipelinePage() {
                           })()}
                         </div>
                         <div className="flex items-center gap-2">
+                          {card.stage === 'Returnable' && (
+                            <button onClick={(e) => { e.stopPropagation(); void handleDcReturned(card); }} className="px-1.5 py-0.5 text-[10px] font-bold bg-white text-amber-800 hover:bg-amber-50 rounded border border-amber-500 transition-colors" title="The goods are back: mark this challan Returned (it leaves the board)">
+                              Returned
+                            </button>
+                          )}
                           {card.type === 'dc' && (
                             <button onClick={(e) => { e.stopPropagation(); void handleCompleteDc(card); }} className="p-1 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 rounded border border-emerald-200 transition-colors" title="Mark Complete & Save to History">
                               <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
