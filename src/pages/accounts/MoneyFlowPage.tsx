@@ -284,11 +284,11 @@ function RoadView({ msgs, to, changed }: { msgs: Msg[]; to: string; changed: Set
   return (
     <div className="relative px-2 py-3">
       {/* the road */}
-      <div className="pointer-events-none absolute inset-y-0 left-1/2 w-16 -translate-x-1/2 rounded-full bg-gradient-to-b from-slate-600 via-slate-700 to-slate-800 shadow-inner">
-        <div className="absolute inset-y-0 left-0 w-1 bg-slate-300/60" />
-        <div className="absolute inset-y-0 right-0 w-1 bg-slate-300/60" />
-        <motion.div className="absolute inset-y-0 left-1/2 w-1 -translate-x-1/2"
-          style={{ backgroundImage: 'repeating-linear-gradient(to bottom, #facc15 0 14px, transparent 14px 28px)', backgroundSize: '4px 28px' }}
+      <div className="pointer-events-none absolute inset-y-0 left-1/2 w-40 -translate-x-1/2 rounded-[2rem] bg-gradient-to-b from-slate-600 via-slate-700 to-slate-800 shadow-inner">
+        <div className="absolute inset-y-0 left-2 w-1.5 rounded bg-white/70" />
+        <div className="absolute inset-y-0 right-2 w-1.5 rounded bg-white/70" />
+        <motion.div className="absolute inset-y-0 left-1/2 w-1.5 -translate-x-1/2"
+          style={{ backgroundImage: 'repeating-linear-gradient(to bottom, #facc15 0 14px, transparent 14px 28px)', backgroundSize: '6px 28px' }}
           animate={{ backgroundPositionY: ['0px', '28px'] }} transition={{ repeat: Infinity, duration: 1, ease: 'linear' }} />
         {/* a coin rolling down the road */}
         <motion.div className="absolute left-1/2 -translate-x-1/2" initial={{ top: '0%' }} animate={{ top: ['0%', '97%'] }}
@@ -304,19 +304,19 @@ function RoadView({ msgs, to, changed }: { msgs: Msg[]; to: string; changed: Set
           return (
             <motion.div key={d} initial={{ opacity: 0, y: 14 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-30px' }}
               transition={{ duration: 0.35, delay: Math.min(i, 6) * 0.03 }}
-              className="grid grid-cols-[1fr_5.5rem_1fr] items-start gap-2">
+              className="grid grid-cols-[1fr_10rem_1fr] items-start gap-2">
               <div className="space-y-1 pt-1">{ins.map((m, k) => <Bubble key={m.key} m={m} i={k} changed={changed.has(m.key)} />)}</div>
               {/* milestone: the day and the cash balance so far */}
               <div className="z-10 flex flex-col items-center gap-1">
                 <motion.div initial={{ scale: 0 }} whileInView={{ scale: 1 }} viewport={{ once: true }} transition={{ type: 'spring', stiffness: 300, damping: 18 }}
-                  className={`grid size-12 place-items-center rounded-full border-4 border-white text-center shadow-lg ${due ? 'bg-gradient-to-br from-violet-500 to-fuchsia-600' : 'bg-gradient-to-br from-amber-300 to-yellow-500'}`}>
+                  className={`grid size-14 place-items-center rounded-full border-4 border-white text-center shadow-lg ${due ? 'bg-gradient-to-br from-violet-500 to-fuchsia-600' : 'bg-gradient-to-br from-amber-300 to-yellow-500'}`}>
                   <div className={`leading-none ${due ? 'text-white' : 'text-slate-900'}`}>
                     <div className="text-[15px] font-black">{due ? '⏰' : Number(day.slice(8))}</div>
                     <div className="text-[8px] font-bold uppercase">{due ? 'due' : dayOf(day).toLocaleDateString('en-IN', { weekday: 'short' })}</div>
                   </div>
                 </motion.div>
                 {!due ? (
-                  <div className={`whitespace-nowrap rounded-full px-1.5 py-px text-[9px] font-black text-white shadow ${bal >= 0 ? 'bg-emerald-600' : 'bg-rose-600'}`}
+                  <div className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-black text-white shadow ${bal >= 0 ? 'bg-emerald-600' : 'bg-rose-600'}`}
                     title="Cash balance so far in this period (money received minus money paid)">
                     {bal >= 0 ? '+' : '−'}{formatINR(Math.abs(bal))}
                   </div>
@@ -713,7 +713,7 @@ export function MoneyFlowPage() {
           {view === 'road' ? (
             <div key={`road-${periodKey}-${filter}`} className="min-h-0 flex-1 overflow-y-auto"
               style={{ backgroundColor: '#f0fdf4', backgroundImage: 'linear-gradient(90deg, #ecfdf5 0%, #f8fafc 50%, #fff7ed 100%)' }}>
-              <div className="sticky top-0 z-20 grid grid-cols-[1fr_5.5rem_1fr] gap-2 bg-white/80 px-2 py-1 text-[10px] font-black uppercase tracking-widest backdrop-blur">
+              <div className="sticky top-0 z-20 grid grid-cols-[1fr_10rem_1fr] gap-2 bg-white/80 px-2 py-1 text-[10px] font-black uppercase tracking-widest backdrop-blur">
                 <div className="text-emerald-700">Money coming in</div><div className="text-center text-slate-500">Day · cash</div><div className="text-right text-orange-700">Money going out</div>
               </div>
               <RoadView msgs={shown} to={range.to} changed={changed} />
