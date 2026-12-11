@@ -12,6 +12,11 @@
       "source": "/downloads/(cncforge-erp-setup|business-intelligence-setup|Argus-Business-Intelligence-Setup).exe",
       "destination": "/api/desktop/setup",
       "permanent": false
+    },
+    {
+      "source": "/downloads/business-intelligence.apk",
+      "destination": "https://raw.githubusercontent.com/jananimohan-04/with_cnc/main/public/downloads/business-intelligence.apk",
+      "permanent": false
     }
   ],
   "rewrites": [
