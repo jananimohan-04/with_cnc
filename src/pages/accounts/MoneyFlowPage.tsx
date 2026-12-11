@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { ArrowDownLeft, ArrowUpRight, Check, CheckCheck, ChevronLeft, ChevronRight, Clock, ExternalLink, RefreshCw } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Check, FileText, CheckCheck, ChevronLeft, ChevronRight, Clock, ExternalLink, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { financeApi, type BankRow, type InvoiceRow } from '@/lib/finance';
 import { employeeService } from '@/modules/ai-attendance/services/employeeService';
@@ -222,6 +222,32 @@ function Bubble({ m, i, changed }: { m: Msg; i: number; changed: boolean }) {
   );
 }
 
+const PILL = {
+  in:  { label: 'Received', unit: ['receipt', 'receipts'], cls: 'border-emerald-300 bg-gradient-to-r from-emerald-50 to-green-100 text-emerald-700', icon: <ArrowDownLeft size={12} />, chip: 'bg-emerald-600' },
+  out: { label: 'Paid', unit: ['payment', 'payments'], cls: 'border-orange-300 bg-gradient-to-r from-orange-50 to-amber-100 text-orange-700', icon: <ArrowUpRight size={12} />, chip: 'bg-orange-500' },
+  inv: { label: 'Invoiced', unit: ['invoice', 'invoices'], cls: 'border-rose-300 bg-gradient-to-r from-rose-50 to-red-100 text-rose-700', icon: <FileText size={12} />, chip: 'bg-rose-600' },
+  due: { label: 'Salary due', unit: ['person', 'people'], cls: 'border-violet-300 bg-gradient-to-r from-violet-50 to-purple-100 text-violet-700', icon: <Clock size={12} />, chip: 'bg-violet-600' },
+} as const;
+
+/** One kind of money on a calendar day: what it is, how many, the full amount, and (when there is room) its notes. */
+function DayPill({ kind, amount, count, roomy, i }: { kind: keyof typeof PILL; amount: number; count: number; roomy: boolean; i: number }) {
+  const k = PILL[kind];
+  return (
+    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 + i * 0.07 }}
+      className={`rounded-lg border-l-4 border px-1.5 py-1 shadow-sm ${k.cls}`}>
+      <div className="flex items-center gap-1">
+        <span className="shrink-0">{k.icon}</span>
+        <span className="truncate text-[10px] font-bold uppercase tracking-wide">{k.label}</span>
+        <span className={`ml-auto shrink-0 rounded-full px-1.5 text-[9px] font-black text-white ${k.chip}`} title={`${count} ${k.unit[count === 1 ? 0 : 1]}`}>
+          {count} {roomy ? k.unit[count === 1 ? 0 : 1] : ''}
+        </span>
+      </div>
+      <div className={`font-black tabular-nums leading-tight ${roomy ? 'text-[15px]' : 'text-[11px]'}`}>{formatINR(amount)}</div>
+      {roomy ? <div className="mt-0.5"><MiniMoney amount={amount} /></div> : null}
+    </motion.div>
+  );
+}
+
 /** The period as a calendar: each day shows money in (green), out (orange), invoices raised (red) and salary due. */
 function CalendarView({ msgs, from, to, picked, onPick }: { msgs: Msg[]; from: string; to: string; picked: string | null; onPick: (d: string) => void }) {
   const days = useMemo(() => {
@@ -232,23 +258,23 @@ function CalendarView({ msgs, from, to, picked, onPick }: { msgs: Msg[]; from: s
     return out;
   }, [from, to]);
   const byDay = useMemo(() => {
-    const m = new Map<string, { inAmt: number; outAmt: number; invAmt: number; inv: number; due: number; n: number }>();
+    const m = new Map<string, { inAmt: number; inN: number; outAmt: number; outN: number; invAmt: number; inv: number; due: number; dueN: number; n: number }>();
     for (const x of msgs) {
       const d = x.scheduled ? to : x.date;
-      const v = m.get(d) ?? { inAmt: 0, outAmt: 0, invAmt: 0, inv: 0, due: 0, n: 0 };
+      const v = m.get(d) ?? { inAmt: 0, inN: 0, outAmt: 0, outN: 0, invAmt: 0, inv: 0, due: 0, dueN: 0, n: 0 };
       v.n++;
       if (x.key.startsWith('inv:')) { v.inv++; v.invAmt += x.amount; }
-      else if (x.scheduled) v.due += x.amount;
-      else if (x.side === 'in') v.inAmt += x.amount;
-      else v.outAmt += x.amount;
+      else if (x.scheduled) { v.due += x.amount; v.dueN++; }
+      else if (x.side === 'in') { v.inAmt += x.amount; v.inN++; }
+      else { v.outAmt += x.amount; v.outN++; }
       m.set(d, v);
     }
     return m;
   }, [msgs, to]);
   const max = Math.max(1, ...[...byDay.values()].map((v) => Math.max(v.inAmt, v.outAmt)));
   const today = todayIso();
-  const short = (v: number) => (v >= 1e5 ? `₹${(v / 1e5).toFixed(v >= 1e6 ? 0 : 1)}L` : v >= 1e3 ? `₹${(v / 1e3).toFixed(v >= 1e4 ? 0 : 1)}k` : `₹${Math.round(v)}`);
   const weeks = days.length / 7;
+  const roomy = weeks <= 2; // a week view has room for the notes on every line
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="grid grid-cols-7 gap-1 pb-1 text-center text-[10px] font-bold uppercase tracking-wide text-slate-500">
@@ -269,11 +295,11 @@ function CalendarView({ msgs, from, to, picked, onPick }: { msgs: Msg[]; from: s
                 {v && inside ? <span className="text-[9px] font-bold text-slate-400">{v.n}</span> : null}
               </div>
               {v && inside ? (
-                <div className="mt-0.5 space-y-0.5 text-[10px] font-bold leading-tight">
-                  {v.inAmt ? <div className="truncate text-emerald-600">↙ {short(v.inAmt)}</div> : null}
-                  {v.outAmt ? <div className="truncate text-orange-600">↗ {short(v.outAmt)}</div> : null}
-                  {v.inv ? <div className="truncate text-rose-600">🧾 {v.inv} · {short(v.invAmt)}</div> : null}
-                  {v.due ? <div className="truncate text-violet-600">⏰ {short(v.due)}</div> : null}
+                <div className={`mt-1 min-h-0 flex-1 space-y-1 overflow-hidden ${roomy ? '' : 'pb-1.5'}`}>
+                  {v.inAmt ? <DayPill kind="in" amount={v.inAmt} count={v.inN} roomy={roomy} i={0} /> : null}
+                  {v.outAmt ? <DayPill kind="out" amount={v.outAmt} count={v.outN} roomy={roomy} i={1} /> : null}
+                  {v.inv ? <DayPill kind="inv" amount={v.invAmt} count={v.inv} roomy={roomy} i={2} /> : null}
+                  {v.due ? <DayPill kind="due" amount={v.due} count={v.dueN} roomy={roomy} i={3} /> : null}
                 </div>
               ) : null}
               {v && inside ? (
