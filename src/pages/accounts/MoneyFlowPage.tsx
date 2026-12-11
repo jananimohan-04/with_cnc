@@ -149,56 +149,56 @@ interface Msg {
   details: { label: string; value: ReactNode }[];
 }
 
+/** One transaction as a slim chat line: avatar · who · what · notes · amount · status. Tap to open the details. */
 function Bubble({ m, i, changed }: { m: Msg; i: number; changed: boolean }) {
   const [open, setOpen] = useState(false);
   const t = BUBBLE[m.tone];
   const mine = m.side === 'out';
+  const toggle = () => setOpen((v) => !v);
   return (
     <motion.div layout="position"
-      initial={{ opacity: 0, x: mine ? 40 : -40, scale: 0.96 }} animate={{ opacity: 1, x: 0, scale: 1 }}
-      transition={{ delay: Math.min(i, 14) * 0.04, type: 'spring', stiffness: 300, damping: 26 }}
-      className={`flex items-end gap-2 ${mine ? 'flex-row-reverse' : ''}`}>
-      <div className={`grid size-8 shrink-0 place-items-center rounded-full bg-gradient-to-br ${avatarOf(m.who)} text-[11px] font-black text-white shadow`} title={m.who}>{initials(m.who)}</div>
-      <motion.div role="button" tabIndex={0} aria-expanded={open} onClick={() => setOpen((v) => !v)}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen((v) => !v); } }}
-        animate={changed ? { scale: [1, 1.04, 1], boxShadow: ['0 0 0 0 rgba(16,185,129,0)', '0 0 0 6px rgba(16,185,129,.35)', '0 0 0 0 rgba(16,185,129,0)'] } : undefined}
+      initial={{ opacity: 0, x: mine ? 30 : -30 }} animate={{ opacity: 1, x: 0 }}
+      transition={{ delay: Math.min(i, 16) * 0.025, type: 'spring', stiffness: 320, damping: 28 }}
+      className={`flex items-center gap-1.5 ${mine ? 'flex-row-reverse' : ''}`}>
+      <div className={`grid size-6 shrink-0 place-items-center rounded-full bg-gradient-to-br ${avatarOf(m.who)} text-[9px] font-black text-white shadow-sm`} title={m.who}>{initials(m.who)}</div>
+      <motion.div role="button" tabIndex={0} aria-expanded={open} onClick={toggle}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }}
+        animate={changed ? { scale: [1, 1.03, 1], boxShadow: ['0 0 0 0 rgba(16,185,129,0)', '0 0 0 5px rgba(16,185,129,.35)', '0 0 0 0 rgba(16,185,129,0)'] } : undefined}
         transition={changed ? { duration: 1.4 } : undefined}
-        className={`relative w-full max-w-[min(34rem,80%)] cursor-pointer rounded-2xl border px-3 py-2 text-left shadow-sm transition-shadow hover:shadow-md ${t.bubble}
-          ${mine ? 'rounded-br-md' : 'rounded-bl-md'} ${m.scheduled ? 'border-dashed bg-white/70' : ''}`}>
+        className={`relative w-full max-w-[min(44rem,78%)] cursor-pointer rounded-xl border px-2.5 py-1 shadow-sm transition-shadow hover:shadow-md ${t.bubble}
+          ${mine ? 'rounded-br-sm' : 'rounded-bl-sm'} ${m.scheduled ? 'border-dashed bg-white/70' : ''}`}>
         {changed ? (
-          <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
+          <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl">
             {[0, 1, 2].map((k) => (
-              <motion.span key={k} className="absolute right-4 top-0" initial={{ y: -30, x: k * -22, opacity: 0, rotate: -15 }}
-                animate={{ y: 24, opacity: [0, 1, 0], rotate: 10 }} transition={{ delay: k * 0.15, duration: 1.1 }}>
+              <motion.span key={k} className="absolute right-24 top-0" initial={{ y: -24, x: k * -20, opacity: 0, rotate: -15 }}
+                animate={{ y: 10, opacity: [0, 1, 0], rotate: 10 }} transition={{ delay: k * 0.15, duration: 1 }}>
                 <NoteFace value={500} small />
               </motion.span>
             ))}
           </span>
         ) : null}
-        <div className="flex items-start gap-2">
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-[12px] font-extrabold text-slate-800">{m.who}</div>
-            <div className="text-[11px] leading-snug text-slate-600">{m.text}</div>
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1 truncate text-[11.5px] leading-5">
+            <b className="font-extrabold text-slate-800">{m.who}</b>
+            <span className="text-slate-500"> · {m.text}</span>
           </div>
-          <div className={`shrink-0 text-[15px] font-black tabular-nums ${t.amount}`}>{formatINR(m.amount)}</div>
+          <div className="hidden shrink-0 md:block"><MiniMoney amount={m.amount} /></div>
+          <div className={`w-[5.5rem] shrink-0 text-right text-[13px] font-black tabular-nums ${t.amount}`}>{formatINR(m.amount)}</div>
+          <span className="flex w-[5.5rem] shrink-0 items-center justify-end gap-0.5">
+            <span className={`truncate rounded-full px-1.5 py-px text-[9px] font-bold uppercase ${t.tag}`}>{m.scheduled ? <Clock size={9} className="mr-0.5 inline" /> : null}{m.tag}</span>
+            {m.ticks ? (m.ticks === 2 ? <CheckCheck size={13} className={`shrink-0 ${m.ticksColor}`} /> : <Check size={13} className="shrink-0 text-slate-400" />) : null}
+          </span>
         </div>
         {m.progress && m.progress.of > 0 && m.progress.done > 0 && m.progress.done < m.progress.of ? (
-          <div className="mt-1 h-1 overflow-hidden rounded-full bg-black/5">
+          <div className="mb-0.5 h-0.5 overflow-hidden rounded-full bg-black/5">
             <motion.div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-green-600" initial={{ width: 0 }}
               animate={{ width: `${(m.progress.done / m.progress.of) * 100}%` }} transition={{ duration: 0.8 }} />
           </div>
         ) : null}
-        <div className="mt-1.5 flex items-end justify-between gap-2">
-          <MiniMoney amount={m.amount} />
-          <span className="flex shrink-0 items-center gap-1">
-            <span className={`rounded-full px-1.5 py-px text-[9px] font-bold uppercase ${t.tag}`}>{m.scheduled ? <Clock size={9} className="mr-0.5 inline" /> : null}{m.tag}</span>
-            {m.ticks ? (m.ticks === 2 ? <CheckCheck size={15} className={m.ticksColor} /> : <Check size={15} className="text-slate-400" />) : null}
-          </span>
-        </div>
         <AnimatePresence initial={false}>
           {open ? (
-            <motion.div key="d" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.25 }} className="overflow-hidden">
-              <div className="mt-2 space-y-2 border-t border-black/5 pt-2">
+            <motion.div key="d" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.22 }} className="overflow-hidden">
+              <div className="mb-1 mt-1 space-y-1.5 border-t border-black/5 pt-1.5">
                 <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-0.5 text-[11px]">
                   {m.details.map((d) => (
                     <div key={d.label} className="contents">
@@ -219,6 +219,75 @@ function Bubble({ m, i, changed }: { m: Msg; i: number; changed: boolean }) {
         </AnimatePresence>
       </motion.div>
     </motion.div>
+  );
+}
+
+/** The period as a calendar: each day shows money in (green), out (orange), invoices raised (red) and salary due. */
+function CalendarView({ msgs, from, to, picked, onPick }: { msgs: Msg[]; from: string; to: string; picked: string | null; onPick: (d: string) => void }) {
+  const days = useMemo(() => {
+    const start = dayOf(from); start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+    const end = dayOf(to); end.setDate(end.getDate() + (6 - ((end.getDay() + 6) % 7)));
+    const out: string[] = [];
+    for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) out.push(iso(d));
+    return out;
+  }, [from, to]);
+  const byDay = useMemo(() => {
+    const m = new Map<string, { inAmt: number; outAmt: number; invAmt: number; inv: number; due: number; n: number }>();
+    for (const x of msgs) {
+      const d = x.scheduled ? to : x.date;
+      const v = m.get(d) ?? { inAmt: 0, outAmt: 0, invAmt: 0, inv: 0, due: 0, n: 0 };
+      v.n++;
+      if (x.key.startsWith('inv:')) { v.inv++; v.invAmt += x.amount; }
+      else if (x.scheduled) v.due += x.amount;
+      else if (x.side === 'in') v.inAmt += x.amount;
+      else v.outAmt += x.amount;
+      m.set(d, v);
+    }
+    return m;
+  }, [msgs, to]);
+  const max = Math.max(1, ...[...byDay.values()].map((v) => Math.max(v.inAmt, v.outAmt)));
+  const today = todayIso();
+  const short = (v: number) => (v >= 1e5 ? `₹${(v / 1e5).toFixed(v >= 1e6 ? 0 : 1)}L` : v >= 1e3 ? `₹${(v / 1e3).toFixed(v >= 1e4 ? 0 : 1)}k` : `₹${Math.round(v)}`);
+  const weeks = days.length / 7;
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="grid grid-cols-7 gap-1 pb-1 text-center text-[10px] font-bold uppercase tracking-wide text-slate-500">
+        {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d}>{d}</div>)}
+      </div>
+      <div className="grid min-h-0 flex-1 grid-cols-7 gap-1" style={{ gridTemplateRows: `repeat(${weeks}, minmax(0, 1fr))` }}>
+        {days.map((d, i) => {
+          const v = byDay.get(d);
+          const inside = d >= from && d <= to;
+          const sel = picked === d;
+          return (
+            <motion.button key={d} type="button" disabled={!inside} onClick={() => onPick(d)}
+              initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: i * 0.012 }}
+              className={`relative flex min-h-[64px] flex-col overflow-hidden rounded-xl border p-1.5 text-left transition
+                ${!inside ? 'border-transparent bg-slate-50/60 text-slate-300' : sel ? 'border-violet-500 bg-violet-50 ring-2 ring-violet-300' : 'border-slate-200 bg-white hover:border-violet-300 hover:shadow-md'}`}>
+              <div className="flex items-center justify-between">
+                <span className={`grid size-5 place-items-center rounded-full text-[11px] font-black ${d === today ? 'bg-violet-600 text-white' : inside ? 'text-slate-700' : ''}`}>{Number(d.slice(8))}</span>
+                {v && inside ? <span className="text-[9px] font-bold text-slate-400">{v.n}</span> : null}
+              </div>
+              {v && inside ? (
+                <div className="mt-0.5 space-y-0.5 text-[10px] font-bold leading-tight">
+                  {v.inAmt ? <div className="truncate text-emerald-600">↙ {short(v.inAmt)}</div> : null}
+                  {v.outAmt ? <div className="truncate text-orange-600">↗ {short(v.outAmt)}</div> : null}
+                  {v.inv ? <div className="truncate text-rose-600">🧾 {v.inv} · {short(v.invAmt)}</div> : null}
+                  {v.due ? <div className="truncate text-violet-600">⏰ {short(v.due)}</div> : null}
+                </div>
+              ) : null}
+              {v && inside ? (
+                // money in / out as two small bars along the bottom
+                <div className="absolute inset-x-1.5 bottom-1 flex h-1 gap-0.5">
+                  <motion.div className="rounded-full bg-emerald-400" initial={{ width: 0 }} animate={{ width: `${(v.inAmt / max) * 50}%` }} transition={{ duration: 0.7, delay: 0.2 }} />
+                  <motion.div className="rounded-full bg-orange-400" initial={{ width: 0 }} animate={{ width: `${(v.outAmt / max) * 50}%` }} transition={{ duration: 0.7, delay: 0.3 }} />
+                </div>
+              ) : null}
+            </motion.button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -287,6 +356,8 @@ export function MoneyFlowPage() {
   const [error, setError] = useState('');
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
+  const [view, setView] = useState<'chat' | 'calendar'>('chat');
+  const [picked, setPicked] = useState<string | null>(null);
   const lastStatus = useRef<Map<string, string> | null>(null);
   const [changed, setChanged] = useState<Set<string>>(new Set());
   const scroller = useRef<HTMLDivElement>(null);
@@ -489,7 +560,7 @@ export function MoneyFlowPage() {
       <div className="flex h-full min-h-0 flex-col p-1.5">
         <div className="flex h-[calc(100dvh-132px)] min-h-[480px] w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg">
           {/* ---------------- chat header */}
-          <div className="relative overflow-hidden bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 px-4 py-3 text-white">
+          <div className="relative overflow-hidden bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 px-4 py-2 text-white">
             <div className="pointer-events-none absolute -right-10 -top-16 size-44 rounded-full bg-white/10" />
             <div className="pointer-events-none absolute -bottom-20 left-1/3 size-40 rounded-full bg-white/10" />
             <div className="relative flex flex-wrap items-center gap-3">
@@ -532,12 +603,43 @@ export function MoneyFlowPage() {
                   {f.label}
                 </button>
               ))}
+              <div className="ml-auto flex items-center gap-0.5 rounded-full bg-black/15 p-0.5">
+                {([['chat', '💬 Chat'], ['calendar', '📅 Calendar']] as const).map(([k, label]) => (
+                  <button key={k} type="button" onClick={() => { setView(k); setPicked(null); }}
+                    className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${view === k ? 'bg-white text-violet-700 shadow' : 'text-white hover:bg-white/20'}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
               {error ? <span className="rounded-full bg-rose-500/90 px-3 py-1 text-[11px] font-bold">{error}</span> : null}
             </div>
           </div>
 
+          {view === 'calendar' ? (
+            <div key={`cal-${periodKey}-${filter}`} className="flex min-h-0 flex-1 gap-2 p-2" style={{ backgroundColor: '#f6f3ff' }}>
+              <div className="min-h-0 min-w-0 flex-1">
+                <CalendarView msgs={shown} from={range.from} to={range.to} picked={picked} onPick={(d) => setPicked((v) => (v === d ? null : d))} />
+              </div>
+              <AnimatePresence>
+                {picked ? (
+                  <motion.div key={picked} initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 30 }}
+                    className="flex w-full max-w-md min-h-0 flex-col overflow-hidden rounded-xl border border-violet-200 bg-white shadow-lg">
+                    <div className="flex items-center justify-between bg-gradient-to-r from-violet-600 to-fuchsia-600 px-3 py-1.5 text-white">
+                      <span className="text-[12px] font-black">{dayLabel(picked)}</span>
+                      <button type="button" onClick={() => setPicked(null)} className="rounded-full px-2 text-[11px] font-bold hover:bg-white/20">Close</button>
+                    </div>
+                    <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
+                      {shown.filter((m) => (m.scheduled ? range.to : m.date) === picked).map((m, i) => <Bubble key={m.key} m={m} i={i} changed={changed.has(m.key)} />)}
+                      {!shown.some((m) => (m.scheduled ? range.to : m.date) === picked) ? <div className="p-4 text-center text-xs text-slate-400">No money moved on this day.</div> : null}
+                    </div>
+                  </motion.div>
+                ) : null}
+              </AnimatePresence>
+            </div>
+          ) : null}
+
           {/* ---------------- the conversation */}
-          <div ref={scroller} key={`${periodKey}-${filter}`} className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 py-4 sm:px-6"
+          <div ref={scroller} key={`${periodKey}-${filter}`} className={`min-h-0 flex-1 space-y-1 overflow-y-auto px-2 py-2 sm:px-4 ${view === 'chat' ? '' : 'hidden'}`}
             style={{ backgroundColor: '#f6f3ff', backgroundImage: 'radial-gradient(rgba(124,58,237,.08) 1px, transparent 1px)', backgroundSize: '18px 18px' }}>
             {loading && !data.msgs.length ? (
               <div className="flex items-center gap-1.5 text-xs text-slate-500">
@@ -553,8 +655,8 @@ export function MoneyFlowPage() {
               return (
                 <div key={m.key}>
                   {showDay ? (
-                    <div className="my-2 flex justify-center">
-                      <span className="rounded-full bg-white/90 px-3 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-500 shadow-sm ring-1 ring-slate-200 backdrop-blur">
+                    <div className="mb-1 mt-2 flex justify-center">
+                      <span className="rounded-full bg-white/90 px-2.5 py-px text-[9px] font-bold uppercase tracking-wide text-slate-500 shadow-sm ring-1 ring-slate-200">
                         {m.scheduled ? 'End of month · still to pay' : dayLabel(m.date)}
                       </span>
                     </div>
