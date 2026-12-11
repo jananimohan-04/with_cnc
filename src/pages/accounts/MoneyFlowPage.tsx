@@ -260,6 +260,77 @@ function DayPill({ kind, amount, count, roomy, i }: { kind: keyof typeof PILL; a
   );
 }
 
+/** The period as a money road: a road down the middle with a milestone for every day money moved, the cash balance
+    so far on each milestone, money coming in on the left of the road and money going out on the right. */
+function RoadView({ msgs, to, changed }: { msgs: Msg[]; to: string; changed: Set<string> }) {
+  const days = useMemo(() => {
+    const m = new Map<string, Msg[]>();
+    for (const x of msgs) {
+      const d = x.scheduled ? `${to}~due` : x.date;
+      const list = m.get(d);
+      if (list) list.push(x); else m.set(d, [x]);
+    }
+    let bal = 0;
+    return [...m.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([d, list]) => {
+      for (const x of list) {
+        if (x.key.startsWith('inv:') || x.scheduled) continue; // invoices / salary due are not cash yet
+        bal += x.side === 'in' ? x.amount : -x.amount;
+      }
+      return { d, due: d.endsWith('~due'), day: d.slice(0, 10), list, bal };
+    });
+  }, [msgs, to]);
+
+  if (!days.length) return <div className="p-10 text-center text-xs text-slate-400">No money moved in this period.</div>;
+  return (
+    <div className="relative px-2 py-3">
+      {/* the road */}
+      <div className="pointer-events-none absolute inset-y-0 left-1/2 w-16 -translate-x-1/2 rounded-full bg-gradient-to-b from-slate-600 via-slate-700 to-slate-800 shadow-inner">
+        <div className="absolute inset-y-0 left-0 w-1 bg-slate-300/60" />
+        <div className="absolute inset-y-0 right-0 w-1 bg-slate-300/60" />
+        <motion.div className="absolute inset-y-0 left-1/2 w-1 -translate-x-1/2"
+          style={{ backgroundImage: 'repeating-linear-gradient(to bottom, #facc15 0 14px, transparent 14px 28px)', backgroundSize: '4px 28px' }}
+          animate={{ backgroundPositionY: ['0px', '28px'] }} transition={{ repeat: Infinity, duration: 1, ease: 'linear' }} />
+        {/* a coin rolling down the road */}
+        <motion.div className="absolute left-1/2 -translate-x-1/2" initial={{ top: '0%' }} animate={{ top: ['0%', '97%'] }}
+          transition={{ repeat: Infinity, duration: 9, ease: 'linear' }}>
+          <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1.2, ease: 'linear' }}><CoinFace value={1} small /></motion.div>
+        </motion.div>
+      </div>
+
+      <div className="relative space-y-3">
+        {days.map(({ d, due, day, list, bal }, i) => {
+          const ins = list.filter((x) => x.side === 'in');
+          const outs = list.filter((x) => x.side === 'out');
+          return (
+            <motion.div key={d} initial={{ opacity: 0, y: 14 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-30px' }}
+              transition={{ duration: 0.35, delay: Math.min(i, 6) * 0.03 }}
+              className="grid grid-cols-[1fr_5.5rem_1fr] items-start gap-2">
+              <div className="space-y-1 pt-1">{ins.map((m, k) => <Bubble key={m.key} m={m} i={k} changed={changed.has(m.key)} />)}</div>
+              {/* milestone: the day and the cash balance so far */}
+              <div className="z-10 flex flex-col items-center gap-1">
+                <motion.div initial={{ scale: 0 }} whileInView={{ scale: 1 }} viewport={{ once: true }} transition={{ type: 'spring', stiffness: 300, damping: 18 }}
+                  className={`grid size-12 place-items-center rounded-full border-4 border-white text-center shadow-lg ${due ? 'bg-gradient-to-br from-violet-500 to-fuchsia-600' : 'bg-gradient-to-br from-amber-300 to-yellow-500'}`}>
+                  <div className={`leading-none ${due ? 'text-white' : 'text-slate-900'}`}>
+                    <div className="text-[15px] font-black">{due ? '⏰' : Number(day.slice(8))}</div>
+                    <div className="text-[8px] font-bold uppercase">{due ? 'due' : dayOf(day).toLocaleDateString('en-IN', { weekday: 'short' })}</div>
+                  </div>
+                </motion.div>
+                {!due ? (
+                  <div className={`whitespace-nowrap rounded-full px-1.5 py-px text-[9px] font-black text-white shadow ${bal >= 0 ? 'bg-emerald-600' : 'bg-rose-600'}`}
+                    title="Cash balance so far in this period (money received minus money paid)">
+                    {bal >= 0 ? '+' : '−'}{formatINR(Math.abs(bal))}
+                  </div>
+                ) : null}
+              </div>
+              <div className="space-y-1 pt-1">{outs.map((m, k) => <Bubble key={m.key} m={m} i={k} changed={changed.has(m.key)} />)}</div>
+            </motion.div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /** The period as a calendar: each day shows money in (green), out (orange), invoices raised (red) and salary due. */
 function CalendarView({ msgs, from, to, picked, onPick }: { msgs: Msg[]; from: string; to: string; picked: string | null; onPick: (d: string) => void }) {
   const days = useMemo(() => {
@@ -394,7 +465,7 @@ export function MoneyFlowPage() {
   const [error, setError] = useState('');
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
-  const [view, setView] = useState<'chat' | 'calendar'>('chat');
+  const [view, setView] = useState<'chat' | 'calendar' | 'road'>('chat');
   const [picked, setPicked] = useState<string | null>(null);
   const lastStatus = useRef<Map<string, string> | null>(null);
   const [changed, setChanged] = useState<Set<string>>(new Set());
@@ -626,7 +697,7 @@ export function MoneyFlowPage() {
             </div>
             {error ? <span className="rounded-full bg-rose-500/90 px-2 py-0.5 text-[11px] font-bold">{error}</span> : null}
             <div className="ml-auto flex items-center gap-0.5 rounded-full bg-black/15 p-0.5">
-              {([['chat', 'Chat'], ['calendar', 'Calendar']] as const).map(([k, label]) => (
+              {([['chat', 'Chat'], ['calendar', 'Calendar'], ['road', 'Road']] as const).map(([k, label]) => (
                 <button key={k} type="button" onClick={() => { setView(k); setPicked(null); }}
                   className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${view === k ? 'bg-white text-violet-700' : 'hover:bg-white/20'}`}>
                   {label}
@@ -638,6 +709,16 @@ export function MoneyFlowPage() {
               <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
             </button>
           </div>
+
+          {view === 'road' ? (
+            <div key={`road-${periodKey}-${filter}`} className="min-h-0 flex-1 overflow-y-auto"
+              style={{ backgroundColor: '#f0fdf4', backgroundImage: 'linear-gradient(90deg, #ecfdf5 0%, #f8fafc 50%, #fff7ed 100%)' }}>
+              <div className="sticky top-0 z-20 grid grid-cols-[1fr_5.5rem_1fr] gap-2 bg-white/80 px-2 py-1 text-[10px] font-black uppercase tracking-widest backdrop-blur">
+                <div className="text-emerald-700">Money coming in</div><div className="text-center text-slate-500">Day · cash</div><div className="text-right text-orange-700">Money going out</div>
+              </div>
+              <RoadView msgs={shown} to={range.to} changed={changed} />
+            </div>
+          ) : null}
 
           {view === 'calendar' ? (
             <div key={`cal-${periodKey}-${filter}`} className="flex min-h-0 flex-1 gap-2 p-2" style={{ backgroundColor: '#f6f3ff' }}>
