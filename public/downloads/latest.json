@@ -1,15 +1,15 @@
 {
-  "version": "1.1.402",
-  "notes": "Argus Business Intelligence v1.1.402: the latest improvements and fixes.\nInstalled copies offer this update by themselves (Settings > Updates > Check for Updates).",
-  "pub_date": "2026-12-11T09:10:16.227Z",
+  "version": "1.1.403",
+  "notes": "Argus Business Intelligence v1.1.403: the latest improvements and fixes.\nInstalled copies offer this update by themselves (Settings > Updates > Check for Updates).",
+  "pub_date": "2026-12-11T09:40:51.115Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdDRhNmVKRVY2MzFxSUUrSGNNVTUwRnZnLzFwTXZFeFhFcm9TT3VXMjhRQUlEV3FuYkc1NUVldnNWdVZ1SHBOUFY1dFVCQUNHdGhzcWZiWWZKUHVNOUdwc21DNmZUbFFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTgwMjExCWZpbGU6QXJndXMgQnVzaW5lc3MgSW50ZWxsaWdlbmNlXzEuMS40MDJfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjEuMS40MDIKdWU4c0hmd0VWaUVOM24wUURoQk05Um9rdmpPTFR2ZStjeHhHMTJycU9PZUxMUFMySDFuSzFHYWVoWi9QdVFpUERxdDVDL3NUTjZGZUp5ODhkZlk0QXc9PQo=",
-      "url": "https://github.com/jananimohan-04/with_cnc/releases/download/v1.1.402/Argus.Business.Intelligence_1.1.402_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdDRhNmVKRVY2MzdhbktNN1hkNzBvYjN2THlFTTIyandTeDI3dlVWTW9QcksrOWZ6dlNIajFqdUxQMmR5MjZaajhka01jRUFDN1RxMWs4akRZQjJmbUEwcml6dU9BbUEwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTgyMDQ2CWZpbGU6QXJndXMgQnVzaW5lc3MgSW50ZWxsaWdlbmNlXzEuMS40MDNfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjEuMS40MDMKRGVoRVNMNHVBanF2Z1QvMjhZT1RKcE41Mmc5b0diNndFbDhMdTk4d3RDNWVtVDR1dkg0eFkxTkdqMlhJUnEzL0xSSG9IeE9td085SVlyNEZPZ2VZQmc9PQo=",
+      "url": "https://github.com/jananimohan-04/with_cnc/releases/download/v1.1.403/Argus.Business.Intelligence_1.1.403_x64-setup.exe"
     },
     "windows-x86_64-nsis": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdDRhNmVKRVY2MzFxSUUrSGNNVTUwRnZnLzFwTXZFeFhFcm9TT3VXMjhRQUlEV3FuYkc1NUVldnNWdVZ1SHBOUFY1dFVCQUNHdGhzcWZiWWZKUHVNOUdwc21DNmZUbFFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTgwMjExCWZpbGU6QXJndXMgQnVzaW5lc3MgSW50ZWxsaWdlbmNlXzEuMS40MDJfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjEuMS40MDIKdWU4c0hmd0VWaUVOM24wUURoQk05Um9rdmpPTFR2ZStjeHhHMTJycU9PZUxMUFMySDFuSzFHYWVoWi9QdVFpUERxdDVDL3NUTjZGZUp5ODhkZlk0QXc9PQo=",
-      "url": "https://github.com/jananimohan-04/with_cnc/releases/download/v1.1.402/Argus.Business.Intelligence_1.1.402_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdDRhNmVKRVY2MzdhbktNN1hkNzBvYjN2THlFTTIyandTeDI3dlVWTW9QcksrOWZ6dlNIajFqdUxQMmR5MjZaajhka01jRUFDN1RxMWs4akRZQjJmbUEwcml6dU9BbUEwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTgyMDQ2CWZpbGU6QXJndXMgQnVzaW5lc3MgSW50ZWxsaWdlbmNlXzEuMS40MDNfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjEuMS40MDMKRGVoRVNMNHVBanF2Z1QvMjhZT1RKcE41Mmc5b0diNndFbDhMdTk4d3RDNWVtVDR1dkg0eFkxTkdqMlhJUnEzL0xSSG9IeE9td085SVlyNEZPZ2VZQmc9PQo=",
+      "url": "https://github.com/jananimohan-04/with_cnc/releases/download/v1.1.403/Argus.Business.Intelligence_1.1.403_x64-setup.exe"
     }
   }
 }
