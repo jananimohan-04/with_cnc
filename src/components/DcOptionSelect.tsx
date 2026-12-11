@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Check, Plus, X } from 'lucide-react';
+import { Check, Plus, Trash2, X } from 'lucide-react';
 import { useDcOptions, type DcOptionKind } from '@/lib/dcOptions';
 
-// A dropdown of the saved Delivery Challan categories / DC processes, with a "+" to add a new one on the spot.
+// A dropdown of the saved Delivery Challan categories / DC processes, with a "+" to add a new one on the spot
+// and a bin to take the selected one off the list.
 export function DcOptionSelect({ kind, companyId, value, onChange, className = '', placeholder, label }: {
   kind: DcOptionKind;
   companyId?: string | null;
@@ -13,7 +14,7 @@ export function DcOptionSelect({ kind, companyId, value, onChange, className = '
   placeholder?: string;
   label?: string;
 }) {
-  const { options, add } = useDcOptions(kind, companyId);
+  const { options, add, remove } = useDcOptions(kind, companyId);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
@@ -32,6 +33,22 @@ export function DcOptionSelect({ kind, companyId, value, onChange, className = '
       setDraft('');
     } catch (e) {
       alert(`Could not add the ${noun}: ${e instanceof Error ? e.message : e}`);
+    } finally { setBusy(false); }
+  };
+
+  // the bin works on the value picked in the dropdown (pick the one to delete, then press the bin)
+  const listed = options.find((o) => o.toLowerCase() === value.trim().toLowerCase());
+  const removeSelected = async () => {
+    if (!listed) return;
+    if (!confirm(`Delete the ${noun} "${listed}" from this list?
+
+Delivery challans already saved with it keep it.`)) return;
+    setBusy(true);
+    try {
+      await remove(listed);
+      onChange('');
+    } catch (e) {
+      alert(`Could not delete the ${noun}: ${e instanceof Error ? e.message : e}`);
     } finally { setBusy(false); }
   };
 
@@ -59,6 +76,10 @@ export function DcOptionSelect({ kind, companyId, value, onChange, className = '
       </select>
       <button type="button" onClick={() => setAdding(true)} title={`Add a new ${noun}`} aria-label={`Add ${noun}`}
         className="inline-flex h-6 w-6 items-center justify-center rounded bg-brand-600 text-white hover:bg-brand-700"><Plus size={13} /></button>
+      <button type="button" onClick={() => void removeSelected()} disabled={!listed || busy}
+        title={listed ? `Delete the ${noun} "${listed}" from the list` : `Pick a ${noun} in the list first, then press here to delete it`}
+        aria-label={`Delete ${noun}`}
+        className="inline-flex h-6 w-6 items-center justify-center rounded border border-rose-300 bg-white text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40"><Trash2 size={12} /></button>
     </span>
   );
 }

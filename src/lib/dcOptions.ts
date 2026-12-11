@@ -67,5 +67,24 @@ export function useDcOptions(kind: DcOptionKind, companyId?: string | null) {
     return name;
   }, [options, source, kind, companyId]);
 
-  return { options, add, source, reload: load };
+  /** Takes a value off the list. Delivery challans already saved with it keep their text. */
+  const remove = useCallback(async (raw: string): Promise<void> => {
+    const name = raw.trim();
+    if (!name) return;
+    if (source === 'db') {
+      const del = await supabase.from(TABLE[kind]).delete().eq('name', name).select('name');
+      if (!del.error) {
+        if (!(del.data ?? []).length) throw new Error('Nothing was deleted: you may not have permission to change this list.');
+        setOptions((o) => o.filter((x) => x.toLowerCase() !== name.toLowerCase()));
+        return;
+      }
+      if (!isMissingTable(del.error)) throw new Error(del.error.message);
+      setSource('local');
+    }
+    const next = readLocal(kind, companyId).filter((x) => x.toLowerCase() !== name.toLowerCase());
+    writeLocal(kind, companyId, next);
+    setOptions(next);
+  }, [source, kind, companyId]);
+
+  return { options, add, remove, source, reload: load };
 }
