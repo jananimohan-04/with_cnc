@@ -3,7 +3,7 @@
 // Everyone sees their own calls; people with Approve on SIM Calls (and admins) see the whole company.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, FileText, Loader2, Mic, Phone, PhoneIncoming, PhoneMissed, PhoneOff, PhoneOutgoing, Play, RefreshCw, Search, Share2, Smartphone, Square, Trash2 } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, FileText, Loader2, Mic, Phone, PhoneIncoming, PhoneMissed, PhoneOff, PhoneOutgoing, Play, RefreshCw, Search, Share2, Smartphone, Square, Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { exportCsv } from '@/lib/reportExport';
@@ -67,7 +67,7 @@ export function SimCallsPage() {
   const [q, setQ] = useState('');
   const [dir, setDir] = useState('');
   const [person, setPerson] = useState('');
-  const [tab, setTab] = useState<'calls' | 'shared' | 'phones'>('calls');
+  const [tab, setTab] = useState<'calls' | 'shared' | 'phones' | 'recording'>('calls');
   const [detail, setDetail] = useState<SimCall | null>(null);
   const [shared, setShared] = useState<SharedRow[]>([]);
   const [sharedCalls, setSharedCalls] = useState<Map<string, SimCall>>(new Map());
@@ -264,11 +264,16 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
         ))}
       </div>
 
-      {(isManager || shared.length > 0) && (
+      {(isManager || shared.length > 0 || recProblems.length > 0) && (
         <div className="flex gap-1 overflow-x-auto">
-          {(['calls', 'shared', 'phones'] as const).filter((t) => t !== 'phones' || isManager).map((t) => (
-            <button key={t} onClick={() => setTab(t)} className={`h-8 px-3 rounded-lg text-xs font-semibold whitespace-nowrap ${tab === t ? 'bg-slate-800 text-white' : 'bg-white border border-slate-200 text-slate-600'}`}>{t === 'calls' ? 'Calls' : t === 'shared' ? `Shared with me (${shared.length})` : `Connected phones (${lines.filter((l) => l.active).length})`}</button>
-          ))}
+          {(['calls', 'shared', 'phones', 'recording'] as const)
+            .filter((t) => (t !== 'phones' || isManager) && (t !== 'recording' || isManager || recProblems.length > 0))
+            .map((t) => (
+              <button key={t} onClick={() => setTab(t)} className={`h-8 px-3 rounded-lg text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1 ${tab === t ? 'bg-slate-800 text-white' : t === 'recording' && recProblems.length ? 'bg-amber-50 border border-amber-300 text-amber-800' : 'bg-white border border-slate-200 text-slate-600'}`}>
+                {t === 'recording' && recProblems.length ? <AlertTriangle size={13} className={tab === t ? 'text-amber-300' : 'text-amber-600'} /> : null}
+                {t === 'calls' ? 'Calls' : t === 'shared' ? `Shared with me (${shared.length})` : t === 'phones' ? `Connected phones (${lines.filter((l) => l.active).length})` : `Recording check (${recProblems.length})`}
+              </button>
+            ))}
         </div>
       )}
 
@@ -294,9 +299,13 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
             );
           })}
         </div>
+      ) : tab === 'recording' ? (
+        // opened from the "Recording check" tab only, so it no longer sits above the call list
+        loading ? <div className="px-3 py-10 text-center text-xs text-slate-400">Loading…</div>
+          : recProblems.length ? <RecordingCheck key={recProblems.map((p) => p.line.id).join(',')} problems={recProblems} nameOf={(id) => nameOf(id)} mine={profile?.id} />
+          : <div className="rounded-xl bg-white border border-slate-200 shadow-sm px-3 py-10 text-center text-xs text-emerald-700 font-semibold">All connected phones are recording their calls.</div>
       ) : tab === 'calls' || !isManager ? (
         <div className="space-y-3">
-        {!loading && <RecordingCheck key={recProblems.map((p) => p.line.id).join(',')} problems={recProblems} nameOf={(id) => nameOf(id)} mine={profile?.id} />}
         <div className="rounded-xl bg-white border border-slate-200 shadow-sm overflow-hidden">
           <div className="flex flex-wrap items-center gap-2 p-3 border-b border-slate-100">
             <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[160px]">
@@ -374,7 +383,7 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
                             </button>
                           )}
                           {!c.recording_path && (c.direction === 'incoming' || c.direction === 'outgoing') && c.duration_sec >= 10 && Date.now() - Date.parse(c.started_at) > 15 * 60 * 1000 && (
-                            <span title="This answered call came without a recording. See Recording check above." className="h-8 px-2 rounded-full text-[11px] font-semibold flex items-center gap-1 shrink-0 bg-rose-50 text-rose-600"><Mic size={12} />Not recorded</span>
+                            <span title="This answered call came without a recording. See the Recording check tab." className="h-8 px-2 rounded-full text-[11px] font-semibold flex items-center gap-1 shrink-0 bg-rose-50 text-rose-600"><Mic size={12} />Not recorded</span>
                           )}
                           <button onClick={() => setDetail(c)} title="Share with the team" className="p-2 rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0" aria-label="Share"><Share2 size={13} /></button>
                           {isSuperAdmin && <button onClick={() => void deleteCall(c)} title="Delete this call" className="p-2 rounded-full bg-rose-50 text-rose-600 hover:bg-rose-100 shrink-0" aria-label="Delete call"><Trash2 size={13} /></button>}
