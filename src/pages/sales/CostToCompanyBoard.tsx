@@ -194,10 +194,12 @@ export function CostToCompanyBoard({ onBack, canEdit, userName }: { onBack: () =
         </section>
       )}
 
+      {/* Totals per person / department / type. With only one group it would just repeat the single entry below, so it is hidden. */}
+      {!loading && groups.length > 1 && (
       <section className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 shadow-sm">
-        {loading ? <p className="py-2 text-center text-xs text-slate-400">Loading…</p> : groups.length === 0 ? (
-          <p className="py-2 text-center text-xs text-slate-400">No losses recorded{from || to ? ' in these dates' : ''}.</p>
-        ) : (
+        <h3 className="mb-1 text-[11px] font-black uppercase tracking-wider text-slate-600">
+          Loss by {groupLabel.toLowerCase()} – totals <span className="font-semibold normal-case text-slate-400">(click a row to see only its entries below)</span>
+        </h3>
           <table className="w-full text-xs">
             <thead><tr className="border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-500">
               <th className="py-1.5 text-left">{groupLabel}</th><th className="py-1.5 text-right">Entries</th><th className="py-1.5 text-right">Loss</th><th className="w-1/3 py-1.5 pl-3 text-left">Share</th>
@@ -218,8 +220,8 @@ export function CostToCompanyBoard({ onBack, canEdit, userName }: { onBack: () =
               })}
             </tbody>
           </table>
-        )}
       </section>
+      )}
 
       <section className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 shadow-sm">
         <div className="mb-1 flex items-center justify-between gap-2">
@@ -254,7 +256,7 @@ export function CostToCompanyBoard({ onBack, canEdit, userName }: { onBack: () =
                   )}
                 </tr>
               ))}
-              {!loading && listed.length === 0 && <tr><td colSpan={9} className="py-4 text-center text-slate-400">No entries.</td></tr>}
+              {listed.length === 0 && <tr><td colSpan={9} className="py-4 text-center text-slate-400">{loading ? 'Loading…' : `No losses recorded${from || to ? ' in these dates' : ''}.`}</td></tr>}
             </tbody>
           </table>
         </div>
