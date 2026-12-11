@@ -207,12 +207,16 @@ export default function Leads() {
   );
   // Google Sheets: the window, and a reload when the automatic sync (AppShell) brought new leads in
   const [sheetsOpen, setSheetsOpen] = useState(false);
+  // leads that share an e-mail / phone with another lead (shown in rose); refreshed with the list
+  const dupIds = useAsync<{ ids: string[] }>((signal) => api.get<{ ids: string[] }>("/leads/duplicate-ids", undefined, { signal }), [JSON.stringify(query)]);
+  const duplicateSet = useMemo(() => new Set(dupIds.data?.ids ?? []), [dupIds.data]);
   const refetchLeads = leads.refetch;
+  const refetchDup = dupIds.refetch;
   useEffect(() => {
-    const onSynced = () => void refetchLeads();
+    const onSynced = () => { void refetchLeads(); void refetchDup(); };
     window.addEventListener("crm:leads-synced", onSynced);
     return () => window.removeEventListener("crm:leads-synced", onSynced);
-  }, [refetchLeads]);
+  }, [refetchLeads, refetchDup]);
 
   const members = useAsync<{ data: { user_id: string; profile?: { full_name?: string | null; email?: string | null } | null; role: string }[] }>(
     (signal) =>
@@ -479,7 +483,7 @@ export default function Leads() {
         }
       />
 
-      <GoogleSheetsModal open={sheetsOpen} onClose={() => setSheetsOpen(false)} onSynced={() => void leads.refetch()} />
+      <GoogleSheetsModal open={sheetsOpen} onClose={() => setSheetsOpen(false)} onSynced={() => { void leads.refetch(); void dupIds.refetch(); }} />
 
       {/* ------------------------------------------------------------ view tabs */}
       {/* ------------------------------------------------------------ view tabs & search/filters */}
@@ -722,12 +726,16 @@ export default function Leads() {
                 {rows.map((lead) => {
                   const selectedRow = selected.has(lead.id);
                   const isOverdue = lead.next_follow_up_at && new Date(lead.next_follow_up_at) < new Date();
+                  // the same person again: "came again" (a new form fill, amber) or a second lead for them (rose)
+                  const cameAgain = (lead.tags ?? []).includes("came again");
+                  const isDuplicate = duplicateSet.has(lead.id);
                   return (
                     <tr
                       key={lead.id}
+                      title={isDuplicate ? "Another lead has the same phone or e-mail" : cameAgain ? "This person came in again: see the notes" : undefined}
                       className={`group border-b border-line/75 transition-colors duration-150 hover:bg-surface-2/70 ${
                         selectedRow ? "bg-brand-50/50" : ""
-                      }`}
+                      } ${isDuplicate ? "crm-row-duplicate" : cameAgain ? "crm-row-came-again" : ""}`}
                     >
                       <Td>
                         <input
@@ -745,6 +753,12 @@ export default function Leads() {
                             <span className="truncate font-semibold text-ink group-hover/link:text-brand-600 transition-colors">
                               {lead.full_name}
                             </span>
+                            {isDuplicate ? (
+                              <span className="shrink-0 rounded bg-rose-100 px-1.5 py-px text-[10px] font-bold uppercase text-rose-700">Duplicate</span>
+                            ) : null}
+                            {cameAgain ? (
+                              <span className="shrink-0 rounded bg-amber-100 px-1.5 py-px text-[10px] font-bold uppercase text-amber-800">Came again</span>
+                            ) : null}
                             <span className="truncate text-[11px] text-ink-2">
                               {lead.organization || lead.email || lead.phone || "—"}
                             </span>

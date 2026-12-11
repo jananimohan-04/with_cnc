@@ -68,8 +68,8 @@ export function AppShell() {
       if (busy || document.hidden) return;
       busy = true;
       try {
-        const out = await api.post<{ data: { created: number }[] }>("/google-sheets/sync", null, { query: { auto: 1 } });
-        const created = (out?.data ?? []).reduce((n, r) => n + (Number(r.created) || 0), 0);
+        const out = await api.post<{ data: { created: number; came_again?: number }[] }>("/google-sheets/sync", null, { query: { auto: 1 } });
+        const created = (out?.data ?? []).reduce((n, r) => n + (Number(r.created) || 0) + (Number(r.came_again) || 0), 0);
         if (created > 0) window.dispatchEvent(new CustomEvent("crm:leads-synced", { detail: { created } }));
       } catch {
         /* quiet: the Google Sheets window shows any problem */

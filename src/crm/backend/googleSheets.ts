@@ -1,14 +1,15 @@
 // Leads CRM: linked Google Sheets. A sheet shared as "Anyone with the link can view" is read as CSV (Google serves it to
 // the browser directly), mapped exactly like Import CSV (Meta lead-ads sheets included) and its new rows become leads.
-// Rows already brought in are skipped: by e-mail, by the sheet's own id column, or by a fixed fingerprint of
-// name + e-mail + phone (kept in external_id), so a sheet can be synced again and again.
+// A row already brought in is skipped (its id column, or a fixed fingerprint of name + e-mail + phone + its date cells,
+// kept in external_id). A new row for someone already in (same e-mail or phone) does not make a second lead: that
+// lead is tagged "came again" with a note.
 //
 // The links live in crm_settings under the key 'google_sheets' (only CRM admins may change settings). Syncing needs the
 // import permission only; the last-sync note is saved when the person may write settings (best effort).
 
 import { can, PERMISSIONS } from '../lib/permissions';
 import { fail, must, nowIso, requirePerm, T, type Ctx, type Route } from './core';
-import { importLeads, parseCsv } from './leads';
+import { parseCsv, syncSheetRows } from './leads';
 
 const KEY = 'google_sheets';
 /** how old a sheet's last sync must be before the automatic sync reads it again */
@@ -26,7 +27,7 @@ export interface SheetLink {
   created_at: string;
   created_by: string;
   last_synced_at: string | null;
-  last_result: { created: number; skipped: number; failed: number; total: number; error?: string } | null;
+  last_result: { created: number; came_again?: number; skipped: number; failed: number; total: number; error?: string } | null;
 }
 
 async function loadLinks(ctx: Ctx): Promise<SheetLink[]> {
@@ -77,24 +78,15 @@ async function fetchSheet(l: Pick<SheetLink, 'sheet_id' | 'published' | 'gid'>):
 
 type Result = NonNullable<SheetLink['last_result']>;
 
-/** Bring the sheet's new rows in as leads. */
-async function syncOne(ctx: Ctx, l: SheetLink): Promise<Result & { report?: unknown }> {
+/** Bring the sheet's new rows in as leads (a person already in is marked "came again" instead of added twice). */
+async function syncOne(ctx: Ctx, l: SheetLink): Promise<Result> {
   try {
     const bytes = await fetchSheet(l);
     const parsed = parseCsv(bytes, `Google Sheet: ${l.name}`.slice(0, 300), { fingerprintPrefix: 'gs-' });
-    const out = await importLeads(ctx, { params: {}, query: new URLSearchParams('dry_run=false&skip_duplicates=true'), body: null }, parsed) as Record<string, unknown>;
-    const failedList = (out.failed as { message: string }[] | undefined) ?? [];
-    // a lead someone else already brought in (two people syncing at once) is caught by the database: not a failure
-    const dupes = failedList.filter((f) => /duplicate key|already/i.test(f.message)).length;
-    return {
-      created: Number(out.created) || 0,
-      skipped: (Number(out.skipped) || 0) + dupes,
-      failed: failedList.length - dupes,
-      total: Number(out.total_rows) || 0,
-      report: { ...out, failed: failedList.filter((f) => !/duplicate key|already/i.test(f.message)) },
-    };
+    const out = await syncSheetRows(ctx, parsed, `Google Sheet "${l.name}"`);
+    return { created: out.created, came_again: out.came_again, skipped: out.skipped + out.invalid, failed: out.failed.length, total: out.total };
   } catch (e) {
-    return { created: 0, skipped: 0, failed: 0, total: 0, error: (e as Error)?.message || 'The sheet could not be read.' };
+    return { created: 0, came_again: 0, skipped: 0, failed: 0, total: 0, error: (e as Error)?.message || 'The sheet could not be read.' };
   }
 }
 
@@ -108,10 +100,6 @@ async function noteResults(ctx: Ctx, results: Map<string, Result>): Promise<void
   } catch { /* best effort */ }
 }
 
-const strip = (r: Result & { report?: unknown }): Result => {
-  const { report: _r, ...rest } = r; // eslint-disable-line @typescript-eslint/no-unused-vars
-  return rest;
-};
 
 export const googleSheetRoutes: Route[] = [
   {
@@ -141,7 +129,7 @@ export const googleSheetRoutes: Route[] = [
       };
       await saveLinks(ctx, [...links, link]);
       const result = await syncOne(ctx, link);
-      await noteResults(ctx, new Map([[link.id, strip(result)]]));
+      await noteResults(ctx, new Map([[link.id, result]]));
       return { link, result };
     },
   },
@@ -153,7 +141,7 @@ export const googleSheetRoutes: Route[] = [
       const auto = req.query.get('auto') === '1';
       const links = (await loadLinks(ctx)).filter((l) => !auto || (l.auto && (!l.last_synced_at || Date.now() - Date.parse(l.last_synced_at) >= AUTO_SYNC_MS - 15_000)));
       const results = new Map<string, Result>();
-      for (const l of links) results.set(l.id, strip(await syncOne(ctx, l)));
+      for (const l of links) results.set(l.id, await syncOne(ctx, l));
       await noteResults(ctx, results);
       return { data: links.map((l) => ({ id: l.id, name: l.name, ...(results.get(l.id) as Result) })) };
     },
@@ -165,7 +153,7 @@ export const googleSheetRoutes: Route[] = [
       const link = (await loadLinks(ctx)).find((l) => l.id === req.params.id);
       if (!link) fail(404, 'not_found', 'That sheet is no longer connected.');
       const result = await syncOne(ctx, link as SheetLink);
-      await noteResults(ctx, new Map([[(link as SheetLink).id, strip(result)]]));
+      await noteResults(ctx, new Map([[(link as SheetLink).id, result]]));
       return { result };
     },
   },

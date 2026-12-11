@@ -10,7 +10,7 @@ import { useToast } from "../providers/ToastProvider";
 import { Modal } from "./ui/Modal";
 import { Button, Input } from "./ui/primitives";
 
-interface SyncResult { created: number; skipped: number; failed: number; total: number; error?: string }
+interface SyncResult { created: number; came_again?: number; skipped: number; failed: number; total: number; error?: string }
 interface SheetLink {
   id: string;
   name: string;
@@ -23,7 +23,9 @@ interface SheetLink {
 function resultText(r: SyncResult | null | undefined): string {
   if (!r) return "Not synced yet";
   if (r.error) return r.error;
-  const parts = [`${r.created} new lead${r.created === 1 ? "" : "s"}`, `${r.skipped} already in / skipped`];
+  const parts = [`${r.created} new lead${r.created === 1 ? "" : "s"}`];
+  if (r.came_again) parts.push(`${r.came_again} came again (marked, not added twice)`);
+  parts.push(`${r.skipped} already in / skipped`);
   if (r.failed) parts.push(`${r.failed} could not be saved`);
   return `${parts.join(" · ")} (of ${r.total} rows)`;
 }
@@ -61,8 +63,11 @@ export function GoogleSheetsModal({ open, onClose, onSynced }: { open: boolean; 
 
   const announce = (r: SyncResult, label: string) => {
     if (r.error) toast.error(`${label}: could not sync`, r.error);
-    else toast.success(`${label}: ${r.created} new lead${r.created === 1 ? "" : "s"}`, `${r.skipped} row${r.skipped === 1 ? "" : "s"} already in or skipped.`);
-    if (r.created > 0) onSynced();
+    else toast.success(
+      `${label}: ${r.created} new lead${r.created === 1 ? "" : "s"}`,
+      `${r.came_again ? `${r.came_again} came again (shown in amber). ` : ""}${r.skipped} row${r.skipped === 1 ? "" : "s"} already in or skipped.`,
+    );
+    if (r.created > 0 || r.came_again) onSynced();
   };
 
   const connect = async () => {
@@ -122,7 +127,7 @@ export function GoogleSheetsModal({ open, onClose, onSynced }: { open: boolean; 
       onClose={onClose}
       size="lg"
       title="Google Sheets"
-      description="Link a Google Sheet: its rows come in as leads now and every 5 minutes after (while the CRM is open). Rows already in are skipped."
+      description="Link a Google Sheet: its rows come in as leads now and every 5 minutes after (while the CRM is open). A person already in is never added twice: their lead is marked 'Came again' (amber) with a note."
       footer={<Button variant="secondary" onClick={onClose}>Close</Button>}
     >
       <div className="space-y-4 text-sm">

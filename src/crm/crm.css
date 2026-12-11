@@ -263,3 +263,9 @@
 .crm-cell-select:hover { border-color: var(--color-brand-400); background-color: #fff; }
 .crm-cell-select:focus { outline: none; border-color: var(--color-brand-500); box-shadow: 0 0 0 2px rgb(255 102 0 / .15); }
 .crm-cell-select:disabled { opacity: .6; cursor: wait; }
+
+/* Leads: the same person again (Leads.tsx). Set on the cells so BI's table row tints do not cover it. */
+.crm-leads-table tr.crm-row-came-again > td { background-color: #fffbeb !important; }
+.crm-leads-table tr.crm-row-came-again > td:first-child { box-shadow: inset 3px 0 0 #f59e0b; }
+.crm-leads-table tr.crm-row-duplicate > td { background-color: #fff1f2 !important; }
+.crm-leads-table tr.crm-row-duplicate > td:first-child { box-shadow: inset 3px 0 0 #f43f5e; }

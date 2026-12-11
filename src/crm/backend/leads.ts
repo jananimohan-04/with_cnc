@@ -599,7 +599,11 @@ const PRIORITY_ALIASES: Record<string, string> = {
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 type CsvValue = string | string[] | null;
-interface ParsedRow { index: number; values: Record<string, CsvValue>; errors: string[]; duplicate_of: string | null }
+interface ParsedRow {
+  index: number; values: Record<string, CsvValue>; errors: string[]; duplicate_of: string | null;
+  /** Google Sheet sync: the row's earlier fingerprint (name+e-mail+phone only) and its date / time cells */
+  alt_ids?: string[]; stamp?: string;
+}
 export interface ParsedFile {
   filename: string; headers: string[]; mapping: Record<string, string>; rows: ParsedRow[];
   unmapped: string[]; suggestions: string[];
@@ -913,11 +917,19 @@ export function parseCsv(bytes: Uint8Array, filename: string, opts: { fingerprin
       if (loose.length) extra.push(`Remarks: ${loose.join(' | ')}`);
     }
     const { values, errors } = normaliseRow(mapping, raw, extra);
+    // the row's date / time cells (Lead created, Timestamp ...): a later form fill by the same person is a new row
+    const stamp = fieldnames
+      .map((h, i) => (/time|date|created|submitted/i.test(h) && mapping[h.trim()] !== 'next_follow_up_at' ? (rec[i] ?? '').trim() : ''))
+      .filter(Boolean).join(' ');
+    let altIds: string[] | undefined;
     if (opts.fingerprintPrefix && !(typeof values.external_id === 'string' && values.external_id.trim())) {
       const who = [values.full_name, values.email, values.phone].map((v) => (typeof v === 'string' ? v.trim().toLowerCase() : '')).join('|');
-      if (who.replace(/\|/g, '')) values.external_id = opts.fingerprintPrefix + rowFingerprint(who);
+      if (who.replace(/\|/g, '')) {
+        values.external_id = opts.fingerprintPrefix + rowFingerprint(stamp ? `${who}|${stamp}` : who);
+        if (stamp) altIds = [opts.fingerprintPrefix + rowFingerprint(who)]; // rows synced before the time was part of it
+      }
     }
-    rows.push({ index, values, errors, duplicate_of: null });
+    rows.push({ index, values, errors, duplicate_of: null, alt_ids: altIds, stamp: stamp || undefined });
   }
   if (!rows.length) importInvalid('The file contains no data rows.');
 
@@ -1012,6 +1024,177 @@ async function exportLeads(ctx: Ctx, req: Req): Promise<string> {
   })));
 }
 
+// ====================================================================== same person (duplicates / came again)
+/** A phone as its last 10 digits (+91 98765 43210, 098765-43210 and 9876543210 are the same), '' when too short. */
+export function phoneKey(v: unknown): string {
+  const d = String(v ?? '').replace(/\D/g, '');
+  if (d.length >= 10) return d.slice(-10);
+  return d.length >= 7 ? d : '';
+}
+
+/** The tag a lead gets when the same person comes in again (Leads shows it in amber). */
+export const CAME_AGAIN_TAG = 'came again';
+
+interface LeadKeys {
+  byExternal: Map<string, string>;
+  byEmail: Map<string, string>;
+  byPhone: Map<string, string>;
+  tags: Map<string, string[]>;
+  /** leads (not deleted) that share an e-mail or phone with another lead */
+  duplicateIds: Set<string>;
+}
+
+/** Every lead of the company this person can see (id, e-mail, phone, external id), read in pages. */
+async function loadLeadKeys(ctx: Ctx): Promise<LeadKeys> {
+  const keys: LeadKeys = { byExternal: new Map(), byEmail: new Map(), byPhone: new Map(), tags: new Map(), duplicateIds: new Set() };
+  const groups = new Map<string, string[]>();
+  const add = (k: string, id: string) => { const g = groups.get(k); if (g) g.push(id); else groups.set(k, [id]); };
+  for (let from = 0; from < 100_000; from += 1000) {
+    const res = await ctx.db.from(T.leads).select('id, email, phone, external_id, tags, deleted_at, created_at')
+      .eq('company_id', ctx.companyId).order('created_at', { ascending: true }).range(from, from + 999);
+    if (res.error) break;
+    const rows = (res.data ?? []) as Row[];
+    for (const l of rows) {
+      const id = String(l.id);
+      const ext = String(l.external_id ?? '').trim();
+      if (ext) keys.byExternal.set(ext, id); // deleted ones too: a row someone deleted does not come back
+      if (l.deleted_at) continue;
+      keys.tags.set(id, Array.isArray(l.tags) ? l.tags : []);
+      const email = String(l.email ?? '').trim().toLowerCase();
+      const phone = phoneKey(l.phone);
+      // the oldest lead of a person is the one later matches point to
+      if (email) { if (!keys.byEmail.has(email)) keys.byEmail.set(email, id); add(`e:${email}`, id); }
+      if (phone) { if (!keys.byPhone.has(phone)) keys.byPhone.set(phone, id); add(`p:${phone}`, id); }
+    }
+    if (rows.length < 1000) break;
+  }
+  for (const ids of groups.values()) if (new Set(ids).size > 1) ids.forEach((id) => keys.duplicateIds.add(id));
+  return keys;
+}
+
+/** The sheet rows already recorded as "came again" (their [ref …] in the lead notes), so a row is noted only once. */
+async function loadCameAgainRefs(ctx: Ctx): Promise<Set<string>> {
+  const refs = new Set<string>();
+  for (let from = 0; from < 50_000; from += 1000) {
+    const res = await ctx.db.from(T.notes).select('body').eq('company_id', ctx.companyId).ilike('body', '%[ref %').range(from, from + 999);
+    if (res.error) break;
+    const rows = (res.data ?? []) as Row[];
+    for (const n of rows) for (const m of String(n.body ?? '').matchAll(/\[ref ([^\]\s]+)\]/g)) refs.add(m[1]);
+    if (rows.length < 1000) break;
+  }
+  return refs;
+}
+
+/** GET /leads/duplicate-ids: the leads that share an e-mail or phone with another lead (Leads shows them in rose). */
+async function duplicateIds(ctx: Ctx) {
+  need(ctx, PERMISSIONS.LEAD_READ);
+  return { ids: [...(await loadLeadKeys(ctx)).duplicateIds] };
+}
+
+/**
+ * Google Sheet sync: bring the sheet's rows in without ever making a second lead for the same person.
+ *  - the same row again (its id / fingerprint is known)             -> skipped
+ *  - a new row for a person already in (same e-mail or phone)        -> no new lead: that lead is tagged "came again"
+ *    and gets a note with the time and the form answers (once per row)
+ *  - anyone else                                                     -> a new lead
+ */
+export async function syncSheetRows(ctx: Ctx, parsed: ParsedFile, label: string) {
+  need(ctx, PERMISSIONS.LEAD_IMPORT);
+  const keys = await loadLeadKeys(ctx);
+  const refs = await loadCameAgainRefs(ctx);
+  const str = (v: CsvValue | undefined) => (typeof v === 'string' ? v.trim() : '');
+
+  const toCreate: Row[] = [];
+  const pendingEmail = new Map<string, number>();
+  const pendingPhone = new Map<string, number>();
+  const seenRefs = new Set<string>();
+  const repeats: { leadId?: string; createIdx?: number; ref: string; when: string; notes: string }[] = [];
+  const sortCursor = new Map<string, number>();
+  let skipped = 0;
+  let invalid = 0;
+
+  for (const row of parsed.rows) {
+    if (row.errors.length) { invalid++; continue; }
+    const ext = str(row.values.external_id);
+    const ids = [ext, ...(row.alt_ids ?? [])].filter(Boolean);
+    if (ids.some((x) => keys.byExternal.has(x) || refs.has(x) || seenRefs.has(x))) { skipped++; continue; }
+    ids.forEach((x) => seenRefs.add(x));
+
+    const email = str(row.values.email).toLowerCase();
+    const phone = phoneKey(row.values.phone);
+    const existing = (email && keys.byEmail.get(email)) || (phone && keys.byPhone.get(phone)) || '';
+    const pending = (email ? pendingEmail.get(email) : undefined) ?? (phone ? pendingPhone.get(phone) : undefined);
+    if (existing || pending !== undefined) {
+      repeats.push({ leadId: existing || undefined, createIdx: existing ? undefined : pending, ref: ext, when: row.stamp ?? '', notes: str(row.values.notes as CsvValue) });
+      continue;
+    }
+
+    const payload: Row = {};
+    for (const [k, v] of Object.entries(row.values)) if (v !== null || k === 'next_follow_up_at') payload[k] = v;
+    const rawAssignee = String(payload.assigned_to ?? '').trim();
+    delete payload.assigned_to;
+    if (rawAssignee) payload.assigned_to = rawAssignee;
+    const status = String(payload.status ?? 'new');
+    if (!sortCursor.has(status)) sortCursor.set(status, await nextSortOrder(ctx, status));
+    const sortOrder = sortCursor.get(status) as number;
+    sortCursor.set(status, sortOrder + 1);
+    const idx = toCreate.length;
+    toCreate.push({ ...payload, company_id: ctx.companyId, created_by: ctx.userId, source: payload.source || 'csv_import', sort_order: sortOrder });
+    if (email) pendingEmail.set(email, idx);
+    if (phone) pendingPhone.set(phone, idx);
+  }
+
+  // ---------------------------------------------------------------- new leads
+  let created = 0;
+  const failed: { row: string; message: string }[] = [];
+  const newIdByExternal = new Map<string, string>();
+  const keep = (rows: Row[] | null | undefined) => { for (const x of rows ?? []) if (x.external_id) newIdByExternal.set(String(x.external_id), String(x.id)); };
+  for (let start = 0; start < toCreate.length; start += 100) {
+    const chunk = toCreate.slice(start, start + 100);
+    const res = await ctx.db.from(T.leads).insert(chunk).select('id, external_id');
+    if (!res.error) { created += chunk.length; keep(res.data as Row[]); continue; }
+    for (const item of chunk) {
+      const one = await ctx.db.from(T.leads).insert(item).select('id, external_id');
+      if (!one.error) { created += 1; keep(one.data as Row[]); }
+      else if (/duplicate key/i.test(one.error.message)) skipped += 1; // brought in by someone else a moment ago
+      else failed.push({ row: String(item.full_name ?? ''), message: one.error.message });
+    }
+  }
+
+  // ---------------------------------------------------------------- came again
+  let cameAgain = 0;
+  const tagged = new Set<string>();
+  for (const rp of repeats) {
+    const leadId = rp.leadId ?? (rp.createIdx !== undefined ? newIdByExternal.get(String(toCreate[rp.createIdx]?.external_id ?? '')) : undefined);
+    if (!leadId) continue;
+    const body = [
+      `Came again${rp.when ? ` (${rp.when})` : ''} through ${label}.`,
+      rp.notes,
+      rp.ref ? `[ref ${rp.ref}]` : '',
+    ].filter(Boolean).join('\n').slice(0, 9000);
+    const note = await ctx.db.from(T.notes).insert({ company_id: ctx.companyId, lead_id: leadId, author_id: ctx.userId, body });
+    if (note.error) { failed.push({ row: leadId, message: note.error.message }); continue; }
+    cameAgain += 1;
+    if (tagged.has(leadId)) continue;
+    tagged.add(leadId);
+    const tags = keys.tags.get(leadId) ?? (toCreate.find((t) => newIdByExternal.get(String(t.external_id ?? '')) === leadId)?.tags as string[] | undefined) ?? [];
+    if (!tags.includes(CAME_AGAIN_TAG)) {
+      await ctx.db.from(T.leads).update({ tags: [...tags, CAME_AGAIN_TAG].slice(-50) }).eq('id', leadId).eq('company_id', ctx.companyId);
+    }
+  }
+
+  try {
+    await ctx.db.from(T.imports).insert({
+      company_id: ctx.companyId, filename: (parsed.filename || label).slice(0, 300), status: 'completed',
+      total_rows: parsed.rows.length, imported_rows: created,
+      duplicate_rows: Math.max(0, Math.min(parsed.rows.length - created - invalid, skipped + cameAgain)),
+      error_rows: invalid, mapping: parsed.mapping, errors: failed.slice(0, 100), created_by: ctx.userId, completed_at: nowIso(),
+    });
+  } catch { /* logging only */ }
+
+  return { created, came_again: cameAgain, skipped, invalid, failed: failed.slice(0, 100), total: parsed.rows.length };
+}
+
 /** POST /leads/import. pre: an already-parsed file (a linked Google Sheet) instead of an uploaded one. */
 export async function importLeads(ctx: Ctx, req: Req, pre?: ParsedFile) {
   const c = new Check();
@@ -1051,12 +1234,18 @@ export async function importLeads(ctx: Ctx, req: Req, pre?: ParsedFile) {
       for (const f of found) bucket.set(String(f[column] ?? '').toLowerCase(), String(f.id));
     }
   }
+  const phoneKeys = await loadLeadKeys(ctx).then((k) => k.byPhone, () => new Map<string, string>());
+  const filePhones = new Map<string, number>();
   for (const row of parsed.rows) {
     const email = str(row.values.email).toLowerCase();
     const external = str(row.values.external_id);
+    const phone = phoneKey(row.values.phone);
     if (row.duplicate_of) continue;
     if (email && existingByEmail.has(email)) row.duplicate_of = existingByEmail.get(email) as string;
     else if (external && existingByExternal.has(external)) row.duplicate_of = existingByExternal.get(external) as string;
+    else if (phone && phoneKeys.has(phone)) row.duplicate_of = phoneKeys.get(phone) as string; // same phone, written differently
+    else if (phone && filePhones.has(phone)) row.duplicate_of = `row ${filePhones.get(phone)}`;
+    if (phone && !filePhones.has(phone)) filePhones.set(phone, row.index);
   }
 
   const validRows = parsed.rows.filter((r) => !r.errors.length);
@@ -1507,6 +1696,7 @@ export const leadRoutes: Route[] = [
   { method: 'GET', path: '/leads/export', handler: exportLeads },
   { method: 'POST', path: '/leads/import', handler: (ctx, req) => importLeads(ctx, req) },
   { method: 'GET', path: '/leads/duplicates', handler: (ctx) => duplicateGroups(ctx) },
+  { method: 'GET', path: '/leads/duplicate-ids', handler: (ctx) => duplicateIds(ctx) },
   { method: 'POST', path: '/leads/bulk', handler: bulkUpdate },
   { method: 'PATCH', path: '/leads/notes/:note_id', handler: updateNote },
   { method: 'DELETE', path: '/leads/notes/:note_id', handler: deleteNote },
