@@ -232,6 +232,18 @@ const PILL = {
 /** One kind of money on a calendar day: what it is, how many, the full amount, and (when there is room) its notes. */
 function DayPill({ kind, amount, count, roomy, i }: { kind: keyof typeof PILL; amount: number; count: number; roomy: boolean; i: number }) {
   const k = PILL[kind];
+  if (!roomy) {
+    // month view: one short line, so all four fit in a small day box
+    return (
+      <motion.div initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.1 + i * 0.05 }}
+        title={`${k.label}: ${count} ${k.unit[count === 1 ? 0 : 1]} · ${formatINR(amount)}`}
+        className={`flex items-center gap-1 rounded-md border-l-[3px] px-1 py-px ${k.cls}`}>
+        <span className="shrink-0 [&>svg]:size-[11px]">{k.icon}</span>
+        <span className={`shrink-0 rounded-full px-1 text-[9px] font-black leading-[14px] text-white ${k.chip}`}>{count}</span>
+        <span className="min-w-0 truncate text-[11px] font-black tabular-nums">{formatINR(amount)}</span>
+      </motion.div>
+    );
+  }
   return (
     <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 + i * 0.07 }}
       className={`rounded-lg border-l-4 border px-1.5 py-1 shadow-sm ${k.cls}`}>
@@ -295,15 +307,15 @@ function CalendarView({ msgs, from, to, picked, onPick }: { msgs: Msg[]; from: s
                 {v && inside ? <span className="text-[9px] font-bold text-slate-400">{v.n}</span> : null}
               </div>
               {v && inside ? (
-                <div className={`mt-1 min-h-0 flex-1 space-y-1 overflow-hidden ${roomy ? '' : 'pb-1.5'}`}>
+                <div className={`mt-1 min-h-0 flex-1 overflow-hidden ${roomy ? 'space-y-1' : 'space-y-0.5'}`}>
                   {v.inAmt ? <DayPill kind="in" amount={v.inAmt} count={v.inN} roomy={roomy} i={0} /> : null}
                   {v.outAmt ? <DayPill kind="out" amount={v.outAmt} count={v.outN} roomy={roomy} i={1} /> : null}
                   {v.inv ? <DayPill kind="inv" amount={v.invAmt} count={v.inv} roomy={roomy} i={2} /> : null}
                   {v.due ? <DayPill kind="due" amount={v.due} count={v.dueN} roomy={roomy} i={3} /> : null}
                 </div>
               ) : null}
-              {v && inside ? (
-                // money in / out as two small bars along the bottom
+              {v && inside && roomy ? (
+                // money in / out as two small bars along the bottom (week view: there is room for them)
                 <div className="absolute inset-x-1.5 bottom-1 flex h-1 gap-0.5">
                   <motion.div className="rounded-full bg-emerald-400" initial={{ width: 0 }} animate={{ width: `${(v.inAmt / max) * 50}%` }} transition={{ duration: 0.7, delay: 0.2 }} />
                   <motion.div className="rounded-full bg-orange-400" initial={{ width: 0 }} animate={{ width: `${(v.outAmt / max) * 50}%` }} transition={{ duration: 0.7, delay: 0.3 }} />
