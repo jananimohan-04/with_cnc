@@ -187,11 +187,11 @@ public final class SimCallSync {
             p.edit().putLong("since", maxDate).putLong("lastSync", System.currentTimeMillis()).putString("lastError", "").apply();
             if (scanned < BATCH || maxDate == since) break;
         }
-        // once after this update: look again for recordings of the last 2 days' calls (earlier versions gave up on
-        // them when the server refused the upload)
-        if (!p.getBoolean("recRequeue2", false)) {
-            SimCallRecordings.queue(p, readSimCalls(c, ids, singleSim, System.currentTimeMillis() - 2 * 86400_000L));
-            p.edit().putBoolean("recRequeue2", true).apply();
+        // once after this update: look again for recordings of the last 3 days' calls (earlier versions turned down an
+        // outgoing call's recording when it also held the ringing, so it was longer than the call)
+        if (!p.getBoolean("recRequeue3", false)) {
+            SimCallRecordings.queue(p, readSimCalls(c, ids, singleSim, System.currentTimeMillis() - 3 * 86400_000L));
+            p.edit().putBoolean("recRequeue3", true).apply();
         }
         SimCallRecordings.run(c);   // recordings of answered calls (when the phone's dialer records them)
         return saved;

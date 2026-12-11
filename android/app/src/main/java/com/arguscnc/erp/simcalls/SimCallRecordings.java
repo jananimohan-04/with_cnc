@@ -31,7 +31,8 @@ import java.util.regex.Pattern;
  */
 final class SimCallRecordings {
     private static final String PENDING = "recPending";
-    private static final long KEEP_LOOKING_MS = 24 * 60 * 60 * 1000L;  // a recording normally appears right after the call
+    private static final long KEEP_LOOKING_MS = 24 * 60 * 60 * 1000L;
+    private static final long RING_MS = 120_000L;   // longest ringing an outgoing call's recording may hold before the answer  // a recording normally appears right after the call
     // folders phone dialers save call recordings in ("Recordings/Call", "MIUI/sound_recorder/call_rec",
     // "Music/Recordings/Call Recordings", "Record/Call", "PhoneRecord" ...)
     private static final Pattern CALL_FOLDER = Pattern.compile("(?i)(call|phonerecord|phone_record|通话|voicecall)");
@@ -55,7 +56,7 @@ final class SimCallRecordings {
                 if (!have.add(c.getLong("id"))) continue;   // already waiting
                 JSONObject o = new JSONObject();
                 o.put("id", c.getLong("id")); o.put("date", c.getLong("date")); o.put("dur", c.getLong("duration"));
-                o.put("num", c.optString("number")); o.put("name", c.optString("name")); o.put("tries", 0);
+                o.put("num", c.optString("number")); o.put("name", c.optString("name")); o.put("type", type); o.put("tries", 0);
                 list.put(o);
             }
             // keep the newest 200
@@ -146,6 +147,11 @@ final class SimCallRecordings {
             JSONObject call = list.optJSONObject(i);
             if (call == null) continue;
             long start = call.optLong("date"), durMs = call.optLong("dur") * 1000, end = start + durMs;
+            // An outgoing call's length in the call history is only the talk time, but many dialers record from the moment
+            // the number is dialled, so its recording also holds the ringing: up to ~2 minutes longer than the call.
+            // (Calls queued by older versions have no type: treated like outgoing.)
+            boolean outgoing = !"incoming".equals(call.optString("type"));
+            long ringMs = outgoing ? RING_MS : 0;
             String digits = call.optString("num").replaceAll("\\D", "");
             String tail = digits.length() > 6 ? digits.substring(digits.length() - 6) : digits;
             String contact = simplify(call.optString("name"));
@@ -170,11 +176,13 @@ final class SimCallRecordings {
                 // first) and it is a call recording: recorders often start late or stop early, so it may be shorter
                 boolean namedAtStart = fileTime > 0 && fileTime >= start - 90_000 && fileTime <= start + 150_000;
                 boolean sameLength;
-                if (looksLikeCall && namedAtStart) sameLength = a.durMs <= 0 || a.durMs <= durMs + 15_000;
-                // a call-recording file: about the same length (or length unknown);
-                // any other audio file: must be the same length within a few seconds
-                else if (looksLikeCall) sameLength = a.durMs <= 0 || diff <= Math.max(15_000, durMs / 4);
-                else sameLength = a.durMs > 0 && diff <= Math.max(4_000, durMs / 20);
+                if (looksLikeCall && namedAtStart) sameLength = a.durMs <= 0 || a.durMs <= durMs + 15_000 + ringMs;
+                // a call-recording file: about the same length (or length unknown); an outgoing one may be longer by the ringing
+                // any other audio file: must be the same length within a few seconds (plus the ringing for an outgoing call)
+                else if (looksLikeCall) sameLength = a.durMs <= 0 || diff <= Math.max(15_000, durMs / 4)
+                        || (outgoing && a.durMs > durMs && a.durMs <= durMs + 15_000 + ringMs);
+                else sameLength = a.durMs > 0 && (diff <= Math.max(4_000, durMs / 20)
+                        || (outgoing && a.durMs > durMs && a.durMs <= durMs + 60_000));
                 if (!sameLength) continue;
                 int score = 1 + (nameHasNumber ? 3 : 0) + (nameHasContact ? 3 : 0) + (a.callFolder ? 2 : 0) + (a.recording ? 2 : 0)
                         + (namedAtStart ? 2 : fileTime > 0 ? 1 : 0) + (a.durMs > 0 && diff <= 5_000 ? 1 : 0);
