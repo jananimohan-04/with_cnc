@@ -21,8 +21,8 @@ type GroupBy = 'user' | 'department' | 'type';
 
 const blank = () => ({ entry_date: todayISO(), person_name: '', employee_id: null as string | null, department: '', loss_type: LOSS_TYPES[0], description: '', reference: '', amount: '' });
 const missingTable = (msg: string) => /cnc_cost_to_company|PGRST205|42P01|schema cache|does not exist/i.test(msg);
-const inp = 'h-8 w-full rounded-md border border-slate-300 bg-white px-2 text-xs focus:border-rose-500 focus:outline-none focus:ring-1 focus:ring-rose-400';
-const lbl = 'mb-0.5 block text-[10px] font-bold uppercase tracking-wider text-slate-500';
+const inp = 'h-7 w-full rounded-md border border-slate-300 bg-white px-2 text-xs focus:border-rose-500 focus:outline-none focus:ring-1 focus:ring-rose-400';
+const lbl = 'block text-[9px] font-bold uppercase tracking-wide text-slate-500 leading-3';
 
 export function CostToCompanyBoard({ onBack, canEdit, userName }: { onBack: () => void; canEdit: boolean; userName: string }) {
   const [rows, setRows] = useState<Entry[]>([]);
@@ -142,67 +142,61 @@ export function CostToCompanyBoard({ onBack, canEdit, userName }: { onBack: () =
   ]);
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-gradient-to-r from-rose-50 to-amber-50 px-3 py-2 shadow-sm">
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={onBack} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50"><ArrowLeft size={13} /> Back</button>
-          <TrendingDown size={18} className="text-rose-600" />
-          <div>
-            <h2 className="text-sm font-black uppercase tracking-wide text-rose-700">Cost to Company</h2>
-            <p className="text-[11px] text-slate-500">Losses caused by a person: what was lost and by whom.</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-3 text-right">
-          <div><div className="text-[10px] font-bold uppercase text-slate-500">Total loss</div><div className="text-lg font-black text-rose-700">{formatINR(total)}</div></div>
-          <div><div className="text-[10px] font-bold uppercase text-slate-500">Entries</div><div className="text-lg font-black text-slate-800">{inPeriod.length}</div></div>
+    <div className="space-y-2">
+      {/* One bar: back, title, the "show loss" view + dates, and the totals */}
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-rose-200 bg-gradient-to-r from-rose-50 to-amber-50 px-2 py-1 shadow-sm">
+        <button type="button" onClick={onBack} className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-xs font-bold text-slate-700 hover:bg-slate-50"><ArrowLeft size={13} /> Back</button>
+        <TrendingDown size={16} className="text-rose-600" />
+        <h2 className="text-xs font-black uppercase tracking-wide text-rose-700" title="Losses caused by a person: what was lost and by whom.">Cost to Company</h2>
+        <span className="mx-1 h-5 w-px bg-rose-200" />
+        <select title="Show loss" className={`${inp} !w-40 font-bold`} value={groupBy} onChange={(e) => { setGroupBy(e.target.value as GroupBy); setPicked(null); }}>
+          <option value="user">User wise</option>
+          <option value="department">Department wise</option>
+          <option value="type">Type of loss wise</option>
+        </select>
+        <span className="text-[10px] font-bold uppercase text-slate-500">From</span>
+        <input type="date" title="From" className={`${inp} !w-32`} value={from} onChange={(e) => setFrom(e.target.value)} />
+        <span className="text-[10px] font-bold uppercase text-slate-500">To</span>
+        <input type="date" title="To" className={`${inp} !w-32`} value={to} onChange={(e) => setTo(e.target.value)} />
+        {(from || to) && <button type="button" onClick={() => { setFrom(''); setTo(''); }} className="text-[11px] font-bold text-slate-500 underline">All dates</button>}
+        <div className="ml-auto flex items-baseline gap-3 text-right">
+          <span className="text-[10px] font-bold uppercase text-slate-500">Total loss <b className="ml-1 text-base font-black text-rose-700">{formatINR(total)}</b></span>
+          <span className="text-[10px] font-bold uppercase text-slate-500">Entries <b className="ml-1 text-base font-black text-slate-800">{inPeriod.length}</b></span>
         </div>
       </div>
 
-      {notSetUp && <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">Cost to Company is not set up yet. Run <b>{COST_TO_COMPANY_MIGRATION}</b> in Supabase, then reload.</div>}
-      {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-sm text-rose-700">{error}</div>}
+      {notSetUp && <div className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-800">Cost to Company is not set up yet. Run <b>{COST_TO_COMPANY_MIGRATION}</b> in Supabase, then reload.</div>}
+      {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-xs text-rose-700">{error}</div>}
 
+      {/* The entry form in one row (narrow screens wrap) */}
       {canEdit && !notSetUp && (
-        <section className="rounded-xl border border-rose-200 bg-white p-3 shadow-sm">
-          <h3 className="mb-2 text-[11px] font-black uppercase tracking-wider text-rose-600">{editId ? 'Edit loss entry' : 'Record a loss'}</h3>
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-8">
-            <label className="col-span-1"><span className={lbl}>Date</span><input type="date" className={inp} value={form.entry_date} onChange={(e) => setForm({ ...form, entry_date: e.target.value })} /></label>
-            <label className="col-span-1 md:col-span-2"><span className={lbl}>Person *</span>
+        <section className="rounded-lg border border-rose-200 bg-white px-2 py-1.5 shadow-sm">
+          <div className="flex flex-wrap items-end gap-1.5">
+            <span className="self-center text-[10px] font-black uppercase tracking-wide text-rose-600">{editId ? 'Edit loss' : 'Record a loss'}</span>
+            <label className="w-32"><span className={lbl}>Date</span><input type="date" className={inp} value={form.entry_date} onChange={(e) => setForm({ ...form, entry_date: e.target.value })} /></label>
+            <label className="w-44"><span className={lbl}>Person *</span>
               <input list="ctc-people" className={inp} placeholder="Pick or type a name" value={form.person_name} onChange={(e) => pickPerson(e.target.value)} />
             </label>
-            <label className="col-span-1"><span className={lbl}>Department</span>
+            <label className="w-32"><span className={lbl}>Department</span>
               <input list="ctc-depts" className={inp} placeholder="Department" value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })} />
             </label>
-            <label className="col-span-1"><span className={lbl}>Type of loss</span>
+            <label className="w-36"><span className={lbl}>Type of loss</span>
               <select className={inp} value={form.loss_type} onChange={(e) => setForm({ ...form, loss_type: e.target.value })}>{LOSS_TYPES.map((t) => <option key={t}>{t}</option>)}</select>
             </label>
-            <label className="col-span-1"><span className={lbl}>Reference</span><input className={inp} placeholder="WO / Job / SO (optional)" value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></label>
-            <label className="col-span-1"><span className={lbl}>Amount (₹) *</span><input type="number" min="0" step="0.01" className={inp} placeholder="Loss amount" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></label>
-            <label className="col-span-2 md:col-span-4 xl:col-span-7"><span className={lbl}>What happened *</span><input className={inp} placeholder="e.g. Dropped the fixture and broke it / wrong dimension on 20 pcs" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
-            <div className="col-span-2 flex items-end gap-1.5 md:col-span-4 xl:col-span-1">
-              <button type="button" disabled={busy} onClick={() => void save()} className="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-md bg-rose-600 px-3 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-60"><Plus size={13} />{busy ? 'Saving…' : editId ? 'Update' : 'Add'}</button>
-              {editId && <button type="button" onClick={() => { setEditId(null); setForm(blank()); }} className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs font-bold text-slate-600">Cancel</button>}
-            </div>
+            <label className="w-32"><span className={lbl}>Reference</span><input className={inp} placeholder="WO / Job / SO" value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></label>
+            <label className="w-28"><span className={lbl}>Amount (₹) *</span><input type="number" min="0" step="0.01" className={inp} placeholder="Amount" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></label>
+            <label className="min-w-[14rem] flex-1"><span className={lbl}>What happened *</span><input className={inp} placeholder="e.g. Dropped the fixture and broke it / wrong dimension on 20 pcs" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
+            <button type="button" disabled={busy} onClick={() => void save()} className="inline-flex h-7 items-center justify-center gap-1 rounded-md bg-rose-600 px-3 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-60"><Plus size={13} />{busy ? 'Saving…' : editId ? 'Update' : 'Add'}</button>
+            {editId && <button type="button" onClick={() => { setEditId(null); setForm(blank()); }} className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs font-bold text-slate-600">Cancel</button>}
           </div>
           <datalist id="ctc-people">{people.map((p) => <option key={p.name} value={p.name}>{p.department}</option>)}</datalist>
           <datalist id="ctc-depts">{departments.map((d) => <option key={d} value={d} />)}</datalist>
         </section>
       )}
 
-      <section className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-        <div className="mb-2 flex flex-wrap items-end gap-2">
-          <label><span className={lbl}>Show loss</span>
-            <select className={`${inp} w-48 font-bold`} value={groupBy} onChange={(e) => { setGroupBy(e.target.value as GroupBy); setPicked(null); }}>
-              <option value="user">User wise</option>
-              <option value="department">Department wise</option>
-              <option value="type">Type of loss wise</option>
-            </select>
-          </label>
-          <label><span className={lbl}>From</span><input type="date" className={`${inp} w-36`} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-          <label><span className={lbl}>To</span><input type="date" className={`${inp} w-36`} value={to} onChange={(e) => setTo(e.target.value)} /></label>
-          {(from || to) && <button type="button" onClick={() => { setFrom(''); setTo(''); }} className="h-8 text-xs font-bold text-slate-500 underline">All dates</button>}
-        </div>
-        {loading ? <p className="py-6 text-center text-xs text-slate-400">Loading…</p> : groups.length === 0 ? (
-          <p className="py-6 text-center text-xs text-slate-400">No losses recorded{from || to ? ' in these dates' : ''}.</p>
+      <section className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 shadow-sm">
+        {loading ? <p className="py-2 text-center text-xs text-slate-400">Loading…</p> : groups.length === 0 ? (
+          <p className="py-2 text-center text-xs text-slate-400">No losses recorded{from || to ? ' in these dates' : ''}.</p>
         ) : (
           <table className="w-full text-xs">
             <thead><tr className="border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-500">
@@ -227,8 +221,8 @@ export function CostToCompanyBoard({ onBack, canEdit, userName }: { onBack: () =
         )}
       </section>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-        <div className="mb-2 flex items-center justify-between gap-2">
+      <section className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 shadow-sm">
+        <div className="mb-1 flex items-center justify-between gap-2">
           <h3 className="text-[11px] font-black uppercase tracking-wider text-slate-600">
             Entries{picked ? `: ${picked}` : ''} <span className="font-semibold normal-case text-slate-400">({listed.length})</span>
             {picked && <button type="button" onClick={() => setPicked(null)} className="ml-2 text-[11px] font-bold normal-case text-rose-600 underline">Show all</button>}
