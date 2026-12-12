@@ -157,7 +157,7 @@ export function SocialOverview({ companyId }: { companyId: string | undefined })
         </Card>
         <Card>
           <CardHeader title="Lead conversion funnel" subtitle="How many leads reached each stage" />
-          <div className="p-5">{d ? <Funnel steps={d.funnel} labels={STATUS_LABELS} /> : <Skeleton className="h-40 w-full" />}</div>
+          <div className="p-5">{d ? <Funnel steps={d.funnel} labels={{ ...STATUS_LABELS, quotation: "Quotation / Invoice" }} /> : <Skeleton className="h-40 w-full" />}</div>
         </Card>
       </div>
 

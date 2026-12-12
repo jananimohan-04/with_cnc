@@ -7,13 +7,13 @@ import { Building2 } from "lucide-react";
 import { api } from "../../lib/api";
 import { can, PERMISSIONS } from "../../lib/permissions";
 
-const SIDEBAR_KEY = "argus.sidebar_collapsed";
+const SIDEBAR_KEY = "argus.crm_menu_pinned"; // closed (arrow on the edge) unless pinned, as in BI
 
 function readCollapsed(): boolean {
   try {
-    return localStorage.getItem(SIDEBAR_KEY) === "1";
+    return localStorage.getItem(SIDEBAR_KEY) !== "1";
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -33,7 +33,7 @@ export function AppShell() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(SIDEBAR_KEY, collapsed ? "1" : "0");
+      localStorage.setItem(SIDEBAR_KEY, collapsed ? "0" : "1");
     } catch {
       /* ignore: private mode */
     }
@@ -138,7 +138,7 @@ export function AppShell() {
       <div
         className={[
           "flex min-w-0 flex-1 flex-col transition-[margin] duration-250 ease-in-out",
-          collapsed ? "lg:ml-[76px]" : "lg:ml-64",
+          collapsed ? "" : "lg:ml-64",
         ].join(" ")}
       >
         <Topbar onOpenMobile={() => setMobileOpen(true)} />

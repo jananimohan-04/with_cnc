@@ -10,7 +10,10 @@ type FieldError = { field: string; message: string };
 
 const MAX_ROWS_FOR_ANALYSIS = 50_000;
 const CHUNK = 1000;
-const PIPELINE_STATUSES = ['new', 'assigned', 'contacted', 'interested', 'qualified', 'proposal', 'negotiation', 'converted'] as const;
+const PIPELINE_STATUSES = ['new', 'assigned', 'contacted', 'interested', 'qualified', 'demo', 'quotation', 'paid', 'converted'] as const;
+/** Stages counted as one of the steps above: a proforma invoice (and the older Proposal / Negotiation) is the Quotation step. */
+const STEP_OF: Record<string, string> = { follow_up: 'interested', proforma: 'quotation', proposal: 'quotation', negotiation: 'quotation' };
+const OLD_STATUSES = ['follow_up', 'proposal', 'negotiation'];
 const TERMINAL_STATUSES = ['converted', 'lost'];
 const GRANULARITIES = ['day', 'week', 'month', 'quarter'];
 const DAY = 86_400_000;
@@ -179,8 +182,9 @@ async function overview(ctx: Ctx, days: number, granularity: string) {
       created_this_week: createdThisWeek.length,
       team_size: members.length,
     },
-    by_status: ['new', 'assigned', 'contacted', 'interested', 'follow_up', 'qualified', 'proposal', 'negotiation', 'converted', 'lost']
-      .map((status) => ({ status, count: byStatus.get(status) ?? 0 })),
+    by_status: ['new', 'assigned', 'contacted', 'interested', 'follow_up', 'qualified', 'demo', 'quotation', 'proforma', 'proposal', 'negotiation', 'paid', 'converted', 'lost']
+      .map((status) => ({ status, count: byStatus.get(status) ?? 0 }))
+      .filter((r) => r.count > 0 || !OLD_STATUSES.includes(r.status)),
     by_priority: ['urgent', 'high', 'medium', 'low'].map((priority) => ({ priority, count: byPriority.get(priority) ?? 0 })),
     by_source: mostCommon(bySource).map(([source, count]) => ({ source, count })),
     top_tags: mostCommon(tags, 20).map(([tag, count]) => ({ tag, count })),
@@ -198,14 +202,14 @@ async function overview(ctx: Ctx, days: number, granularity: string) {
 async function pipeline(ctx: Ctx, days: number) {
   const [active] = splitActiveArchived(await fetchLeads(ctx, days));
   const current = new Map<string, number>();
-  for (const l of active) inc(current, l.status || 'unknown');
+  for (const l of active) inc(current, STEP_OF[l.status] ?? l.status ?? 'unknown');
   const stages = [...PIPELINE_STATUSES, 'lost'].map((status) => ({ status, count: current.get(status) ?? 0 }));
 
   // a lead in `proposal` must have passed through `qualified`, etc.
   const reached = new Map<string, number>();
   for (const lead of active) {
     if (lead.status === 'lost') continue;
-    const idx = (PIPELINE_STATUSES as readonly string[]).indexOf(lead.status);
+    const idx = (PIPELINE_STATUSES as readonly string[]).indexOf(STEP_OF[lead.status] ?? lead.status);
     if (idx >= 0) for (const stage of PIPELINE_STATUSES.slice(0, idx + 1)) inc(reached, stage);
   }
   const funnel: { status: string; reached: number; step_conversion: number | null }[] = [];

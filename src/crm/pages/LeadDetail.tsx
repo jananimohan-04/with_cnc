@@ -21,7 +21,7 @@ import { can, mayTouchLead, PERMISSIONS } from "../lib/permissions";
 import {
   LEAD_PRIORITIES,
   LEAD_SOURCES,
-  LEAD_STATUSES,
+  statusOptions,
   PRIORITY_LABELS,
   SOURCE_LABELS,
   STATUS_LABELS,
@@ -507,7 +507,7 @@ export default function LeadDetail() {
                 disabled={!canEdit}
                 onChange={(e) => setField("status", e.target.value)}
               >
-                {LEAD_STATUSES.map((status) => (
+                {statusOptions(edit.status).map((status) => (
                   <option key={status} value={status}>
                     {STATUS_LABELS[status]}
                   </option>

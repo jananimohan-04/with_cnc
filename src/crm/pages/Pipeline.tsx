@@ -1,419 +1,431 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { GitBranch, GripVertical, Plus, RefreshCw, Trophy, XCircle } from "lucide-react";
+import {
+  ArrowRight, CalendarClock, Contact, FileText, GitBranch, GripVertical, IndianRupee, Plus, RefreshCw, Trophy, XCircle,
+  type LucideIcon,
+} from "lucide-react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useToast } from "../providers/ToastProvider";
 import { useAuth } from "../providers/AuthProvider";
 import { can, mayTouchLead, PERMISSIONS } from "../lib/permissions";
-import {
-  PIPELINE_STATUSES,
-  SOURCE_LABELS,
-  STATUS_LABELS,
-  type Lead,
-  type LeadStatus,
-} from "../lib/types";
-import {
-  Button,
-  Card,
-  EmptyState,
-  ErrorState,
-  PriorityBadge,
-  Skeleton,
-  StatusBadge,
-} from "../components/ui/primitives";
+import { SOURCE_LABELS, STATUS_LABELS, type FollowUp, type Lead, type LeadStatus } from "../lib/types";
+import { Button, Card, EmptyState, ErrorState, Field, Input, PriorityBadge, Skeleton, StatusBadge } from "../components/ui/primitives";
+import { Modal } from "../components/ui/Modal";
 import { Avatar } from "../components/layout/Shell";
-import { PageHeader } from "../components/ui/pagebits";
-import { displayName, formatDue, formatRelative, statusLabel } from "../lib/format";
+import { displayName, formatDateTime, formatDue, formatRelative } from "../lib/format";
 
 interface ListPayload {
   data: Lead[];
   pagination: { total: number; pages: number };
 }
 
-/** One kanban column's card, draggable when the role may actually move it. */
-function LeadCard({
-  lead,
-  draggable,
-  onDragStart,
-  onDragEnd,
-  dragging,
-}: {
+// ================================================================== the board's columns
+type StageKey = "leads" | "demo" | "docs" | "paid" | "customers" | "lost";
+interface Stage {
+  key: StageKey;
+  title: string;
+  desc: string;
+  icon: LucideIcon;
+  /** Lead stages shown in this column. */
+  statuses: LeadStatus[];
+  /** The stage a lead gets when it is moved into this column from another one. */
+  enter: LeadStatus;
+  next?: StageKey;
+  border: string;
+  head: string;
+  card: string;
+  tile: string;
+}
+
+/** Leads → Demo Scheduling → Quotation / Invoice → Payment Done → Customers (colours as on the BI Sales Pipeline). */
+const STAGES: Stage[] = [
+  {
+    key: "leads", title: "Leads", desc: "New enquiries", icon: Contact, next: "demo",
+    statuses: ["new", "assigned", "contacted", "interested", "follow_up", "qualified"], enter: "interested",
+    border: "!border-blue-300", head: "text-blue-900", card: "border-blue-300 bg-blue-50 hover:border-blue-500",
+    tile: "from-blue-400 to-blue-600",
+  },
+  {
+    key: "demo", title: "Demo Scheduling", desc: "Demo date fixed", icon: CalendarClock, next: "docs",
+    statuses: ["demo"], enter: "demo",
+    border: "!border-violet-300", head: "text-violet-900", card: "border-violet-300 bg-violet-50 hover:border-violet-500",
+    tile: "from-violet-400 to-violet-600",
+  },
+  {
+    key: "docs", title: "Quotation / Invoice", desc: "Sent to customer", icon: FileText, next: "paid",
+    statuses: ["quotation", "proforma", "proposal", "negotiation"], enter: "quotation",
+    border: "!border-amber-300", head: "text-amber-900", card: "border-amber-300 bg-amber-50 hover:border-amber-500",
+    tile: "from-amber-400 to-orange-500",
+  },
+  {
+    key: "paid", title: "Payment Done", desc: "Money received", icon: IndianRupee, next: "customers",
+    statuses: ["paid"], enter: "paid",
+    border: "!border-teal-300", head: "text-teal-900", card: "border-teal-300 bg-teal-50 hover:border-teal-500",
+    tile: "from-teal-400 to-teal-600",
+  },
+  {
+    key: "customers", title: "Customers", desc: "Our customers", icon: Trophy,
+    statuses: ["converted"], enter: "converted",
+    border: "!border-emerald-300", head: "text-emerald-900", card: "border-emerald-300 bg-emerald-50 hover:border-emerald-500",
+    tile: "from-emerald-400 to-emerald-600",
+  },
+];
+const LOST: Stage = {
+  key: "lost", title: "Lost", desc: "Not interested", icon: XCircle, statuses: ["lost"], enter: "lost",
+  border: "!border-rose-300", head: "text-rose-900", card: "border-rose-300 bg-rose-50 hover:border-rose-500", tile: "from-rose-400 to-rose-600",
+};
+const ALL_STAGES = [...STAGES, LOST];
+const stageOf = (status: LeadStatus) => ALL_STAGES.find((s) => s.statuses.includes(status)) ?? STAGES[0];
+
+/** In the Quotation / Invoice column each card is one of these; a click on the other one changes it. */
+const DOC_TYPES: { status: LeadStatus; label: string }[] = [
+  { status: "quotation", label: "Quotation" },
+  { status: "proforma", label: "Proforma" },
+];
+
+const PAGE = 200;
+const MAX_PAGES = 10;
+const STEP = 50; // cards drawn per column before "Show more"
+
+/** datetime-local value (local time) for a date. */
+const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+const tomorrowAt11 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(11, 0, 0, 0); return localInput(d); };
+
+// ================================================================== one card
+function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd, onNext, onDocType, onDemoDate }: {
   lead: Lead;
-  draggable: boolean;
+  stage: Stage;
+  movable: boolean;
+  busy: boolean;
+  dragging: boolean;
   onDragStart: (event: React.DragEvent) => void;
   onDragEnd: () => void;
-  dragging: boolean;
+  onNext: () => void;
+  onDocType: (status: LeadStatus) => void;
+  onDemoDate: () => void;
 }) {
-  const isOverdue = lead.next_follow_up_at && new Date(lead.next_follow_up_at) < new Date();
+  const overdue = lead.next_follow_up_at && new Date(lead.next_follow_up_at) < new Date();
+  const next = stage.next ? STAGES.find((s) => s.key === stage.next) : undefined;
+  // the column already says the stage; a tag only where the column holds several stages
+  const showStatus = (stage.key === "leads") || (stage.key === "docs" && !DOC_TYPES.some((d) => d.status === lead.status));
 
   return (
     <article
-      draggable={draggable}
+      draggable={movable && !busy}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
-      className={[
-        "group relative rounded-xl border border-line bg-surface p-3.5 shadow-card transition-all duration-200",
-        draggable ? "cursor-grab active:cursor-grabbing hover:border-brand-500/30 hover:shadow-card-hover hover:-translate-y-0.5" : "",
-        dragging ? "opacity-30 ring-2 ring-brand-500 scale-[0.98]" : "",
-      ].join(" ")}
-      aria-label={`${lead.full_name}, ${statusLabel(lead.status)}`}
+      aria-label={`${lead.full_name}, ${STATUS_LABELS[lead.status]}`}
+      className={`group relative rounded-xl border-2 p-2.5 shadow-sm transition-all ${stage.card} ${movable ? "cursor-grab active:cursor-grabbing" : ""} ${dragging ? "scale-[0.98] opacity-30" : ""} ${busy ? "animate-pulse" : ""}`}
     >
-      {draggable ? (
-        <div className="absolute right-2 top-2.5 rounded p-0.5 text-ink-4 opacity-0 transition-opacity group-hover:opacity-100 group-hover:text-ink-2">
-          <GripVertical className="size-4" aria-hidden />
-        </div>
-      ) : null}
-
-      <Link to={`/crm/leads/${lead.id}`} className="block min-w-0 pr-6">
-        <h4 className="truncate text-sm font-semibold text-ink group-hover:text-brand-600 transition-colors">
-          {lead.full_name}
-        </h4>
-        <p className="mt-0.5 truncate text-xs text-ink-3">
-          {lead.organization || lead.email || lead.phone || "No company details"}
-        </p>
+      {movable ? <GripVertical className="absolute right-1.5 top-2 size-4 text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden /> : null}
+      <Link to={`/crm/leads/${lead.id}`} className="block min-w-0 pr-5">
+        <h4 className="truncate text-sm font-bold text-ink group-hover:text-brand-600">{lead.full_name}</h4>
+        <p className="truncate text-xs text-ink-2">{lead.organization || lead.phone || lead.email || "No company details"}</p>
       </Link>
 
-      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+      <div className="mt-1.5 flex flex-wrap items-center gap-1">
+        {showStatus ? <StatusBadge status={lead.status} /> : null}
         <PriorityBadge priority={lead.priority} />
-        <span className="inline-flex items-center rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-ink-3 border border-line">
+        <span className="rounded-full border border-line bg-white px-2 py-px text-[11px] font-medium text-ink-2">
           {SOURCE_LABELS[lead.source] ?? lead.source}
         </span>
       </div>
 
-      <div className="mt-3 flex items-center justify-between gap-2 border-t border-line/75 pt-2.5">
-        <span className="flex items-center gap-1.5 text-xs text-ink-3 min-w-0">
+      {stage.key === "demo" ? (
+        <button type="button" onClick={onDemoDate} disabled={!movable || busy} title="Set or change the demo date"
+          className={`mt-2 flex w-full items-center gap-1.5 rounded-lg bg-white px-2 py-1 text-left text-xs font-bold ring-1 ring-violet-200 enabled:hover:ring-violet-400 ${overdue ? "text-rose-600" : "text-violet-800"}`}>
+          <CalendarClock className="size-3.5 shrink-0" aria-hidden />
+          <span className="truncate">{lead.next_follow_up_at ? formatDateTime(lead.next_follow_up_at) : "Set demo date"}</span>
+        </button>
+      ) : null}
+
+      {stage.key === "docs" ? (
+        <div className="mt-2 grid grid-cols-2 gap-0.5 rounded-lg bg-white p-0.5 ring-1 ring-amber-200" role="group" aria-label="Quotation or invoice">
+          {DOC_TYPES.map((d) => {
+            const on = lead.status === d.status;
+            return (
+              <button key={d.status} type="button" aria-pressed={on} disabled={!movable || busy || on} onClick={() => onDocType(d.status)}
+                title={on ? STATUS_LABELS[d.status] : `Change to ${STATUS_LABELS[d.status]}`}
+                className={`truncate rounded-md px-1 py-1 text-[11px] font-bold transition ${on ? "bg-amber-500 text-white" : "text-ink-2 enabled:hover:bg-amber-100"}`}>
+                {d.label}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-1.5">
           <Avatar name={lead.assignee?.full_name} email={lead.assignee?.email} size="xs" />
-          <span className="truncate max-w-[90px] text-[11px] font-medium text-ink-2">
-            {displayName(lead.assignee ?? null)}
+          <span className="truncate text-[11px] font-medium text-ink-2">{displayName(lead.assignee ?? null)}</span>
+        </span>
+        {stage.key !== "demo" ? (
+          <span className={`shrink-0 text-[11px] font-medium ${overdue ? "text-rose-600" : "text-ink-2"}`}>
+            {lead.next_follow_up_at ? formatDue(lead.next_follow_up_at) : formatRelative(lead.created_at)}
           </span>
-        </span>
-        <span
-          className={`inline-flex items-center text-[11px] font-medium ${
-            isOverdue
-              ? "text-rose-600 font-semibold"
-              : "text-ink-3"
-          }`}
-          title={lead.next_follow_up_at ? `Follow-up: ${lead.next_follow_up_at}` : `Created: ${lead.created_at}`}
-        >
-          {lead.next_follow_up_at ? formatDue(lead.next_follow_up_at) : formatRelative(lead.created_at)}
-        </span>
+        ) : null}
       </div>
+
+      {movable && next ? (
+        <button type="button" onClick={onNext} disabled={busy} title={`Move to ${next.title}`}
+          className="mt-2 flex w-full items-center justify-center gap-1 rounded-lg border border-line bg-white py-1 text-[11px] font-bold text-ink-2 hover:border-brand-500 hover:text-brand-600 disabled:opacity-50">
+          {busy ? "Saving…" : <>{next.title} <ArrowRight className="size-3" aria-hidden /></>}
+        </button>
+      ) : null}
     </article>
   );
 }
 
-/**
- * Kanban board: New → Contacted → Follow-up → Qualified → Proposal → Converted.
- *
- * A drop calls `POST /leads/{id}/move`, which persists both the new stage and
- * the position inside that stage. The card is only optimistically re-ordered
- * after the server confirms, so a rejected move (no permission, lead archived
- * meanwhile) leaves the board exactly as it was and says why.
- */
-const STAGE_TOP_ACCENTS: Record<LeadStatus, string> = {
-  new: "border-t-sky-500",
-  assigned: "border-t-blue-500",
-  contacted: "border-t-amber-500",
-  interested: "border-t-yellow-500",
-  follow_up: "border-t-violet-500",
-  qualified: "border-t-emerald-500",
-  proposal: "border-t-indigo-500",
-  negotiation: "border-t-orange-500",
-  converted: "border-t-teal-500",
-  lost: "border-t-rose-400",
-};
-
+// ================================================================== the page
 export default function Pipeline() {
   const { role, user } = useAuth();
   const toast = useToast();
 
   const [showLost, setShowLost] = useState(false);
   const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [dropTarget, setDropTarget] = useState<LeadStatus | null>(null);
+  const [dropTarget, setDropTarget] = useState<StageKey | null>(null);
   const [movingId, setMovingId] = useState<string | null>(null);
+  const [limits, setLimits] = useState<Partial<Record<StageKey, number>>>({});
+  /** The demo window: which lead, and where it is dropped (null = only the date is being set). */
+  const [demo, setDemo] = useState<{ lead: Lead; index: number | null } | null>(null);
+  const [demoAt, setDemoAt] = useState("");
+  const [demoNote, setDemoNote] = useState("");
+  const [demoBusy, setDemoBusy] = useState(false);
   const dragLead = useRef<Lead | null>(null);
 
   const canMove = can(role, PERMISSIONS.LEAD_UPDATE_ANY) || can(role, PERMISSIONS.LEAD_UPDATE_OWN);
 
-  const query = useMemo(
-    () => ({
-      page: 1,
-      page_size: 200,
-      sort: "sort_order",
-      order: "asc",
-      view: "active",
-      ...(showLost ? { status: [...PIPELINE_STATUSES, "lost"] } : undefined),
-    }),
-    [showLost],
-  );
-
-  const board = useAsync<ListPayload>(
-    (signal) => api.get<ListPayload>("/leads", query, { signal }),
-    [JSON.stringify(query)],
-  );
+  const board = useAsync<ListPayload>(async (signal) => {
+    const get = (page: number) =>
+      api.get<ListPayload>("/leads", { page, page_size: PAGE, sort: "sort_order", order: "asc", view: "active" }, { signal });
+    const first = await get(1);
+    const rest = await Promise.all(
+      Array.from({ length: Math.min(first.pagination.pages, MAX_PAGES) - 1 }, (_, i) => get(i + 2)),
+    );
+    const seen = new Set<string>();
+    const data = [first, ...rest].flatMap((r) => r.data).filter((l) => !seen.has(l.id) && Boolean(seen.add(l.id)));
+    return { data, pagination: first.pagination };
+  }, []);
 
   const columns = useMemo(() => {
-    const map = new Map<LeadStatus, Lead[]>(PIPELINE_STATUSES.map((s) => [s, []]));
-    for (const lead of board.data?.data ?? []) {
-      const bucket = map.get(lead.status);
-      if (bucket) bucket.push(lead);
-    }
-    if (showLost) map.set("lost", (board.data?.data ?? []).filter((l) => l.status === "lost"));
+    const map = new Map<StageKey, Lead[]>(ALL_STAGES.map((s) => [s.key, []]));
+    for (const lead of board.data?.data ?? []) map.get(stageOf(lead.status).key)?.push(lead);
+    for (const list of map.values()) list.sort((a, b) => a.sort_order - b.sort_order);
     return map;
-  }, [board.data, showLost]);
+  }, [board.data]);
 
-  const totalOnBoard = PIPELINE_STATUSES.reduce(
-    (sum, status) => sum + (columns.get(status)?.length ?? 0),
-    0,
-  );
+  const shownStages = showLost ? ALL_STAGES : STAGES;
+  const totalOnBoard = shownStages.reduce((n, s) => n + (columns.get(s.key)?.length ?? 0), 0);
 
-  const moveTo = useCallback(
-    async (lead: Lead, target: LeadStatus, index: number) => {
-      if (lead.status === target && lead.status !== "lost") {
-        // Same column: recompute the ordering from the rendered list.
-        const bucket = columns.get(target) ?? [];
-        const without = bucket.filter((l) => l.id !== lead.id);
-        const reordered = [...without.slice(0, index), lead, ...without.slice(index)];
-        const neighbours = reordered.filter((l) => l.id !== lead.id);
-        const before = neighbours[index - 1]?.sort_order ?? 0;
-        const after = neighbours[index]?.sort_order ?? before + 2;
-        if (before === lead.sort_order && after === lead.sort_order) return;
-      }
+  const putLead = useCallback((updated: Lead) => {
+    board.setData((current) =>
+      current ? { ...current, data: current.data.map((l) => (l.id === updated.id ? updated : l)) } : current,
+    );
+  }, [board]);
 
-      setMovingId(lead.id);
-      try {
-        const sort_order =
-          (() => {
-            const bucket = columns.get(target) ?? [];
-            const without = bucket.filter((l) => l.id !== lead.id);
-            const at = Math.max(0, Math.min(index, without.length));
-            const prev = without[at - 1]?.sort_order ?? 0;
-            const next = without[at]?.sort_order ?? prev + 2;
-            return at === 0 && without.length === 0 ? 1 : (prev + next) / 2;
-          })();
+  /** Saves the lead's stage and its place in the column. The card moves only after the save; false = not saved. */
+  const saveMove = useCallback(async (lead: Lead, status: LeadStatus, target: Stage, index: number): Promise<boolean> => {
+    setMovingId(lead.id);
+    try {
+      const others = (columns.get(target.key) ?? []).filter((l) => l.id !== lead.id);
+      const at = Math.max(0, Math.min(index, others.length));
+      const prev = others[at - 1]?.sort_order ?? 0;
+      const next = others[at]?.sort_order ?? prev + 2;
+      const sort_order = (prev + next) / 2;
+      const updated = await api.post<Lead>(`/leads/${lead.id}/move`, {
+        status,
+        sort_order: Number.isFinite(sort_order) && sort_order > 0 ? sort_order : undefined,
+      });
+      putLead(updated);
+      if (lead.status !== status) toast.success(`Moved to ${STATUS_LABELS[status]}`, lead.full_name);
+      return true;
+    } catch (error) {
+      toast.fromError(error, "That move was not saved.");
+      void board.refetch();
+      return false;
+    } finally {
+      setMovingId(null);
+    }
+  }, [columns, putLead, board, toast]);
 
-        const updated = await api.post<Lead>(`/leads/${lead.id}/move`, {
-          status: target,
-          sort_order: Number.isFinite(sort_order) && sort_order > 0 ? sort_order : undefined,
-        });
+  const openDemo = (lead: Lead, index: number | null) => {
+    const current = index === null && lead.next_follow_up_at ? localInput(new Date(lead.next_follow_up_at)) : tomorrowAt11();
+    setDemoAt(current);
+    setDemoNote("");
+    setDemo({ lead, index });
+  };
 
-        board.setData((current) =>
-          current
-            ? { ...current, data: current.data.map((l) => (l.id === updated.id ? updated : l)) }
-            : current,
-        );
-        if (lead.status !== target) {
-          toast.success(
-            `Moved to ${STATUS_LABELS[target]}`,
-            `${lead.full_name} · an activity entry was recorded.`,
-          );
+  /** A card dropped on (or sent to) a column. Inside its own column only the order changes. */
+  const moveTo = (lead: Lead, target: Stage, index: number) => {
+    if (stageOf(lead.status).key === target.key) {
+      const list = columns.get(target.key) ?? [];
+      const from = list.findIndex((l) => l.id === lead.id);
+      const at = from >= 0 && from < index ? index - 1 : index;
+      if (at !== from) void saveMove(lead, lead.status, target, at);
+      return;
+    }
+    if (target.key === "demo") openDemo(lead, index);
+    else void saveMove(lead, target.enter, target, index);
+  };
+
+  /** Saves the demo: the lead's stage first, then the demo follow-up (the planned one is moved, not doubled). */
+  const saveDemo = async (withDate: boolean) => {
+    if (!demo) return;
+    const { lead, index } = demo;
+    const when = withDate ? new Date(demoAt) : null;
+    if (when && Number.isNaN(when.getTime())) { toast.error("Choose the demo date and time."); return; }
+    setDemoBusy(true);
+    try {
+      if (index !== null && !(await saveMove(lead, "demo", STAGES[1], index))) return;
+      if (when) {
+        const scheduled_at = when.toISOString();
+        const planned = await api.get<{ data: FollowUp[] }>("/follow-ups", { lead_id: lead.id, type: "demo", status: ["pending"], page: 1, page_size: 1 });
+        const existing = planned.data[0];
+        if (existing) {
+          await api.post(`/follow-ups/${existing.id}/reschedule`, { scheduled_at });
+          if (demoNote.trim()) await api.patch(`/follow-ups/${existing.id}`, { description: demoNote.trim() });
+        } else {
+          await api.post("/follow-ups", {
+            lead_id: lead.id, type: "demo", title: `Demo for ${lead.full_name}`.slice(0, 300), scheduled_at,
+            description: demoNote.trim() || null,
+          });
         }
-      } catch (error) {
-        toast.fromError(error, "That move was not saved.");
-        void board.refetch(); // re-sync in case the row changed underneath us
-      } finally {
-        setMovingId(null);
-        setDraggingId(null);
-        setDropTarget(null);
-        dragLead.current = null;
+        putLead(await api.patch<Lead>(`/leads/${lead.id}`, { next_follow_up_at: scheduled_at }));
+        toast.success("Demo scheduled", `${lead.full_name} · ${formatDateTime(scheduled_at)}`);
       }
-    },
-    [columns, board, toast],
-  );
+      setDemo(null);
+    } catch (error) {
+      toast.fromError(error, "The demo date was not saved.");
+      void board.refetch();
+    } finally {
+      setDemoBusy(false);
+    }
+  };
 
-  function onDrop(status: LeadStatus, index: number) {
+  const endDrag = () => { dragLead.current = null; setDraggingId(null); setDropTarget(null); };
+  const drop = (event: React.DragEvent, target: Stage, index: number) => {
+    event.preventDefault();
+    event.stopPropagation();
     const lead = dragLead.current;
-    if (!lead) return;
-    void moveTo(lead, status, index);
-  }
+    endDrag();
+    if (canMove && lead) moveTo(lead, target, index);
+  };
 
   if (board.error && !board.data) {
     return (
-      <div className="mx-auto max-w-7xl">
-        <ErrorState
-          title="Couldn't load the board"
-          description={board.errorMessage}
-          onRetry={() => void board.refetch()}
-        />
-      </div>
+      <ErrorState title="Couldn't load the board" description={board.errorMessage} onRetry={() => void board.refetch()} />
     );
   }
 
   return (
-    <div className="mx-auto max-w-[1600px] space-y-6">
-      <PageHeader
-        title="Pipeline"
-        subtitle={
-          board.loading
-            ? "Loading the board…"
-            : `${totalOnBoard} active lead${totalOnBoard === 1 ? "" : "s"} across six stages${
-                showLost ? ", plus Lost" : ""
-              }. Drag a card to change its stage — the drop is saved before the card moves.`
-        }
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant={showLost ? "primary" : "secondary"}
-              size="sm"
-              onClick={() => setShowLost((v) => !v)}
-              aria-pressed={showLost}
-            >
-              <XCircle className="size-4" aria-hidden />
-              {showLost ? "Hiding Lost" : "Show Lost"}
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => void board.refetch()}
-              loading={board.loading && Boolean(board.data)}
-              icon={<RefreshCw className="size-4" aria-hidden />}
-            >
-              Refresh
-            </Button>
-            {can(role, PERMISSIONS.LEAD_CREATE) ? (
-              <Link to="/crm/leads?new=1">
-                <Button variant="primary" size="sm" icon={<Plus className="size-4" aria-hidden />}>
-                  New lead
-                </Button>
-              </Link>
-            ) : null}
-          </div>
-        }
-      />
-
-      {!canMove ? (
-        <div className="rounded-xl border border-line bg-surface-2/80 px-4 py-3 text-sm text-ink-2 shadow-xs">
-          Your role can view this board but not move cards. Ask an owner, admin or manager if you
-          need edit access.
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="font-display text-lg font-extrabold text-ink">Sales Pipeline</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant={showLost ? "primary" : "secondary"} size="sm" onClick={() => setShowLost((v) => !v)} aria-pressed={showLost}>
+            <XCircle className="size-4" aria-hidden />
+            {showLost ? "Hide Lost" : "Show Lost"}
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => void board.refetch()} loading={board.loading && Boolean(board.data)}
+            icon={<RefreshCw className="size-4" aria-hidden />}>
+            Refresh
+          </Button>
+          {can(role, PERMISSIONS.LEAD_CREATE) ? (
+            <Link to="/crm/leads?new=1">
+              <Button variant="primary" size="sm" icon={<Plus className="size-4" aria-hidden />}>New lead</Button>
+            </Link>
+          ) : null}
         </div>
+      </div>
+
+      {board.data && board.data.pagination.total > PAGE * MAX_PAGES ? (
+        <p className="text-xs font-medium text-amber-700">Showing the first {(PAGE * MAX_PAGES).toLocaleString("en-IN")} of {board.data.pagination.total.toLocaleString("en-IN")} leads.</p>
       ) : null}
+      {!canMove ? <p className="text-xs font-medium text-ink-2">Your role can view this board but not move cards.</p> : null}
 
       {board.loading && !board.data ? (
-        <div className="grid grid-flow-col auto-cols-[minmax(250px,1fr)] gap-4 overflow-x-auto pb-3">
-          {PIPELINE_STATUSES.map((status) => (
-            <div key={status} className="rounded-2xl border border-line bg-surface-2/60 p-3.5 space-y-3">
-              <Skeleton className="h-5 w-24 rounded-full" />
-              <div className="space-y-2.5">
-                {Array.from({ length: 3 }).map((_, i) => (
-                  <Skeleton key={i} className="h-28 w-full rounded-xl" />
-                ))}
-              </div>
+        <div className="grid grid-flow-col auto-cols-[minmax(235px,1fr)] gap-3 overflow-x-auto">
+          {STAGES.map((s) => (
+            <div key={s.key} className={`space-y-2.5 rounded-2xl no-glass !border-4 !bg-white p-3 ${s.border}`}>
+              <Skeleton className="h-6 w-28 rounded-full" />
+              {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-24 w-full rounded-xl" />)}
             </div>
           ))}
         </div>
-      ) : totalOnBoard === 0 ? (
+      ) : (board.data?.data.length ?? 0) === 0 ? (
         <Card>
           <EmptyState
             icon={<GitBranch className="size-6" />}
             title="The board is empty"
-            description="Leads appear here as soon as they are created, imported, or pushed in by an integration. The six columns are New, Contacted, Follow-up, Qualified, Proposal and Converted."
-            action={
-              can(role, PERMISSIONS.LEAD_CREATE) ? (
-                <Link to="/crm/leads?new=1">
-                  <Button variant="primary" size="sm">
-                    <Plus className="size-4" aria-hidden />
-                    Create the first lead
-                  </Button>
-                </Link>
-              ) : (
-                <Link to="/crm/leads">
-                  <Button variant="outline" size="sm">
-                    Open the leads table
-                  </Button>
-                </Link>
-              )
-            }
+            description="Leads appear here as soon as they are created, imported, or pushed in by an integration."
+            action={<Link to="/crm/leads"><Button variant="outline" size="sm">Open Leads</Button></Link>}
           />
         </Card>
       ) : (
-        <div className="grid grid-flow-col auto-cols-[minmax(250px,1fr)] gap-4 overflow-x-auto pb-3 items-start">
-          {[...PIPELINE_STATUSES, ...(showLost ? (["lost"] as LeadStatus[]) : [])].map((status) => {
-            const items = columns.get(status) ?? [];
-            const isDropTarget = dropTarget === status;
+        <div className="grid grid-flow-col auto-cols-[minmax(235px,1fr)] gap-3 overflow-x-auto pb-1" aria-label={`Sales pipeline, ${totalOnBoard} leads`}>
+          {shownStages.map((stage) => {
+            const items = columns.get(stage.key) ?? [];
+            const limit = limits[stage.key] ?? STEP;
+            const Icon = stage.icon;
             return (
               <section
-                key={status}
-                aria-label={`${STATUS_LABELS[status]} column, ${items.length} leads`}
+                key={stage.key}
+                aria-label={`${stage.title}, ${items.length} leads`}
                 onDragOver={(event) => {
-                  if (!canMove) return;
+                  if (!canMove || !dragLead.current) return;
                   event.preventDefault();
                   event.dataTransfer.dropEffect = "move";
-                  setDropTarget(status);
+                  if (dropTarget !== stage.key) setDropTarget(stage.key);
                 }}
                 onDragLeave={(event) => {
-                  if (event.currentTarget.contains(event.relatedTarget as Node)) return;
-                  setDropTarget((current) => (current === status ? null : current));
+                  if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropTarget((c) => (c === stage.key ? null : c));
                 }}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  if (!canMove) return;
-                  onDrop(status, items.length);
-                }}
-                className={[
-                  "flex min-h-[380px] flex-col rounded-2xl border border-t-[3px] bg-surface-2/60 backdrop-blur-xs p-3 transition-all duration-200",
-                  STAGE_TOP_ACCENTS[status] || "border-t-slate-400",
-                  isDropTarget ? "border-brand-500 bg-brand-50/15 ring-2 ring-brand-500/20 shadow-md" : "border-line",
-                ].join(" ")}
+                onDrop={(event) => drop(event, stage, items.length)}
+                className={`flex h-[calc(100dvh-150px)] min-h-[380px] flex-col rounded-2xl no-glass !border-4 !bg-white p-2 transition ${stage.border} ${dropTarget === stage.key ? "ring-4 ring-brand-500/25" : ""}`}
               >
-                <header className="mb-3 flex items-center justify-between gap-2 px-0.5">
-                  <div className="flex items-center gap-2">
-                    <StatusBadge status={status} />
-                    <span className="rounded-full bg-surface px-2 py-0.5 text-xs font-semibold text-ink-3 ring-1 ring-line">
-                      {items.length}
-                    </span>
+                <header className="mb-2 flex shrink-0 items-center gap-2 px-0.5">
+                  <span className={`grid size-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br text-white ${stage.tile}`}><Icon className="size-4" aria-hidden /></span>
+                  <div className="min-w-0 flex-1">
+                    <h2 className={`text-xs font-extrabold uppercase leading-tight ${stage.head}`} title={stage.title}>{stage.title}</h2>
+                    <p className="truncate text-[11px] text-ink-2">{stage.desc}</p>
                   </div>
-                  {status === "converted" && items.length > 0 ? (
-                    <Trophy className="size-4 text-emerald-500" aria-hidden />
-                  ) : null}
+                  <span className={`shrink-0 rounded-full bg-gradient-to-br px-2 py-0.5 text-xs font-black text-white ${stage.tile}`}>{items.length}</span>
                 </header>
 
-                <div className="flex-1 space-y-2.5">
-                  {items.map((lead, index) => (
-                    <div
-                      key={lead.id}
-                      onDragOver={(event) => {
-                        if (!canMove) return;
-                        event.preventDefault();
-                        event.stopPropagation();
-                        setDropTarget(status);
-                      }}
-                      onDrop={(event) => {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        if (!canMove) return;
-                        onDrop(status, index);
-                      }}
-                    >
+                <div className="scroll-thin min-h-0 flex-1 space-y-2 overflow-y-auto pr-0.5">
+                  {items.slice(0, limit).map((lead, index) => (
+                    <div key={lead.id} onDrop={(event) => drop(event, stage, index)}>
                       <LeadCard
                         lead={lead}
-                        draggable={canMove && mayTouchLead(role, lead, user?.id ?? null)}
+                        stage={stage}
+                        movable={canMove && mayTouchLead(role, lead, user?.id ?? null)}
+                        busy={movingId === lead.id}
                         dragging={draggingId === lead.id}
                         onDragStart={(event) => {
                           dragLead.current = lead;
                           setDraggingId(lead.id);
                           event.dataTransfer.effectAllowed = "move";
-                          // Firefox/Safari refuse to start a drag without data.
-                          event.dataTransfer.setData("text/plain", lead.id);
+                          event.dataTransfer.setData("text/plain", lead.id); // Firefox / Safari need data to start a drag
                         }}
-                        onDragEnd={() => {
-                          setDraggingId(null);
-                          setDropTarget(null);
-                          dragLead.current = null;
+                        onDragEnd={endDrag}
+                        onNext={() => {
+                          const target = STAGES.find((s) => s.key === stage.next);
+                          if (target) moveTo(lead, target, 0);
                         }}
+                        onDocType={(status) => void saveMove(lead, status, stage, index)}
+                        onDemoDate={() => openDemo(lead, null)}
                       />
-                      {movingId === lead.id ? (
-                        <p className="mt-1 text-center text-[11px] font-medium text-brand-600 animate-pulse">
-                          Saving…
-                        </p>
-                      ) : null}
                     </div>
                   ))}
-
+                  {items.length > limit ? (
+                    <button type="button" onClick={() => setLimits((v) => ({ ...v, [stage.key]: limit + STEP }))}
+                      className="w-full rounded-lg border border-line bg-surface-2 py-1.5 text-xs font-bold text-ink-2 hover:text-ink">
+                      Show more ({items.length - limit})
+                    </button>
+                  ) : null}
                   {items.length === 0 ? (
-                    <div className="flex h-32 flex-col items-center justify-center rounded-xl border border-dashed border-line bg-surface/30 p-4 text-center transition-colors">
-                      <p className="text-xs font-medium text-ink-3">Drop lead here</p>
-                    </div>
+                    <p className="grid h-24 place-items-center rounded-xl border-2 border-dashed border-line text-xs font-medium text-ink-2">Drop lead here</p>
                   ) : null}
                 </div>
               </section>
@@ -421,6 +433,31 @@ export default function Pipeline() {
           })}
         </div>
       )}
+
+      <Modal
+        open={Boolean(demo)}
+        onClose={() => { if (!demoBusy) setDemo(null); }}
+        title="Schedule demo"
+        description={demo?.lead.full_name}
+        size="sm"
+        footer={
+          <>
+            {demo?.index !== null ? (
+              <Button variant="secondary" size="sm" disabled={demoBusy} onClick={() => void saveDemo(false)}>Move without a date</Button>
+            ) : null}
+            <Button variant="primary" size="sm" loading={demoBusy} onClick={() => void saveDemo(true)}>Save demo</Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Field label="Demo date and time" htmlFor="demo-at">
+            <Input id="demo-at" data-autofocus type="datetime-local" value={demoAt} onChange={(e) => setDemoAt(e.target.value)} />
+          </Field>
+          <Field label="Note" htmlFor="demo-note" hint="It is also added to Follow-ups.">
+            <Input id="demo-note" value={demoNote} onChange={(e) => setDemoNote(e.target.value)} placeholder="e.g. online demo, show the planning module" />
+          </Field>
+        </div>
+      </Modal>
     </div>
   );
 }

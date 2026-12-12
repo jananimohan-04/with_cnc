@@ -307,7 +307,7 @@ export default function Analytics() {
                     <li key={step.status}>
                       <div className="flex items-baseline justify-between gap-3 text-sm">
                         <span className="font-medium text-ink">
-                          {index + 1}. {STATUS_LABELS[step.status as LeadStatus] ?? step.status}
+                          {index + 1}. {step.status === "quotation" ? "Quotation / Invoice" : STATUS_LABELS[step.status as LeadStatus] ?? step.status}
                         </span>
                         <span className="text-ink-3">
                           {step.reached} · {pct(step.step_conversion)}

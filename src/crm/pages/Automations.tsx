@@ -9,7 +9,7 @@ import { useAsync } from "../lib/hooks";
 import { useAuth } from "../providers/AuthProvider";
 import { useToast } from "../providers/ToastProvider";
 import { can, PERMISSIONS } from "../lib/permissions";
-import { LEAD_PRIORITIES, PRIORITY_LABELS, STATUS_LABELS, type LeadStatus } from "../lib/types";
+import { LEAD_PRIORITIES, PRIORITY_LABELS, STATUS_LABELS, statusOptions, type LeadStatus } from "../lib/types";
 import { PageHeader } from "../components/ui/pagebits";
 import { Badge, Button, Card, CardHeader, EmptyState, ErrorState, Field, Input, Select, TableSkeleton } from "../components/ui/primitives";
 import { Modal, ConfirmDialog } from "../components/ui/Modal";
@@ -236,7 +236,7 @@ export default function Automations() {
                 <Field label="Stage">
                   <Select value={editing.conditions?.to_status ?? ""} onChange={(e) => setCond({ to_status: e.target.value })}>
                     <option value="">Any stage</option>
-                    {(["assigned", "contacted", "interested", "qualified", "proposal", "negotiation", "converted", "lost"] as LeadStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
+                    {statusOptions(editing.conditions?.to_status).filter((s) => s !== "new").map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
                   </Select>
                 </Field>
               ) : editing.trigger_type === "lead_uncontacted" ? (

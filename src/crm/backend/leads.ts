@@ -35,7 +35,7 @@ const LEAD_SOURCES = [
   'facebook', 'instagram', 'linkedin', 'google_ads', 'youtube', 'website_form', 'csv_import',
   'manual', 'referral', 'email', 'phone', 'event', 'other',
 ] as const;
-const LEAD_STATUSES = ['new', 'assigned', 'contacted', 'interested', 'follow_up', 'qualified', 'proposal', 'negotiation', 'converted', 'lost'] as const;
+const LEAD_STATUSES = ['new', 'assigned', 'contacted', 'interested', 'follow_up', 'qualified', 'demo', 'quotation', 'proforma', 'proposal', 'negotiation', 'paid', 'converted', 'lost'] as const;
 const LEAD_PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const;
 const BULK_ACTIONS = ['status', 'assign', 'unassign', 'priority', 'archive', 'unarchive', 'delete', 'tag', 'untag'] as const;
 
@@ -93,6 +93,9 @@ function dbFail(error: { code?: string; message?: string; details?: string } | n
     fail(409, 'conflict', friendly, { database_code: code });
   }
   if (code === '23503') fail(422, 'validation_error', 'The referenced record does not exist or is not available.', { database_code: code });
+  if (code === '23514' && message.includes('crm_leads_status_check')) {
+    fail(422, 'validation_error', 'This stage needs a database update first: run supabase/migrations/20261224000000_crm_pipeline_stages.sql in Supabase.', { database_code: code });
+  }
   if (code === '23514') fail(422, 'validation_error', 'The submitted values are not allowed by the database schema.', { database_code: code });
   return dbError(error);
 }
@@ -583,7 +586,9 @@ const STATUS_ALIASES: Record<string, string> = {
   'follow up': 'interested', 'follow-up': 'interested', followup: 'interested',
   follow_up: 'interested', 'in progress': 'interested', interested: 'interested', warm: 'interested',
   qualified: 'qualified', qualify: 'qualified',
-  proposal: 'proposal', proposed: 'proposal', 'proposal sent': 'proposal', quotation: 'proposal', quote: 'proposal',
+  proposal: 'proposal', proposed: 'proposal', 'proposal sent': 'proposal',
+  'demo scheduled': 'demo', 'demo scheduling': 'demo', quote: 'quotation', 'quotation sent': 'quotation',
+  'proforma invoice': 'proforma', 'payment done': 'paid', 'payment received': 'paid',
   negotiation: 'negotiation', negotiating: 'negotiation',
   converted: 'converted', won: 'converted', closed: 'converted',
   'closed won': 'converted', customer: 'converted',

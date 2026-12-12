@@ -23,6 +23,7 @@ import {
   LEAD_PRIORITIES,
   LEAD_SOURCES,
   LEAD_STATUSES,
+  statusOptions,
   PRIORITY_LABELS,
   SOURCE_LABELS,
   STATUS_LABELS,
@@ -774,7 +775,7 @@ export default function Leads() {
                             onChange={(e) => void patchRow(lead, "status", { status: e.target.value })}
                             className="crm-cell-select w-full"
                           >
-                            {LEAD_STATUSES.map((st) => (
+                            {statusOptions(lead.status).map((st) => (
                               <option key={st} value={st}>{STATUS_LABELS[st]}</option>
                             ))}
                           </select>
@@ -906,7 +907,7 @@ export default function Leads() {
             onChange={(event) => setBulkStatus(event.target.value as LeadStatus)}
             className="mt-1.5 w-full rounded-lg border border-line bg-surface px-3.5 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/12"
           >
-            {LEAD_STATUSES.map((status) => (
+            {statusOptions().map((status) => (
               <option key={status} value={status}>
                 {STATUS_LABELS[status]}
               </option>
@@ -1058,7 +1059,7 @@ export default function Leads() {
               value={draft.status}
               onChange={(event) => setField("status", event.target.value as LeadStatus)}
             >
-              {LEAD_STATUSES.map((status) => (
+              {statusOptions().map((status) => (
                 <option key={status} value={status}>
                   {STATUS_LABELS[status]}
                 </option>

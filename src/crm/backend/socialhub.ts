@@ -17,11 +17,11 @@ export const AD_PLATFORMS = ['facebook', 'instagram', 'linkedin', 'google_ads'] 
 const platformOf = (source: string) => (source === 'youtube' ? 'google_ads' : source);
 
 const REACHED: Record<string, string[]> = {
-  contacted: ['contacted', 'interested', 'follow_up', 'qualified', 'proposal', 'negotiation', 'converted'],
-  qualified: ['qualified', 'proposal', 'negotiation', 'converted'],
+  contacted: ['contacted', 'interested', 'follow_up', 'qualified', 'demo', 'quotation', 'proforma', 'proposal', 'negotiation', 'paid', 'converted'],
+  qualified: ['qualified', 'demo', 'quotation', 'proforma', 'proposal', 'negotiation', 'paid', 'converted'],
 };
-const FUNNEL = ['new', 'assigned', 'contacted', 'interested', 'qualified', 'proposal', 'negotiation', 'converted'] as const;
-const FUNNEL_ORDER: Record<string, number> = { new: 0, assigned: 1, contacted: 2, interested: 3, follow_up: 3, qualified: 4, proposal: 5, negotiation: 6, converted: 7 };
+const FUNNEL = ['new', 'assigned', 'contacted', 'interested', 'qualified', 'demo', 'quotation', 'paid', 'converted'] as const;
+const FUNNEL_ORDER: Record<string, number> = { new: 0, assigned: 1, contacted: 2, interested: 3, follow_up: 3, qualified: 4, demo: 5, quotation: 6, proforma: 6, proposal: 6, negotiation: 6, paid: 7, converted: 8 };
 
 export type Metric = { state: 'synced' | 'estimated' | 'unavailable'; value: number | null; note?: string };
 const synced = (value: number): Metric => ({ state: 'synced', value });

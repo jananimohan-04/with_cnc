@@ -25,25 +25,23 @@ export const LEAD_STATUSES = [
   "interested",
   "follow_up",
   "qualified",
+  "demo",
+  "quotation",
+  "proforma",
   "proposal",
   "negotiation",
+  "paid",
   "converted",
   "lost",
 ] as const;
 export type LeadStatus = (typeof LEAD_STATUSES)[number];
 
-/** The kanban columns, in board order (SocialHub stages). `lost` is shown with "Show lost"; `follow_up` is the old
- *  stage (the SocialHub SQL moves those leads to Interested). */
-export const PIPELINE_STATUSES: LeadStatus[] = [
-  "new",
-  "assigned",
-  "contacted",
-  "interested",
-  "qualified",
-  "proposal",
-  "negotiation",
-  "converted",
-];
+/** Older stages: leads that have them keep them, but they are no longer offered for a new choice. */
+const OLD_STATUSES: LeadStatus[] = ["follow_up", "proposal", "negotiation"];
+
+/** The stages offered in a drop-down: today's stages, plus the lead's own one when it is an older stage. */
+export const statusOptions = (current?: string | null): LeadStatus[] =>
+  LEAD_STATUSES.filter((s) => !OLD_STATUSES.includes(s) || s === current);
 
 export const STATUS_LABELS: Record<LeadStatus, string> = {
   new: "New",
@@ -52,9 +50,13 @@ export const STATUS_LABELS: Record<LeadStatus, string> = {
   interested: "Interested",
   follow_up: "Follow-up",
   qualified: "Qualified",
+  demo: "Demo Scheduled",
+  quotation: "Quotation",
+  proforma: "Proforma Invoice",
   proposal: "Proposal Sent",
   negotiation: "Negotiation",
-  converted: "Won",
+  paid: "Payment Done",
+  converted: "Customer",
   lost: "Lost",
 };
 

@@ -6,6 +6,7 @@ import {
   Bell,
   CalendarClock,
   Check,
+  ChevronRight,
   ChevronsUpDown,
   Contact,
   History,
@@ -168,7 +169,7 @@ interface NavItem {
 }
 
 export function Sidebar({
-  collapsed,
+  collapsed: unpinned,
   onToggle,
   mobileOpen,
   onMobileClose,
@@ -180,6 +181,10 @@ export function Sidebar({
 }) {
   const { profile, user, role, signOut } = useAuth();
   const navigate = useNavigate();
+  // As in BI: when it is not pinned the menu is hidden, with only a small arrow on the edge. The mouse on the arrow
+  // (or a tap) opens it over the page; it closes again when the mouse leaves.
+  const [hovered, setHovered] = useState(false);
+  const closed = unpinned && !hovered && !mobileOpen;
 
   const items: NavItem[] = [
     { to: "/crm", label: "Dashboard", icon: LayoutDashboard, end: true },
@@ -220,30 +225,46 @@ export function Sidebar({
         />
       ) : null}
 
+      {closed ? (
+        <button
+          type="button"
+          onMouseEnter={() => setHovered(true)}
+          onClick={() => setHovered(true)}
+          aria-label="Open menu"
+          className="fixed left-0 top-1/2 z-50 hidden h-14 w-4 -translate-y-1/2 items-center justify-center rounded-r-lg bg-brand-600 text-white shadow-lg transition-all hover:w-5 lg:flex"
+        >
+          <ChevronRight className="size-3.5" aria-hidden />
+        </button>
+      ) : null}
+      {unpinned && hovered ? (
+        // a tap outside closes it on a touch screen (there is no mouse to leave)
+        <div className="fixed inset-0 z-40 hidden lg:block" onClick={() => setHovered(false)} aria-hidden />
+      ) : null}
+
       <aside
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
         className={[
-          "crm-sidebar fixed inset-y-0 left-0 z-50 flex flex-col border-r border-line bg-surface transition-[width,transform] duration-250 ease-in-out",
-          collapsed ? "lg:w-[76px]" : "lg:w-64",
+          "crm-sidebar fixed inset-y-0 left-0 z-50 flex flex-col border-r border-line bg-surface transition-[transform,visibility] duration-300 ease-out",
           "w-64",
-          mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
+          mobileOpen ? "translate-x-0" : closed ? "invisible -translate-x-full" : "invisible -translate-x-full lg:visible lg:translate-x-0",
+          unpinned && !mobileOpen ? "lg:shadow-pop" : "",
         ].join(" ")}
         aria-label="Main navigation"
       >
         {/* Brand header */}
-        <div className={`flex h-16 shrink-0 items-center gap-3 border-b border-line/80 ${collapsed && !mobileOpen ? "lg:px-4" : "px-5"}`}>
+        <div className="flex h-16 shrink-0 items-center gap-3 border-b border-line/80 px-5">
           <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-tr from-brand-700 via-brand-600 to-indigo-500 text-sm font-black text-white shadow-md shadow-brand-500/25">
             <Sparkles className="size-4.5" />
           </div>
-          {(!collapsed || mobileOpen) && (
-            <div className="min-w-0">
-              <span className="font-display text-base font-extrabold tracking-tight text-ink block leading-none">
-                Argus Leads
-              </span>
-              <span className="text-[10px] font-bold text-brand-600 tracking-wider uppercase block mt-1">
-                CRM Suite
-              </span>
-            </div>
-          )}
+          <div className="min-w-0">
+            <span className="font-display text-base font-extrabold tracking-tight text-ink block leading-none">
+              Argus Leads
+            </span>
+            <span className="text-[10px] font-bold text-brand-600 tracking-wider uppercase block mt-1">
+              CRM Suite
+            </span>
+          </div>
           <button
             type="button"
             onClick={onMobileClose}
@@ -259,23 +280,19 @@ export function Sidebar({
           <ul className="space-y-1">
             {visible.map((item) => {
               const Icon = item.icon;
-              const label = (!collapsed || mobileOpen) && (
-                <span className="truncate">{item.label}</span>
-              );
+              const label = <span className="truncate">{item.label}</span>;
               return (
                 <li key={item.to}>
                   <NavLink
                     to={item.to}
                     end={item.end}
                     onClick={onMobileClose}
-                    title={collapsed ? item.label : undefined}
                     className={({ isActive }) =>
                       [
                         "group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition-all duration-150",
                         isActive
                           ? "bg-gradient-to-r from-brand-50 to-indigo-50/50 text-brand-700 shadow-2xs"
                           : "text-ink-2 hover:bg-slate-50 hover:text-ink",
-                        collapsed && !mobileOpen ? "lg:justify-center lg:px-0" : "",
                       ].join(" ")
                     }
                   >
@@ -301,49 +318,44 @@ export function Sidebar({
         </nav>
 
         {/* Back to the rest of BI */}
-        <div className={`shrink-0 ${collapsed && !mobileOpen ? "lg:px-3" : "px-3"} pb-3`}>
+        <div className="shrink-0 px-3 pb-3">
           <a
             href="/"
             title="Back to Business Intelligence"
-            className={`flex items-center gap-2.5 rounded-xl bg-brand-600 px-3 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-brand-700 ${collapsed && !mobileOpen ? "lg:justify-center lg:px-0" : ""}`}
+            className="flex items-center gap-2.5 rounded-xl bg-brand-600 px-3 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-brand-700"
           >
             <ArrowLeft className="size-4 shrink-0" aria-hidden />
-            {(!collapsed || mobileOpen) && <span className="truncate">Back to BI</span>}
+            <span className="truncate">Back to BI</span>
           </a>
         </div>
 
         {/* User profile & sidebar toggle */}
-        <div className={`shrink-0 border-t border-line/80 ${collapsed && !mobileOpen ? "lg:px-3" : "px-4"} py-3.5 bg-slate-50/40`}>
-          <div className={`flex items-center gap-3 ${collapsed && !mobileOpen ? "lg:justify-center" : ""}`}>
+        <div className="shrink-0 border-t border-line/80 bg-slate-50/40 px-4 py-3.5">
+          <div className="flex items-center gap-3">
             <Avatar name={profile?.full_name} email={user?.email} size="sm" />
-            {(!collapsed || mobileOpen) && (
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-bold text-ink leading-tight">{name}</p>
-                <p className="truncate text-[10px] text-ink-3 font-medium">{user?.email}</p>
-              </div>
-            )}
-            {(!collapsed || mobileOpen) && (
-              <button
-                type="button"
-                onClick={() => void signOut().then(() => navigate("/"))}
-                aria-label="Sign out"
-                title="Sign out"
-                className="rounded-lg p-1.5 text-ink-3 transition-colors hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-              >
-                <LogOut className="size-4" aria-hidden />
-              </button>
-            )}
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-bold text-ink leading-tight">{name}</p>
+              <p className="truncate text-[10px] text-ink-3 font-medium">{user?.email}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void signOut().then(() => navigate("/"))}
+              aria-label="Sign out"
+              title="Sign out"
+              className="rounded-lg p-1.5 text-ink-3 transition-colors hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+            >
+              <LogOut className="size-4" aria-hidden />
+            </button>
           </div>
 
           <button
             type="button"
-            onClick={onToggle}
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            aria-pressed={collapsed}
+            onClick={() => { setHovered(false); onToggle(); }}
+            aria-pressed={!unpinned}
             className="mt-3 hidden w-full items-center justify-center gap-2 rounded-xl border border-line bg-surface py-1.5 text-xs font-semibold text-ink-3 transition hover:border-line-strong hover:text-ink shadow-2xs lg:flex cursor-pointer"
           >
-            <PanelLeft className={`size-3.5 transition-transform duration-200 ${collapsed ? "rotate-180" : ""}`} aria-hidden />
-            {!collapsed && "Collapse"}
+            <ChevronRight className={`size-3.5 transition-transform duration-300 ${unpinned ? "" : "rotate-180"}`} aria-hidden />
+            {unpinned ? "Pin Menu Open" : "Collapse Menu"}
           </button>
         </div>
       </aside>
