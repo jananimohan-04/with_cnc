@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight, CalendarClock, Contact, FileText, GitBranch, GripVertical, IndianRupee, Plus, RefreshCw, Trophy, XCircle,
@@ -93,7 +93,7 @@ const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 6
 const tomorrowAt11 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(11, 0, 0, 0); return localInput(d); };
 
 // ================================================================== one card
-function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd, onNext, onDocType, onDemoDate }: {
+function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd, onNext, onLost, onHover, onDocType, onDemoDate }: {
   lead: Lead;
   stage: Stage;
   movable: boolean;
@@ -102,6 +102,9 @@ function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd
   onDragStart: (event: React.DragEvent) => void;
   onDragEnd: () => void;
   onNext: () => void;
+  /** Absent where a card cannot be marked Lost (Customers, and Lost itself). */
+  onLost?: () => void;
+  onHover: (over: boolean) => void;
   onDocType: (status: LeadStatus) => void;
   onDemoDate: () => void;
 }) {
@@ -112,6 +115,9 @@ function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd
 
   return (
     <article
+      data-lead={lead.id}
+      onMouseEnter={() => onHover(true)}
+      onMouseLeave={() => onHover(false)}
       draggable={movable && !busy}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
@@ -167,11 +173,21 @@ function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd
         ) : null}
       </div>
 
-      {movable && next ? (
-        <button type="button" onClick={onNext} disabled={busy} title={`Move to ${next.title}`}
-          className="mt-2 flex w-full items-center justify-center gap-1 rounded-lg border border-line bg-white py-1 text-[11px] font-bold text-ink-2 hover:border-brand-500 hover:text-brand-600 disabled:opacity-50">
-          {busy ? "Saving…" : <>{next.title} <ArrowRight className="size-3" aria-hidden /></>}
-        </button>
+      {movable && (next || onLost) ? (
+        <div className="mt-2 flex gap-1">
+          {next ? (
+            <button type="button" onClick={onNext} disabled={busy} title={`Move to ${next.title}`}
+              className="flex min-w-0 flex-1 items-center justify-center gap-1 rounded-lg border border-line bg-white py-1 text-[11px] font-bold text-ink-2 hover:border-brand-500 hover:text-brand-600 disabled:opacity-50">
+              {busy ? "Saving…" : <><span className="truncate">{next.title}</span> <ArrowRight className="size-3 shrink-0" aria-hidden /></>}
+            </button>
+          ) : null}
+          {onLost ? (
+            <button type="button" onClick={onLost} disabled={busy} aria-keyshortcuts="L" title="Move to Lost (keep the mouse on the card and press L)"
+              className="flex shrink-0 items-center gap-1 rounded-lg border border-rose-200 bg-white px-2 py-1 text-[11px] font-bold text-rose-600 hover:border-rose-500 hover:bg-rose-50 disabled:opacity-50">
+              Lost <kbd className="rounded border border-rose-200 bg-rose-50 px-1 font-mono text-[10px] leading-4">L</kbd>
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </article>
   );
@@ -193,6 +209,7 @@ export default function Pipeline() {
   const [demoNote, setDemoNote] = useState("");
   const [demoBusy, setDemoBusy] = useState(false);
   const dragLead = useRef<Lead | null>(null);
+  const hoverId = useRef<string | null>(null);
 
   const canMove = can(role, PERMISSIONS.LEAD_UPDATE_ANY) || can(role, PERMISSIONS.LEAD_UPDATE_OWN);
 
@@ -215,6 +232,7 @@ export default function Pipeline() {
     return map;
   }, [board.data]);
 
+  const lostCount = columns.get("lost")?.length ?? 0;
   const shownStages = showLost ? ALL_STAGES : STAGES;
   const totalOnBoard = shownStages.reduce((n, s) => n + (columns.get(s.key)?.length ?? 0), 0);
 
@@ -248,6 +266,50 @@ export default function Pipeline() {
       setMovingId(null);
     }
   }, [columns, putLead, board, toast]);
+
+  /** To the Lost column, with an Undo that puts the card back exactly where it was. */
+  const markLost = async (lead: Lead) => {
+    setMovingId(lead.id);
+    try {
+      putLead(await api.post<Lead>(`/leads/${lead.id}/move`, { status: "lost" }));
+      toast.push({
+        kind: "info", title: "Moved to Lost", description: lead.full_name,
+        action: {
+          label: "Undo",
+          onClick: () => {
+            api.post<Lead>(`/leads/${lead.id}/move`, { status: lead.status, sort_order: lead.sort_order })
+              .then(putLead)
+              .catch((error: unknown) => { toast.fromError(error, "The lead was not moved back."); });
+          },
+        },
+      });
+    } catch (error) {
+      toast.fromError(error, "That move was not saved.");
+      void board.refetch();
+    } finally {
+      setMovingId(null);
+    }
+  };
+  const mayLose = (lead: Lead) =>
+    canMove && mayTouchLead(role, lead, user?.id ?? null) && !["customers", "lost"].includes(stageOf(lead.status).key);
+
+  // Shortcut: L moves the card under the mouse (or the one reached with Tab) to Lost.
+  const onKey = useRef<(event: KeyboardEvent) => void>(() => {});
+  onKey.current = (event) => {
+    if (event.key.toLowerCase() !== "l" || event.repeat || event.ctrlKey || event.metaKey || event.altKey || demo || movingId) return;
+    const el = event.target as HTMLElement | null;
+    if (el && (["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || el.isContentEditable)) return;
+    const id = hoverId.current ?? el?.closest?.("[data-lead]")?.getAttribute("data-lead");
+    const lead = id ? board.data?.data.find((l) => l.id === id) : undefined;
+    if (!lead || !mayLose(lead)) return;
+    event.preventDefault();
+    void markLost(lead);
+  };
+  useEffect(() => {
+    const handle = (event: KeyboardEvent) => onKey.current(event);
+    document.addEventListener("keydown", handle);
+    return () => document.removeEventListener("keydown", handle);
+  }, []);
 
   const openDemo = (lead: Lead, index: number | null) => {
     const current = index === null && lead.next_follow_up_at ? localInput(new Date(lead.next_follow_up_at)) : tomorrowAt11();
@@ -325,7 +387,7 @@ export default function Pipeline() {
         <div className="flex flex-wrap items-center gap-2">
           <Button variant={showLost ? "primary" : "secondary"} size="sm" onClick={() => setShowLost((v) => !v)} aria-pressed={showLost}>
             <XCircle className="size-4" aria-hidden />
-            {showLost ? "Hide Lost" : "Show Lost"}
+            {showLost ? "Hide Lost" : `Show Lost${lostCount ? ` (${lostCount})` : ""}`}
           </Button>
           <Button variant="secondary" size="sm" onClick={() => void board.refetch()} loading={board.loading && Boolean(board.data)}
             icon={<RefreshCw className="size-4" aria-hidden />}>
@@ -412,6 +474,11 @@ export default function Pipeline() {
                         onNext={() => {
                           const target = STAGES.find((s) => s.key === stage.next);
                           if (target) moveTo(lead, target, 0);
+                        }}
+                        onLost={mayLose(lead) ? () => void markLost(lead) : undefined}
+                        onHover={(over) => {
+                          if (over) hoverId.current = lead.id;
+                          else if (hoverId.current === lead.id) hoverId.current = null;
                         }}
                         onDocType={(status) => void saveMove(lead, status, stage, index)}
                         onDemoDate={() => openDemo(lead, null)}
