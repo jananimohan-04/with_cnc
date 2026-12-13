@@ -53,14 +53,14 @@ export function CustomerAutocomplete({
   // Multi-word search: each word must appear somewhere in the company name.
   const filtered = useMemo(() => {
     const q = (value || '').toLowerCase().trim();
-    if (!q) return companies.slice(0, 50);
+    if (!q) return companies.slice(0, 500);
     const words = q.split(/\s+/).filter(Boolean);
     return companies
       .filter(c => {
         const name = (c.company || '').toLowerCase();
         return words.every(word => name.includes(word));
       })
-      .slice(0, 50);
+      .slice(0, 500);
   }, [value, companies]);
 
   // The menu is portalled to the body with viewport coordinates, so no
@@ -147,7 +147,8 @@ export function CustomerAutocomplete({
               zIndex: 9999,
               left: menuPos.left,
               minWidth: Math.max(menuPos.minWidth, 200),
-              maxWidth: 320,
+              maxWidth: `calc(100vw - ${menuPos.left + 8}px)`,
+              width: 'max-content',
               maxHeight: 224,
               ...(menuPos.top != null ? { top: menuPos.top } : { bottom: menuPos.bottom }),
             }}
@@ -162,12 +163,12 @@ export function CustomerAutocomplete({
                     pick(c);
                   }}
                 >
-                  <div className="truncate">
+                  <div className="break-words min-w-0">
                     <span className="font-semibold text-slate-800">{c.company}</span>
                     {c.city && <span className="text-xs text-slate-400 ml-1.5">• {c.city}</span>}
                   </div>
                   {c.contact_person && (
-                    <span className="text-xs text-slate-500 ml-2 shrink-0 truncate max-w-[96px]">
+                    <span className="text-xs text-slate-500 ml-4 shrink-0">
                       {c.contact_person}
                     </span>
                   )}

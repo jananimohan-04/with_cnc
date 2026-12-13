@@ -44,14 +44,14 @@ export function CompanyFilterInput({
   // Filter options based on search text (multi-word: each word must appear in the name)
   const filteredOptions = useMemo(() => {
     const q = searchText.toLowerCase().trim();
-    if (!q) return options.slice(0, 100);
+    if (!q) return options.slice(0, 500);
     const words = q.split(/\s+/).filter(Boolean);
     return options
       .filter(opt => {
         const name = opt.toLowerCase();
         return words.every(word => name.includes(word));
       })
-      .slice(0, 100);
+      .slice(0, 500);
   }, [searchText, options]);
 
   const openMenu = useCallback(() => {
@@ -175,8 +175,9 @@ export function CompanyFilterInput({
             position: 'fixed',
             zIndex: 9999,
             left: Math.max(8, Math.min(menuPos.left, window.innerWidth - menuPos.width - 8)),
-            width: menuPos.width,
-            maxWidth: 460,
+            minWidth: menuPos.width,
+            width: 'max-content',
+            maxWidth: `calc(100vw - ${menuPos.left + 8}px)`,
             ...(menuPos.top != null ? { top: menuPos.top } : { bottom: menuPos.bottom }),
           }}
         >

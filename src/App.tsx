@@ -9,7 +9,6 @@ import { AccessDenied } from './components/AccessDenied';
 import { AuthProvider, useAuth, type ErpRole } from './contexts/AuthContext';
 import { SavedProductsDatalist } from './lib/savedProducts';
 import { Time24Normalizer } from './components/Time24Normalizer';
-import { DatalistOpenAll } from './components/DatalistOpenAll';
 import { EscBack } from './components/EscBack';
 import { HelpAssistant } from './components/HelpAssistant';
 import { AiAutomationOverlay } from './components/adviser/AiAutomationOverlay';
@@ -473,7 +472,6 @@ function MainLayout() {
       <AiAutomationOverlay />
       <SavedProductsDatalist />
       <Time24Normalizer />
-      <DatalistOpenAll />
       <EscBack />
     </div>
     </TelePhoneProvider>

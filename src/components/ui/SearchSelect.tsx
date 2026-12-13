@@ -42,6 +42,8 @@ export function SearchSelect({ options, value, onPick, onClear, placeholder = 'T
   const rows = options.filter((o) => words.every((w) => o.label.toLowerCase().includes(w)));
   const rect = open ? input.current?.getBoundingClientRect() : undefined;
   void tick;
+  // As wide as the longest option, so no name is cut.
+  const listWidth = rect ? Math.min(window.innerWidth - 16, Math.max(rect.width, 420, rows.reduce((n, o) => Math.max(n, o.label.length), 0) * 7.5 + 40)) : 0;
 
   return (
     <div ref={box} className={`relative ${className}`}>
@@ -64,7 +66,7 @@ export function SearchSelect({ options, value, onPick, onClear, placeholder = 'T
       {open && rect && createPortal(
         <div
           data-search-select-list
-          style={{ position: 'fixed', left: Math.max(8, Math.min(rect.left, window.innerWidth - 8 - Math.max(rect.width, 420))), top: rect.bottom + 4, width: Math.max(rect.width, 420), maxWidth: 'calc(100vw - 16px)', maxHeight: Math.max(160, Math.min(320, window.innerHeight - rect.bottom - 16)), zIndex: 100 }}
+          style={{ position: 'fixed', left: Math.max(8, Math.min(rect.left, window.innerWidth - 8 - listWidth)), top: rect.bottom + 4, width: listWidth, maxWidth: 'calc(100vw - 16px)', maxHeight: Math.max(160, Math.min(320, window.innerHeight - rect.bottom - 16)), zIndex: 100 }}
           className="overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-xl"
         >
           {rows.length > 0 ? rows.map((o) => (

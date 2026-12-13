@@ -8,6 +8,7 @@ import { isTauri } from './lib/desktop/isTauri';
 import { installDesktopShims } from './lib/desktop/shims';
 import { startUpdateScheduler } from './lib/desktop/updater';
 import { initNativeApp } from './lib/android/native';
+import { installSearchDropdowns } from './lib/searchDropdowns';
 import './index.css';
 import './animations.css';
 import './glass-theme.css';
@@ -20,6 +21,9 @@ if (isTauri()) {
   installDesktopShims();
   startUpdateScheduler();
 }
+
+// Every <select> and <input list> opens the same search-and-pick box
+installSearchDropdowns();
 
 // Android app only: back button, phone styles (does nothing on the website)
 void initNativeApp();
