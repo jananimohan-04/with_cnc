@@ -534,12 +534,12 @@ async function addSalesOrder(p: Params, ctx: ActionCtx): Promise<RunResult> {
   if (delivery && delivery <= orderDate) return { ok: false, message: 'The delivery date must be after the order date.' };
   if (items.some((i) => (i.qty ?? 0) < 0)) return { ok: false, message: 'Quantities cannot be negative.' };
   const co = await findCustomer(str(p.company), ctx.companyId);
-  const { attachDateTimeToProduct } = await import('@/pages/sales/SalesPipelinePage');
+  const { stampNewOrderProduct } = await import('@/pages/sales/SalesPipelinePage');
   const now = new Date();
   const finalItems = items.map((i) => ({
     id: crypto.randomUUID(),
     filePaths: [] as string[],
-    partName: attachDateTimeToProduct(i.name, null, now),
+    partName: stampNewOrderProduct(i.name, now),
     partNumber: '',
     description: '',
     quantity: String(i.qty ?? 0),
@@ -587,6 +587,7 @@ async function addSalesOrder(p: Params, ctx: ActionCtx): Promise<RunResult> {
     payment_terms: 'Net 30',
     special_instructions: '',
     internal_remarks: '',
+    created_at: now.toISOString(),
     quotation_id: null,
   };
   if (ctx.companyId) payload.company_id = ctx.companyId;
@@ -1175,7 +1176,7 @@ export async function moveStageRecord(
     const orderDayEarly = isoDateLoose(String(extraFields.order_date ?? '')) || orderDate;
     if (delivery && delivery <= orderDayEarly) return { ok: false, message: 'The delivery date must be after the order date.' };
 
-    const { attachDateTimeToProduct } = await import('@/pages/sales/SalesPipelinePage');
+    const { stampNewOrderProduct } = await import('@/pages/sales/SalesPipelinePage');
     const now = new Date();
     const qty0 = Number(sourceCard.qty) || 1;
     const spokenPrice = Number(extraFields.price || 0);
@@ -1192,7 +1193,7 @@ export async function moveStageRecord(
     const finalItems = base.map((i: any) => ({
       id: crypto.randomUUID(),
       filePaths: [] as string[],
-      partName: attachDateTimeToProduct(String(i.partName || i.productName || i.item || sourceCard.part || ''), null, now),
+      partName: stampNewOrderProduct(String(i.partName || i.productName || i.item || sourceCard.part || ''), now),
       partNumber: String(i.partNumber || ''),
       description: '',
       quantity: String(single && spokenQty > 0 ? spokenQty : (Number(i.quantity ?? i.qty) || 0)),
@@ -1247,6 +1248,7 @@ export async function moveStageRecord(
       payment_terms: raw.payment_terms || 'Net 30',
       special_instructions: '',
       internal_remarks: String(extraFields.remarks || ''),
+      created_at: now.toISOString(),
     };
     if (ctx.companyId) payload.company_id = ctx.companyId;
 

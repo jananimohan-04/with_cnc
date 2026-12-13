@@ -701,7 +701,7 @@ export function SalesOrdersPage() {
       }
     } else {
       const newId = crypto.randomUUID();
-      const insertData = { ...entryData, id: newId, delivered: 0, value: orderValue, total_value: orderValue, order_date: new Date().toISOString().split('T')[0] };
+      const insertData = { ...entryData, id: newId, delivered: 0, value: orderValue, total_value: orderValue, created_at: new Date().toISOString(), order_date: new Date().toISOString().split('T')[0] };
 
       const { error } = await supabase.from('cnc_sales_orders').insert([insertData]);
       if (!error) {

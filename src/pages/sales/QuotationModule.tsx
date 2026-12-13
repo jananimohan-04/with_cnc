@@ -105,6 +105,7 @@ export function QuotationModule({ onBack, onEdit, onDelete, refreshSignal, onVie
       total_value: orderValue,
       order_date: formData.get('order_date') || null,
       delivery_date: formData.get('delivery_date') || null,
+      created_at: new Date().toISOString(),
       status: 'Confirmed'
     });
 

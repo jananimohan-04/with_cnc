@@ -63,6 +63,7 @@ import { quoteFromDb, loadQuotes } from '@/lib/quotationStore';
 import { fillClientDetails } from '@/lib/quoteClients';
 import { resolveSeller, syncProfileStore } from '@/lib/companyProfile';
 import { generateUniqueProjectNo } from '@/lib/projectNumber';
+import { loadDcStock, dcStockReady, DC_STOCK_MIGRATION, type DcStockOption } from '@/lib/dcStock';
 import { summarizeSalesOrder, fetchOrderQty, recordProductionBatch, REJECTION_TYPES, type OrderQtySummary } from '@/lib/orderQuantities';
 import { QtyProgress, QtySummaryGrid, QtyBreakdown } from '@/components/ui/QuantitySummary';
 import { isNonSalesDoc } from '@/lib/invoiceTypes';
@@ -177,7 +178,9 @@ export function formatOrderDateTimeStamp(order?: any, fallbackDate?: Date): stri
     const parsed = new Date(order.order_date);
     if (!isNaN(parsed.getTime())) d = parsed;
   }
-  if (!d) d = fallbackDate || new Date();
+  // The time is when the product became a sales order. When that is not known nothing is shown: never the time of viewing or editing.
+  if (!d) d = fallbackDate ?? null;
+  if (!d) return '';
 
   const dd = String(d.getDate()).padStart(2, '0');
   const mm = String(d.getMonth() + 1).padStart(2, '0');
@@ -209,7 +212,40 @@ export function attachDateTimeToProduct(productName: any, order?: any, fallbackD
     return raw;
   }
   const stamp = formatOrderDateTimeStamp(order, fallbackDate);
-  return `${raw} - ${stamp}`;
+  return stamp ? `${raw} - ${stamp}` : raw;
+}
+
+/** Name for a product entering a NEW sales order: stamped with this moment, replacing a date/time copied from an older order. */
+export function stampNewOrderProduct(productName: any, at: Date): string {
+  const raw = String(productName || '').trim();
+  return attachDateTimeToProduct(getProductBaseName(raw) || raw, null, at);
+}
+
+const stampOf = (name: string): string =>
+  /\b(\d{2}[-/.]\d{2}[-/.]\d{2,4}\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?)/i.exec(String(name || ''))?.[1] ?? '';
+
+/**
+ * The date/time a product of a saved order must keep, whatever is edited: the one it was saved with. One that is later than
+ * the order itself was put there by an edit, so the order's own time (when it was moved to Sales Order) is used instead.
+ */
+export function orderProductStamp(savedName: string, order: any): string {
+  const orderTime = formatOrderDateTimeStamp(order);
+  const saved = stampOf(savedName);
+  if (!saved) return orderTime;
+  const at = /^(\d{2})-(\d{2})-(\d{4})\s+(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)?$/i.exec(saved);
+  const made = order?.created_at ? new Date(order.created_at) : null;
+  if (!at || !made || isNaN(made.getTime())) return saved;
+  const hour = at[6] ? (Number(at[4]) % 12) + (/p/i.test(at[6]) ? 12 : 0) : Number(at[4]);
+  const savedAt = new Date(Number(at[3]), Number(at[2]) - 1, Number(at[1]), hour, Number(at[5]));
+  return savedAt.getTime() - made.getTime() > 10 * 60 * 1000 ? (orderTime || saved) : saved;
+}
+
+/** A product name of a saved order with its own fixed date/time, also after the name was changed or picked again. */
+export function withOrderStamp(name: string, stamp: string): string {
+  const raw = String(name || '').trim();
+  const base = getProductBaseName(raw);
+  if (!base) return raw;
+  return stamp ? `${base} - ${stamp}` : raw;
 }
 
 export function formatLeadProductDisplay(raw: any): string {  if (!raw) return 'N/A';
@@ -2665,7 +2701,8 @@ export function SalesPipelinePage() {
   // Multi-product DC lines (drag path): one selectable row per order product
   // with its own dispatch qty; saved as one delivery row each under the same
   // DC number (which the invoice flow already reads as a multi-item challan).
-  const [dcItems, setDcItems] = useState<{ name: string; originalName?: string; reference?: string; avail: number | null; qty: string; selected: boolean; hsn: string; unit: string; price: string }[]>(() => makeDcBlankItems());
+  // stock: the inventory item the line is taken from; soNo: the order whose finished production it is taken from.
+  const [dcItems, setDcItems] = useState<{ name: string; originalName?: string; reference?: string; avail: number | null; qty: string; selected: boolean; hsn: string; unit: string; price: string; stock?: DcStockOption['item']; soNo?: string }[]>(() => makeDcBlankItems());
   const dcItemNames = (dcItems || []).map((i: any) => i.name).join('|');
   // Approved-price display for the DC form (same source as the DC→Invoice
   // gate: latest Approved costing sheet for the quotation). The DC line can
@@ -6059,6 +6096,15 @@ export function SalesPipelinePage() {
   // It reuses the very same renderXEntryForm() JSX and save handlers - the list pages,
   // their entryForm props and their inline rendering are deliberately untouched.
   const [addPopup, setAddPopup] = useState<null | 'Enquiry' | 'Sales Order' | 'Inward' | 'DC'>(null);
+  // Inventory > Finished Goods, offered on the delivery challan's product list. Read again each time the form opens and after a save.
+  const [dcStock, setDcStock] = useState<DcStockOption[]>([]);
+  const dcFormShown = addPopup === 'DC' || activeView === 'dc_list';
+  useEffect(() => {
+    if (!dcFormShown) return;
+    let cancelled = false;
+    void loadDcStock().then((list) => { if (!cancelled) setDcStock(list); });
+    return () => { cancelled = true; };
+  }, [dcFormShown, listRefresh, company?.id]);
   const addPopupTitle = (stage: string): string => ({
     'Enquiry': 'New Enquiry',
     'Sales Order': 'New Sales Order',
@@ -6564,14 +6610,12 @@ export function SalesPipelinePage() {
       const nowStamp = new Date();
       const monNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
       const stampSuffix = `${String(nowStamp.getDate()).padStart(2, '0')}${monNames[nowStamp.getMonth()]}${String(nowStamp.getFullYear()).slice(-2)}-${String(nowStamp.getHours() % 12 || 12).padStart(2, '0')}${String(nowStamp.getMinutes()).padStart(2, '0')}${nowStamp.getHours() >= 12 ? 'PM' : 'AM'}`;
-      const baseUnique = (card.refNo || '').trim();
-      const stampedLeadNo = baseUnique
-        ? (/-\d{2}[A-Za-z]{3}\d{2}-\d{4}(AM|PM)$/.test(baseUnique) ? baseUnique : `${baseUnique}-${stampSuffix}`)
-        : stampSuffix;
+      const baseUnique = baseUniqueNo((card.refNo || '').trim());   // an older order's time is never carried over
+      const stampedLeadNo = baseUnique ? `${baseUnique}-${stampSuffix}` : stampSuffix;
 
       const stampedFinalItems = finalItems.map(i => {
         const rawName = String(i.partName || i.productName || '').trim();
-        const stampedName = attachDateTimeToProduct(rawName, null, nowStamp);
+        const stampedName = stampNewOrderProduct(rawName, nowStamp);
         return {
           ...i,
           partName: stampedName,
@@ -6598,6 +6642,7 @@ export function SalesPipelinePage() {
         delivery_date: new Date().toISOString().split('T')[0], status: 'Confirmed',
         payment_terms: card.raw.payment_terms || 'Net 30', special_instructions: '',
         internal_remarks: '',
+        created_at: nowStamp.toISOString(),
         quotation_id: card.raw.id
       }]);
       
@@ -7408,6 +7453,8 @@ export function SalesPipelinePage() {
         unit: String(i.unit || '').trim() || 'Nos',
         price: Number(i.price) || 0,
         avail: i.avail,
+        stock: i.stock,
+        soNo: i.soNo || '',
       };
     }).filter((l) => l.name);
     if (!lines.length) { alert('Add at least one product with a part name.'); return; }
@@ -7415,17 +7462,37 @@ export function SalesPipelinePage() {
       if (!(l.qty > 0)) { alert(`Enter a dispatch quantity greater than 0 for ${l.name}.`); return; }
       if (!isCancelled && l.avail != null && l.qty > l.avail) { alert(`${l.name}: quantity exceeds the available ${l.avail} pcs.`); return; }
     }
+    // The same stock entered on two lines counts together.
+    if (!isCancelled) {
+      const taken = new Map<string, number>();
+      for (const l of lines) {
+        if (l.avail == null || (!l.stock && !l.soNo)) continue;
+        const k = l.stock ? `${l.stock.kind}:${l.stock.id}` : `${l.soNo}|${l.name.toLowerCase()}`;
+        taken.set(k, (taken.get(k) ?? 0) + l.qty);
+        if (taken.get(k)! > l.avail) { alert(`${l.name}: the lines add up to ${taken.get(k)}, but only ${l.avail} are in stock.`); return; }
+      }
+    }
     const q = lines.reduce((s, l) => s + l.qty, 0);
     const fromWorkOrder = !!dcModalTarget.raw?.id;
+    // Lines taken from the inventory register belong to no customer order, so they never use up an order's quantity.
+    const onlyStock = !fromWorkOrder && lines.every((l) => l.stock);
+    const mainSoNo: string = onlyStock ? '' : ((fromWorkOrder ? dcModalTarget.raw.sales_order : '')
+      || (lines.every((l) => l.stock || l.soNo) ? lines.find((l) => l.soNo)?.soNo : '') || dcForm.salesOrderNo || '');
+    const onMainOrder = (l: { stock?: unknown; soNo: string }) => !l.stock && (!l.soNo || l.soNo === mainSoNo);
+    const orderQ = lines.filter(onMainOrder).reduce((s, l) => s + l.qty, 0);
     if (fromWorkOrder && !isCancelled) {
       const maxQ = Number(dcModalTarget.qty) || 0;
-      if (q > maxQ) {
+      if (orderQ > maxQ) {
         alert(`Quantity cannot exceed the finished goods stock of ${maxQ} pcs.`);
         return;
       }
     }
     setDcSaving(true);
     try {
+      if (lines.some((l) => l.stock) && !(await dcStockReady())) {
+        alert(`Nothing was saved. To send Finished Goods stock on a challan, first run the SQL file supabase/migrations/${DC_STOCK_MIGRATION} in Supabase. Without it the stock quantity would not reduce.`);
+        return;
+      }
       // Duplicate guards: the same challan must never be recorded twice
       // (double-click, double drag, or re-typed manual entry).
       const dcNoTrimmed = (f.dcNo || '').trim();
@@ -7438,8 +7505,9 @@ export function SalesPipelinePage() {
         }
       }
     // Resolve the real sales order (work orders store the SO order_no in `sales_order`)
-    let soNo: string = (fromWorkOrder ? dcModalTarget.raw.sales_order : '') || f.salesOrderNo || '';
+    let soNo: string = mainSoNo;
     let so: any = null;
+    let soAutoCreated = false;
     if (soNo) {
       const { data: soRow, error: soErr } = await supabase.from('cnc_sales_orders').select('id, customer_id, quantity, delivered').eq('order_no', soNo).maybeSingle();
       if (soErr) console.error("Failed to look up sales order:", soErr);
@@ -7458,12 +7526,28 @@ export function SalesPipelinePage() {
           availNow = summary.fgAvailable;
           goodTotal = summary.good;
           deliveredTotal = summary.delivered;
-          if (q > availNow) {
+          if (orderQ > availNow) {
             alert(`Only ${availNow} pcs are available for delivery (good completed ${goodTotal} minus already delivered ${deliveredTotal}). Rejected quantity can never be dispatched.`);
             return;
           }
         }
       } catch (e) { console.error('Delivery availability check failed:', e); }
+    }
+    // Finished production of other orders on the same challan: each is checked against, and recorded on, its own order.
+    const otherOrders = new Map<string, { so: any; qty: number }>();
+    for (const l of lines) {
+      if (l.stock || onMainOrder(l)) continue;
+      const entry = otherOrders.get(l.soNo);
+      if (entry) entry.qty += l.qty;
+      else otherOrders.set(l.soNo, { so: null, qty: l.qty });
+    }
+    for (const [no, entry] of otherOrders) {
+      const { so: otherSo, summary } = await fetchOrderQty(null, no);
+      entry.so = otherSo;
+      if (!isCancelled && summary?.hasProduction && entry.qty > summary.fgAvailable) {
+        alert(`Order ${no}: only ${summary.fgAvailable} pcs are available for delivery.`);
+        return;
+      }
     }
     // Near-duplicate guard: same order + product + qty + date within minutes.
     // Multi-product challans check each line.
@@ -7528,9 +7612,10 @@ export function SalesPipelinePage() {
         f.salesOrderNo,
         f.enquiryNo,
       ].map(s => String(s || '').trim()).filter(Boolean);
+      if (onlyStock) rawCands.length = 0; // straight from stock: gets its own order below, never another order of this customer
 
       // Level 1: Match against in-memory salesOrdersList
-      if (salesOrdersList && salesOrdersList.length > 0) {
+      if (!onlyStock && salesOrdersList && salesOrdersList.length > 0) {
         const candsNorm = rawCands.map(norm);
         let found = salesOrdersList.find((o: any) =>
           candsNorm.includes(norm(o.order_no)) || candsNorm.includes(norm(o.lead_no)) || candsNorm.includes(norm(o.id))
@@ -7572,7 +7657,7 @@ export function SalesPipelinePage() {
       }
 
       // Level 3: Query database by customer name
-      if (!so?.id && partyName) {
+      if (!onlyStock && !so?.id && partyName) {
         const { data: custSos } = await supabase.from('cnc_sales_orders')
           .select('id, customer_id, order_no, quantity, delivered, part_name')
           .ilike('customer', `%${partyName}%`)
@@ -7634,6 +7719,7 @@ export function SalesPipelinePage() {
         const { error: insErr } = await supabase.from('cnc_sales_orders').insert([fullPayload]);
         if (!insErr) {
           so = { id: autoSoId, ...fullPayload };
+          soAutoCreated = true;
           if (!soNo) soNo = autoSoNo;
         } else {
           console.warn('Full sales order insert failed, attempting minimal insert:', insErr);
@@ -7648,6 +7734,7 @@ export function SalesPipelinePage() {
           const { error: minErr } = await supabase.from('cnc_sales_orders').insert([minPayload]);
           if (!minErr) {
             so = { id: autoSoId, order_no: autoSoNo };
+            soAutoCreated = true;
             if (!soNo) soNo = autoSoNo;
           } else {
             console.error('Minimal sales order insert also failed:', minErr);
@@ -7656,7 +7743,7 @@ export function SalesPipelinePage() {
       }
 
       // Level 5 (Absolute fail-safe): If so.id is still missing, fallback to any existing order
-      if (!so?.id) {
+      if (!onlyStock && !so?.id) {
         const poolSo = (salesOrdersList || []).find((o: any) => o?.id);
         if (poolSo?.id) {
           so = poolSo;
@@ -7683,7 +7770,9 @@ export function SalesPipelinePage() {
     const baseRows = lines.map((l) => ({
       id: crypto.randomUUID(),
       delivery_no: f.dcNo, customer_name: f.partyName,
-      customer_id: customerId, sales_order_id: so?.id || null, sales_order_no: soNo || null,
+      customer_id: customerId, sales_order_id: (l.soNo && otherOrders.get(l.soNo)?.so?.id) || so?.id || null,
+      sales_order_no: (!l.stock && l.soNo) || soNo || null,
+      ...(l.stock ? { stock_item_kind: l.stock.kind, stock_item_id: l.stock.id } : {}),
       part_name: l.name, quantity: l.qty, dispatch_qty: l.qty, delivery_date: f.date || null,
       vehicle_no: f.vehicleNo || '', status: isCancelled ? 'Cancelled' : 'Pending',
       created_at: new Date().toISOString(),
@@ -7695,21 +7784,26 @@ export function SalesPipelinePage() {
       receiver_name: f.receiverName || '', sender_name: f.senderName || '',
       customer_signature: f.custSignature || null, authorized_signature: f.authSignature || null,
     }));
+    // All lines go in together: if one is refused (not enough stock) none is saved.
     const skipped = new Set<string>();
     let error: any = null;
-    for (const r of baseRows) {
-      const payload: any = { ...r };
-      skipped.forEach((k) => delete payload[k]);
-      for (let attempt = 0; attempt < 30; attempt++) {
-        const res = await supabase.from('cnc_deliveries').insert([payload]);
-        if (!res.error) break;
-        const m = /Could not find the '([A-Za-z0-9_]+)' column/.exec(res.error.message || '');
-        if (m && m[1] in payload) { delete payload[m[1]]; skipped.add(m[1]); continue; }
-        error = res.error; break;
-      }
-      if (error) break;
+    const payloads: any[] = baseRows.map((r) => ({ ...r }));
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const res = await supabase.from('cnc_deliveries').insert(payloads);
+      error = res.error;
+      if (!error) break;
+      const m = /Could not find the '([A-Za-z0-9_]+)' column/.exec(error.message || '');
+      // the stock link is never dropped: without it the stock would silently stay the same
+      if (!m || m[1].startsWith('stock_item') || !payloads.some((r) => m[1] in r)) break;
+      payloads.forEach((r) => delete r[m[1]]);
+      skipped.add(m[1]);
     }
-    if (error) { alert("Error: " + error.message); return; }
+    if (error) {
+      // the order made only for this challan must not stay behind without it
+      if (soAutoCreated && so?.id) await supabase.from('cnc_sales_orders').delete().eq('id', so.id);
+      alert("Error: " + error.message);
+      return;
+    }
     if (skipped.size) {
       alert(`DC saved. These extra fields have no database column yet and were skipped: ${[...skipped].join(', ')}`);
     }
@@ -7717,7 +7811,7 @@ export function SalesPipelinePage() {
       // Partial DCs leave the batch open; only a fulfilling dispatch marks
       // it Dispatched. Orders without production rows keep old behaviour.
       // Grouped FG cards mark every row in the group.
-      const fulfilled = availNow == null || (goodTotal > 0 && deliveredTotal + q >= goodTotal);
+      const fulfilled = availNow == null || (goodTotal > 0 && deliveredTotal + orderQ >= goodTotal);
       if (fulfilled) {
         const woIds = Array.isArray((dcModalTarget.raw as any)?._groupIds) && (dcModalTarget.raw as any)._groupIds.length
           ? (dcModalTarget.raw as any)._groupIds : [dcModalTarget.raw.id];
@@ -7728,11 +7822,16 @@ export function SalesPipelinePage() {
         if (woErr) console.error("Failed to update work order status:", woErr);
       }
     }
-    if (so && !isCancelled) {
-      const delivered = (Number(so.delivered) || 0) + q;
-      const status = delivered >= (Number(so.quantity) || 0) ? 'Delivered' : 'Partially Delivered';
-      const { error: soUpdErr } = await supabase.from('cnc_sales_orders').update({ delivered, status }).eq('id', so.id);
-      if (soUpdErr) console.error("Failed to update sales order delivery:", soUpdErr);
+    if (!isCancelled) {
+      // an order made for this challan was already saved as delivered
+      const toUpdate = [...(so && !soAutoCreated ? [{ so, qty: orderQ }] : []), ...otherOrders.values()];
+      for (const u of toUpdate) {
+        if (!u.so?.id || !(u.qty > 0)) continue;
+        const delivered = (Number(u.so.delivered) || 0) + u.qty;
+        const status = delivered >= (Number(u.so.quantity) || 0) ? 'Delivered' : 'Partially Delivered';
+        const { error: soUpdErr } = await supabase.from('cnc_sales_orders').update({ delivered, status }).eq('id', u.so.id);
+        if (soUpdErr) console.error("Failed to update sales order delivery:", soUpdErr);
+      }
     }
       // If printAfter was requested, build the DC document input and open print preview
       if (printAfter === true) {
@@ -7816,7 +7915,7 @@ export function SalesPipelinePage() {
     const nowStamp = new Date();
     const finalItems = entered.map((it: any, fileIdx: number) => {
       const rawName = String(it.partName || '').trim();
-      const stampedName = attachDateTimeToProduct(rawName, null, nowStamp);
+      const stampedName = stampNewOrderProduct(rawName, nowStamp);
       return {
         id: it.id || crypto.randomUUID(),
         filePaths: uploadedPaths[fileIdx] ?? [],
@@ -7855,6 +7954,7 @@ export function SalesPipelinePage() {
       status: prodStatuses.length === 1 ? prodStatuses[0] : 'Confirmed',
       payment_terms: 'Net 30', special_instructions: '',
       internal_remarks: '',
+      created_at: nowStamp.toISOString(),
       quotation_id: null
     }]);
     
@@ -8723,7 +8823,36 @@ export function SalesPipelinePage() {
     const dcInput = 'h-6 px-1.5 py-0 text-[11px] font-medium rounded border border-[color:var(--entry-border)] bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-brand-500 shadow-none';
     const dcLbl = 'whitespace-nowrap text-[9px] font-bold text-slate-600 uppercase tracking-tight';
 
+    // An order made only to carry a challan is already delivered in full, so its products are not offered again.
+    const dcOrders = (salesOrdersList || []).filter((o: any) => o.internal_remarks !== 'Auto-created from Delivery Challan');
+    const dcPartNames = partsMaster.map((p: any) => String(p.part_name || '').trim()).filter(Boolean);
+    const dcStockNames = new Set(dcStock.filter((o) => o.item).map((o) => o.name.toLowerCase()));
+
+    // A Finished Goods row of the list: the line takes its details and its stock from that row.
+    const pickDcStock = (o: DcStockOption, idx: number) => {
+      const part = partsMaster.find((p: any) => (o.code && String(p.part_no || '').trim().toLowerCase() === o.code.toLowerCase())
+        || String(p.part_name || '').trim().toLowerCase() === o.name.toLowerCase());
+      setDcItems((prev) => prev.map((x, i) => (i === idx ? {
+        ...x, selected: true, name: o.name, originalName: o.name, reference: o.label,
+        hsn: String(part?.hsn || ''), unit: o.unit, price: o.price ? String(o.price) : (part?.unit_price ? String(part.unit_price) : ''),
+        avail: o.available, stock: o.item, soNo: o.order?.no,
+      } : x)));
+      if (o.order?.customer) {
+        const d = lookupCompanyDetails(o.order.customer);
+        setDcForm((prev: any) => String(prev.partyName || '').trim() ? prev : {
+          ...prev,
+          partyName: d?.company || o.order!.customer, customer: d?.company || o.order!.customer,
+          partyAddress: d?.address || prev.partyAddress || '', partyGstin: d?.gstin || prev.partyGstin || '',
+          partyCode: d?.partyCode || prev.partyCode || '', phone: d?.phone || prev.phone || '',
+        });
+      }
+    };
+
     const handleDcPartChange = (nm: string, idx: number) => {
+      const typed = nm.trim().toLowerCase();
+      const stockPick = dcStock.find((o) => o.label.toLowerCase() === typed);
+      if (stockPick) { pickDcStock(stockPick, idx); return; }
+
       const knownCo = Array.from(new Set([
         ...(allKnownCompanies || []).map((c: any) => c.company || c.name),
         ...(customerList || []).map((c: any) => c.name),
@@ -8738,7 +8867,25 @@ export function SalesPipelinePage() {
       const normAlpha = (s: any) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
       // 1. Look up in enquiryProductOptions (pipeline products from enquiries & sales orders)
-      const soOptions = enquiryProductOptions(rawLeadsList, undefined, salesOrdersList);
+      const soOptions = enquiryProductOptions(rawLeadsList, undefined, dcOrders);
+
+      // Still typing: the text is part of some row of the list but not a whole row yet. Keep it as typed, so the
+      // list can be searched; the details are filled once a row is picked.
+      const orderLabel = (o: any) => {
+        const s = splitProductAndRef(o.name, knownCo, o.customer);
+        return String(formatFullReference(s.original, o.customer, s.dateTime || o.saleLabel, o.qty) || '').trim().toLowerCase();
+      };
+      const orderLabels = soOptions.map(orderLabel);
+      const exactIdx = typed ? orderLabels.indexOf(typed) : -1;
+      const partRows = dcPartNames.map((n) => n.toLowerCase()).filter((n) => !dcStockNames.has(n));
+      if (exactIdx < 0 && !partRows.includes(typed)
+        && (!typed || [...orderLabels, ...dcStock.map((o) => o.label.toLowerCase()), ...partRows].some((n) => n.includes(typed)))) {
+        setDcItems((prev) => prev.map((x, i) => (i === idx ? {
+          ...x, selected: true, name: nm, originalName: nm, reference: nm,
+          ...(x.stock || x.soNo ? { stock: undefined, soNo: undefined, avail: null } : {}),
+        } : x)));
+        return;
+      }
 
       let soHit: any = null;
       let matchedRefDesc = '';
@@ -8746,14 +8893,13 @@ export function SalesPipelinePage() {
       let rawProductName = '';
 
       // Check exact match in soOptions against formatFullReference
-      for (const o of soOptions) {
+      for (const o of exactIdx >= 0 ? [soOptions[exactIdx]] : soOptions) {
         const s = splitProductAndRef(o.name, knownCo, o.customer);
         const desc = formatFullReference(s.original, o.customer, s.dateTime || o.saleLabel, o.qty);
         if (
           desc &&
           (desc.trim().toLowerCase() === nm.trim().toLowerCase() ||
             nm.trim().toLowerCase().startsWith(desc.trim().toLowerCase()) ||
-            desc.trim().toLowerCase().startsWith(nm.trim().toLowerCase()) ||
             normAlpha(desc) === normAlpha(nm))
         ) {
           soHit = o;
@@ -8969,7 +9115,9 @@ export function SalesPipelinePage() {
         reference: fullDcRef,
         hsn: resolvedHsn || x.hsn || '',
         qty: (resolvedQty && (!x.qty || x.qty === '0')) ? resolvedQty : (x.qty || resolvedQty || ''),
-        avail: avail != null ? avail : x.avail,
+        avail: avail != null ? avail : (x.stock || x.soNo ? null : x.avail),
+        stock: undefined,
+        soNo: undefined,
         unit: resolvedUnit || x.unit || 'Nos',
         price: (resolvedPrice && (!x.price || x.price === '0' || x.price === '0.00')) ? resolvedPrice : (x.price || resolvedPrice || ''),
       } : x)));
@@ -9125,6 +9273,13 @@ export function SalesPipelinePage() {
                     onChange={(e) => {
                       handleDcPartChange(e.target.value, idx);
                     }}
+                    onBlur={(e) => {
+                      // The name or code of one stock item typed in full, without picking its row, means that item.
+                      const t = e.target.value.trim().toLowerCase();
+                      if (!t || it.stock || it.soNo) return;
+                      const hits = dcStock.filter((o) => o.item && (o.name.toLowerCase() === t || o.code.toLowerCase() === t));
+                      if (hits.length === 1) pickDcStock(hits[0], idx);
+                    }}
                   />
                   <span className={dcLbl}>Part Name:</span>
                   <input
@@ -9152,6 +9307,11 @@ export function SalesPipelinePage() {
                       className={`${dcInput} w-[3.5rem] tabular-nums`}
                     />
                     {it.avail != null && <span className="text-[9px] font-semibold text-violet-700 whitespace-nowrap">Avail:{it.avail}</span>}
+                    {it.avail != null && (it.stock || it.soNo) && Number(it.qty) > 0 && (
+                      Number(it.qty) > it.avail
+                        ? <span className="text-[9px] font-bold text-rose-600 whitespace-nowrap">Not enough stock</span>
+                        : <span className="text-[9px] font-semibold text-emerald-700 whitespace-nowrap" title="Stock left in Finished Goods after this challan">Left:{Math.round((it.avail - Number(it.qty)) * 1000) / 1000}</span>
+                    )}
                   </div>
                   <span className={dcLbl}>Unit:</span>
                   <input className={`${dcInput} w-[3rem]`} placeholder="Nos" value={it.unit || ''} onChange={(e) => setDcItems((prev) => prev.map((x, i) => (i === idx ? { ...x, unit: e.target.value } : x)))} />
@@ -9177,17 +9337,19 @@ export function SalesPipelinePage() {
 
           <datalist id="dc-product-list">
             {(() => {
-              const so = enquiryProductOptions(rawLeadsList, undefined, salesOrdersList);
+              const so = enquiryProductOptions(rawLeadsList, undefined, dcOrders);
               const knownCo = (allKnownCompanies || []).map((c: any) => c.company || c.name);
               const soOptions = so.map((o: any) => {
                 const s = splitProductAndRef(o.name, knownCo, o.customer);
                 const desc = formatFullReference(s.original, o.customer, s.dateTime || o.saleLabel, o.qty);
                 return <option key={o.key || o.name} value={desc}>{desc}</option>;
               });
-              const partOptions = partsMaster.map((p: any) => (
-                <option key={p.id || p.part_name} value={p.part_name}>{p.part_name}</option>
+              // Finished Goods of the inventory first, then order products, then the other parts.
+              const stockOptions = dcStock.map((o) => <option key={o.key} value={o.label}>{o.label}</option>);
+              const partOptions = dcPartNames.filter((n) => !dcStockNames.has(n.toLowerCase())).map((n, i) => (
+                <option key={`part-${i}-${n}`} value={n}>{n}</option>
               ));
-              return [...soOptions, ...partOptions];
+              return [...stockOptions, ...soOptions, ...partOptions];
             })()}
           </datalist>
 

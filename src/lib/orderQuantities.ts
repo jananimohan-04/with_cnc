@@ -130,6 +130,9 @@ export function summarizeSalesOrder(
     ? batches.reduce((s, b) => s + num(b?.gross_qty), 0)
     : good + rejected;
   const delivered = activeDeliveries.reduce((s, d) => s + num(d?.dispatch_qty ?? d?.quantity), 0);
+  // A challan line taken from the inventory register did not use up this order's own production.
+  const ownDeliveries = activeDeliveries.filter((d) => !d?.stock_item_id);
+  const ownDelivered = ownDeliveries.reduce((s, d) => s + num(d?.dispatch_qty ?? d?.quantity), 0);
   const invoiced = invoices.filter(isBillableInvoice).reduce(
     (s, i) => s + num(i?.quantity) * (String(i?.invoice_type) === 'Credit Note' ? -1 : 1),
     0,
@@ -137,7 +140,7 @@ export function summarizeSalesOrder(
 
   // Goods already dispatched were necessarily produced, even when no work order recorded them.
   const remaining = Math.max(0, ordered - Math.max(good, delivered) - rejected);
-  const fgAvailable = Math.max(0, good - delivered);
+  const fgAvailable = Math.max(0, good - ownDelivered);
   const invoiceable = Math.max(0, delivered - invoiced);
 
   // ---- per-product breakdown (single source for every card) ----
@@ -228,6 +231,7 @@ export function summarizeSalesOrder(
     }
   } catch { /* manual rejections stay zero */ }
   const delBy = sumBy(activeDeliveries, (d) => norm(d?.part_name), (d) => num(d?.dispatch_qty ?? d?.quantity));
+  const ownDelBy = sumBy(ownDeliveries, (d) => norm(d?.part_name), (d) => num(d?.dispatch_qty ?? d?.quantity));
   const invBy = sumBy(
     invoices.filter(isBillableInvoice),
     (i) => norm(i?.part_name),
@@ -247,7 +251,7 @@ export function summarizeSalesOrder(
       name: display.get(k) ?? k,
       ordered: o, good: gd, rejected: rj, delivered: dl, invoiced: iv,
       remaining: Math.max(0, o - Math.max(gd, dl) - rj),
-      available: Math.max(0, gd - dl),
+      available: Math.max(0, gd - (ownDelBy.get(k) ?? 0)),
     };
   });
 

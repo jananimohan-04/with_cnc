@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Card';
 import { UploadCloud } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { itemFilePaths, openStoredFile, uploadOrderFile } from '@/lib/orderFiles';
-import { attachDateTimeToProduct } from './SalesPipelinePage';
+import { attachDateTimeToProduct, orderProductStamp, withOrderStamp } from './SalesPipelinePage';
 import { CameraCaptureButton } from '@/components/ui/CameraModal';
 /** Sales-order line items: parsed `items` array, falling back to the header part name. */
 export function soProductItems(order: any): any[] {
@@ -49,8 +49,13 @@ export function SalesOrderSection({ order, qtyTracking, editMode: editing, saveR
   const baseItems = soProductItems(order);
   const [customer, setCustomer] = useState(String(order?.customer || order?.customer_name || ''));
   const [orderDate, setOrderDate] = useState(String(order?.order_date || '').slice(0, 10));
+  // Each product's date/time is when it was moved to Sales Order; editing the order never changes it.
+  const nameOf = (it: any) => String(it?.partName || it?.productName || it?.part_name || it?.description || '');
+  const orderStamp = orderProductStamp(nameOf(baseItems[0]), order);
   const [items, setItems] = useState<any[]>(baseItems.map((it: any) => ({
-    partName: attachDateTimeToProduct(String(it.partName || it.productName || it.part_name || it.description || ''), order),
+    stamp: orderProductStamp(nameOf(it), order),
+    prevItem: it,
+    partName: withOrderStamp(nameOf(it), orderProductStamp(nameOf(it), order)),
     quantity: it.quantity ?? it.qty ?? '',
     rejectedQty: it.rejectedQty ?? it.rejected_qty ?? it.rejected ?? '',
     unitPrice: it.unitPrice ?? '',
@@ -93,13 +98,13 @@ export function SalesOrderSection({ order, qtyTracking, editMode: editing, saveR
     try {
       if (entered.some((it: any) => (it.files || []).length) && !company?.id) throw new Error('Select a company before uploading files.');
       const uploaded: string[][] = await Promise.all(entered.map((it: any) => Promise.all(((it.files || []) as File[]).map(f => uploadOrderFile(company!.id, f)))));
-      const prevItems = soProductItems(order);
       const saved = entered.map((it: any, idx: number) => {
-        const prev = prevItems[idx] && typeof prevItems[idx] === 'object' ? prevItems[idx] : {};
-        const stampedPartName = attachDateTimeToProduct(it.partName, order);
+        const prev = it.prevItem && typeof it.prevItem === 'object' ? it.prevItem : {};
+        const stampedPartName = withOrderStamp(it.partName, it.stamp || orderStamp);
         return {
           ...prev,
           partName: stampedPartName,
+          ...('productName' in prev ? { productName: stampedPartName } : {}),
           quantity: it.quantity === '' ? '0' : it.quantity,
           rejectedQty: it.rejectedQty === '' ? 0 : Number(it.rejectedQty) || 0,
           unitPrice: it.unitPrice === '' || it.unitPrice == null ? '0' : it.unitPrice,
