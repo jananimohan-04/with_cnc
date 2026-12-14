@@ -156,6 +156,10 @@ export interface LinkedAiProvider {
   model: string;
   baseUrl?: string;
   createdAt: string;
+  /** Linked for the whole company (Link AI APIs by a company admin): the key stays on the server, calls go through it. */
+  shared?: boolean;
+  /** The first and last characters of a shared key, to tell links apart. */
+  masked?: string;
 }
 
 export interface AiProviderConfig {
@@ -208,7 +212,7 @@ function syncLegacyKey(cfg: AiProviderConfig) {
 
 function saveConfig(cfg: Omit<AiProviderConfig, 'micId'> & { micId?: string }): AiProviderConfig {
   const validIds = new Set(cfg.providers.map((p) => p.id));
-  const micId = cfg.micId ?? getAiConfig().micId;
+  const micId = cfg.micId ?? getLocalAiConfig().micId;
   const clean: AiProviderConfig = {
     providers: cfg.providers,
     defaultId: cfg.defaultId !== SERVER_DEFAULT_ID && validIds.has(cfg.defaultId) ? cfg.defaultId : SERVER_DEFAULT_ID,
@@ -224,7 +228,15 @@ function saveConfig(cfg: Omit<AiProviderConfig, 'micId'> & { micId?: string }): 
 
 const GROQ_RETIRED = /^(llama-3|llama3-|mixtral|gemma)/i;
 
+/** The AI setup in use: the company's (when a company admin shared one) or the one linked in this browser. */
 export function getAiConfig(): AiProviderConfig {
+  const c = companyAi.setup;
+  if (c) return { providers: c.providers.map((p) => ({ ...p, apiKey: p.apiKey || '', shared: true })), defaultId: c.defaultId, micId: c.micId };
+  return getLocalAiConfig();
+}
+
+/** Only what was linked in this browser (a person's own keys). */
+export function getLocalAiConfig(): AiProviderConfig {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
@@ -277,7 +289,7 @@ export function getMicLabel(): string {
 }
 
 export function setMicProvider(id: string): AiProviderConfig {
-  return saveConfig({ ...getAiConfig(), micId: id });
+  return saveConfig({ ...getLocalAiConfig(), micId: id });
 }
 
 export function getActiveProviderLabel(): string {
@@ -298,7 +310,7 @@ export function addLinkedProvider(
   makeDefault = true,
   useForMic = false,
 ): AiProviderConfig {
-  const cfg = getAiConfig();
+  const cfg = getLocalAiConfig();
   const preset = presetFor(input.provider);
   const entry: LinkedAiProvider = {
     id: uid(),
@@ -317,7 +329,7 @@ export function addLinkedProvider(
 }
 
 export function updateLinkedProvider(id: string, patch: Partial<Omit<LinkedAiProvider, 'id' | 'createdAt'>>): AiProviderConfig {
-  const cfg = getAiConfig();
+  const cfg = getLocalAiConfig();
   return saveConfig({
     ...cfg,
     providers: cfg.providers.map((p) => (p.id === id ? { ...p, ...patch } : p)),
@@ -325,7 +337,7 @@ export function updateLinkedProvider(id: string, patch: Partial<Omit<LinkedAiPro
 }
 
 export function removeLinkedProvider(id: string): AiProviderConfig {
-  const cfg = getAiConfig();
+  const cfg = getLocalAiConfig();
   const remaining = cfg.providers.filter((p) => p.id !== id);
   return saveConfig({
     providers: remaining,
@@ -334,7 +346,7 @@ export function removeLinkedProvider(id: string): AiProviderConfig {
 }
 
 export function setDefaultProvider(id: string): AiProviderConfig {
-  const cfg = getAiConfig();
+  const cfg = getLocalAiConfig();
   return saveConfig({
     ...cfg,
     defaultId: id === SERVER_DEFAULT_ID || cfg.providers.some((p) => p.id === id) ? id : SERVER_DEFAULT_ID,
@@ -344,12 +356,12 @@ export function setDefaultProvider(id: string): AiProviderConfig {
 export function upsertOpenAiProviderFromKey(key: string): void {
   const clean = key.trim();
   if (!clean) {
-    const cfg = getAiConfig();
+    const cfg = getLocalAiConfig();
     const first = cfg.providers.find((p) => p.provider === 'openai');
     if (first) removeLinkedProvider(first.id);
     return;
   }
-  const cfg = getAiConfig();
+  const cfg = getLocalAiConfig();
   const existing = cfg.providers.find((p) => p.provider === 'openai');
   if (existing) {
     saveConfig({
@@ -372,6 +384,51 @@ export interface AiRequestOpts {
 
 export const WEB_ORIGIN = 'https://with-cnc.vercel.app';
 
+/* ---------- the company's AI setup (server/companyAi.cjs) ---------- */
+
+export interface CompanyAiSetup {
+  providers: (Omit<LinkedAiProvider, 'apiKey'> & { apiKey?: string })[];
+  defaultId: string;
+  micId: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+export interface CompanyAiState { companyId: string; loaded: boolean; editable: boolean; setup: CompanyAiSetup | null; needsUpdate?: string }
+const COMPANY_CACHE = 'argus.ai.company.v1';
+const companyAi: CompanyAiState = { companyId: '', loaded: false, editable: false, setup: null };
+export const getCompanyAi = (): CompanyAiState => ({ ...companyAi });
+
+async function companyCall(init?: { body: unknown }): Promise<CompanyAiState> {
+  const { data } = await supabase.auth.getSession();
+  const res = await netFetch(`${API_BASE || (isTauri() ? WEB_ORIGIN : '')}/api/adviser/ai-settings`, {
+    method: init ? 'POST' : 'GET',
+    headers: { Authorization: `Bearer ${data.session?.access_token ?? ''}`, ...(init ? { 'content-type': 'application/json' } : {}) },
+    ...(init ? { body: JSON.stringify(init.body) } : {}),
+  });
+  const j = await res.json().catch(() => null) as { ok?: boolean; error?: string; editable?: boolean; setup?: CompanyAiSetup | null; needsUpdate?: string; companyId?: string } | null;
+  if (!res.ok || !j?.ok) throw new Error(j?.error || `The company AI setup could not be reached (HTTP ${res.status}).`);
+  Object.assign(companyAi, { loaded: true, editable: !!j.editable, setup: j.setup ?? null, needsUpdate: j.needsUpdate });
+  try { localStorage.setItem(COMPANY_CACHE, JSON.stringify(companyAi)); } catch { /* storage blocked */ }
+  emitChanged();
+  return getCompanyAi();
+}
+
+/** Loads the company's setup at sign-in and when the company changes (the last one known is used meanwhile). */
+export async function loadCompanyAi(companyId: string | null | undefined): Promise<void> {
+  if (!companyId) { Object.assign(companyAi, { companyId: '', loaded: false, editable: false, setup: null }); emitChanged(); return; }
+  if (companyAi.companyId !== companyId) {
+    let cached: CompanyAiState | null = null;
+    try { cached = JSON.parse(localStorage.getItem(COMPANY_CACHE) || 'null'); } catch { /* broken */ }
+    Object.assign(companyAi, cached?.companyId === companyId ? { ...cached, loaded: false } : { companyId, loaded: false, editable: false, setup: null });
+    companyAi.companyId = companyId;
+    emitChanged();
+  }
+  try { await companyCall(); } catch { /* offline or an old server: the browser's own links keep working */ }
+}
+
+/** A company admin's change; the result is used at once by everyone (by others from their next page load). */
+export const changeCompanyAi = (body: { action: 'add' | 'remove' | 'choose' | 'import' | 'clear' } & Record<string, unknown>) => companyCall({ body });
+
 export async function netFetch(input: string, init?: RequestInit): Promise<Response> {
   if (isTauri()) {
     const { fetch: desktopFetch } = await import('@tauri-apps/plugin-http');
@@ -390,7 +447,7 @@ export async function netFetch(input: string, init?: RequestInit): Promise<Respo
  *  (only ChatGPT / OpenAI and Gemini can), so the caller uses the server instead. Throws a readable error otherwise. */
 export async function linkedImage(prompt: string, size = '1024x1024'): Promise<string | null> {
   const p = getActiveProvider();
-  if (!p?.apiKey) return null;
+  if (!p?.apiKey || p.shared) return null;   // a company link: the server makes the picture
   const label = p.label || presetFor(p.provider).shortName;
   if (p.provider === 'openai') {
     const res = await netFetch('https://api.openai.com/v1/images/generations', {
@@ -585,6 +642,7 @@ async function* streamViaServerProxy(
       'content-type': 'application/json',
     },
     body: JSON.stringify({
+      ...(provider.shared ? { shared: provider.id } : {}),
       provider: provider.provider,
       apiKey: provider.apiKey,
       model: provider.model,
@@ -727,6 +785,7 @@ async function* streamProviderChatOnce(
   messages: AiChatMessage[],
   opts: AiRequestOpts = {},
 ): AsyncGenerator<string> {
+  if (provider.shared && provider.provider !== 'argus') { yield* streamViaServerProxy(provider, system, messages, opts); return; }
   let yielded = false;
   try {
     for await (const piece of streamDirectProvider(provider, system, messages, opts)) {

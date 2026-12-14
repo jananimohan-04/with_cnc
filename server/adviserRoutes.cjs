@@ -20,7 +20,18 @@ const VOICE_STYLE = {
   tanglish: 'Speak warmly in a natural Tamil-English mix, at a calm natural pace, like a helpful colleague.',
 };
 
+const companyAi = require('./companyAi.cjs');
+
 module.exports = function mountAdviser(app, SB) {
+  companyAi.mount(app, SB);   // Link AI APIs for the whole company
+
+  /** A call with the company's shared AI (`shared` = its id): the key comes from the server, never from the browser. */
+  async function withShared(req, res, b) {
+    if (!b.shared) return b;
+    const r = await companyAi.sharedEntry(SB, req, String(b.shared));
+    if (r.error) { res.status(r.error).json({ error: r.message }); return null; }
+    return { ...b, provider: r.entry.provider, apiKey: r.entry.apiKey, model: r.entry.model || b.model, baseUrl: r.entry.baseUrl || '' };
+  }
   const hits = new Map();   // person -> [timestamps]
   const limit = () => Number(process.env.ADVISER_PER_MINUTE || 40);
 
@@ -111,7 +122,8 @@ module.exports = function mountAdviser(app, SB) {
   // provider directly. Only these three fixed addresses are ever called; the key and the sound are never logged or saved.
   app.post('/api/adviser/hear', async (req, res) => {
     if (!(await who(req, res))) return;
-    const b = req.body || {};
+    const b = await withShared(req, res, req.body || {});
+    if (!b) return;
     const apiKey = String(b.apiKey || '').trim();
     const lang = b.lang === 'ta' ? 'ta' : 'en';
     const hint = String(b.hint || '').slice(0, 400);
@@ -158,7 +170,8 @@ module.exports = function mountAdviser(app, SB) {
   // when browser CORS prevents direct calls. The key stays scoped to this authenticated request and is never logged or saved.
   app.post('/api/adviser/proxy', async (req, res) => {
     if (!(await who(req, res))) return;
-    const b = req.body || {};
+    const b = await withShared(req, res, req.body || {});
+    if (!b) return;
     const provider = String(b.provider || 'openai').trim();
     const apiKey = String(b.apiKey || '').trim();
     const model = String(b.model || '').trim();

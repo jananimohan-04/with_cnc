@@ -64,6 +64,7 @@ interface WhisperReply { text?: string; segments?: { no_speech_prob?: number; av
 
 async function direct(p: LinkedAiProvider, sound: Blob, lang: string, hint: string): Promise<string> {
   if (p.provider === 'argus') return argusHear(p, sound, lang, hint);
+  if (p.shared) return viaServer(p, sound, lang);   // the company's key stays on the server
   const label = presetFor(p.provider).shortName;
   const bad = (status: number, msg: string) => new Error(
     status === 401 || status === 403 || /api.?key/i.test(msg) ? `${label} rejected the API key`
@@ -110,7 +111,7 @@ async function viaServer(p: LinkedAiProvider, sound: Blob, lang: string): Promis
   const r = await netFetch(`${API_BASE || (isTauri() ? WEB_ORIGIN : '')}/api/adviser/hear`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${data.session?.access_token ?? ''}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ provider: p.provider, apiKey: p.apiKey, lang, hint: HINT, audio: await base64(sound) }),
+    body: JSON.stringify({ ...(p.shared ? { shared: p.id } : {}), provider: p.provider, apiKey: p.apiKey, lang, hint: HINT, audio: await base64(sound) }),
   });
   const j = await r.json().catch(() => ({})) as { text?: string; error?: string };
   if (!r.ok) throw new Error(j.error || `The server did not answer (HTTP ${r.status}).`);

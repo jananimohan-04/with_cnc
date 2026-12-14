@@ -27,7 +27,7 @@ import { useDockDrag } from './AssistantDock';
 import { useResizable, ResizeGrip } from '@/lib/useResizable';
 import { getOpenAIApiKey } from '@/lib/copilot/openai';
 import { AiApiModal } from '@/components/AiApiModal';
-import { AI_PROVIDERS_EVENT, OPEN_AI_APIS_EVENT, getActiveProvider, getActiveProviderLabel, getMicLabel, streamProviderChat } from '@/lib/ai/providers';
+import { loadCompanyAi, AI_PROVIDERS_EVENT, OPEN_AI_APIS_EVENT, getActiveProvider, getActiveProviderLabel, getMicLabel, streamProviderChat } from '@/lib/ai/providers';
 import { setArgusCompany } from '@/lib/ai/argusAi';
 import { MIC_HOLD_EVENT, MIC_FALLBACK_EVENT, VOICE_STATE_EVENT, micIsBack, micRecognizer } from '@/lib/ai/speechToText';
 const CONFIRM_DB_RE = /^(yes|yeah|yep|yup|ok|okay|confirm|confirmed|correct|crt|right|save|save it|add|add it|insert|do it|go ahead|proceed|sure|fine|yes confirm|yes save|yes correct|ok save|ok confirm|ஆம்|ஆமாம்|சரி|சரியா இருக்கு|சரி சேமி|சேமி|சேமிக்கவும்|போடு|போடுங்க|சேர்|சேர்த்துவிடு|கன்ஃபார்ம்|ஓகே|ஓகே சரி|ok sari|sari|aam|aama|correct dhaan|save pannu|add pannu|podu|podunga|confirm pannu|எஸ்|யெஸ்|எஸ் ஓகே|யெஸ் ஓகே|சரிங்க|கரெக்ட்|கன்பார்ம்|கன்ஃபார்ம் பண்ணு|சேவ் பண்ணு|ஓகே சேவ்)(?:\s+(?:sir|sar|madam|please|சார்|ஆர்|மேடம்|over|ஓவர்|ஓர்))*\s*[.!?]*$/i;
@@ -889,7 +889,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
   const [showHistory, setShowHistory] = useState(false);
   const [chatList, setChatList] = useState<SavedChat[]>([]);
   const mail = useAdviserMail();
-  useEffect(() => { setArgusCompany(company?.id); }, [company?.id]);   // whose words and examples our own Argus AI uses
+  useEffect(() => { setArgusCompany(company?.id); void loadCompanyAi(company?.id); }, [company?.id]);   // the company's AI setup and whose words our own Argus AI uses   // whose words and examples our own Argus AI uses
   const refreshMail = mail.refresh;
   useEffect(() => {                                        // a mail ID was connected / changed on the Email Integration page
     const h = () => void refreshMail();

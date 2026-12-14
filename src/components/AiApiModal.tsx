@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Eye, EyeOff, Key, Loader2, MessageSquareText, Mic, Plus, Plug, Trash2, AlertTriangle, GraduationCap } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, Key, Loader2, MessageSquareText, Mic, Plus, Plug, Trash2, AlertTriangle, GraduationCap, Building2 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import {
   AI_PROVIDERS,
@@ -7,7 +7,10 @@ import {
   BROWSER_MIC_ID,
   SERVER_DEFAULT_ID,
   addLinkedProvider,
+  changeCompanyAi,
   getAiConfig,
+  getCompanyAi,
+  getLocalAiConfig,
   hearingModel,
   maskKey,
   presetFor,
@@ -36,9 +39,14 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
   const [linking, setLinking] = useState(false);
   const [train, setTrain] = useState(false);
   const [status, setStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [co, setCo] = useState(() => getCompanyAi());
+  const [saving, setSaving] = useState(false);
+  // a company admin shared a setup: everyone in the company uses it; only admins change it (the keys stay on the server)
+  const shared = !!co.setup;
+  const canEdit = !shared || co.editable;
 
   useEffect(() => {
-    const sync = () => setCfg(getAiConfig());
+    const sync = () => { setCfg(getAiConfig()); setCo(getCompanyAi()); };
     window.addEventListener(AI_PROVIDERS_EVENT, sync);
     return () => window.removeEventListener(AI_PROVIDERS_EVENT, sync);
   }, []);
@@ -46,10 +54,35 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
   useEffect(() => {
     if (open) {
       setCfg(getAiConfig());
+      setCo(getCompanyAi());
       setStatus(null);
       setHeard(null);
     }
   }, [open]);
+
+  /** A change to the company's setup: saved on the server for everyone. */
+  const company = async (body: Parameters<typeof changeCompanyAi>[0], done?: string) => {
+    setSaving(true); setStatus(null);
+    try { await changeCompanyAi(body); if (done) setStatus({ kind: 'ok', text: done }); return true; } catch (e) {
+      setStatus({ kind: 'err', text: e instanceof Error ? e.message : 'It could not be saved.' }); return false;
+    } finally { setSaving(false); }
+  };
+  const chooseMic = (id: string) => { setHeard(null); if (shared) void company({ action: 'choose', micId: id }); else setCfg(setMicProvider(id)); };
+  const chooseAnswers = (id: string) => { if (shared) void company({ action: 'choose', defaultId: id }); else setCfg(setDefaultProvider(id)); };
+  const remove = (id: string, label: string) => {
+    if (!shared) { setCfg(removeLinkedProvider(id)); return; }
+    if (window.confirm(`Remove ${label} for everyone in the company?`)) void company({ action: 'remove', id });
+  };
+  const shareMine = () => {
+    const mine = getLocalAiConfig();
+    if (!window.confirm(mine.providers.length
+      ? `Use your ${mine.providers.length} linked AI for everyone in this company? Their keys are saved on the server, and users cannot see them.`
+      : 'Share with everyone in this company? Nothing is linked yet: everyone uses the built-in AI until you link one here.')) return;
+    void company({ action: 'import', providers: mine.providers, defaultId: mine.defaultId, micId: mine.micId }, 'Shared. Everyone in this company now uses these.');
+  };
+  const stopSharing = () => {
+    if (window.confirm('Stop sharing? Each person then uses what is linked in their own browser.')) void company({ action: 'clear' }, 'Not shared any more.');
+  };
 
   const preset = presetFor(provider);
   const hasUrl = provider === 'custom' || provider === 'argus';
@@ -78,7 +111,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
     const forMic = useForMic && !!hearingModel(provider);
     const usedFor = makeDefault && forMic ? 'It now listens and answers.' : makeDefault ? 'It now answers your questions.' : forMic ? 'It now listens to your voice.' : '';
     // the same key linked twice: just make the existing one Default instead of adding a copy
-    const dup = cfg.providers.find((p) => p.provider === provider && p.apiKey === trimmedKey && (!hasUrl || (p.baseUrl || '') === baseUrl.trim()));
+    const dup = shared ? undefined : cfg.providers.find((p) => p.provider === provider && p.apiKey === trimmedKey && (!hasUrl || (p.baseUrl || '') === baseUrl.trim()));
     if (dup) {
       if (makeDefault) setCfg(setDefaultProvider(dup.id));
       if (forMic) setCfg(setMicProvider(dup.id));
@@ -97,6 +130,12 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
     setLinking(false);
     if (!check.ok) {
       setStatus({ kind: 'err', text: `Not linked: ${check.error || 'the connection test failed.'}` });
+      return;
+    }
+    if (shared) {
+      setApiKey('');
+      void company({ action: 'add', provider, label: preset.name, apiKey: trimmedKey, model: preset.defaultModel, ...(hasUrl ? { baseUrl: baseUrl.trim() } : {}), useForMic: forMic, useForAnswers: makeDefault },
+        `${preset.shortName} linked for everyone in the company. ${usedFor}`);
       return;
     }
     const nextCfg = addLinkedProvider(
@@ -153,7 +192,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
   };
   // the last characters of the key tell two links of the same provider apart
   const nameOf = (p: AiProviderConfig['providers'][number]) =>
-    `${p.label}${cfg.providers.filter((x) => x.provider === p.provider).length > 1 ? ` (…${p.apiKey.slice(-4)})` : ''}`;
+    `${p.label}${cfg.providers.filter((x) => x.provider === p.provider).length > 1 ? ` (…${(p.masked || p.apiKey).slice(-4)})` : ''}`;
   const ears = cfg.providers.filter((p) => hearingModel(p.provider));
   const selectClass = 'mt-2 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-200';
 
@@ -166,7 +205,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
       size="lg"
       footer={
         <div className="flex w-full items-center justify-between gap-2">
-          <span className="text-[11px] text-slate-500">Your choices and keys are kept in this browser only.</span>
+          <span className="text-[11px] text-slate-500">{shared ? 'Shared with everyone in this company. Keys stay on the server; users never see them.' : 'Your choices and keys are kept in this browser only.'}</span>
           <button
             type="button"
             onClick={onClose}
@@ -193,17 +232,39 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
           </div>
         )}
 
+        {/* For the whole company, or only this browser */}
+        {(shared || co.editable || co.needsUpdate) && (
+          <section data-testid="company-ai" className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-slate-500"><Building2 size={15} /></span>
+            <div className="min-w-0 flex-1 text-[11px] text-slate-600">
+              {shared ? (<>
+                <p className="text-[13px] font-semibold text-slate-900">Same for everyone in this company</p>
+                <p>{co.editable ? 'Your changes here apply to all users of the company.' : 'Your company admin chooses these. You can still try the microphone.'}{co.setup?.updatedBy ? ` Last changed by ${co.setup.updatedBy}.` : ''}</p>
+              </>) : co.needsUpdate ? (<>
+                <p className="text-[13px] font-semibold text-slate-900">Share with the whole company</p>
+                <p>{co.needsUpdate}</p>
+              </>) : (<>
+                <p className="text-[13px] font-semibold text-slate-900">Only in this browser</p>
+                <p>Share it, and every user of this company gets the same microphone and answers, without seeing the keys.</p>
+              </>)}
+            </div>
+            {co.editable && !co.needsUpdate && (shared
+              ? <button type="button" disabled={saving} onClick={stopSharing} className="h-8 rounded-lg px-2.5 text-xs font-semibold text-slate-500 hover:bg-white hover:text-red-700 disabled:opacity-50">Stop sharing</button>
+              : <button type="button" data-testid="share-company" disabled={saving} onClick={shareMine} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50">{saving && <Loader2 size={13} className="animate-spin" />}Share with everyone</button>)}
+          </section>
+        )}
+
         {/* The two jobs: hearing and answering */}
         <div className="grid gap-3 sm:grid-cols-2">
           <section data-testid="mic-ai" className="rounded-xl border border-slate-200 bg-white p-3.5">
             <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-900"><Mic size={14} className="text-slate-500" /> Microphone</h3>
             <p className="mt-0.5 text-[11px] text-slate-600">Turns what you say into text.</p>
-            <select aria-label="Microphone AI" data-testid="mic-ai-select" value={cfg.micId} className={selectClass}
-              onChange={(e) => { setHeard(null); setCfg(setMicProvider(e.target.value)); }}>
+            <select aria-label="Microphone AI" data-testid="mic-ai-select" value={cfg.micId} className={selectClass} disabled={!canEdit || saving}
+              onChange={(e) => chooseMic(e.target.value)}>
               <option value={BROWSER_MIC_ID}>Browser microphone (free)</option>
               {ears.map((p) => <option key={p.id} value={p.id}>{nameOf(p)} · {hearingModel(p.provider)}</option>)}
             </select>
-            {!ears.length && <p className="mt-1.5 text-[11px] text-slate-500">Link Argus AI, Groq, ChatGPT or Gemini below to use it as the microphone.</p>}
+            {!ears.length && canEdit && <p className="mt-1.5 text-[11px] text-slate-500">Link Argus AI, Groq, ChatGPT or Gemini below to use it as the microphone.</p>}
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {(['ta-IN', 'en-IN'] as const).map((l) => (
                 <button key={l} type="button" disabled={!!trying} onClick={() => void tryNow(l)}
@@ -223,8 +284,8 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
           <section data-testid="answer-ai" className="rounded-xl border border-slate-200 bg-white p-3.5">
             <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-900"><MessageSquareText size={14} className="text-slate-500" /> Answers</h3>
             <p className="mt-0.5 text-[11px] text-slate-600">Answers after you say "over" or press Send.</p>
-            <select aria-label="Answering AI" data-testid="answer-ai-select" value={cfg.defaultId} className={selectClass}
-              onChange={(e) => setCfg(setDefaultProvider(e.target.value))}>
+            <select aria-label="Answering AI" data-testid="answer-ai-select" value={cfg.defaultId} className={selectClass} disabled={!canEdit || saving}
+              onChange={(e) => chooseAnswers(e.target.value)}>
               <option value={SERVER_DEFAULT_ID}>Built-in Server (ChatGPT)</option>
               {cfg.providers.map((p) => <option key={p.id} value={p.id}>{nameOf(p)} · {p.model}</option>)}
             </select>
@@ -233,7 +294,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
         </div>
 
         {/* Add / Link new API */}
-        <section className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-3">
+        {canEdit && <section className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-900">
               <Plug size={14} className="text-slate-500" />
@@ -324,16 +385,16 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
               <button
                 type="button"
                 data-testid="link-api-submit"
-                disabled={linking || testing}
+                disabled={linking || testing || saving}
                 onClick={() => void handleLink()}
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
               >
                 {linking ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
-                {linking ? 'Checking…' : 'Link API'}
+                {linking ? 'Checking…' : shared ? 'Link for everyone' : 'Link API'}
               </button>
             </div>
           </div>
-        </section>
+        </section>}
 
         {/* Linked APIs: the keys. Which one does what is chosen above. */}
         {cfg.providers.length > 0 && <section className="space-y-2">
@@ -365,7 +426,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
                         {isDef && <span data-testid="active-default-badge" className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700"><MessageSquareText size={9} /> Answers</span>}
                       </div>
                       <p className="font-mono text-[11px] text-slate-500">
-                        Key: {maskKey(item.apiKey)}{item.baseUrl ? ` · ${item.baseUrl}` : ''}
+                        Key: {item.masked || maskKey(item.apiKey)}{item.baseUrl ? ` · ${item.baseUrl}` : ''}
                       </p>
                     </div>
                   </div>
@@ -383,15 +444,16 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
                     >
                       {testingId === item.id ? 'Testing…' : 'Test'}
                     </button>
-                    <button
+                    {canEdit && <button
                       type="button"
                       aria-label={`Remove ${item.label}`}
-                      onClick={() => setCfg(removeLinkedProvider(item.id))}
+                      disabled={saving}
+                      onClick={() => remove(item.id, item.label)}
                       className="rounded-lg border border-red-200 bg-white p-1.5 text-red-600 hover:bg-red-50"
                       title="Remove linked API"
                     >
                       <Trash2 size={13} />
-                    </button>
+                    </button>}
                   </div>
                 </div>
               );
