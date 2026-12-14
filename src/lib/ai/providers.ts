@@ -16,6 +16,7 @@ export type ProviderKind =
   | 'mistral'
   | 'xai'
   | 'openrouter'
+  | 'argus'
   | 'custom';
 
 export type ProviderProtocol = 'openai' | 'gemini' | 'anthropic';
@@ -123,6 +124,18 @@ export const AI_PROVIDERS: ProviderPreset[] = [
     docsHint: 'openrouter.ai',
   },
   {
+    // our own service (folder argus-ai): runs on this computer or our server, no outside company
+    id: 'argus',
+    name: 'Argus AI (own, free)',
+    shortName: 'Argus AI',
+    protocol: 'openai',
+    baseUrl: 'http://127.0.0.1:8765/v1',
+    defaultModel: 'argus-text',
+    models: ['argus-text'],
+    keyPlaceholder: 'argus-...',
+    docsHint: 'argus-ai/start-argus-ai.bat',
+  },
+  {
     id: 'custom',
     name: 'Custom API (OpenAI-Compatible)',
     shortName: 'Custom',
@@ -164,7 +177,7 @@ export const presetFor = (kind: ProviderKind): ProviderPreset =>
   AI_PROVIDERS.find((p) => p.id === kind) ?? AI_PROVIDERS[0];
 
 /** The providers that can turn a voice into text, and the model they use for it. The others can only read and write. */
-const HEARING: Partial<Record<ProviderKind, string>> = { groq: 'Whisper', openai: 'GPT-4o Transcribe', gemini: 'Gemini Flash' };
+const HEARING: Partial<Record<ProviderKind, string>> = { groq: 'Whisper', openai: 'GPT-4o Transcribe', gemini: 'Gemini Flash', argus: 'own voice model' };
 export const hearingModel = (kind: ProviderKind): string | null => HEARING[kind] ?? null;
 
 const uid = () =>
@@ -767,6 +780,20 @@ export function parseAiJson<T = Record<string, unknown>>(raw: string): T | null 
   }
 }
 
+/** Argus AI: only the key and the models are checked; a real answer would first load the model (up to half a minute). */
+async function checkArgus(p: LinkedAiProvider): Promise<{ ok: boolean; reply?: string; error?: string }> {
+  const base = (p.baseUrl || presetFor('argus').baseUrl).trim().replace(/\/+$/, '');
+  let r: Response;
+  try { r = await netFetch(`${base}/models`, { headers: { Authorization: `Bearer ${p.apiKey}` } }); } catch {
+    return { ok: false, error: 'Argus AI does not answer. Start "start-argus-ai.bat" and keep its window open. If the browser asks to reach this device or your local network, choose Allow.' };
+  }
+  if (r.status === 401) return { ok: false, error: 'This is not the key shown in the Argus AI window.' };
+  const j = await r.json().catch(() => null) as { data?: { id: string; ready: boolean }[] } | null;
+  if (!r.ok || !j?.data) return { ok: false, error: `No Argus AI at this address (HTTP ${r.status}).` };
+  const missing = j.data.filter((m) => !m.ready).map((m) => (m.id === 'argus-voice' ? 'voice' : 'text'));
+  return missing.length ? { ok: false, error: `Argus AI runs, but its ${missing.join(' and ')} model is not downloaded yet.` } : { ok: true, reply: 'Ready' };
+}
+
 /** Sends a minimal ping to verify the selected API key + model + endpoint work right now. */
 export async function testProviderConnection(input: {
   provider: ProviderKind;
@@ -785,6 +812,7 @@ export async function testProviderConnection(input: {
     createdAt: '',
   };
   try {
+    if (input.provider === 'argus') return await checkArgus(probe);
     const reply = await completeProviderChat(
       probe,
       'Reply with just OK.',

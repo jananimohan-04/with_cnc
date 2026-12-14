@@ -36,3 +36,6 @@ pixel-perfect-app/
 *.tar.gz
 
 
+
+# Our own AI service (Python): runs on the PC or the own server, never on Vercel.
+/argus-ai/

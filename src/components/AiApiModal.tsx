@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Eye, EyeOff, Key, Loader2, MessageSquareText, Mic, Plus, Plug, Trash2, AlertTriangle } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, Key, Loader2, MessageSquareText, Mic, Plus, Plug, Trash2, AlertTriangle, GraduationCap } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import {
   AI_PROVIDERS,
@@ -19,6 +19,7 @@ import {
   type ProviderKind,
 } from '@/lib/ai/providers';
 import { tryMic } from '@/lib/ai/speechToText';
+import { TrainAiModal } from '@/components/TrainAiModal';
 
 export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [cfg, setCfg] = useState<AiProviderConfig>(() => getAiConfig());
@@ -33,6 +34,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
   const [testing, setTesting] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [linking, setLinking] = useState(false);
+  const [train, setTrain] = useState(false);
   const [status, setStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
@@ -50,11 +52,15 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
   }, [open]);
 
   const preset = presetFor(provider);
+  const hasUrl = provider === 'custom' || provider === 'argus';
 
   const onProviderChange = (next: ProviderKind) => {
     const p = presetFor(next);
     setProvider(next);
     setBaseUrl(p.id === 'custom' ? '' : p.baseUrl);
+    // our own service is good at hearing; full answers about the company need a strong server
+    if (next === 'argus') { setUseForMic(true); setMakeDefault(false); }
+    else if (provider === 'argus') { setUseForMic(false); setMakeDefault(true); }
     setStatus(null);
   };
 
@@ -72,7 +78,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
     const forMic = useForMic && !!hearingModel(provider);
     const usedFor = makeDefault && forMic ? 'It now listens and answers.' : makeDefault ? 'It now answers your questions.' : forMic ? 'It now listens to your voice.' : '';
     // the same key linked twice: just make the existing one Default instead of adding a copy
-    const dup = cfg.providers.find((p) => p.provider === provider && p.apiKey === trimmedKey && (provider !== 'custom' || (p.baseUrl || '') === baseUrl.trim()));
+    const dup = cfg.providers.find((p) => p.provider === provider && p.apiKey === trimmedKey && (!hasUrl || (p.baseUrl || '') === baseUrl.trim()));
     if (dup) {
       if (makeDefault) setCfg(setDefaultProvider(dup.id));
       if (forMic) setCfg(setMicProvider(dup.id));
@@ -86,7 +92,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
       provider,
       apiKey: trimmedKey,
       model: preset.defaultModel,
-      ...(provider === 'custom' ? { baseUrl: baseUrl.trim() } : {}),
+      ...(hasUrl ? { baseUrl: baseUrl.trim() } : {}),
     });
     setLinking(false);
     if (!check.ok) {
@@ -99,7 +105,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
         label: preset.name,
         apiKey: trimmedKey,
         model: preset.defaultModel,
-        ...(provider === 'custom' ? { baseUrl: baseUrl.trim() } : {}),
+        ...(hasUrl ? { baseUrl: baseUrl.trim() } : {}),
       },
       makeDefault,
       forMic,
@@ -123,7 +129,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
       provider,
       apiKey: apiKey.trim(),
       model: preset.defaultModel,
-      ...(provider === 'custom' ? { baseUrl: baseUrl.trim() } : {}),
+      ...(hasUrl ? { baseUrl: baseUrl.trim() } : {}),
     });
     setTesting(false);
     setStatus(res.ok ? { kind: 'ok', text: `${preset.shortName} connected successfully!` } : { kind: 'err', text: res.error || 'Connection failed.' });
@@ -197,7 +203,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
               <option value={BROWSER_MIC_ID}>Browser microphone (free)</option>
               {ears.map((p) => <option key={p.id} value={p.id}>{nameOf(p)} · {hearingModel(p.provider)}</option>)}
             </select>
-            {!ears.length && <p className="mt-1.5 text-[11px] text-slate-500">Link Groq, ChatGPT or Gemini below to use it as the microphone.</p>}
+            {!ears.length && <p className="mt-1.5 text-[11px] text-slate-500">Link Argus AI, Groq, ChatGPT or Gemini below to use it as the microphone.</p>}
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {(['ta-IN', 'en-IN'] as const).map((l) => (
                 <button key={l} type="button" disabled={!!trying} onClick={() => void tryNow(l)}
@@ -275,9 +281,9 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
               </div>
             </label>
 
-            {provider === 'custom' && (
+            {hasUrl && (
               <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 sm:col-span-2">
-                Custom API Endpoint URL
+                {provider === 'argus' ? 'Address (keep this one when it runs on this computer)' : 'Custom API Endpoint URL'}
                 <input
                   aria-label="Custom Endpoint URL"
                   data-testid="ai-url-input"
@@ -364,6 +370,11 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
+                    {item.provider === 'argus' && (
+                      <button type="button" data-testid="open-train" onClick={() => setTrain(true)} className="inline-flex items-center gap-1 rounded-lg border border-violet-300 bg-violet-50 px-2 py-1 text-[11px] font-bold text-violet-800 hover:bg-violet-100">
+                        <GraduationCap size={12} /> Train
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={testingId === item.id}
@@ -388,6 +399,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
           </div>
         </section>}
       </div>
+      {train && <TrainAiModal onClose={() => setTrain(false)} />}
     </Modal>
   );
 }

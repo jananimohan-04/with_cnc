@@ -5,6 +5,7 @@
 import { supabase } from '@/lib/supabase';
 import { API_BASE } from '@/retail/api';
 import { isTauri } from '@/lib/desktop/isTauri';
+import { argusHear } from '@/lib/ai/argusAi';
 import { BROWSER_MIC_ID, WEB_ORIGIN, getAiConfig, getMicProvider, netFetch, presetFor, type LinkedAiProvider } from '@/lib/ai/providers';
 
 /** What the microphone is doing, for the screen: '' | 'hearing' (a voice is heard) | 'writing' (it is being turned into text). */
@@ -59,7 +60,8 @@ function clean(raw: string): string {
 
 interface WhisperReply { text?: string; segments?: { no_speech_prob?: number; avg_logprob?: number }[]; error?: { message?: string } }
 
-async function direct(p: LinkedAiProvider, sound: Blob, lang: string): Promise<string> {
+async function direct(p: LinkedAiProvider, sound: Blob, lang: string, hint: string): Promise<string> {
+  if (p.provider === 'argus') return argusHear(p, sound, lang, hint);
   const label = presetFor(p.provider).shortName;
   const bad = (status: number, msg: string) => new Error(
     status === 401 || status === 403 || /api.?key/i.test(msg) ? `${label} rejected the API key`
@@ -113,10 +115,10 @@ async function viaServer(p: LinkedAiProvider, sound: Blob, lang: string): Promis
   return j.text || '';
 }
 
-async function hear(p: LinkedAiProvider, sound: Blob, lang: string): Promise<string> {
+async function hear(p: LinkedAiProvider, sound: Blob, lang: string, hint = ''): Promise<string> {
   const once = async () => {
-    try { return await direct(p, sound, lang); } catch (e) {
-      if (!/failed to fetch|networkerror|load failed/i.test(e instanceof Error ? e.message : String(e))) throw e;
+    try { return await direct(p, sound, lang, hint); } catch (e) {
+      if (p.provider === 'argus' || !/failed to fetch|networkerror|load failed/i.test(e instanceof Error ? e.message : String(e))) throw e;
       return viaServer(p, sound, lang);
     }
   };
@@ -145,6 +147,8 @@ export class ApiSpeechRecognition {
   continuous = false;
   interimResults = false;
   maxAlternatives = 1;
+  /** Names that are likely to be said (only our own Argus AI uses them). */
+  hint = '';
   /** A try-out from Link AI APIs: a failure is only reported, the browser's microphone does not take over. */
   trial = false;
   onstart: Handler = null;
@@ -159,6 +163,8 @@ export class ApiSpeechRecognition {
   private work: Promise<void> = Promise.resolve();
   private waiting = 0;
   private flush: () => void = () => {};
+  /** The last phrase as a sound file (used by the training screen). */
+  lastSound: Blob | null = null;
 
   start() {
     if (this.state !== 'new') throw new DOMException('recognition has already started', 'InvalidStateError');
@@ -236,11 +242,12 @@ export class ApiSpeechRecognition {
       this.waiting += 1;
       tell('writing');
       const sound = wav(parts, ctx.sampleRate);
+      this.lastSound = sound;
       // phrases are written down one after the other, so they stay in the order they were said
       this.work = this.work.then(async () => {
         if (this.state === 'over') return;
         try {
-          const text = await hear(provider, sound, lang);
+          const text = await hear(provider, sound, lang, this.hint);
           this.waiting -= 1;
           if (this.state as string === 'over') return;
           if (!this.waiting && !talking) tell('');
@@ -305,13 +312,13 @@ export function micRecognizer(): any {
 }
 
 /** Listens for one sentence with the chosen microphone and gives back what was heard. */
-export function tryMic(lang: string): Promise<{ text?: string; error?: string }> {
+export function tryMic(lang: string, hint = ''): Promise<{ text?: string; error?: string; sound?: Blob | null }> {
   micIsBack();
   const Rec = micRecognizer();
   if (!Rec) return Promise.resolve({ error: 'This browser has no microphone of its own. Choose a linked API, or use Chrome or Edge.' });
   return new Promise((resolve) => {
     const r = new Rec();
-    r.lang = lang; r.continuous = false; r.interimResults = false; r.trial = true;
+    r.lang = lang; r.continuous = false; r.interimResults = false; r.trial = true; r.hint = hint;
     let text = '', error = '';
     r.onresult = (e: any) => { text = String(e.results[e.results.length - 1][0]?.transcript || '').trim(); };
     r.onerror = (e: any) => {
@@ -319,7 +326,7 @@ export function tryMic(lang: string): Promise<{ text?: string; error?: string }>
         : e.error === 'audio-capture' ? 'No microphone was found.'
         : e.error === 'no-speech' ? '' : e.message || `The microphone failed (${e.error}).`;
     };
-    r.onend = () => resolve(text ? { text } : { error: error || 'Nothing was heard. Press Try it and speak a sentence.' });
+    r.onend = () => resolve(text ? { text, sound: r.lastSound ?? null } : { error: error || 'Nothing was heard. Press Try it and speak a sentence.' });
     try { r.start(); } catch { resolve({ error: 'The microphone is busy. Please try again.' }); }
   });
 }

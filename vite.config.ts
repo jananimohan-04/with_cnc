@@ -31,6 +31,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react(), retailSyncPlugin()],
     server: {
+      watch: { ignored: ['**/argus-ai/**'] },   // the Python service: thousands of files, none belong to the website
       hmr: {
         overlay: false,
       },

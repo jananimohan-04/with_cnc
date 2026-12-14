@@ -30,6 +30,8 @@ import { recordDateOf } from '@/lib/globalDate';
 import { STAGE_MODULE } from '@/config/permissions';
 import { useHeaderKpis } from '@/contexts/HeaderKpiContext';
 import { EnquiryModule } from './EnquiryModule';
+import { SpeakToFill } from '@/components/SpeakToFill';
+import type { SpeakField, SpeakValues } from '@/lib/ai/argusAi';
 import { QuotationModule } from './QuotationModule';
 import { HsnDatalist } from '../../components/HsnDatalist';
 import { HSN_LIST_ID } from '@/lib/hsnMaster';
@@ -8243,6 +8245,26 @@ export function SalesPipelinePage() {
   // Company, the multi-row products, the file uploads and saveEnquiry are
   // untouched — only the modal chrome (backdrop, positioning, close button and
   // footer) has been replaced by a card with Save Enquiry / Clear Reset buttons.
+  // "Speak to fill": a spoken sentence goes into the same form state as typing; the person still presses Save.
+  const enquirySpeakFields = useMemo<SpeakField[]>(() => [
+    { key: 'company', label: 'Company', options: allKnownCompanies.map(c => c.company).filter(Boolean) },
+    { key: 'items', label: 'Products', type: 'list', fields: [
+      { key: 'productName', label: 'Product name', options: existingProductNames },
+      { key: 'quantity', label: 'Quantity', type: 'number' },
+      { key: 'remarks', label: 'Remarks' },
+    ] },
+  ], [allKnownCompanies, existingProductNames]);
+  const fillEnquiryFromSpeech = (v: SpeakValues) => {
+    if (v.company) handleCompanyChange(String(v.company));
+    const said = (v.items || []).map((it: any) => ({
+      productName: String(it.productName || ''), partName: String(it.productName || ''), quantity: String(it.quantity ?? ''), remarks: String(it.remarks || ''), filePaths: [] as string[], files: [] as File[],
+    }));
+    if (!said.length) return;
+    setEnquiryForm((prev: any) => {
+      const typed = (prev.items || []).filter((it: any) => it.productName || it.partName || it.quantity || it.remarks || (it.files || []).length || (it.filePaths || []).length);
+      return { ...prev, items: [...typed, ...said] };
+    });
+  };
   const renderEnquiryEntryForm = (opts?: { onBack?: () => void; searchSlot?: ReactNode; popup?: boolean }) => {
     // One product line's fields. The first product renders inline in the main
     // row; every added product renders on its own full-width line below, so
@@ -8393,6 +8415,7 @@ export function SalesPipelinePage() {
           <button type="button" className="h-7 whitespace-nowrap rounded-md border border-brand-200 bg-brand-50/50 px-2 text-[11px] font-bold text-brand-600 transition-colors hover:border-brand-400 hover:text-brand-800" onClick={() => {
             setEnquiryForm({...enquiryForm, items: [...(enquiryForm.items || []), { productName: '', partName: '', quantity: '', remarks: '', filePaths: [] as string[], files: [] as File[] }]});
           }}>+ Add Product</button>
+          <SpeakToFill form="Enquiry" fields={enquirySpeakFields} onFill={fillEnquiryFromSpeech} />
 
           <span className="h-6 w-px shrink-0 bg-slate-300" aria-hidden="true" />
 
