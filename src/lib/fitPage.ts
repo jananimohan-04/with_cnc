@@ -1,10 +1,13 @@
 import { useEffect, type RefObject } from 'react';
 
+const MIN_ROWS = 10;
+
 /**
  * Every page fills the screen exactly, at every Display Size (50% – 145%), on a computer screen:
  *  1. the scaled page area is always exactly as tall as the visible area (no empty band under a page);
  *  2. the main list table of the page takes the room that is left: its rows scroll inside it (headings stay visible),
- *     so the page itself does not scroll down. Short tables keep their natural height.
+ *     so the page itself does not scroll down. Short tables keep their natural height, and at least MIN_ROWS rows always
+ *     show: when the room is too small for them, the page scrolls instead of the table shrinking to a few rows.
  * A page whose other content is taller than the screen (a long form, say) still scrolls, nothing is cut off.
  * Phones keep normal page scrolling.
  *
@@ -31,7 +34,8 @@ export function useFitPage(main: RefObject<HTMLElement | null>, page: RefObject<
       });
 
       // 1. the page area is exactly the visible height (in the page's own, unscaled pixels)
-      p.style.minHeight = `${m.clientHeight / scale}px`;
+      //    (a hair less: rounded up it would be 1 px taller than the screen, and every page would scroll by that pixel)
+      p.style.minHeight = `${(m.clientHeight - 0.5) / scale}px`;
       release();
       if (!desktop.matches) {
         m.scrollTop = prevMainTop;
@@ -52,11 +56,16 @@ export function useFitPage(main: RefObject<HTMLElement | null>, page: RefObject<
       box.dataset.fitTable = '1';
       box.style.overflowY = 'auto';                              // the rows scroll inside the box
       box.style.maxHeight = 'none';                              // its full height first...
-      const over = m.scrollHeight - m.clientHeight;              // ...then how far the page now runs past the screen
+      const filled = p.style.minHeight;
+      p.style.minHeight = '';                                    // ...the page's own content, without the fill of step 1...
+      const over = p.getBoundingClientRect().height - m.clientHeight;   // ...then how far it runs past the screen
       if (over > 1) {
-        const visible = box.getBoundingClientRect().height - over;   // on-screen pixels the table may use
-        box.style.maxHeight = `${Math.max(160, Math.floor(visible / scale))}px`;
+        const full = box.getBoundingClientRect().height;         // on-screen pixels, like `over`
+        const left = Math.max(full - over - 1, 160 * scale), least = leastHeight(box, m.clientHeight);
+        const room = least > left + 6 ? least : left;            // a few pixels short of 10 rows is not worth scrolling the page
+        if (room < full) box.style.maxHeight = `${Math.floor(room / scale)}px`;
       }
+      p.style.minHeight = filled;
       const saved = prevBoxScrolls.get(box);
       if (saved) {
         box.scrollTop = saved.top;
@@ -84,4 +93,15 @@ export function useFitPage(main: RefObject<HTMLElement | null>, page: RefObject<
       release();
     };
   }, [main, page, scale, routeKey]);
+}
+
+/** On-screen height of the headings and the first MIN_ROWS rows (never more than the visible area itself). */
+function leastHeight(box: HTMLElement, screen: number) {
+  if (box.closest('.pipeline-fit')) return 0;                    // Pipeline Report: one screen, only its tables scroll
+  const table = box.querySelector<HTMLTableElement>(':scope > table');
+  const rows = table?.tBodies[0]?.rows;
+  if (!table || !rows?.length) return 0;
+  const last = rows[Math.min(MIN_ROWS, rows.length) - 1].getBoundingClientRect();
+  const bar = box.getBoundingClientRect().height - box.clientHeight * (box.getBoundingClientRect().height / (box.offsetHeight || 1));   // sideways scrollbar and borders
+  return Math.min(last.bottom - table.getBoundingClientRect().top + bar + 1, screen);
 }
