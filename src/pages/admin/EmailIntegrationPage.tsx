@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { MailboxPanel } from './MailboxPanel';
+import { MailUsersPicker, mailUsersReady } from './MailUsersPicker';
 import {
   mailIntegrationApi,
   MAIL_ACCOUNTS_CHANGED,
@@ -121,7 +122,6 @@ export function EmailIntegrationPage() {
   const [assignModalAccount, setAssignModalAccount] = useState<EmailAccount | null>(null);
   const [assignIsShared, setAssignIsShared] = useState(false);
   const [assignUserIds, setAssignUserIds] = useState<string[]>([]);
-  const [assignUserSearch, setAssignUserSearch] = useState('');
   const [savingAssignment, setSavingAssignment] = useState(false);
 
   // Connection Form State
@@ -147,19 +147,19 @@ export function EmailIntegrationPage() {
     try {
       const [accRes, colRes] = await Promise.all([
         mailIntegrationApi.getAccounts(company?.id),
-        supabase.from('company_users').select('id, full_name, email, role, status').eq('status', 'Active'),
+        supabase.from('company_users').select('id, full_name, email, role, status, company_id').eq('status', 'Active'),
       ]);
 
       setAccounts(accRes.accounts || []);
       if (accRes.caller_permissions) setCallerPerms(accRes.caller_permissions);
-      setColleagues(colRes.data || []);
+      setColleagues((colRes.data || []).filter((c) => !company?.id || c.company_id === company.id || c.id === profile?.id));
     } catch (err: any) {
       console.error('Failed to load email integration data:', err);
       setFeedback({ type: 'error', message: err.message || 'Failed to fetch email accounts.' });
     } finally {
       setLoading(false);
     }
-  }, [company?.id]);
+  }, [company?.id, profile?.id]);
 
   useEffect(() => {
     loadData();
@@ -268,7 +268,6 @@ export function EmailIntegrationPage() {
     setAssignModalAccount(acc);
     setAssignIsShared(acc.is_shared);
     setAssignUserIds(acc.assigned_user_ids || []);
-    setAssignUserSearch('');
   };
 
   // Save Direct User Assignment
@@ -302,13 +301,6 @@ export function EmailIntegrationPage() {
     } finally {
       setSavingAssignment(false);
     }
-  };
-
-  // Toggle user in direct assignment
-  const toggleAssignUser = (userId: string) => {
-    setAssignUserIds((prev) =>
-      prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]
-    );
   };
 
   // Test live connection
@@ -359,18 +351,6 @@ export function EmailIntegrationPage() {
       return true;
     });
   }, [accounts, typeFilter, searchQuery, colleagues]);
-
-  // Filtered colleagues inside assign modal
-  const filteredColleagues = useMemo(() => {
-    const q = assignUserSearch.toLowerCase().trim();
-    if (!q) return colleagues;
-    return colleagues.filter(
-      (c) =>
-        c.full_name?.toLowerCase().includes(q) ||
-        c.email?.toLowerCase().includes(q) ||
-        c.role?.toLowerCase().includes(q)
-    );
-  }, [colleagues, assignUserSearch]);
 
   const canManage = isSuperAdmin || isCompanyAdmin || callerPerms.can_connect_sending || callerPerms.can_connect_receiving;
 
@@ -752,113 +732,13 @@ export function EmailIntegrationPage() {
 
             {/* Body */}
             <div className="p-5 space-y-4 overflow-y-auto flex-1">
-              {/* Option 1: Support All Users */}
-              <div
-                onClick={() => setAssignIsShared(!assignIsShared)}
-                className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-start gap-3 select-none ${
-                  assignIsShared
-                    ? 'bg-blue-50/70 border-blue-300 ring-2 ring-blue-100'
-                    : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={assignIsShared}
-                  onChange={() => {}}
-                  className="mt-0.5 w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300"
-                />
-                <div>
-                  <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                    <Building2 className="w-4 h-4 text-blue-600" />
-                    <span>Support All Users (Company-wide Shared Mailbox)</span>
-                  </div>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    Every active employee in {company?.company_name || 'the organization'} can send and receive emails through this mail ID.
-                  </p>
-                </div>
-              </div>
-
-              {/* Option 2: Individual User Picker */}
-              {!assignIsShared && (
-                <div className="space-y-3 pt-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-slate-700">
-                      Select Specific Users ({assignUserIds.length} selected):
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setAssignUserIds(colleagues.map((c) => c.id))}
-                        className="text-[11px] font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
-                      >
-                        Select All
-                      </button>
-                      <span className="text-slate-300">|</span>
-                      <button
-                        type="button"
-                        onClick={() => setAssignUserIds([])}
-                        className="text-[11px] font-bold text-slate-500 hover:text-slate-700 cursor-pointer"
-                      >
-                        Clear
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Filter Colleagues Input */}
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-                    <input
-                      type="text"
-                      placeholder="Search colleagues by name, email, or role..."
-                      value={assignUserSearch}
-                      onChange={(e) => setAssignUserSearch(e.target.value)}
-                      className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-
-                  {/* Colleagues Checkbox List */}
-                  <div className="max-h-60 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
-                    {filteredColleagues.length === 0 ? (
-                      <div className="p-4 text-center text-xs text-slate-400">
-                        No team members match "{assignUserSearch}"
-                      </div>
-                    ) : (
-                      filteredColleagues.map((col) => {
-                        const isChecked = assignUserIds.includes(col.id);
-                        return (
-                          <div
-                            key={col.id}
-                            onClick={() => toggleAssignUser(col.id)}
-                            className={`p-3 text-xs flex items-center justify-between cursor-pointer transition-colors ${
-                              isChecked ? 'bg-blue-50/50' : 'hover:bg-slate-50'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <div className="w-7 h-7 rounded-full bg-slate-800 text-white font-bold text-[10px] flex items-center justify-center shrink-0">
-                                {col.full_name ? col.full_name.slice(0, 2).toUpperCase() : 'U'}
-                              </div>
-                              <div className="min-w-0">
-                                <div className="font-bold text-slate-900 truncate">
-                                  {col.full_name || 'Staff User'}
-                                </div>
-                                <div className="text-[10px] text-slate-400 font-mono truncate">
-                                  {col.email} • <span className="capitalize">{col.role || 'Member'}</span>
-                                </div>
-                              </div>
-                            </div>
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={() => {}}
-                              className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300 pointer-events-none"
-                            />
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-              )}
+              <MailUsersPicker
+                value={{ shared: assignIsShared, ids: assignUserIds }}
+                onChange={(v) => { setAssignIsShared(v.shared); setAssignUserIds(v.ids); }}
+                colleagues={colleagues}
+                myId={profile?.id || ''}
+                companyName={company?.company_name}
+              />
             </div>
 
             {/* Footer */}
@@ -873,7 +753,7 @@ export function EmailIntegrationPage() {
               </button>
               <button
                 type="button"
-                disabled={savingAssignment}
+                disabled={savingAssignment || !mailUsersReady({ shared: assignIsShared, ids: assignUserIds })}
                 onClick={handleSaveUserAssignment}
                 className="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-500/20 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
@@ -1048,60 +928,17 @@ export function EmailIntegrationPage() {
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-slate-800 uppercase tracking-wider font-mono">
-                      Which Users Should This Mail ID Support?
+                      Who can use this mail ID?
                     </span>
                   </div>
 
-                  <div
-                    onClick={() => setConnIsShared(!connIsShared)}
-                    className={`p-3 rounded-lg border transition-all cursor-pointer flex items-center gap-2.5 ${
-                      connIsShared ? 'bg-white border-blue-400 ring-1 ring-blue-200' : 'bg-white border-slate-200'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={connIsShared}
-                      onChange={() => {}}
-                      className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300"
-                    />
-                    <div>
-                      <div className="text-xs font-bold text-slate-800">Support All Users (Company-wide)</div>
-                      <div className="text-[10px] text-slate-500">Every active staff member can access and dispatch through this mail ID.</div>
-                    </div>
-                  </div>
-
-                  {!connIsShared && (
-                    <div className="space-y-2 pt-1">
-                      <div className="text-[11px] font-bold text-slate-600">Or Select Specific Users:</div>
-                      <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 bg-white border border-slate-200 rounded-xl">
-                        {colleagues.map((col) => {
-                          const isSelected = connAssignedUsers.includes(col.id);
-                          return (
-                            <div
-                              key={col.id}
-                              onClick={() => {
-                                setConnAssignedUsers((prev) =>
-                                  prev.includes(col.id) ? prev.filter((id) => id !== col.id) : [...prev, col.id]
-                                );
-                              }}
-                              className="p-2.5 text-xs flex items-center justify-between cursor-pointer hover:bg-slate-50"
-                            >
-                              <div className="min-w-0">
-                                <div className="font-bold text-slate-900 truncate">{col.full_name || 'Staff User'}</div>
-                                <div className="text-[10px] text-slate-400 truncate">{col.email}</div>
-                              </div>
-                              <input
-                                type="checkbox"
-                                checked={isSelected}
-                                onChange={() => {}}
-                                className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300"
-                              />
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
+                  <MailUsersPicker
+                    value={{ shared: connIsShared, ids: connAssignedUsers }}
+                    onChange={(v) => { setConnIsShared(v.shared); setConnAssignedUsers(v.ids); }}
+                    colleagues={colleagues}
+                    myId={profile?.id || ''}
+                    companyName={company?.company_name}
+                  />
                 </div>
 
                 {/* 5. Toggle Advanced Server Settings (SMTP / IMAP hosts) */}
@@ -1174,7 +1011,7 @@ export function EmailIntegrationPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={connecting}
+                  disabled={connecting || !mailUsersReady({ shared: connIsShared, ids: connAssignedUsers })}
                   className="px-5 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-md shadow-blue-500/25 flex items-center gap-2 cursor-pointer disabled:opacity-50"
                 >
                   {connecting ? (
