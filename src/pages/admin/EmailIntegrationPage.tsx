@@ -115,6 +115,7 @@ export function EmailIntegrationPage() {
   const [assignModalAccount, setAssignModalAccount] = useState<EmailAccount | null>(null);
   const [assignIsShared, setAssignIsShared] = useState(false);
   const [assignUserIds, setAssignUserIds] = useState<string[]>([]);
+  const [assignRules, setAssignRules] = useState<Record<string, string[]>>({});   // the chosen people's mail rules
   const [savingAssignment, setSavingAssignment] = useState(false);
 
   // Connection Form State
@@ -267,6 +268,7 @@ export function EmailIntegrationPage() {
     setAssignModalAccount(acc);
     setAssignIsShared(acc.is_shared);
     setAssignUserIds(acc.assigned_user_ids || []);
+    setAssignRules(acc.user_rules || {});
   };
 
   // Save Direct User Assignment
@@ -278,12 +280,13 @@ export function EmailIntegrationPage() {
         id: assignModalAccount.id,
         is_shared: assignIsShared,
         assigned_user_ids: assignUserIds,
+        user_rules: assignRules,
       });
 
       setAccounts((prev) =>
         prev.map((a) =>
           a.id === assignModalAccount.id
-            ? { ...a, is_shared: assignIsShared, assigned_user_ids: assignUserIds }
+            ? { ...a, is_shared: assignIsShared, assigned_user_ids: assignUserIds, user_rules: assignRules }
             : a
         )
       );
@@ -486,8 +489,8 @@ export function EmailIntegrationPage() {
             {/* Body */}
             <div className="p-5 space-y-4 overflow-y-auto flex-1">
               <MailUsersPicker
-                value={{ shared: assignIsShared, ids: assignUserIds }}
-                onChange={(v) => { setAssignIsShared(v.shared); setAssignUserIds(v.ids); }}
+                value={{ shared: assignIsShared, ids: assignUserIds, rules: assignRules }}
+                onChange={(v) => { setAssignIsShared(v.shared); setAssignUserIds(v.ids); setAssignRules(v.rules || {}); }}
                 colleagues={colleagues}
                 myId={profile?.id || ''}
                 companyName={company?.company_name}

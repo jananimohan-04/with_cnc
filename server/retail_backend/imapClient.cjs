@@ -241,14 +241,17 @@ class Imap {
     }
     return rows;
   }
-  async list({ folder = 'inbox', page = 0, size = 30, q = '' }) {
+  /** `only`: e-mail addresses or "@domain" a person may see (their mail rules); only mails from, to or copied to them are listed. */
+  async list({ folder = 'inbox', page = 0, size = 30, q = '', only = [] }) {
     await this.openFolder(folder, false);
     const what = 'UID FLAGS INTERNALDATE ENVELOPE BODYSTRUCTURE';
     let rows = [], total = this.exists;
-    if (q) {
-      const term = arg(q), cs = Buffer.isBuffer(term) ? 'CHARSET UTF-8 ' : '';
-      const r = this.caps.includes(' X-GM-EXT-1 ') ? await this.run(`UID SEARCH ${cs}X-GM-RAW `, term)   // Gmail: the same search as its own search box
-        : await this.run(`UID SEARCH ${cs}OR OR FROM `, term, ' TO ', term, ' OR SUBJECT ', term, ' BODY ', term);
+    if (q || only.length) {
+      const term = q ? arg(q) : '', cs = Buffer.isBuffer(term) ? 'CHARSET UTF-8 ' : '';
+      const rules = only.length ? ` ${anyOf(only)}` : '';
+      const r = !q ? await this.run(`UID SEARCH${rules}`)
+        : this.caps.includes(' X-GM-EXT-1 ') ? await this.run(`UID SEARCH ${cs}X-GM-RAW `, term, rules)   // Gmail: the same search as its own search box
+        : await this.run(`UID SEARCH ${cs}OR OR FROM `, term, ' TO ', term, ' OR SUBJECT ', term, ' BODY ', term, rules);
       const ids = r.map((a) => (a[0].text || '').match(/^\* SEARCH(.*)$/i)).filter(Boolean).flatMap((m) => m[1].trim().split(/\s+/).map(Number).filter(Boolean)).sort((a, b) => b - a);
       total = ids.length;
       const cut = ids.slice(page * size, (page + 1) * size);
@@ -301,6 +304,14 @@ class Imap {
       attachments: attachmentsOf(parts).filter((a) => !shown.has(a.part)),
     };
   }
+  /** Who a mail is from, to and copied to (to check a person's mail rules before an attachment is given). */
+  async people({ folder = 'inbox', uid }) {
+    await this.openFolder(folder, false);
+    const [o] = await this.fetchRows(uid, 'UID ENVELOPE', true);
+    if (!o) return null;
+    const env = envelopeOf(o.ENVELOPE);
+    return { from: env.from, to: env.to, cc: env.cc };
+  }
   async attachment({ folder = 'inbox', uid, part, maxBytes }) {
     await this.openFolder(folder, false);
     const [o] = await this.fetchRows(uid, 'UID BODYSTRUCTURE', true);
@@ -315,6 +326,11 @@ class Imap {
     const name = await this.sentFolder();
     if (name) await this.run('APPEND ', arg(name), ' (\\Seen) ', raw);
   }
+}
+/** IMAP search: mails from, to or copied to any of the addresses / "@domains" (plain letters only, checked by the caller). */
+function anyOf(list) {
+  const one = (r) => { const t = `"${String(r).replace(/[\\"]/g, '')}"`; return `(OR OR FROM ${t} TO ${t} CC ${t})`; };
+  return list.map(one).reduce((acc, k) => (acc ? `(OR ${acc} ${k})` : k), '');
 }
 /** A word for the server: quoted, or as a {n} piece when it has letters a quoted word may not carry. */
 function arg(v) {

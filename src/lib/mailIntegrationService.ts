@@ -16,6 +16,8 @@ export interface EmailAccount {
   type: MailIntegrationType;
   is_shared: boolean;
   assigned_user_ids: string[];
+  /** A person's mail rules: the companies ("@abc.com") or people whose mails they may see. Missing = every mail. */
+  user_rules?: Record<string, string[]>;
   smtp_host?: string;
   smtp_port?: number;
   smtp_user?: string;
@@ -164,6 +166,7 @@ export const mailIntegrationApi = {
     id: string;
     is_shared: boolean;
     assigned_user_ids: string[];
+    user_rules?: Record<string, string[]>;
   }): Promise<{ ok: boolean; account: EmailAccount; message: string }> {
     return request<{ ok: boolean; account: EmailAccount; message: string }>(
       '/api/mail-integration/accounts/assign-users',
@@ -235,7 +238,7 @@ export const mailIntegrationApi = {
   },
 
   // One page of the mailbox, newest first (read live from the mail provider)
-  async listMail(payload: { account_id: string; folder: MailFolder; page: number; q?: string }): Promise<{ mails: MailRow[]; total: number; more: boolean }> {
+  async listMail(payload: { account_id: string; folder: MailFolder; page: number; q?: string }): Promise<{ mails: MailRow[]; total: number; more: boolean; rules?: string[] }> {
     return request('/api/mail-integration/mailbox/list', { method: 'POST', body: JSON.stringify(payload) });
   },
 

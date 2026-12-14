@@ -55,7 +55,7 @@ export function MailboxPanel({ accounts, selectedId, onSelect }: { accounts: Ema
   const [page, setPage] = useState(0);
   const [typed, setTyped] = useState('');
   const [q, setQ] = useState('');
-  const [list, setList] = useState<{ mails: MailRow[]; total: number; more: boolean } | null>(null);
+  const [list, setList] = useState<{ mails: MailRow[]; total: number; more: boolean; rules?: string[] } | null>(null);
   const [loading, setLoading] = useState(false);
   const [listError, setListError] = useState('');
   const [openUid, setOpenUid] = useState<number | null>(null);
@@ -229,13 +229,18 @@ export function MailboxPanel({ accounts, selectedId, onSelect }: { accounts: Ema
         <div className="flex h-[70vh] min-h-[420px] md:h-[calc(100vh-300px)]">
           {/* the mails */}
           <div className={`${openUid != null ? 'hidden md:flex' : 'flex'} w-full flex-col border-slate-200 md:w-[320px] md:shrink-0 md:border-r lg:w-[380px]`}>
+            {!!list?.rules?.length && (
+              <p className="border-b border-slate-100 bg-slate-50 px-3 py-1.5 text-[11px] text-slate-500" title={list.rules.join(', ')}>
+                You see only mails of {list.rules.length > 3 ? `${list.rules.slice(0, 3).join(', ')} +${list.rules.length - 3}` : list.rules.join(', ')}.
+              </p>
+            )}
             <div className="flex-1 overflow-y-auto">
               {listError ? (
                 <div className="m-3 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800"><AlertCircle className="mr-1 inline h-4 w-4" />{listError}</div>
               ) : !list ? (
                 <div className="flex items-center justify-center gap-2 p-10 text-xs text-slate-500"><Loader2 className="h-4 w-4 animate-spin text-blue-600" />Opening the mailbox…</div>
               ) : !list.mails.length ? (
-                <p className="p-10 text-center text-xs text-slate-500">{q ? `No mail matches "${q}".` : folder === 'sent' ? 'No sent mails.' : 'The inbox is empty.'}</p>
+                <p className="p-10 text-center text-xs text-slate-500">{q ? `No mail matches "${q}".` : list.rules?.length ? 'No mails of your companies here yet.' : folder === 'sent' ? 'No sent mails.' : 'The inbox is empty.'}</p>
               ) : list.mails.map((m) => {
                 const bold = !m.read && folder === 'inbox';
                 return (

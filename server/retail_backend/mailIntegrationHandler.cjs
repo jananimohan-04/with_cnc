@@ -105,6 +105,24 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
   const canReceive = (a) => (a.type === 'receiving' || a.type === 'both') && !!(a.imap_pass_enc || a.smtp_pass_enc);
   const findAccount = (id) => (db.email_accounts || []).find((a) => a.id === String(id || '').trim());
 
+  /* Mail rules: a person given a mailbox may be limited to the mails of some companies ("@abc.com") or people
+     ("buyer@abc.com"). Empty = every mail. The mail server itself filters the list, and a single mail or attachment
+     outside the rules is refused too. */
+  const RULE_RE = /^(@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}|[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,})$/;
+  function cleanRules(list) {
+    const out = [];
+    for (const raw of (Array.isArray(list) ? list : String(list || '').split(/[\s,;]+/))) {
+      let r = String(raw || '').trim().toLowerCase().replace(/^mailto:/, '');
+      if (!r) continue;
+      if (!r.includes('@')) r = `@${r}`;                       // "abc.com" -> "@abc.com"
+      if (RULE_RE.test(r) && !out.includes(r)) out.push(r);
+    }
+    return out.slice(0, 30);
+  }
+  const rulesFor = (a, u) => (a.is_shared ? [] : ((a.user_rules || {})[u.userId] || []));
+  const ruleHit = (address, rules) => { const x = String(address || '').toLowerCase(); return rules.some((r) => (r.startsWith('@') ? x.endsWith(r) : x === r)); };
+  const mailAllowed = (people, rules) => !rules.length || !!people && [...(people.from || []), ...(people.to || []), ...(people.cc || [])].some((p) => ruleHit(p.address, rules));
+
   // Format account for client (strip encrypted secrets)
   function sanitizeAccount(a) {
     return {
@@ -116,6 +134,7 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
       type: a.type || 'both',
       is_shared: !!a.is_shared,
       assigned_user_ids: Array.isArray(a.assigned_user_ids) ? a.assigned_user_ids : [],
+      user_rules: a.user_rules && typeof a.user_rules === 'object' ? a.user_rules : {},
       smtp_host: a.smtp_host || '',
       smtp_port: a.smtp_port || 587,
       smtp_user: a.smtp_user || '',
@@ -397,6 +416,11 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
 
       acc.is_shared = !!b.is_shared;
       acc.assigned_user_ids = Array.isArray(b.assigned_user_ids) ? b.assigned_user_ids : [];
+      // the mail rules of the chosen people (only kept for people who are given the mailbox)
+      const given = b.user_rules && typeof b.user_rules === 'object' ? b.user_rules : (acc.user_rules || {});
+      const rules = {};
+      if (!acc.is_shared) for (const id of acc.assigned_user_ids) { const r = cleanRules(given[id]); if (r.length) rules[id] = r; }
+      acc.user_rules = rules;
       acc.updated_at = new Date().toISOString();
       save();
 
@@ -612,18 +636,24 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
   // 8. The mailbox itself, read live: a page of mails, one mail, an attachment
   // ------------------------------------------------------------------------------------
   const uidOf = (v) => (/^[1-9]\d{0,9}$/.test(String(v || '')) ? String(v) : '');
-  app.post('/api/mail-integration/mailbox/list', (req, res) => withMailbox(req, res, async ({ box, b, folder }) => {
+  app.post('/api/mail-integration/mailbox/list', (req, res) => withMailbox(req, res, async ({ box, acc, u, b, folder }) => {
     const page = Math.min(1000, Math.max(0, Math.floor(Number(b.page)) || 0));
-    res.json({ ok: true, ...(await box.list({ folder, page, q: String(b.q || '').replace(/[\r\n]/g, ' ').trim().slice(0, 200) })) });
+    const only = rulesFor(acc, u);
+    res.json({ ok: true, rules: only, ...(await box.list({ folder, page, only, q: String(b.q || '').replace(/[\r\n]/g, ' ').trim().slice(0, 200) })) });
   }));
-  app.post('/api/mail-integration/mailbox/message', (req, res) => withMailbox(req, res, async ({ box, b, folder }) => {
+  app.post('/api/mail-integration/mailbox/message', (req, res) => withMailbox(req, res, async ({ box, acc, u, b, folder }) => {
     const id = uidOf(b.uid);
+    const rules = rulesFor(acc, u);
+    // outside the rules: checked before the mail is opened, so it is not marked as read either
+    if (id && rules.length && !mailAllowed(await box.people({ folder, uid: id }), rules)) return res.status(404).json({ ok: false, error: 'This mail is no longer in the mailbox.' });
     const mail = id && await box.message({ folder, uid: id });
     if (!mail) return res.status(404).json({ ok: false, error: 'This mail is no longer in the mailbox.' });
     res.json({ ok: true, mail });
   }));
-  app.post('/api/mail-integration/mailbox/attachment', (req, res) => withMailbox(req, res, async ({ box, b, folder }) => {
+  app.post('/api/mail-integration/mailbox/attachment', (req, res) => withMailbox(req, res, async ({ box, acc, u, b, folder }) => {
     const id = uidOf(b.uid), part = /^\d+(\.\d+)*$/.test(String(b.part || '')) ? String(b.part) : '';
+    const rules = rulesFor(acc, u);
+    if (id && rules.length && !mailAllowed(await box.people({ folder, uid: id }), rules)) return res.status(404).json({ ok: false, error: 'This attachment could not be found.' });
     const file = id && part && await box.attachment({ folder, uid: id, part, maxBytes: 4000000 });   // the host passes on at most 4.5 MB per answer
     if (!file) return res.status(404).json({ ok: false, error: 'This attachment could not be found.' });
     if (file.tooBig) return res.status(413).json({ ok: false, error: 'This attachment is larger than 4 MB. Please open it in your mail app.' });
