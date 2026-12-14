@@ -12,7 +12,8 @@ import { adviserVoiceCommand } from '@/lib/adviser/voiceCommands';
 import { FileCard, ImageCard, parseFiles } from '@/lib/adviser/files';
 import { describeStep, parseUiPlans, runUiPlan, type UiPlan } from '@/lib/adviser/uiDriver';
 import { ChartView, parseBlocks, saveReportPdf, speakablePart, type DbActionBlock, type TeachBlock } from '@/lib/adviser/charts';
-import { EmailCard, MailConnect, useAdviserMail } from '@/lib/adviser/mail';
+import { EmailCard, MailConnect, sendingFrom, useAdviserMail } from '@/lib/adviser/mail';
+import { MAIL_ACCOUNTS_CHANGED } from '@/lib/mailIntegrationService';
 import { WhatsAppCard } from '@/lib/adviser/whatsapp';
 import { LiveScreenGuide, collectVisibleScreenTargets } from '@/lib/adviser/LiveScreenGuide';
 import { DbActionCard, executeAdviserDbAction, defaultWhereForAction, type DbActionUiState } from '@/lib/adviser/DbActionCard';
@@ -868,6 +869,12 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
   const [showHistory, setShowHistory] = useState(false);
   const [chatList, setChatList] = useState<SavedChat[]>([]);
   const mail = useAdviserMail();
+  const refreshMail = mail.refresh;
+  useEffect(() => {                                        // a mail ID was connected / changed on the Email Integration page
+    const h = () => void refreshMail();
+    window.addEventListener(MAIL_ACCOUNTS_CHANGED, h);
+    return () => window.removeEventListener(MAIL_ACCOUNTS_CHANGED, h);
+  }, [refreshMail]);
   const canRef = useRef(canView); canRef.current = canView;
   const companyRef = useRef(company?.id ?? ''); companyRef.current = company?.id ?? '';
   /** The company's live figures for the chat (at most 8 s wait; empty if they cannot be read). */
@@ -2013,7 +2020,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
               <p className="bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 bg-clip-text text-[15px] font-black tracking-tight text-transparent">Adviser</p>
               <p className="truncate text-[10.5px] font-medium text-slate-500 flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0 inline-block" />Ask anything · Live Business Analysis, Actions &amp; Guidance</p>
             </div>
-            <button type="button" aria-label="E-mail" title={mail.state?.connected ? `E-mail connected: ${mail.state.mail?.smtp_user ?? ''}` : 'Connect your e-mail so the Adviser can send e-mails for you'}
+            <button type="button" aria-label="E-mail" title={mail.state?.connected ? `E-mail connected: ${sendingFrom(mail.state)}` : 'Connect your e-mail so the Adviser can send e-mails for you'}
               onClick={() => setMailOpen((v) => !v)} className={`relative rounded p-1.5 text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 ${mailOpen ? 'bg-indigo-50 text-indigo-600' : ''}`}>
               <Mail size={16} />
               <span className={`absolute right-0.5 top-0.5 h-2 w-2 rounded-full border-2 border-white ${mail.state?.connected ? 'bg-lime-300' : 'bg-amber-300'}`} />

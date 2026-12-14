@@ -32,6 +32,9 @@ export interface EmailAccount {
   created_by?: string;
   created_at: string;
   updated_at?: string;
+  /** May this person send from it and read its mail? */
+  can_use?: boolean;
+  can_manage?: boolean;
 }
 
 export interface UserMailPermission {
@@ -46,21 +49,15 @@ export interface UserMailPermission {
   is_admin: boolean;
 }
 
-export interface InboundEmail {
-  id: string;
-  account_id: string;
-  company_id?: string;
-  message_id?: string;
-  from_address: string;
-  from_name?: string;
-  to_address: string;
-  subject: string;
-  snippet?: string;
-  body_text: string;
-  body_html?: string;
-  is_read: boolean;
-  received_at: string;
-  created_at: string;
+export type MailFolder = 'inbox' | 'sent';
+export interface MailPerson { name: string; address: string }
+/** One line of the mail list. */
+export interface MailRow { uid: number; subject: string; from: MailPerson[]; to: MailPerson[]; at: string | null; read: boolean; answered: boolean; attachments: number }
+export interface MailAttachment { part: string; name: string; type: string; size: number; inline: boolean }
+/** One mail, opened. `html` comes from outside: show it only in a closed frame. */
+export interface OpenMail {
+  uid: number; subject: string; from: MailPerson[]; reply_to: MailPerson[]; to: MailPerson[]; cc: MailPerson[]; at: string | null;
+  message_id: string; references: string[]; html: string; text: string; cut: boolean; attachments: MailAttachment[];
 }
 
 export interface SentEmailLog {
@@ -101,19 +98,20 @@ async function authHeaders(): Promise<HeadersInit> {
   };
 }
 
-async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+async function call(endpoint: string, options: RequestInit = {}): Promise<Response> {
   const base = API_BASE || (isTauri() ? WEB_ORIGIN : '');
   const url = `${base}${endpoint}`;
   const headers = await authHeaders();
 
-  let res: Response;
   if (isTauri()) {
     const { fetch: desktopFetch } = await import('@tauri-apps/plugin-http');
-    res = await desktopFetch(url, { ...options, headers: { ...headers, ...(options.headers || {}) } });
-  } else {
-    res = await window.fetch(url, { ...options, headers: { ...headers, ...(options.headers || {}) } });
+    return desktopFetch(url, { ...options, headers: { ...headers, ...(options.headers || {}) } });
   }
+  return window.fetch(url, { ...options, headers: { ...headers, ...(options.headers || {}) } });
+}
 
+async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  const res = await call(endpoint, options);
   const json = await res.json().catch(() => ({}));
   if (!res.ok || json.ok === false) {
     const msg = json.error || `Request failed (${res.status})`;
@@ -121,6 +119,9 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   }
   return json as T;
 }
+
+/** The Adviser uses the mail IDs connected here: tell it when they change. */
+export const MAIL_ACCOUNTS_CHANGED = 'argus:mail-accounts-changed';
 
 export const mailIntegrationApi = {
   // Fetch all accessible accounts
@@ -223,6 +224,9 @@ export const mailIntegrationApi = {
     body: string;
     is_ai_generated?: boolean;
     ai_prompt?: string;
+    in_reply_to?: string;
+    references?: string[];
+    attachments?: { name: string; type: string; data: string }[];
   }): Promise<{ ok: boolean; messageId: string; sent_at: string; message: string }> {
     return request<{ ok: boolean; messageId: string; sent_at: string; message: string }>('/api/mail-integration/send', {
       method: 'POST',
@@ -230,18 +234,20 @@ export const mailIntegrationApi = {
     });
   },
 
-  // Fetch inbound emails
-  async getInbound(accountId?: string): Promise<{ emails: InboundEmail[] }> {
-    const query = accountId ? `?account_id=${encodeURIComponent(accountId)}` : '';
-    return request<{ emails: InboundEmail[]; ok: boolean }>(`/api/mail-integration/inbound${query}`);
+  // One page of the mailbox, newest first (read live from the mail provider)
+  async listMail(payload: { account_id: string; folder: MailFolder; page: number; q?: string }): Promise<{ mails: MailRow[]; total: number; more: boolean }> {
+    return request('/api/mail-integration/mailbox/list', { method: 'POST', body: JSON.stringify(payload) });
   },
 
-  // Trigger inbox sync via IMAP
-  async syncInbound(accountId: string): Promise<{ ok: boolean; synced_count: number; emails: InboundEmail[]; message: string }> {
-    return request<{ ok: boolean; synced_count: number; emails: InboundEmail[]; message: string }>(
-      '/api/mail-integration/inbound/sync',
-      { method: 'POST', body: JSON.stringify({ account_id: accountId }) }
-    );
+  // One mail with its text; it becomes "read" in the mailbox
+  async openMail(payload: { account_id: string; folder: MailFolder; uid: number }): Promise<{ mail: OpenMail }> {
+    return request('/api/mail-integration/mailbox/message', { method: 'POST', body: JSON.stringify(payload) });
+  },
+
+  async getAttachment(payload: { account_id: string; folder: MailFolder; uid: number; part: string }): Promise<Blob> {
+    const res = await call('/api/mail-integration/mailbox/attachment', { method: 'POST', body: JSON.stringify(payload) });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `The attachment could not be opened (${res.status}).`);
+    return res.blob();
   },
 
   // AI Email Composer

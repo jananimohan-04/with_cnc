@@ -26,8 +26,10 @@ import {
   UserX,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { MailboxPanel } from './MailboxPanel';
 import {
   mailIntegrationApi,
+  MAIL_ACCOUNTS_CHANGED,
   type EmailAccount,
   type MailProviderType,
   type MailIntegrationType,
@@ -98,6 +100,14 @@ export function EmailIntegrationPage() {
   // Search & Filter
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'both' | 'sending' | 'receiving'>('all');
+
+  // The mailbox shown under the list
+  const [boxId, setBoxId] = useState('');
+  const boxRef = useRef<HTMLDivElement>(null);
+  const openBox = (id: string) => {
+    setBoxId(id);
+    boxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   // Testing & Action feedback
   const [testingId, setTestingId] = useState<string | null>(null);
@@ -245,6 +255,7 @@ export function EmailIntegrationPage() {
       setFeedback({ type: 'success', message: res.message || 'Mail ID connected and verified successfully!' });
       setModalOpen(false);
       loadData();
+      window.dispatchEvent(new Event(MAIL_ACCOUNTS_CHANGED));
     } catch (err: any) {
       setFeedback({ type: 'error', message: err.message || 'Failed to connect mail account.' });
     } finally {
@@ -284,6 +295,8 @@ export function EmailIntegrationPage() {
         message: `Updated user assignment for ${assignModalAccount.email}.`,
       });
       setAssignModalAccount(null);
+      loadData();
+      window.dispatchEvent(new Event(MAIL_ACCOUNTS_CHANGED));
     } catch (err: any) {
       setFeedback({ type: 'error', message: err.message || 'Failed to update user assignments.' });
     } finally {
@@ -321,6 +334,7 @@ export function EmailIntegrationPage() {
       await mailIntegrationApi.deleteAccount(id);
       setFeedback({ type: 'success', message: `Mailbox ${email} disconnected successfully.` });
       loadData();
+      window.dispatchEvent(new Event(MAIL_ACCOUNTS_CHANGED));
     } catch (e: any) {
       setFeedback({ type: 'error', message: e.message || 'Failed to disconnect mailbox.' });
     }
@@ -387,7 +401,7 @@ export function EmailIntegrationPage() {
             />
           </div>
 
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs shrink-0">
+          <div className="flex max-w-full flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs sm:shrink-0">
             {(
               [
                 { id: 'all', label: 'All Mail IDs' },
@@ -646,6 +660,17 @@ export function EmailIntegrationPage() {
                       {/* Column 5: Actions */}
                       <td className="p-4 text-right">
                         <div className="flex items-center justify-end gap-1">
+                          {acc.can_use !== false && (
+                            <button
+                              type="button"
+                              onClick={() => openBox(acc.id)}
+                              className="mr-1 inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-blue-500 cursor-pointer"
+                              title={acc.type === 'sending' ? 'Write a mail' : 'Read and send mail'}
+                            >
+                              {acc.type === 'sending' ? <Send className="w-3.5 h-3.5" /> : <Inbox className="w-3.5 h-3.5" />}
+                              <span>Open mail</span>
+                            </button>
+                          )}
                           {canManage && (
                             <>
                               <button
@@ -682,6 +707,11 @@ export function EmailIntegrationPage() {
             Showing <strong className="text-slate-800">{filteredAccounts.length}</strong> connected mail IDs
           </div>
         </div>
+      </div>
+
+      {/* The mailbox itself: received mail, sent mail, new mail */}
+      <div ref={boxRef} className="scroll-mt-4">
+        <MailboxPanel accounts={accounts} selectedId={boxId} onSelect={setBoxId} />
       </div>
 
       {/* ========================================================================= */}

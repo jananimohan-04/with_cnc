@@ -1034,10 +1034,11 @@ async function adviserMailUser(req, res) {
   const h = String(req.headers.authorization || '');
   const user = h.startsWith('Bearer ') ? await SB.authUserFromToken(h.slice(7).trim()) : null;
   if (!user || !user.id) { res.status(401).json({ ok: false, error: 'Please sign in again.' }); return null; }
-  const { data: rows } = await SB.admin.from('company_users').select('status, full_name').eq('email', String(user.email || '').toLowerCase()).limit(5);
+  const { data: rows } = await SB.admin.from('company_users').select('id, company_id, role, status, full_name').eq('email', String(user.email || '').toLowerCase()).limit(5);
   const bi = (rows || []).find((r) => r.status === 'Active') || (rows || [])[0];
   if (!bi || bi.status !== 'Active') { res.status(403).json({ ok: false, error: 'Your account is not active.' }); return null; }
-  return { user, name: bi.full_name || '' };
+  const role = String(bi.role || '').toUpperCase();
+  return { user, name: bi.full_name || '', mailUser: { userId: bi.id, name: bi.full_name || '', companyId: bi.company_id, isSuper: role === 'SUPER_ADMIN', isAdmin: role === 'SUPER_ADMIN' || role === 'COMPANY_ADMIN' } };
 }
 const adviserMailMissing = (e) => /adviser_user_mail/.test(String((e && e.message) || e || '')) ? 'Apply database migration 20261114000000_adviser_user_mail.sql first.' : null;
 async function adviserMailCfg(userId) {
@@ -1050,8 +1051,10 @@ app.post('/api/adviser-mail/status', async (req, res) => {
   try {
     const a = await adviserMailUser(req, res); if (!a) return;
     const { data, error } = await SB.admin.from('adviser_user_mail').select('provider, smtp_host, smtp_port, smtp_user, from_name, verified_at, last_error').eq('user_id', a.user.id).maybeSingle();
-    if (error) return res.status(500).json({ ok: false, error: adviserMailMissing(error) || error.message });
-    res.json({ ok: true, connected: !!data, mail: data || null, suggestedName: a.name });
+    // mail IDs connected on the Email Integration page work here too: nothing to connect a second time
+    const mailboxes = mailHub.sendersFor(a.mailUser, req.body && req.body.company_id).map((m) => ({ id: m.id, email: m.email, name: m.from_name || a.name || '' }));
+    if (error && !mailboxes.length) return res.status(500).json({ ok: false, error: adviserMailMissing(error) || error.message });
+    res.json({ ok: true, connected: !!data || mailboxes.length > 0, mail: data || null, mailboxes, suggestedName: a.name });
   } catch (e) { res.status(500).json({ ok: false, error: String(e.message || e) }); }
 });
 app.post('/api/adviser-mail/save', async (req, res) => {
@@ -1082,7 +1085,7 @@ app.post('/api/adviser-mail/remove', async (req, res) => {
 });
 const adviserMailHits = new Map();   // person -> send times (a small limit against mistakes / runaway use)
 // Mount enterprise multi-mailbox integration handler
-require('./mailIntegrationHandler.cjs')({ app, SB, db, save, mailEnc, mailDec, mailTransport, mailProblem, uid });
+const mailHub = require('./mailIntegrationHandler.cjs')({ app, SB, db, save, mailEnc, mailDec, mailTransport, mailProblem, uid });
 require('./attendanceHandler.cjs')({ app, SB, db, save, uid });
 // AI Attendance pages (src/attendance/v2) on /api/attendance/v1: they check the sign-in token themselves (see the two path lists above)
 require('./attendanceV1.cjs')({ app, SB, db, save });
@@ -1246,8 +1249,19 @@ app.post('/api/adviser-mail/send', async (req, res) => {
     const now = Date.now();
     const hits = (adviserMailHits.get(a.user.id) || []).filter((t) => now - t < 3600000);
     if (hits.length >= 60) return res.status(429).json({ ok: false, error: 'You have sent many e-mails in the last hour. Please wait a little.' });
-    let cfg;
-    try { cfg = await adviserMailCfg(a.user.id); } catch (e) { return res.status(500).json({ ok: false, error: adviserMailMissing(e) || String(e.message || e) }); }
+    const boxes = mailHub.sendersFor(a.mailUser, b.company_id);
+    const chosen = b.account_id ? boxes.find((m) => m.id === b.account_id) : null;
+    if (b.account_id && !chosen) return res.status(400).json({ ok: false, error: 'This mail ID is no longer available to you. Choose another one to send from.' });
+    let cfg = null;
+    if (!chosen) { try { cfg = await adviserMailCfg(a.user.id); } catch (e) { if (!boxes.length) return res.status(500).json({ ok: false, error: adviserMailMissing(e) || String(e.message || e) }); } }
+    const mailbox = chosen || (cfg ? null : boxes[0]);
+    if (mailbox) {
+      try {
+        const sent = await mailHub.sendFrom(mailbox, a.mailUser, { to, cc, subject, body, ai: true });
+        hits.push(now); adviserMailHits.set(a.user.id, hits);
+        return res.json({ ok: true, to, cc, from: mailbox.email, messageId: sent.message_id });
+      } catch (e) { return res.status(502).json({ ok: false, error: mailProblem(e) }); }
+    }
     if (!cfg) return res.status(400).json({ ok: false, error: 'Connect your e-mail first.', needConnect: true });
     const html = '<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.55;color:#1e293b">' + escHtml(body).replace(/\n/g, '<br>') + '</div>';
     try {

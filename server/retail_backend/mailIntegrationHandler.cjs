@@ -3,7 +3,7 @@
  * Supports:
  * - Multi-Mail connections (Gmail, Outlook, Zoho, Custom)
  * - Sending (Outbound / SMTP / AI Dispatch)
- * - Receiving (Inbound / IMAP Sync)
+ * - Receiving (read live from the mailbox over IMAP; received mail is never stored on our side)
  * - User-Wise and Company-Shared mailbox assignment
  * - Admin/Super Admin granular user self-setup permissions
  * - AI Email Composer & Reply generator
@@ -11,8 +11,7 @@
  * ====================================================================================== */
 'use strict';
 
-const tls = require('tls');
-const net = require('net');
+const { openMailbox, imapProblem } = require('./imapClient.cjs');
 
 module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mailDec, mailTransport, mailProblem, uid }) {
   // Ensure DB collections exist
@@ -81,55 +80,30 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
     };
   }
 
-  // Helper to verify IMAP connection via TLS/SSL socket
-  function verifyImapConnection({ host, port, user, pass, ssl }) {
-    return new Promise((resolve) => {
-      const targetPort = Number(port) || 993;
-      const useSsl = ssl !== false && (targetPort === 993 || ssl === true);
-      let finished = false;
-      let sock = null;
+  // The big providers have proper certificates; a company's own server often has not, so there it is not insisted on
+  const strictTls = (host) => /(^|\.)(gmail\.com|office365\.com|outlook\.com|zoho\.[a-z.]+)$/i.test(String(host || ''));
+  const boxConfig = (acc, pass) => ({ host: acc.imap_host, port: acc.imap_port, user: acc.imap_user || acc.email, pass, ssl: acc.imap_ssl, strictTls: strictTls(acc.imap_host) });
 
-      const finish = (err, ok) => {
-        if (finished) return;
-        finished = true;
-        if (sock) {
-          try { sock.destroy(); } catch (_) {}
-        }
-        if (err) resolve({ ok: false, error: err.message || String(err) });
-        else resolve({ ok: true });
-      };
-
-      try {
-        const opts = { host, port: targetPort, timeout: 8000, rejectUnauthorized: false };
-        sock = useSsl ? tls.connect(opts, () => {}) : net.connect(opts, () => {});
-      } catch (e) {
-        return finish(e);
-      }
-
-      sock.setTimeout(8000);
-      sock.setEncoding('utf8');
-      let buffer = '';
-
-      sock.on('data', (chunk) => {
-        buffer += chunk;
-        if (buffer.includes('* OK') && !buffer.includes('a001')) {
-          const cleanUser = String(user).replace(/["\\]/g, '');
-          const cleanPass = String(pass).replace(/["\\]/g, '');
-          sock.write(`a001 LOGIN "${cleanUser}" "${cleanPass}"\r\n`);
-        } else if (buffer.includes('a001 OK')) {
-          try { sock.write('a002 LOGOUT\r\n'); } catch (_) {}
-          finish(null, true);
-        } else if (buffer.includes('a001 NO') || buffer.includes('a001 BAD')) {
-          const lastLine = buffer.trim().split(/\r?\n/).pop() || 'IMAP Authentication failed';
-          const errMsg = lastLine.replace(/^a001 (NO|BAD)\s*/i, '').trim();
-          finish(new Error(errMsg || 'IMAP login rejected. Check email and app password.'));
-        }
-      });
-
-      sock.on('error', (err) => finish(err));
-      sock.on('timeout', () => finish(new Error('Connection to IMAP server timed out.')));
-    });
+  // Prove that the incoming mail (IMAP) sign-in works
+  async function verifyImapConnection({ host, port, user, pass, ssl }) {
+    try {
+      const box = await openMailbox({ host, port, user, pass, ssl, strictTls: strictTls(host) });
+      box.close();
+      return { ok: true };
+    } catch (e) { return { ok: false, error: imapProblem(e) }; }
   }
+
+  /* Who may do what with a mailbox.
+     - same company: a mailbox belongs to one company (the platform owner sees every company's)
+     - use (send, and above all READ its mail): company-wide mailboxes, the people it was given to, and who connected it.
+       An admin who is not one of them can still manage it, or give it to themselves under "Select Users". */
+  const sameCompany = (a, u) => u.isSuper || (a.company_id ? a.company_id === u.companyId : a.created_by === u.userId);
+  const mayUse = (a, u) => sameCompany(a, u) && (a.is_shared === true || (a.assigned_user_ids || []).includes(u.userId) || a.created_by === u.userId);
+  const maySee = (a, u) => sameCompany(a, u) && (u.isAdmin || mayUse(a, u));
+  const mayManage = (a, u) => sameCompany(a, u) && (u.isAdmin || a.created_by === u.userId);
+  const canSend = (a) => (a.type === 'sending' || a.type === 'both') && !!a.smtp_pass_enc;
+  const canReceive = (a) => (a.type === 'receiving' || a.type === 'both') && !!(a.imap_pass_enc || a.smtp_pass_enc);
+  const findAccount = (id) => (db.email_accounts || []).find((a) => a.id === String(id || '').trim());
 
   // Format account for client (strip encrypted secrets)
   function sanitizeAccount(a) {
@@ -161,48 +135,69 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
     };
   }
 
-  // Seed default demonstration inbound emails if mailbox has no sync yet
-  function ensureSampleInbound(accountId, companyId, accountEmail) {
-    const existing = (db.received_emails || []).filter((m) => m.account_id === accountId);
-    if (existing.length > 0) return;
+  /** Opens the mailbox a request is about, after checking that this person may read it. Answers the request itself when not. */
+  async function withMailbox(req, res, run) {
+    const u = await authUser(req, res);
+    if (!u) return;
+    const b = { ...(req.query || {}), ...(req.body || {}) };
+    const acc = findAccount(b.account_id);
+    if (!acc || !maySee(acc, u)) return res.status(404).json({ ok: false, error: 'Mail account not found.' });
+    if (!mayUse(acc, u)) return res.status(403).json({ ok: false, error: 'This mailbox is not given to you. Press "Select Users" to add yourself first.' });
+    if (!canReceive(acc)) return res.status(400).json({ ok: false, error: 'This mail ID is connected for sending only, so its mails cannot be read here.' });
+    let pass = '';
+    try { pass = mailDec(acc.imap_pass_enc || acc.smtp_pass_enc); } catch { /* the key changed */ }
+    if (!pass) return res.status(400).json({ ok: false, error: 'The saved password can no longer be read. Edit this mail ID and enter the app password again.' });
+    let box;
+    try {
+      box = await openMailbox(boxConfig(acc, pass));
+      await run({ box, acc, u, b, folder: b.folder === 'sent' ? 'sent' : 'inbox' });
+    } catch (e) {
+      if (!res.headersSent) res.status(502).json({ ok: false, error: imapProblem(e) });
+    } finally { if (box) box.close(); }
+  }
 
-    const samples = [
-      {
-        id: uid('INB-', db.received_emails),
-        account_id: accountId,
-        company_id: companyId,
-        message_id: `<sample-${Date.now()}@clientmachining.com>`,
-        from_address: 'purchasing@aeroparts-global.com',
-        from_name: 'David Vance (AeroParts Global)',
-        to_address: accountEmail,
-        subject: 'RFQ: Inconel 718 Turbine Flanges - 150 Pcs Urgent',
-        snippet: 'Good morning, please review attached drawing ARG-2026-F9. We require 150 pieces with mill test certs and CMM reports...',
-        body_text: 'Good morning Argus Team,\n\nPlease review attached drawing ARG-2026-F9 for Inconel 718 Turbine Flanges. We require 150 pieces delivered by next month with standard mill test certifications and full CMM inspection reports.\n\nPlease share your best unit price and lead time at your earliest convenience.\n\nBest regards,\nDavid Vance\nSenior Purchasing Specialist\nAeroParts Global Ltd.',
-        body_html: '<p>Good morning Argus Team,</p><p>Please review attached drawing ARG-2026-F9 for Inconel 718 Turbine Flanges. We require 150 pieces delivered by next month with standard mill test certifications and full CMM inspection reports.</p><p>Please share your best unit price and lead time at your earliest convenience.</p><p>Best regards,<br><b>David Vance</b><br>Senior Purchasing Specialist<br>AeroParts Global Ltd.</p>',
-        is_read: false,
-        received_at: new Date(Date.now() - 3600000 * 2).toISOString(),
-        created_at: new Date(Date.now() - 3600000 * 2).toISOString(),
-      },
-      {
-        id: uid('INB-', db.received_emails),
-        account_id: accountId,
-        company_id: companyId,
-        message_id: `<sample2-${Date.now()}@precisionauto.co>`,
-        from_address: 'accounts@precision-automotive.in',
-        from_name: 'Priya Sharma (Precision Automotive)',
-        to_address: accountEmail,
-        subject: 'Payment Advice: Inv #INV-2026-089 Processed',
-        snippet: 'Dear Sir, we have initiated NEFT transfer of INR 2,45,600 towards your invoice #INV-2026-089. UTR ref: HDFC9901823...',
-        body_text: 'Dear Sir/Madam,\n\nWe have initiated NEFT transfer of INR 2,45,600 towards your invoice #INV-2026-089.\n\nUTR Reference: HDFC9901823901\nValue Date: Today\n\nKindly acknowledge receipt and share the official receipt.\n\nRegards,\nPriya Sharma\nFinance & Accounts\nPrecision Automotive India',
-        body_html: '<p>Dear Sir/Madam,</p><p><span style="color:#059669;font-weight:bold;">Payment Confirmed:</span> We have initiated NEFT transfer of INR 2,45,600 towards your invoice #INV-2026-089.</p><p><b>UTR Reference:</b> HDFC9901823901<br><b>Value Date:</b> Today</p><p>Kindly acknowledge receipt and share the official receipt.</p><p>Regards,<br>Priya Sharma<br>Finance & Accounts</p>',
-        is_read: true,
-        received_at: new Date(Date.now() - 3600000 * 18).toISOString(),
-        created_at: new Date(Date.now() - 3600000 * 18).toISOString(),
-      },
-    ];
+  const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+  const addressList = (v) => String(v || '').split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
+  const htmlOf = (t) => '<div style="font-family:Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:#1e293b">' +
+    t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>') + '</div>';
 
-    db.received_emails.push(...samples);
+  /** Sends from a connected mailbox and notes it in the sent log. `mail` is checked already (addresses, subject, body). */
+  async function sendFrom(acc, u, mail) {
+    let pass = '';
+    try { pass = mailDec(acc.smtp_pass_enc); } catch { /* the key changed */ }
+    if (!pass) throw new Error('The saved password can no longer be read. Edit this mail ID on the Email Integration page and enter the app password again.');
+    const fromName = String(acc.from_name || u.name || '').replace(/["\r\n]/g, '');
+    const message = {
+      from: fromName ? `"${fromName}" <${acc.email}>` : acc.email,
+      to: mail.to.join(', '),
+      cc: mail.cc && mail.cc.length ? mail.cc.join(', ') : undefined,
+      bcc: mail.bcc && mail.bcc.length ? mail.bcc.join(', ') : undefined,
+      subject: mail.subject, text: mail.body, html: htmlOf(mail.body),
+      attachments: mail.attachments, inReplyTo: mail.inReplyTo || undefined, references: mail.references && mail.references.length ? mail.references : undefined,
+    };
+    const info = await mailTransport({ host: acc.smtp_host, port: acc.smtp_port, user: acc.smtp_user, pass }).sendMail(message);
+
+    // Gmail, Outlook and Zoho keep their own copy in Sent; a company's own mail server does not
+    if (acc.provider === 'other' && canReceive(acc)) {
+      let box;
+      try {
+        const MailComposer = require('nodemailer/lib/mail-composer');
+        const raw = await new MailComposer({ ...message, messageId: info && info.messageId }).compile().build();
+        box = await openMailbox(boxConfig(acc, mailDec(acc.imap_pass_enc || acc.smtp_pass_enc)));
+        await box.keepSent(raw);
+      } catch (e) { console.warn('Copy to the Sent folder failed:', imapProblem(e)); } finally { if (box) box.close(); }
+    }
+
+    const entry = {
+      id: uid('SENT-', db.sent_emails), account_id: acc.id, account_email: acc.email, company_id: acc.company_id, sender_user_id: u.userId, sender_name: u.name,
+      from_address: acc.email, to_addresses: mail.to, cc_addresses: mail.cc || [], bcc_addresses: mail.bcc || [], subject: mail.subject, body_text: mail.body,
+      ai_generated: !!mail.ai, ai_prompt: mail.aiPrompt ? String(mail.aiPrompt).slice(0, 500) : null, message_id: info && info.messageId, status: 'sent', created_at: new Date().toISOString(),
+    };
+    db.sent_emails.unshift(entry);
+    if (db.sent_emails.length > 500) db.sent_emails = db.sent_emails.slice(0, 500);
+    db.received_emails = [];        // only ever held two invented sample mails; real mail is read live
     save();
+    return entry;
   }
 
   // ------------------------------------------------------------------------------------
@@ -216,20 +211,11 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
       const perms = getUserPerms(u.userId, u.role);
       const companyId = u.isSuper && req.query.company_id ? req.query.company_id : u.companyId;
 
-      let accounts = (db.email_accounts || []).filter((a) => {
-        if (companyId && a.company_id && a.company_id !== companyId) return false;
-        if (u.isAdmin) return true;
-        // Normal user access: shared OR assigned OR created by caller
-        return (
-          a.is_shared === true ||
-          (Array.isArray(a.assigned_user_ids) && a.assigned_user_ids.includes(u.userId)) ||
-          a.created_by === u.userId
-        );
-      });
+      const accounts = (db.email_accounts || []).filter((a) => maySee(a, u) && (!companyId || !a.company_id || a.company_id === companyId));
 
       res.json({
         ok: true,
-        accounts: accounts.map(sanitizeAccount),
+        accounts: accounts.map((a) => ({ ...sanitizeAccount(a), can_use: mayUse(a, u), can_manage: mayManage(a, u) })),
         caller_permissions: perms,
         user_id: u.userId,
       });
@@ -249,6 +235,7 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
       const b = req.body || {};
       const id = b.id || uid('MAIL-', db.email_accounts);
       const existing = (db.email_accounts || []).find((a) => a.id === id);
+      if (existing && !mayManage(existing, u)) return res.status(403).json({ ok: false, error: 'Only administrators can modify this shared mail account.' });
 
       const perms = getUserPerms(u.userId, u.role);
       const type = ['sending', 'receiving', 'both'].includes(b.type) ? b.type : 'both';
@@ -260,9 +247,6 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
         }
         if ((type === 'receiving' || type === 'both') && !perms.can_connect_receiving) {
           return res.status(403).json({ ok: false, error: 'You do not have permission to connect receiving mail accounts.' });
-        }
-        if (existing && existing.created_by !== u.userId) {
-          return res.status(403).json({ ok: false, error: 'Only administrators can modify this shared mail account.' });
         }
       }
 
@@ -386,11 +370,6 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
 
       save();
 
-      // Seed demonstration inbound emails if receiving is enabled
-      if (type === 'receiving' || type === 'both') {
-        ensureSampleInbound(id, targetCompanyId, email);
-      }
-
       res.json({
         ok: true,
         account: sanitizeAccount(record),
@@ -414,7 +393,7 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
       const b = req.body || {};
       const id = b.id;
       const acc = (db.email_accounts || []).find((a) => a.id === id);
-      if (!acc) return res.status(404).json({ ok: false, error: 'Mail account not found.' });
+      if (!acc || !mayManage(acc, u)) return res.status(404).json({ ok: false, error: 'Mail account not found.' });
 
       acc.is_shared = !!b.is_shared;
       acc.assigned_user_ids = Array.isArray(b.assigned_user_ids) ? b.assigned_user_ids : [];
@@ -446,7 +425,7 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
       // If an existing account id is given, pull credentials from storage
       if (b.id) {
         const acc = (db.email_accounts || []).find((a) => a.id === b.id);
-        if (!acc) return res.status(404).json({ ok: false, error: 'Account not found.' });
+        if (!acc || !maySee(acc, u)) return res.status(404).json({ ok: false, error: 'Account not found.' });
         if (testType === 'smtp') {
           host = acc.smtp_host;
           port = acc.smtp_port;
@@ -496,13 +475,11 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
       if (idx === -1) return res.status(404).json({ ok: false, error: 'Account not found.' });
 
       const acc = db.email_accounts[idx];
-      if (!u.isAdmin && acc.created_by !== u.userId) {
+      if (!mayManage(acc, u)) {
         return res.status(403).json({ ok: false, error: 'You are not allowed to delete this mail account.' });
       }
 
       db.email_accounts.splice(idx, 1);
-      // Clean up cached inbound emails
-      db.received_emails = (db.received_emails || []).filter((m) => m.account_id !== id);
       save();
 
       res.json({ ok: true, message: 'Mailbox disconnected successfully.' });
@@ -593,84 +570,34 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
       if (!u) return;
 
       const b = req.body || {};
-      const accountId = String(b.account_id || '').trim();
-      if (!accountId) return res.status(400).json({ ok: false, error: 'Please select a connected sending mail account.' });
+      if (!b.account_id) return res.status(400).json({ ok: false, error: 'Please select a connected sending mail account.' });
+      const acc = findAccount(b.account_id);
+      if (!acc || !maySee(acc, u)) return res.status(404).json({ ok: false, error: 'Selected mail account not found.' });
+      if (!canSend(acc)) return res.status(400).json({ ok: false, error: 'The selected account is configured for receiving only.' });
 
-      const acc = (db.email_accounts || []).find((a) => a.id === accountId);
-      if (!acc) return res.status(404).json({ ok: false, error: 'Selected mail account not found.' });
-
-      if (acc.type !== 'sending' && acc.type !== 'both') {
-        return res.status(400).json({ ok: false, error: 'The selected account is configured for receiving only.' });
-      }
-
-      // Check permission
-      if (!u.isAdmin && !acc.is_shared && !(acc.assigned_user_ids || []).includes(u.userId) && acc.created_by !== u.userId) {
-        return res.status(403).json({ ok: false, error: 'You are not assigned to use this mail account.' });
-      }
-
-      const list = (v) => String(v || '').split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
-      const to = list(b.to);
-      const cc = list(b.cc);
-      const bcc = list(b.bcc);
-
+      const to = addressList(b.to), cc = addressList(b.cc), bcc = addressList(b.bcc);
       if (!to.length) return res.status(400).json({ ok: false, error: 'Enter recipient e-mail address (To).' });
-
-      const bad = [...to, ...cc, ...bcc].filter((x) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
+      const bad = [...to, ...cc, ...bcc].filter((x) => !EMAIL_RE.test(x));
       if (bad.length) return res.status(400).json({ ok: false, error: `Invalid recipient address: ${bad.join(', ')}` });
+      if (to.length + cc.length + bcc.length > 50) return res.status(400).json({ ok: false, error: 'At most 50 people per e-mail.' });
+
+      const attachments = (Array.isArray(b.attachments) ? b.attachments : []).slice(0, 10).map((f) => ({
+        filename: String(f.name || 'file').replace(/[\\/\r\n"]/g, '_').slice(0, 150), content: Buffer.from(String(f.data || ''), 'base64'), contentType: /^[\w.+-]+\/[\w.+-]+$/.test(String(f.type || '')) ? f.type : undefined,
+      }));
+      const msgId = (v) => (/^<[^<>\s]{1,400}>$/.test(String(v || '')) ? String(v) : '');
 
       const subject = String(b.subject || '').trim().slice(0, 300);
       const body = String(b.body || '').trim().slice(0, 50000);
       if (!subject || !body) return res.status(400).json({ ok: false, error: 'Email subject and message body are required.' });
 
-      let pass = '';
-      try { pass = mailDec(acc.smtp_pass_enc); } catch (_) {}
-      if (!pass) return res.status(400).json({ ok: false, error: 'Could not decrypt mailbox credentials. Please re-enter the app password.' });
-
-      const fromDisplayName = acc.from_name || u.name || 'Argus CNC Team';
-      const fromFormatted = `"${fromDisplayName.replace(/"/g, '')}" <${acc.email}>`;
-      const htmlBody = '<div style="font-family:Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:#1e293b">' +
-        body.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>') +
-        '</div>';
-
-      const transport = mailTransport({ host: acc.smtp_host, port: acc.smtp_port, user: acc.smtp_user, pass });
-      const info = await transport.sendMail({
-        from: fromFormatted,
-        to: to.join(', '),
-        cc: cc.length ? cc.join(', ') : undefined,
-        bcc: bcc.length ? bcc.join(', ') : undefined,
-        subject,
-        text: body,
-        html: htmlBody,
+      const logEntry = await sendFrom(acc, u, {
+        to, cc, bcc, subject, body, attachments, ai: !!b.is_ai_generated, aiPrompt: b.ai_prompt,
+        inReplyTo: msgId(b.in_reply_to), references: (Array.isArray(b.references) ? b.references : []).map(msgId).filter(Boolean).slice(-20),
       });
-
-      // Record in sent log
-      const logEntry = {
-        id: uid('SENT-', db.sent_emails),
-        account_id: acc.id,
-        account_email: acc.email,
-        company_id: acc.company_id,
-        sender_user_id: u.userId,
-        sender_name: u.name,
-        from_address: acc.email,
-        to_addresses: to,
-        cc_addresses: cc,
-        bcc_addresses: bcc,
-        subject,
-        body_text: body,
-        ai_generated: !!b.is_ai_generated,
-        ai_prompt: b.ai_prompt ? String(b.ai_prompt).slice(0, 500) : null,
-        message_id: info && info.messageId,
-        status: 'sent',
-        created_at: new Date().toISOString(),
-      };
-
-      db.sent_emails.unshift(logEntry);
-      if (db.sent_emails.length > 500) db.sent_emails = db.sent_emails.slice(0, 500);
-      save();
 
       res.json({
         ok: true,
-        messageId: info && info.messageId,
+        messageId: logEntry.message_id,
         sent_at: logEntry.created_at,
         to,
         subject,
@@ -682,79 +609,28 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
   });
 
   // ------------------------------------------------------------------------------------
-  // 8. GET /api/mail-integration/inbound - List received emails for an account
+  // 8. The mailbox itself, read live: a page of mails, one mail, an attachment
   // ------------------------------------------------------------------------------------
-  app.get('/api/mail-integration/inbound', async (req, res) => {
-    try {
-      const u = await authUser(req, res);
-      if (!u) return;
-
-      const accountId = String(req.query.account_id || '').trim();
-      let emails = db.received_emails || [];
-
-      if (accountId) {
-        emails = emails.filter((m) => m.account_id === accountId);
-      } else if (!u.isAdmin) {
-        // Filter by caller's accessible accounts
-        const userAccIds = (db.email_accounts || [])
-          .filter((a) => a.is_shared || (a.assigned_user_ids || []).includes(u.userId) || a.created_by === u.userId)
-          .map((a) => a.id);
-        emails = emails.filter((m) => userAccIds.includes(m.account_id));
-      }
-
-      // Sort newest first
-      emails.sort((a, b) => new Date(b.received_at).getTime() - new Date(a.received_at).getTime());
-
-      res.json({
-        ok: true,
-        emails,
-      });
-    } catch (e) {
-      res.status(500).json({ ok: false, error: String(e.message || e) });
-    }
-  });
-
-  // ------------------------------------------------------------------------------------
-  // 9. POST /api/mail-integration/inbound/sync - Trigger IMAP inbox synchronization
-  // ------------------------------------------------------------------------------------
-  app.post('/api/mail-integration/inbound/sync', async (req, res) => {
-    try {
-      const u = await authUser(req, res);
-      if (!u) return;
-
-      const accountId = String(req.body?.account_id || '').trim();
-      const acc = (db.email_accounts || []).find((a) => a.id === accountId);
-      if (!acc) return res.status(404).json({ ok: false, error: 'Mail account not found.' });
-
-      if (acc.type !== 'receiving' && acc.type !== 'both') {
-        return res.status(400).json({ ok: false, error: 'The selected account is configured for sending only.' });
-      }
-
-      let pass = '';
-      try { pass = mailDec(acc.imap_pass_enc || acc.smtp_pass_enc); } catch (_) {}
-      if (!pass) return res.status(400).json({ ok: false, error: 'Missing mailbox credentials.' });
-
-      // Live verification of IMAP connection
-      const check = await verifyImapConnection({ host: acc.imap_host, port: acc.imap_port, user: acc.imap_user, pass, ssl: acc.imap_ssl });
-      if (!check.ok) {
-        return res.status(502).json({ ok: false, error: `Inbox sync connection failed: ${check.error}` });
-      }
-
-      // Ensure demo/synced sample emails are populated if fresh
-      ensureSampleInbound(acc.id, acc.company_id, acc.email);
-
-      const items = (db.received_emails || []).filter((m) => m.account_id === acc.id);
-      res.json({
-        ok: true,
-        synced_count: items.length,
-        synced_at: new Date().toISOString(),
-        emails: items,
-        message: 'Mailbox synced successfully!',
-      });
-    } catch (e) {
-      res.status(500).json({ ok: false, error: String(e.message || e) });
-    }
-  });
+  const uidOf = (v) => (/^[1-9]\d{0,9}$/.test(String(v || '')) ? String(v) : '');
+  app.post('/api/mail-integration/mailbox/list', (req, res) => withMailbox(req, res, async ({ box, b, folder }) => {
+    const page = Math.min(1000, Math.max(0, Math.floor(Number(b.page)) || 0));
+    res.json({ ok: true, ...(await box.list({ folder, page, q: String(b.q || '').replace(/[\r\n]/g, ' ').trim().slice(0, 200) })) });
+  }));
+  app.post('/api/mail-integration/mailbox/message', (req, res) => withMailbox(req, res, async ({ box, b, folder }) => {
+    const id = uidOf(b.uid);
+    const mail = id && await box.message({ folder, uid: id });
+    if (!mail) return res.status(404).json({ ok: false, error: 'This mail is no longer in the mailbox.' });
+    res.json({ ok: true, mail });
+  }));
+  app.post('/api/mail-integration/mailbox/attachment', (req, res) => withMailbox(req, res, async ({ box, b, folder }) => {
+    const id = uidOf(b.uid), part = /^\d+(\.\d+)*$/.test(String(b.part || '')) ? String(b.part) : '';
+    const file = id && part && await box.attachment({ folder, uid: id, part, maxBytes: 4000000 });   // the host passes on at most 4.5 MB per answer
+    if (!file) return res.status(404).json({ ok: false, error: 'This attachment could not be found.' });
+    if (file.tooBig) return res.status(413).json({ ok: false, error: 'This attachment is larger than 4 MB. Please open it in your mail app.' });
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(file.data);
+  }));
 
   // ------------------------------------------------------------------------------------
   // 10. POST /api/mail-integration/ai-compose - AI-Assisted Email Drafting
@@ -950,12 +826,7 @@ Argus Technologies | Precision Engineering`;
       if (!u) return;
 
       const sent = (db.sent_emails || []).map((s) => ({ ...s, direction: 'outbound' }));
-      const received = (db.received_emails || []).map((r) => ({ ...r, direction: 'inbound' }));
-
-      let combined = [...sent, ...received];
-      if (!u.isAdmin) {
-        combined = combined.filter((item) => item.sender_user_id === u.userId || item.created_by === u.userId);
-      }
+      const combined = sent.filter((item) => (u.isAdmin ? u.isSuper || item.company_id === u.companyId : item.sender_user_id === u.userId));
 
       combined.sort((a, b) => new Date(b.created_at || b.received_at).getTime() - new Date(a.created_at || a.received_at).getTime());
 
@@ -967,4 +838,13 @@ Argus Technologies | Precision Engineering`;
       res.status(500).json({ ok: false, error: String(e.message || e) });
     }
   });
+
+  // ------------------------------------------------------------------------------------
+  // For the Adviser: the mailboxes connected here that this person may send from, the one given to them first
+  // ------------------------------------------------------------------------------------
+  function sendersFor(u, companyId) {
+    const rank = (a) => ((a.assigned_user_ids || []).includes(u.userId) && !a.is_shared ? 0 : a.created_by === u.userId ? 1 : 2);
+    return (db.email_accounts || []).filter((a) => canSend(a) && mayUse(a, u) && (!u.isSuper || !companyId || !a.company_id || a.company_id === companyId)).sort((a, b) => rank(a) - rank(b));
+  }
+  return { sendersFor, sendFrom };
 };

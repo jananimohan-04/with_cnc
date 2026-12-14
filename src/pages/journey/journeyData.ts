@@ -60,6 +60,18 @@ export function when(dateField: unknown, createdAt: unknown): { at: string; date
 export const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 export const custOf = (r: any) => r?.customer_name ?? r?.customer ?? r?.party_name ?? r?.customer_company ?? '';
 
+/** Mails that came from these addresses, read live from the mailboxes this person may read (nothing is stored). */
+async function receivedFrom(addresses: string[]): Promise<any[]> {
+  if (!addresses.length) return [];
+  const { accounts } = await mailIntegrationService.getAccounts().catch(() => ({ accounts: [] }));
+  const boxes = accounts.filter((a) => a.can_use !== false && a.type !== 'sending').slice(0, 3);
+  const found = await Promise.all(boxes.flatMap((a) => addresses.slice(0, 2).map((q) => mailIntegrationService.listMail({ account_id: a.id, folder: 'inbox', page: 0, q })
+    .then((r) => r.mails.filter((m) => m.from.some((p) => addresses.includes(p.address.toLowerCase())))
+      .map((m) => ({ id: `in-${a.id}-${m.uid}`, subject: m.subject, from_address: m.from[0]?.address, from_name: m.from[0]?.name, received_at: m.at, snippet: '' })))
+    .catch(() => []))));
+  return found.flat();
+}
+
 export async function rows(table: string, order = 'created_at', limit = 5000): Promise<any[]> {
   try {
     const { data, error } = await supabase.from(table).select('*').order(order, { ascending: false }).limit(limit);
@@ -232,7 +244,7 @@ export async function loadJourney(customerName: string, companyId: string | null
   try {
     const [logs, inbound] = await Promise.all([
       mailIntegrationService.getLogs().catch(() => ({ logs: [] as any[] })),
-      mailIntegrationService.getInbound().catch(() => ({ emails: [] as any[] })),
+      receivedFrom(Array.from(emails)),
     ]);
     const seen = new Set<string>();
     const mine = (m: any) => {
@@ -241,7 +253,7 @@ export async function loadJourney(customerName: string, companyId: string | null
       if (addrs.some((a) => Array.from(emails).some((e) => a.includes(e)))) return true;
       return sameName(nameKey(m.from_name), key) || (key.length >= 5 && nameKey(m.subject).includes(key));
     };
-    [...(logs.logs ?? []), ...(inbound.emails ?? [])].forEach((m: any) => {
+    [...(logs.logs ?? []), ...inbound].forEach((m: any) => {
       if (!m || seen.has(String(m.id)) || !mine(m)) return;
       seen.add(String(m.id));
       const out = m.direction === 'outbound' || (!!m.to_addresses && !m.received_at);
