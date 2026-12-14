@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { askAnything } from '@/lib/adviser/openAnswer';
 import { serverAiReady } from '@/lib/adviser/serverAi';
 import {
-  Bot, CheckCircle2, Languages, Loader2, Mic, MicOff, Send, Volume2, VolumeX, X,
+  Bot, CheckCircle2, Loader2, Mic, MicOff, Send, Volume2, VolumeX, X,
   Key, Sparkles, Search, ChevronDown, ChevronUp, Edit3, Trash2, PlusCircle, RefreshCw,
   ArrowRight, Check, HelpCircle
 } from 'lucide-react';
@@ -102,9 +102,9 @@ export const PIPELINE_8_BOXES: PipelineBox[] = [
     name: 'Quotation',
     nameTa: 'கொட்டேஷன்',
     icon: '📜',
-    color: 'text-purple-700',
-    bg: 'bg-purple-50/90 hover:bg-purple-100',
-    border: 'border-purple-200',
+    color: 'text-slate-700',
+    bg: 'bg-slate-50/90 hover:bg-slate-100',
+    border: 'border-slate-200',
     isNewOnly: false,
     sourceStageId: 'enquiry',
     sourceStageName: 'Enquiry',
@@ -209,9 +209,9 @@ export const PIPELINE_8_BOXES: PipelineBox[] = [
     name: 'Delivery Challan',
     nameTa: 'டெலிவரி சலான்',
     icon: '🚚',
-    color: 'text-indigo-700',
-    bg: 'bg-indigo-50/90 hover:bg-indigo-100',
-    border: 'border-indigo-200',
+    color: 'text-slate-700',
+    bg: 'bg-slate-50/90 hover:bg-slate-100',
+    border: 'border-slate-200',
     isNewOnly: false,
     sourceStageId: 'finished_goods',
     sourceStageName: 'Finished Goods',
@@ -1982,76 +1982,38 @@ export function Copilot({
       style={embedded ? undefined : panelSize.style}
     >
       {!embedded && <ResizeGrip corner="right" onPointerDown={panelSize.begin(1)} onDoubleClick={panelSize.reset} />}
-      {/* Header */}
+      {/* Header: name, one status line, quiet icon buttons */}
       <div className={
         embedded
-          ? 'flex items-center gap-2 border-b border-emerald-100 bg-emerald-50/70 px-3 py-1.5 text-slate-800 shrink-0'
-          : 'flex items-center gap-2 bg-gradient-to-r from-violet-700 via-purple-700 to-indigo-700 px-3.5 py-2.5 text-white shadow-sm shrink-0'
+          ? 'flex items-center gap-2 border-b border-slate-100 bg-slate-50 px-3 py-1.5 text-slate-800 shrink-0'
+          : 'flex items-center gap-2.5 border-b border-slate-100 bg-white px-3.5 py-2.5 text-slate-900 shrink-0'
       }>
         {!embedded && (
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/20 text-amber-300">
-            <Sparkles size={16} />
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+            <Bot size={16} />
           </div>
         )}
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <p className={embedded ? 'text-xs font-bold text-emerald-800 leading-tight' : 'text-sm font-bold leading-tight'}>
-              {embedded ? 'Oral Data Entry (Co-worker)' : 'Co-worker'}
-            </p>
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${
-                embedded
-                  ? (hasApiKey ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-blue-50 text-blue-700 border border-blue-200')
-                  : (hasApiKey ? 'bg-emerald-500/30 text-emerald-100' : 'bg-blue-400/20 text-blue-100')
-              }`}
-              title={hasApiKey ? 'Online AI connected' : 'Built-in understanding'}
-            >
-              <span className={`h-1.5 w-1.5 rounded-full ${hasApiKey ? (embedded ? 'bg-emerald-500 animate-pulse' : 'bg-emerald-300 animate-pulse') : (embedded ? 'bg-blue-500' : 'bg-blue-200')}`} />
-              {hasApiKey ? 'Online AI' : 'Local'}
-            </span>
-
-            {/* Continuous Microphone status badge */}
-            <button
-              type="button"
-              onClick={toggleMicMute}
-              title={micMuted ? 'Mic is Muted. Click to enable continuous listening.' : 'Mic is Always ON. Click to mute.'}
-              className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-bold transition-all cursor-pointer ${
-                embedded
-                  ? (micMuted
-                      ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
-                      : 'bg-emerald-100 text-emerald-800 border border-emerald-300 hover:bg-emerald-200')
-                  : (micMuted
-                      ? 'bg-rose-500/30 text-rose-200 border border-rose-400/40 hover:bg-rose-500/50'
-                      : 'bg-emerald-400/30 text-emerald-100 border border-emerald-300/40 hover:bg-emerald-400/40')
-              }`}
-            >
-              <span className="relative flex h-1.5 w-1.5">
-                {!micMuted && (
-                  <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${embedded ? 'bg-emerald-500' : 'bg-emerald-300'}`}></span>
-                )}
-                <span className={`relative inline-flex rounded-full h-1.5 w-1.5 ${micMuted ? 'bg-rose-500' : (embedded ? 'bg-emerald-600' : 'bg-emerald-300')}`}></span>
-              </span>
-              <span>{micMuted ? 'Mic Muted' : 'Mic: Always ON'}</span>
-            </button>
-          </div>
-          {!embedded && (
-            <p className="truncate text-[10px] text-white/70">
-              {L('🎙️ Say "Raaju" or "Raaju open" anytime · "Raaju close" to close', '🎙️ "ராஜு" அல்லது "ராஜு ஓபன்" என்று சொல்லுங்கள் · "ராஜு மூடு" என்றால் மூடும்')}
-            </p>
-          )}
+          <p className={embedded ? 'text-xs font-semibold leading-tight text-slate-800' : 'text-[13px] font-semibold leading-tight'}>
+            {embedded ? 'Oral Data Entry (Co-worker)' : 'Co-worker'}
+          </p>
+          <button
+            type="button"
+            onClick={toggleMicMute}
+            title={`${micMuted ? 'The microphone is off. Click to listen again.' : 'Listening all the time. Click to turn the microphone off.'} · ${hasApiKey ? 'Online AI' : 'Built-in understanding'}`}
+            className="mt-0.5 flex max-w-full items-center gap-1.5 truncate text-[11px] text-slate-500 hover:text-slate-800"
+          >
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${micMuted ? 'bg-slate-300' : 'bg-emerald-500'}`} />
+            <span className="truncate">{micMuted ? L('Microphone off', 'மைக் அணைந்துள்ளது') : L('Listening · say "Raaju"', 'கேட்கிறது · "ராஜு" சொல்லுங்கள்')}</span>
+          </button>
         </div>
 
-        {/* API Key settings toggle */}
         <button
           type="button"
           aria-label="AI settings"
           title="Set the AI key"
           onClick={() => setShowKeyModal((v) => !v)}
-          className={`rounded p-1.5 transition-colors cursor-pointer ${
-            embedded
-              ? (showKeyModal ? 'bg-emerald-200 text-emerald-900' : 'hover:bg-emerald-100 text-slate-600')
-              : (showKeyModal ? 'bg-white/30 text-amber-300' : 'hover:bg-white/15 text-white/90')
-          }`}
+          className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${showKeyModal ? 'bg-slate-100 text-slate-900' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'}`}
         >
           <Key size={14} />
         </button>
@@ -2063,7 +2025,7 @@ export function Copilot({
               aria-label={speak ? 'Mute replies' : 'Speak replies'}
               title={speak ? 'Mute replies' : 'Speak replies'}
               onClick={toggleSpeak}
-              className="rounded p-1.5 hover:bg-white/15 text-white/90"
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
             >
               {speak ? <Volume2 size={15} /> : <VolumeX size={15} />}
             </button>
@@ -2073,34 +2035,30 @@ export function Copilot({
               aria-label="Language"
               title="தமிழ் / English"
               onClick={toggleLang}
-              className="flex items-center gap-1 rounded p-1.5 text-[11px] font-bold hover:bg-white/15 text-white/90"
+              className="flex h-7 items-center rounded-lg px-1.5 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800"
             >
-              <Languages size={14} />
               {ta ? 'EN' : 'தமிழ்'}
             </button>
           </>
         )}
 
-        <button
-          type="button"
-          onClick={runMicTest}
-          title="Test your microphone hardware & speech engine"
-          className={`flex items-center gap-1 rounded px-2 py-1 text-[10px] font-bold transition-colors cursor-pointer select-none ${
-            embedded
-              ? 'bg-white border border-emerald-200 text-emerald-700 hover:bg-emerald-100'
-              : 'bg-white/20 hover:bg-white/30 text-white'
-          }`}
-        >
-          <span>🎙️</span>
-          <span>{L('Test Mic', 'மைக் டெஸ்ட்')}</span>
-        </button>
+        {embedded && (
+          <button
+            type="button"
+            onClick={runMicTest}
+            title="Test your microphone hardware & speech engine"
+            className="flex h-7 items-center rounded-lg border border-slate-200 bg-white px-2 text-[10px] font-semibold text-slate-600 hover:bg-slate-100"
+          >
+            {L('Test Mic', 'மைக் டெஸ்ட்')}
+          </button>
+        )}
 
         {!embedded && (
           <button
             type="button"
             aria-label="Close Co-worker"
             onClick={() => setOpen(false)}
-            className="rounded p-1.5 hover:bg-white/15 text-white/90"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
           >
             <X size={16} />
           </button>
@@ -2109,10 +2067,10 @@ export function Copilot({
 
       {/* OpenAI API Key Popover */}
       {showKeyModal && (
-        <div className="border-b border-violet-100 bg-violet-50/90 p-3 text-xs shrink-0 transition-all">
-          <div className="flex items-center justify-between font-bold text-violet-900 mb-1.5">
+        <div className="border-b border-slate-100 bg-slate-50/90 p-3 text-xs shrink-0 transition-all">
+          <div className="flex items-center justify-between font-bold text-slate-900 mb-1.5">
             <span className="flex items-center gap-1.5">
-              <Key size={13} className="text-violet-600" />
+              <Key size={13} className="text-slate-600" />
               AI key
             </span>
             <button
@@ -2132,12 +2090,12 @@ export function Copilot({
               value={apiKeyInput}
               onChange={(e) => setApiKeyInput(e.target.value)}
               placeholder="sk-proj-..."
-              className="h-8 flex-1 rounded border border-violet-200 bg-white px-2.5 text-xs font-mono text-slate-800 focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-400"
+              className="h-8 flex-1 rounded border border-slate-200 bg-white px-2.5 text-xs font-mono text-slate-800 focus:border-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400"
             />
             <button
               type="button"
               onClick={saveApiKey}
-              className="h-8 rounded bg-violet-600 px-3 text-xs font-bold text-white hover:bg-violet-700"
+              className="h-8 rounded bg-slate-900 px-3 text-xs font-bold text-white hover:bg-slate-800"
             >
               Save
             </button>
@@ -2147,7 +2105,7 @@ export function Copilot({
                 setShowKeyModal(false);
                 window.dispatchEvent(new CustomEvent(OPEN_AI_APIS_EVENT));
               }}
-              className="h-8 rounded border border-violet-300 bg-white px-2.5 text-xs font-semibold text-violet-700 hover:bg-violet-100"
+              className="h-8 rounded border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
             >
               Link AI APIs…
             </button>
@@ -2175,10 +2133,10 @@ export function Copilot({
           <button
             type="button"
             onClick={() => setShowCardsDrawer((v) => !v)}
-            className="inline-flex items-center gap-1 font-semibold text-slate-700 hover:text-violet-700"
+            className="inline-flex items-center gap-1 font-semibold text-slate-700 hover:text-slate-700"
           >
-            <span>📋 Pipeline:</span>
-            <span className="rounded-full bg-violet-100 px-1.5 py-0.2 text-[10px] font-bold text-violet-800">
+            <span>Pipeline</span>
+            <span className="rounded-full bg-slate-100 px-1.5 py-0.2 text-[10px] font-bold text-slate-800">
               {loadingPipeline ? '...' : `${pipelineCards.length} Cards`}
             </span>
             {showCardsDrawer ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
@@ -2206,7 +2164,7 @@ export function Copilot({
                   placeholder="Filter cards..."
                   value={cardSearch}
                   onChange={(e) => setCardSearch(e.target.value)}
-                  className="h-7 w-full rounded-md border border-slate-200 bg-slate-50 pl-6 pr-2 text-[11px] focus:border-violet-400 focus:outline-none"
+                  className="h-7 w-full rounded-md border border-slate-200 bg-slate-50 pl-6 pr-2 text-[11px] focus:border-slate-300 focus:outline-none"
                 />
               </div>
               <div className="flex gap-0.5">
@@ -2216,7 +2174,7 @@ export function Copilot({
                     type="button"
                     onClick={() => setCardFilter(k)}
                     className={`rounded px-1.5 py-0.5 text-[10px] font-semibold capitalize ${
-                      cardFilter === k ? 'bg-violet-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      cardFilter === k ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                     }`}
                   >
                     {k}
@@ -2236,7 +2194,7 @@ export function Copilot({
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
-                        <span className="rounded border px-1 py-0.2 text-[9px] font-bold bg-violet-50 text-violet-700 border-violet-200">
+                        <span className="rounded border px-1 py-0.2 text-[9px] font-bold bg-slate-50 text-slate-700 border-slate-200">
                           {c.stage}
                         </span>
                         <span className="font-bold text-slate-800 truncate">{c.refNo}</span>
@@ -2257,7 +2215,7 @@ export function Copilot({
                             : `edit enquiry ${c.refNo} qty `;
                           setInput(cmd);
                         }}
-                        className="rounded p-1 text-slate-500 hover:bg-violet-100 hover:text-violet-700"
+                        className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
                       >
                         <Edit3 size={12} />
                       </button>
@@ -2286,9 +2244,9 @@ export function Copilot({
       {/* Messages area */}
       <div className="flex-1 space-y-2.5 overflow-y-auto px-3 py-3 text-[13px]">
         {/* STEP 1: Ask which of the 8 boxes to add to */}
-        <div className="rounded-xl border border-violet-100 bg-gradient-to-br from-violet-50/70 via-indigo-50/40 to-purple-50/30 p-2.5 shadow-2xs">
+        <div className="rounded-xl border border-slate-100 bg-slate-50 p-2.5 shadow-2xs">
           <div className="flex items-center justify-between mb-1.5">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-violet-900 flex items-center gap-1">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-900 flex items-center gap-1">
               <span>📋</span> {L('Step 1: Choose which stage to add to (8 Boxes):', 'படி 1: எந்த stage-ல் சேர்க்க வேண்டும்? (8 பெட்டிகள்):')}
             </p>
             {activeAddStage && (
@@ -2302,7 +2260,7 @@ export function Copilot({
                   setTransitionPreview(null);
                   setExtractedPreview(null);
                 }}
-                className="text-[10px] text-violet-700 hover:underline font-semibold cursor-pointer"
+                className="text-[10px] text-slate-700 hover:underline font-semibold cursor-pointer"
               >
                 {L('Change Stage', 'மாற்று')}
               </button>
@@ -2319,8 +2277,8 @@ export function Copilot({
                   onClick={() => selectStage(box.id)}
                   className={`flex items-center gap-1.5 p-1.5 rounded-lg border text-left transition-all cursor-pointer ${
                     isSelected
-                      ? 'border-violet-600 bg-violet-600 text-white shadow-xs font-bold'
-                      : 'border-slate-200 bg-white/90 text-slate-800 hover:border-violet-400 hover:bg-violet-50/50'
+                      ? 'border-slate-900 bg-slate-900 text-white shadow-xs font-bold'
+                      : 'border-slate-200 bg-white/90 text-slate-800 hover:border-slate-300 hover:bg-slate-50/50'
                   }`}
                 >
                   <span className="text-sm shrink-0">{box.icon}</span>
@@ -2332,12 +2290,12 @@ export function Copilot({
                       <span className={`text-[8px] font-bold px-1 rounded-sm ${
                         box.isNewOnly
                           ? isSelected ? 'bg-emerald-500 text-white' : 'bg-emerald-100 text-emerald-800'
-                          : isSelected ? 'bg-purple-500 text-white' : 'bg-slate-100 text-slate-600'
+                          : isSelected ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'
                       }`}>
                         {box.isNewOnly ? L('New', 'புதிய') : L('Advance', 'நகர்த்து')}
                       </span>
                     </div>
-                    <p className={`text-[9px] truncate mt-0.5 ${isSelected ? 'text-violet-100' : 'text-slate-400'}`}>
+                    <p className={`text-[9px] truncate mt-0.5 ${isSelected ? 'text-slate-100' : 'text-slate-400'}`}>
                       {box.nameTa}
                     </p>
                   </div>
@@ -2350,10 +2308,10 @@ export function Copilot({
 
         {/* STEP 2: Selected Stage Flow */}
         {activeBox && (
-          <div className="rounded-xl border border-violet-200 bg-gradient-to-br from-violet-50/90 to-indigo-50/70 p-3 shadow-xs animate-in fade-in duration-200 space-y-2.5">
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 shadow-xs animate-in fade-in duration-200 space-y-2.5">
             {/* Stage Title and Flow Badge */}
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-violet-900 flex items-center gap-1.5">
+              <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                 <span className="text-base">{activeBox.icon}</span>
                 <span>
                   {activeBox.name} —{' '}
@@ -2363,7 +2321,7 @@ export function Copilot({
                 </span>
               </span>
               <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${
-                activeBox.isNewOnly ? 'bg-emerald-100 text-emerald-800' : 'bg-purple-100 text-purple-800'
+                activeBox.isNewOnly ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-800'
               }`}>
                 {activeBox.isNewOnly ? L('✨ Add New', '✨ புதியது') : L(`➡️ From ${activeBox.sourceStageName}`, `➡️ ${activeBox.sourceStageNameTa}`)}
               </span>
@@ -2399,11 +2357,11 @@ export function Copilot({
                       <div
                         key={`${card.type}-${card.id}-${idx}`}
                         onClick={() => selectSourceCard(card)}
-                        className="flex items-center justify-between gap-2 p-2 rounded-lg border border-violet-100 bg-white hover:border-violet-400 hover:bg-violet-50/70 transition-all cursor-pointer shadow-2xs group"
+                        className="flex items-center justify-between gap-2 p-2 rounded-lg border border-slate-100 bg-white hover:border-slate-300 hover:bg-slate-50/70 transition-all cursor-pointer shadow-2xs group"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
-                            <span className="rounded bg-violet-100 px-1.5 py-0.2 text-[9px] font-bold text-violet-800">
+                            <span className="rounded bg-slate-100 px-1.5 py-0.2 text-[9px] font-bold text-slate-800">
                               #{idx + 1}
                             </span>
                             <span className="font-bold text-slate-800 text-[11px] truncate">
@@ -2424,7 +2382,7 @@ export function Copilot({
                             e.stopPropagation();
                             selectSourceCard(card);
                           }}
-                          className="inline-flex items-center gap-1 rounded-md bg-violet-600 px-2.5 py-1 text-[10px] font-bold text-white shadow-xs group-hover:bg-violet-700 shrink-0 cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-white shadow-xs group-hover:bg-slate-800 shrink-0 cursor-pointer"
                         >
                           <span>{L('Select', 'தேர்ந்தெடு')}</span>
                           <ArrowRight size={11} />
@@ -2445,9 +2403,9 @@ export function Copilot({
               <div className="space-y-2">
                 {/* Selected card banner */}
                 {!activeBox.isNewOnly && selectedSourceCard && (
-                  <div className="flex items-center justify-between rounded-lg border border-violet-200 bg-white/95 p-2 shadow-2xs">
+                  <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white/95 p-2 shadow-2xs">
                     <div className="min-w-0 flex-1">
-                      <span className="text-[9px] uppercase font-bold text-violet-700 tracking-wider">
+                      <span className="text-[9px] uppercase font-bold text-slate-700 tracking-wider">
                         {L('Selected Record to Advance:', 'நகர்த்தப்படும் பதிவு:')}
                       </span>
                       <p className="font-bold text-slate-800 text-xs truncate">
@@ -2464,7 +2422,7 @@ export function Copilot({
                         selectedSourceCardRef.current = null;
                         setTransitionPreview(null);
                       }}
-                      className="text-[10px] text-violet-700 font-semibold underline hover:text-violet-900 shrink-0 ml-2 cursor-pointer"
+                      className="text-[10px] text-slate-700 font-semibold underline hover:text-slate-900 shrink-0 ml-2 cursor-pointer"
                     >
                       {L('Change Card', 'மாற்று')}
                     </button>
@@ -2478,7 +2436,7 @@ export function Copilot({
 
         {/* STEP 3 Move Stage Transition Confirmation Card */}
         {transitionPreview && (
-          <div className="rounded-2xl border-2 border-emerald-400 bg-gradient-to-br from-emerald-50/95 via-teal-50/90 to-emerald-100/70 p-3 shadow-md animate-in fade-in duration-200">
+          <div className="rounded-2xl border-2 border-emerald-400 bg-emerald-50/95 p-3 shadow-md animate-in fade-in duration-200">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-1.5 text-emerald-900 font-bold text-xs uppercase tracking-wider">
                 <Sparkles size={14} className="text-emerald-600" />
@@ -2571,7 +2529,7 @@ export function Copilot({
             <div
               className={`max-w-[88%] whitespace-pre-wrap rounded-2xl px-3 py-2 ${
                 m.role === 'user'
-                  ? 'bg-violet-600 text-white shadow-xs'
+                  ? 'bg-slate-900 text-white shadow-xs'
                   : m.error
                   ? 'border border-red-200 bg-red-50 text-red-800'
                   : 'border border-slate-100 bg-slate-100 text-slate-800'
@@ -2594,9 +2552,9 @@ export function Copilot({
                           key={`${c.type}-${c.id}-${i}`}
                           type="button"
                           onClick={() => selectSourceCard(c)}
-                          className="flex w-full items-center gap-2 rounded-lg border border-violet-200 bg-white px-2 py-1.5 text-left hover:border-violet-400 hover:bg-violet-50"
+                          className="flex w-full items-center gap-2 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-left hover:border-slate-300 hover:bg-slate-50"
                         >
-                          <span className="rounded bg-violet-100 px-1.5 text-[10px] font-bold text-violet-800">#{i + 1}</span>
+                          <span className="rounded bg-slate-100 px-1.5 text-[10px] font-bold text-slate-800">#{i + 1}</span>
                           <span className="min-w-0 flex-1 truncate">
                             <b>{c.refNo}</b> · {c.customer}
                             <span className="text-slate-500"> · {c.part}{c.qty > 0 ? ` · Qty ${c.qty}` : ''}{c.value > 0 ? ` · ₹${c.value.toLocaleString('en-IN')}` : ''}</span>
@@ -2624,7 +2582,7 @@ export function Copilot({
                 <button
                   type="button"
                   onClick={() => navigate(m.go!.path)}
-                  className="mt-2 block rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-violet-700 shadow-xs hover:bg-violet-50"
+                  className="mt-2 block rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50"
                 >
                   {L('Show me', 'காட்டு')}: {m.go.label}
                 </button>
@@ -2635,9 +2593,9 @@ export function Copilot({
 
         {/* Action Confirmation Card */}
         {awaiting && (
-          <div className="rounded-2xl border-2 border-violet-300 bg-gradient-to-br from-violet-50/90 to-purple-50/90 p-3 shadow-md">
-            <div className="flex items-center gap-1.5 text-violet-800 font-bold text-xs uppercase tracking-wider mb-1">
-              <Sparkles size={14} className="text-violet-600" />
+          <div className="rounded-2xl border-2 border-slate-300 bg-slate-50 p-3 shadow-md">
+            <div className="flex items-center gap-1.5 text-slate-800 font-bold text-xs uppercase tracking-wider mb-1">
+              <Sparkles size={14} className="text-slate-600" />
               <span>{awaiting.preview.title}</span>
             </div>
             <ul className="mt-1.5 space-y-1 text-[13px] text-slate-800 font-medium">
@@ -2657,7 +2615,7 @@ export function Copilot({
                 type="button"
                 onClick={() => void confirm()}
                 disabled={busy}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-violet-700 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-slate-800 disabled:opacity-50"
               >
                 <CheckCircle2 size={14} />
                 {L('Confirm & Save', 'உறுதி செய்')}
@@ -2675,7 +2633,7 @@ export function Copilot({
 
         {busy && (
           <div className="flex items-center gap-2 text-xs text-slate-500 py-1">
-            <Loader2 size={14} className="animate-spin text-violet-600" />
+            <Loader2 size={14} className="animate-spin text-slate-600" />
             <span>{hasApiKey ? L('Understanding your voice & saving…', 'AI மூலம் குரலை ஆராய்ந்து சேமிக்கிறேன்…') : L('Working…', 'செய்கிறேன்…')}</span>
           </div>
         )}
@@ -2687,35 +2645,35 @@ export function Copilot({
           const pre = f ? wizard.prefill[f.key] : undefined;
           const jump = (i: number) => { const w = wizardRef.current; if (w) askField(w, i); };
           return (
-            <div className="space-y-2 rounded-xl border border-violet-200 bg-gradient-to-br from-violet-50/90 to-indigo-50/70 p-3 shadow-xs" data-testid="co-wizard">
+            <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 shadow-xs" data-testid="co-wizard">
               <div className="flex items-center justify-between text-[11px] font-bold text-slate-800">
                 <span>
                   {wizard.phase === 'review'
                     ? L('Check the details, then save', 'விவரங்களைச் சரிபார்த்து சேமிக்கவும்')
                     : L(`Question ${wizard.index + 1} of ${fields.length}`, `கேள்வி ${wizard.index + 1} / ${fields.length}`)}
                 </span>
-                <span className="rounded-full bg-violet-200 px-1.5 py-0.5 text-[9px] font-bold text-violet-800">{answered}/{fields.length} {L('filled', 'நிரப்பப்பட்டது')}</span>
+                <span className="rounded-full bg-slate-200 px-1.5 py-0.5 text-[9px] font-bold text-slate-800">{answered}/{fields.length} {L('filled', 'நிரப்பப்பட்டது')}</span>
               </div>
-              <div className="h-1.5 overflow-hidden rounded-full bg-violet-100">
-                <div className="h-full rounded-full bg-violet-600 transition-all" style={{ width: `${wizard.phase === 'review' ? 100 : (wizard.index / fields.length) * 100}%` }} />
+              <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+                <div className="h-full rounded-full bg-slate-900 transition-all" style={{ width: `${wizard.phase === 'review' ? 100 : (wizard.index / fields.length) * 100}%` }} />
               </div>
 
               {wizard.phase === 'ask' && f && (
-                <div className="rounded-xl border-2 border-violet-300 bg-white p-3 shadow-xs">
-                  <p className="text-[10px] font-bold uppercase tracking-wide text-violet-700">{f.icon} {fieldLabel(f)}{isHardRequired(wizard.box.id, f.key) && <span className="text-red-500"> *</span>}</p>
+                <div className="rounded-xl border-2 border-slate-300 bg-white p-3 shadow-xs">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-slate-700">{f.icon} {fieldLabel(f)}{isHardRequired(wizard.box.id, f.key) && <span className="text-red-500"> *</span>}</p>
                   <p className="mt-1 text-sm font-bold leading-snug text-slate-900">{questionFor(f, wizard.box.id, ta ? 'ta' : 'en')}</p>
                   <p className="mt-0.5 text-[11px] text-slate-500">{L('e.g.', 'எ.கா.')} {f.example}</p>
                   {f.options && (
                     <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={fieldLabel(f)}>
                       {f.options.map((o) => (
                         <button key={o} type="button" onClick={() => void submitRef.current(o)}
-                          className={`rounded-full border px-2.5 py-1 text-[11px] font-bold ${String(wizard.answers[f.key] ?? '') === o ? 'border-violet-600 bg-violet-600 text-white' : 'border-violet-200 bg-violet-50 text-violet-800 hover:bg-violet-100'}`}>{o}</button>
+                          className={`rounded-full border px-2.5 py-1 text-[11px] font-bold ${String(wizard.answers[f.key] ?? '') === o ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100'}`}>{o}</button>
                       ))}
                     </div>
                   )}
                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
                     {pre !== undefined && String(pre) !== '' && (
-                      <button type="button" onClick={() => void submitRef.current('same')} className="rounded-md bg-violet-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-violet-700">{L(`Keep ${pre}`, `${pre} அப்படியே`)}</button>
+                      <button type="button" onClick={() => void submitRef.current('same')} className="rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-slate-800">{L(`Keep ${pre}`, `${pre} அப்படியே`)}</button>
                     )}
                     <button type="button" onClick={() => void submitRef.current('skip')} className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50">{L('Skip', 'தவிர்')}</button>
                     {wizard.index > 0 && <button type="button" onClick={() => void submitRef.current('back')} className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50">{L('Back', 'பின்')}</button>}
@@ -2725,7 +2683,7 @@ export function Copilot({
               )}
 
               {/* everything entered so far; click one to change it */}
-              <div className="rounded-lg border border-violet-100 bg-white/95 p-1.5">
+              <div className="rounded-lg border border-slate-100 bg-white/95 p-1.5">
                 {fields.map((x, i) => {
                   const v = wizard.answers[x.key];
                   const has = v !== undefined && String(v) !== '';
@@ -2733,7 +2691,7 @@ export function Copilot({
                   const needed = wizard.phase === 'review' && !has && isHardRequired(wizard.box.id, x.key);
                   return (
                     <button key={x.key} type="button" onClick={() => jump(i)} title={L('Click to change', 'மாற்ற கிளிக் செய்யவும்')}
-                      className={`flex w-full items-center gap-2 rounded px-1.5 py-1 text-left text-[11px] hover:bg-violet-50 ${current ? 'bg-violet-50 ring-1 ring-violet-300' : ''}`}>
+                      className={`flex w-full items-center gap-2 rounded px-1.5 py-1 text-left text-[11px] hover:bg-slate-50 ${current ? 'bg-slate-50 ring-1 ring-slate-300' : ''}`}>
                       <span className="w-4 shrink-0 text-center">{x.icon}</span>
                       <span className="w-28 shrink-0 truncate font-semibold text-slate-600">{fieldLabel(x)}</span>
                       <span className={`min-w-0 flex-1 truncate ${has ? 'font-bold text-slate-900' : needed ? 'font-bold text-red-600' : 'text-slate-400'}`}>
@@ -2777,9 +2735,9 @@ export function Copilot({
 
       {/* Mic Test Modal / Diagnostic Overlay */}
       {showMicTester && (
-        <div className="border-t border-violet-200 bg-gradient-to-br from-violet-50 to-indigo-50 p-3 shadow-md animate-in fade-in duration-200 shrink-0">
+        <div className="border-t border-slate-200 bg-slate-50 p-3 shadow-md animate-in fade-in duration-200 shrink-0">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-bold text-violet-900 flex items-center gap-1.5">
+            <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
               <span>🎙️</span>
               <span>{L('Microphone Hardware & Speech Diagnostic', 'மைக் வன்பொருள் & பேச்சு சோதனை')}</span>
             </span>
@@ -2847,7 +2805,7 @@ export function Copilot({
                 {micTestResult.speechHeard ? (
                   <p className="text-[10px] text-slate-700">
                     <span className="font-semibold">{L('Speech Recognized: ', 'கேட்கப்பட்ட வார்த்தை: ')}</span>
-                    <span className="font-bold text-violet-800">"{micTestResult.speechHeard}"</span>
+                    <span className="font-bold text-slate-800">"{micTestResult.speechHeard}"</span>
                   </p>
                 ) : micTestResult.error ? (
                   <p className="text-[10px] text-amber-800">
@@ -2867,7 +2825,7 @@ export function Copilot({
                 type="button"
                 disabled={micTestRunning}
                 onClick={runMicTest}
-                className="px-3 py-1 rounded bg-violet-600 hover:bg-violet-700 text-white font-bold text-[11px] disabled:opacity-50 cursor-pointer"
+                className="px-3 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white font-bold text-[11px] disabled:opacity-50 cursor-pointer"
               >
                 {micTestRunning ? L('Listening (4s)...', 'கேட்கிறது (4s)...') : L('Retest Mic', 'மீண்டும் சோதிக்க')}
               </button>
@@ -2877,15 +2835,15 @@ export function Copilot({
       )}
 
       {/* Live Speech Recognition Diagnostic Status Bar */}
-      <div className="flex items-center justify-between px-3 py-1 bg-slate-100 border-t border-slate-200 text-[10px] text-slate-600 select-none">
+      <div className="flex items-center justify-between border-t border-slate-100 bg-white px-3.5 py-1.5 text-[11px] text-slate-500 select-none">
         <div className="flex items-center gap-1.5 truncate">
           <span className={`h-2 w-2 rounded-full shrink-0 ${listening ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
-          <span className="font-medium text-slate-700 truncate">{speechStatusText}</span>
+          <span className="truncate">{speechStatusText}</span>
         </div>
         <button
           type="button"
           onClick={runMicTest}
-          className="font-bold text-violet-700 hover:text-violet-900 underline shrink-0 cursor-pointer ml-2"
+          className="ml-2 shrink-0 font-semibold text-slate-600 hover:text-slate-900"
         >
           {L('Test Mic', 'மைக் டெஸ்ட்')}
         </button>
@@ -2893,7 +2851,7 @@ export function Copilot({
 
       {/* Input & Continuous Microphone form */}
       <form
-        className="flex items-center gap-1.5 border-t border-slate-200 bg-slate-50/50 p-2.5 shrink-0"
+        className="flex items-center gap-1.5 bg-white px-2.5 pb-2.5 pt-1 shrink-0"
         onSubmit={(e) => {
           e.preventDefault();
           void submit(input);
@@ -2908,8 +2866,8 @@ export function Copilot({
             micMuted
               ? 'bg-slate-400 hover:bg-slate-500 text-slate-100'
               : listening
-              ? 'bg-emerald-600 hover:bg-emerald-700 ring-4 ring-emerald-300 animate-pulse'
-              : 'bg-violet-600 hover:bg-violet-700'
+              ? 'bg-emerald-600 hover:bg-emerald-700'
+              : 'bg-slate-900 hover:bg-slate-800'
           }`}
         >
           {micMuted ? <MicOff size={18} /> : <Mic size={18} />}
@@ -2920,9 +2878,8 @@ export function Copilot({
           type="button"
           onClick={toggleSpeechLang}
           title={speechLang === 'en-IN' ? 'Listening in English. Click to switch to Tamil.' : 'Listening in Tamil. Click to switch to English.'}
-          className="flex h-8 px-2.5 shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white text-[11px] font-bold text-slate-700 hover:bg-slate-50 hover:border-violet-300 shadow-2xs transition-colors cursor-pointer select-none"
+          className="flex h-10 shrink-0 items-center rounded-full px-2.5 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800 select-none"
         >
-          <span className="text-[12px]">🌐</span>
           <span>{speechLang === 'en-IN' ? 'EN' : 'தமிழ்'}</span>
         </button>
 
@@ -2947,7 +2904,7 @@ export function Copilot({
               ? L('🎙️ Listening… Choose a stage or speak command…', '🎙️ கேட்கிறேன்… ஒரு நிலையைத் தேர்ந்தெடுக்கவும்…')
               : L('Speak or type command…', 'கட்டளை சொல்லுங்கள்…')
           }
-          className="h-10 min-w-0 flex-1 rounded-full border border-slate-200 bg-white px-4 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-violet-400 focus:outline-none focus:ring-2 focus:ring-violet-500/20"
+          className="h-10 min-w-0 flex-1 rounded-full border border-slate-200 bg-slate-50 px-4 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-400/20"
         />
 
         <button

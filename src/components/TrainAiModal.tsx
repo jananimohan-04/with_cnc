@@ -8,8 +8,8 @@ import { getArgusAi, training, type Training } from '@/lib/ai/argusAi';
 import { getMicProvider } from '@/lib/ai/providers';
 import { tryMic } from '@/lib/ai/speechToText';
 
-const box = 'w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-500/30';
-const main = 'inline-flex h-9 items-center gap-1.5 rounded-lg bg-violet-700 px-3.5 text-xs font-bold text-white hover:bg-violet-800 disabled:opacity-50';
+const box = 'w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-400/30';
+const main = 'inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-800 px-3.5 text-xs font-bold text-white hover:bg-slate-900 disabled:opacity-50';
 type Tab = 'speak' | 'words' | 'examples';
 
 /** {company:'ABC', items:[{productName:'shaft', quantity:50}]} -> "ABC · shaft 50" */
@@ -61,7 +61,7 @@ export function TrainAiModal({ onClose }: { onClose: () => void }) {
         <div role="tablist" className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
           {([['speak', 'Speak and correct'], ['words', `Words (${data?.words.length ?? 0})`], ['examples', `Form examples (${data?.examples.length ?? 0})`]] as [Tab, string][]).map(([id, t]) => (
             <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); setNote(null); }}
-              className={`h-8 flex-1 whitespace-nowrap rounded-lg px-3 text-xs font-bold ${tab === id ? 'bg-white text-violet-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t}</button>
+              className={`h-8 flex-1 whitespace-nowrap rounded-lg px-3 text-xs font-bold ${tab === id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t}</button>
           ))}
         </div>
         {note && <p role="status" data-testid="train-note" className={`rounded-lg px-3 py-2 text-xs font-medium ${note.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`}>{note.text}</p>}
@@ -80,7 +80,7 @@ export function TrainAiModal({ onClose }: { onClose: () => void }) {
                 </button>
               </div>
               {heard && (
-                <div className="space-y-2 rounded-xl border border-violet-200 bg-violet-50/50 p-3">
+                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/50 p-3">
                   <p className="text-xs text-slate-700">Heard: <b>{heard}</b></p>
                   <label className="block text-xs font-semibold text-slate-600">What you really said
                     <textarea data-testid="train-right" rows={2} value={right} onChange={(e) => setRight(e.target.value)} className={`mt-1 ${box}`} />
@@ -104,7 +104,7 @@ export function TrainAiModal({ onClose }: { onClose: () => void }) {
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-xs text-slate-700">
               <label className="flex cursor-pointer items-start gap-2">
-                <input type="checkbox" checked={data.keepRecordings} disabled={!!busy} onChange={(e) => void run('keep', () => training.keepRecordings(e.target.checked))} className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600" />
+                <input type="checkbox" checked={data.keepRecordings} disabled={!!busy} onChange={(e) => void run('keep', () => training.keepRecordings(e.target.checked))} className="mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-600" />
                 <span><b>Keep my recordings from this screen</b><br />They stay on the Argus AI computer and can be used later to train a voice model. Kept now: {data.recordings}.</span>
               </label>
               {data.recordings > 0 && <button type="button" disabled={!!busy} onClick={() => { if (window.confirm(`Delete all ${data.recordings} recordings?`)) void run('delrec', training.deleteRecordings); }} className="h-8 rounded-lg border border-red-200 px-3 font-semibold text-red-700 hover:bg-red-50">Delete recordings</button>}

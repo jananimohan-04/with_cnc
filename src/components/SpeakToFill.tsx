@@ -10,7 +10,7 @@ import { AI_PROVIDERS_EVENT, extractFields, getArgusAi, setArgusCompany, trainin
 import { tryMic } from '@/lib/ai/speechToText';
 
 const LANG_KEY = 'argus.speakToFill.lang';
-const input = 'h-9 w-full rounded-lg border bg-white px-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-500/30';
+const input = 'h-9 w-full rounded-lg border bg-white px-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-400/30';
 const blank = (fields: SpeakField[]): SpeakValues => Object.fromEntries(fields.map((f) => [f.key, f.type === 'list' ? [] : '']));
 /** Short lists (products) help the voice model to hear the right word; a long customer list would not fit. */
 const hintOf = (fields: SpeakField[]): string => fields.flatMap((f) => [...(f.fields ?? []), f]).flatMap((f) => (f.options ?? []).slice(0, 15)).join(', ').slice(0, 300);
@@ -30,7 +30,7 @@ export function SpeakToFill({ form, fields, onFill, className }: { form: string;
   return (
     <>
       <button type="button" data-testid="speak-to-fill" onClick={() => setOpen(true)} title={`Say the ${form.toLowerCase()} and the form is filled for you`}
-        className={className ?? 'inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-violet-300 bg-violet-50 px-2 text-[11px] font-bold text-violet-800 hover:bg-violet-100'}>
+        className={className ?? 'inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-slate-300 bg-slate-50 px-2 text-[11px] font-bold text-slate-800 hover:bg-slate-100'}>
         <Mic size={12} /> Speak to fill
       </button>
       {open && <SpeakDialog form={form} fields={fields} onClose={() => setOpen(false)} onFill={(v) => { onFill(v); setOpen(false); }} />}
@@ -102,12 +102,12 @@ function SpeakDialog({ form, fields, onFill, onClose }: { form: string; fields: 
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-700">
-            <input type="checkbox" checked={learn} onChange={(e) => setLearn(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-violet-600" /> Learn from my changes
+            <input type="checkbox" checked={learn} onChange={(e) => setLearn(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-slate-600" /> Learn from my changes
           </label>
           <div className="flex gap-2">
             <button type="button" onClick={onClose} className="h-9 rounded-lg border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
             <button type="button" data-testid="speak-fill" disabled={!values || !hasSomething(values) || !!busy} onClick={fill}
-              className="h-9 rounded-lg bg-violet-700 px-4 text-xs font-bold text-white hover:bg-violet-800 disabled:opacity-50">Fill the form</button>
+              className="h-9 rounded-lg bg-slate-800 px-4 text-xs font-bold text-white hover:bg-slate-900 disabled:opacity-50">Fill the form</button>
           </div>
         </div>
       }>
@@ -119,16 +119,16 @@ function SpeakDialog({ form, fields, onFill, onClose }: { form: string; fields: 
             <option value="en-IN">English</option>
           </select>
           <button type="button" data-testid="speak-now" disabled={!!busy} onClick={() => void speak()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-violet-700 px-3.5 text-xs font-bold text-white hover:bg-violet-800 disabled:opacity-60">
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-800 px-3.5 text-xs font-bold text-white hover:bg-slate-900 disabled:opacity-60">
             {busy ? <Loader2 size={14} className="animate-spin" /> : <Mic size={14} />}
             {busy === 'listen' ? 'Listening, speak now…' : busy === 'read' ? 'Reading it…' : text ? 'Say more' : 'Speak'}
           </button>
         </div>
         <textarea aria-label="What was said" data-testid="speak-text" rows={2} value={text} onChange={(e) => setText(e.target.value)} disabled={!!busy}
           placeholder='For example: "Enquiry from ABC Engineering, 50 shafts and 20 flanges"'
-          className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-500/30" />
+          className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-400/30" />
         {text.trim() && text.trim() !== found.current.text && !busy && (
-          <button type="button" data-testid="speak-read" onClick={() => void read(text)} className="h-8 rounded-lg border border-violet-300 bg-white px-3 text-xs font-bold text-violet-800 hover:bg-violet-50">Read this text</button>
+          <button type="button" data-testid="speak-read" onClick={() => void read(text)} className="h-8 rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 hover:bg-slate-50">Read this text</button>
         )}
         {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-800">{error}</p>}
         {values && (
@@ -143,7 +143,7 @@ function SpeakDialog({ form, fields, onFill, onClose }: { form: string; fields: 
                       className="mb-1 rounded-lg p-2 text-red-600 hover:bg-red-50"><Trash2 size={14} /></button>
                   </div>
                 ))}
-                <button type="button" onClick={() => setValues({ ...values, [f.key]: [...values[f.key], blank(f.fields ?? [])] })} className="inline-flex items-center gap-1 text-xs font-bold text-violet-800 hover:underline"><Plus size={13} /> Add a line</button>
+                <button type="button" onClick={() => setValues({ ...values, [f.key]: [...values[f.key], blank(f.fields ?? [])] })} className="inline-flex items-center gap-1 text-xs font-bold text-slate-800 hover:underline"><Plus size={13} /> Add a line</button>
               </div>
             ))}
           </div>

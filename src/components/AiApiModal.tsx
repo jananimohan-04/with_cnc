@@ -155,7 +155,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
   const nameOf = (p: AiProviderConfig['providers'][number]) =>
     `${p.label}${cfg.providers.filter((x) => x.provider === p.provider).length > 1 ? ` (…${p.apiKey.slice(-4)})` : ''}`;
   const ears = cfg.providers.filter((p) => hearingModel(p.provider));
-  const selectClass = 'mt-2 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20';
+  const selectClass = 'mt-2 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-200';
 
   return (
     <Modal
@@ -195,8 +195,8 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
 
         {/* The two jobs: hearing and answering */}
         <div className="grid gap-3 sm:grid-cols-2">
-          <section data-testid="mic-ai" className="rounded-xl border border-violet-200 bg-violet-50/60 p-3.5">
-            <h3 className="flex items-center gap-1.5 text-xs font-bold text-violet-900"><Mic size={14} /> 1. Microphone</h3>
+          <section data-testid="mic-ai" className="rounded-xl border border-slate-200 bg-white p-3.5">
+            <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-900"><Mic size={14} className="text-slate-500" /> Microphone</h3>
             <p className="mt-0.5 text-[11px] text-slate-600">Turns what you say into text.</p>
             <select aria-label="Microphone AI" data-testid="mic-ai-select" value={cfg.micId} className={selectClass}
               onChange={(e) => { setHeard(null); setCfg(setMicProvider(e.target.value)); }}>
@@ -207,7 +207,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {(['ta-IN', 'en-IN'] as const).map((l) => (
                 <button key={l} type="button" disabled={!!trying} onClick={() => void tryNow(l)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-violet-300 bg-white px-2 py-1 text-[11px] font-semibold text-violet-800 hover:bg-violet-100 disabled:opacity-60">
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-60">
                   {trying === l ? <Loader2 size={11} className="animate-spin" /> : <Mic size={11} />}
                   {trying === l ? 'Speak now…' : l === 'ta-IN' ? 'Try in Tamil' : 'Try in English'}
                 </button>
@@ -220,8 +220,8 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
             )}
           </section>
 
-          <section data-testid="answer-ai" className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5">
-            <h3 className="flex items-center gap-1.5 text-xs font-bold text-emerald-900"><MessageSquareText size={14} /> 2. Answers</h3>
+          <section data-testid="answer-ai" className="rounded-xl border border-slate-200 bg-white p-3.5">
+            <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-900"><MessageSquareText size={14} className="text-slate-500" /> Answers</h3>
             <p className="mt-0.5 text-[11px] text-slate-600">Answers after you say "over" or press Send.</p>
             <select aria-label="Answering AI" data-testid="answer-ai-select" value={cfg.defaultId} className={selectClass}
               onChange={(e) => setCfg(setDefaultProvider(e.target.value))}>
@@ -233,11 +233,11 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
         </div>
 
         {/* Add / Link new API */}
-        <section className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+        <section className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-700">
-              <Plug size={14} className="text-orange-600" />
-              Connect a New AI API
+            <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-900">
+              <Plug size={14} className="text-slate-500" />
+              Connect a new AI
             </h3>
             <span className="text-[11px] text-slate-400">{preset.docsHint}</span>
           </div>
@@ -250,7 +250,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
                 data-testid="ai-provider-select"
                 value={provider}
                 onChange={(e) => onProviderChange(e.target.value as ProviderKind)}
-                className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold normal-case text-slate-800 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20"
+                className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold normal-case text-slate-800 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-200"
               >
                 {AI_PROVIDERS.map((p) => (
                   <option key={p.id} value={p.id}>{p.name}</option>
@@ -268,7 +268,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
                   placeholder={preset.keyPlaceholder}
-                  className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-2.5 pr-8 text-xs font-mono normal-case text-slate-800 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20"
+                  className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-2.5 pr-8 text-xs font-mono normal-case text-slate-800 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-200"
                 />
                 <button
                   type="button"
@@ -290,7 +290,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
                   value={baseUrl}
                   onChange={(e) => setBaseUrl(e.target.value)}
                   placeholder="https://api.example.com/v1/chat/completions"
-                  className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-mono normal-case text-slate-800 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20"
+                  className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-mono normal-case text-slate-800 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-200"
                 />
               </label>
             )}
@@ -302,12 +302,12 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
               <label className={`inline-flex items-center gap-2 ${hearingModel(provider) ? 'cursor-pointer' : 'cursor-not-allowed text-slate-400'}`}
                 title={hearingModel(provider) ? undefined : `${preset.shortName} cannot turn a voice into text`}>
                 <input type="checkbox" disabled={!hearingModel(provider)} checked={useForMic && !!hearingModel(provider)} onChange={(e) => setUseForMic(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500" />
+                  className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-400" />
                 Microphone
               </label>
               <label className="inline-flex cursor-pointer items-center gap-2">
                 <input type="checkbox" checked={makeDefault} onChange={(e) => setMakeDefault(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500" />
+                  className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-400" />
                 Answers
               </label>
             </div>
@@ -326,7 +326,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
                 data-testid="link-api-submit"
                 disabled={linking || testing}
                 onClick={() => void handleLink()}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-gradient-to-b from-orange-500 to-orange-600 px-3.5 text-xs font-bold text-white shadow-sm hover:to-orange-700 disabled:opacity-60"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
               >
                 {linking ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
                 {linking ? 'Checking…' : 'Link API'}
@@ -337,7 +337,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
 
         {/* Linked APIs: the keys. Which one does what is chosen above. */}
         {cfg.providers.length > 0 && <section className="space-y-2">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">Linked APIs ({cfg.providers.length})</h3>
+          <h3 className="text-[13px] font-semibold text-slate-900">Linked APIs ({cfg.providers.length})</h3>
 
           <div className="space-y-1.5">
             {cfg.providers.map((item) => {
@@ -349,11 +349,11 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
                   key={item.id}
                   data-testid={`ai-provider-row-${item.id}`}
                   className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 transition ${
-                    isDef || isMic ? 'border-emerald-300 bg-emerald-50/70' : 'border-slate-200 bg-white'
+                    'border-slate-200 bg-white'
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
                       <Key size={14} />
                     </span>
                     <div className="min-w-0">
@@ -361,8 +361,8 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
                         <span className="truncate text-xs font-bold text-slate-800">{item.label}</span>
                         <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">{p.shortName}</span>
                         <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600">{item.model}</span>
-                        {isMic && <span className="inline-flex items-center gap-1 rounded-full bg-violet-600 px-2 py-0.5 text-[10px] font-bold text-white"><Mic size={9} /> Microphone</span>}
-                        {isDef && <span data-testid="active-default-badge" className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white"><MessageSquareText size={9} /> Answers</span>}
+                        {isMic && <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700"><Mic size={9} /> Microphone</span>}
+                        {isDef && <span data-testid="active-default-badge" className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700"><MessageSquareText size={9} /> Answers</span>}
                       </div>
                       <p className="font-mono text-[11px] text-slate-500">
                         Key: {maskKey(item.apiKey)}{item.baseUrl ? ` · ${item.baseUrl}` : ''}
@@ -371,7 +371,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     {item.provider === 'argus' && (
-                      <button type="button" data-testid="open-train" onClick={() => setTrain(true)} className="inline-flex items-center gap-1 rounded-lg border border-violet-300 bg-violet-50 px-2 py-1 text-[11px] font-bold text-violet-800 hover:bg-violet-100">
+                      <button type="button" data-testid="open-train" onClick={() => setTrain(true)} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-800 hover:bg-slate-100">
                         <GraduationCap size={12} /> Train
                       </button>
                     )}

@@ -1961,10 +1961,10 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
       {/* Minimized Adviser: a small box in the corner. While it is pointing things out on the screen it says so. */}
       {active && mini && createPortal(
         <div role="dialog" aria-label="Adviser (minimized)" data-voice-ignore onMouseDown={(e) => e.stopPropagation()}
-          className="no-glass fixed bottom-4 left-4 z-[70] flex w-[340px] flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200/90 bg-white/95 backdrop-blur-xl px-3 py-2.5 shadow-[0_20px_50px_-10px_rgba(99,102,241,0.35),0_4px_16px_rgba(0,0,0,0.06)] ring-1 ring-indigo-500/10">
+          className="no-glass fixed bottom-4 left-4 z-[70] flex w-[340px] flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200/90 bg-white/95 backdrop-blur-xl px-3 py-2.5 shadow-xl">
           <button type="button" onClick={() => { autoMini.current = false; setMini(false); }} title="Open the Adviser"
             className="flex min-w-0 flex-1 items-center gap-2 text-left">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 via-fuchsia-500 to-orange-400 text-white shadow-md"><Lightbulb size={16} /></span>
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white shadow-md"><Lightbulb size={16} /></span>
             <span className="min-w-0">
               <span className="block text-[13px] font-bold leading-tight text-slate-800">Adviser</span>
               <span className="block truncate text-[11px] text-slate-500">
@@ -1983,7 +1983,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
               className="shrink-0 rounded-md bg-orange-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-orange-700">{lang === 'ta' ? 'நிறுத்து' : 'Stop'}</button>
           )}
           <button type="button" aria-label="Open the Adviser" title="Open" onClick={() => { autoMini.current = false; setMini(false); }}
-            className="shrink-0 rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-indigo-700"><Maximize2 size={15} /></button>
+            className="shrink-0 rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-700"><Maximize2 size={15} /></button>
           <button type="button" aria-label="Close the Adviser" title="Close" onClick={() => endSession(false)}
             className="shrink-0 rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600"><X size={16} /></button>
           {uiQuestion && (
@@ -1992,14 +1992,14 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
               {uiQuestion.options && uiQuestion.options.length > 0 && (
                 <div className="flex flex-wrap gap-1">
                   {uiQuestion.options.slice(0, 10).map((o) => (
-                    <button key={o} type="button" onClick={() => answerUi(o)} className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10.5px] font-semibold text-indigo-700 hover:bg-indigo-100">{o}</button>
+                    <button key={o} type="button" onClick={() => answerUi(o)} className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10.5px] font-semibold text-slate-700 hover:bg-slate-100">{o}</button>
                   ))}
                 </div>
               )}
               <div className="flex items-center gap-1">
                 <input autoFocus value={uiReply} onChange={(e) => setUiReply(e.target.value)} placeholder={lang === 'ta' ? 'பதிலை எழுதுங்கள் அல்லது பேசுங்கள்…' : 'Type or say the answer…'}
-                  className="h-8 min-w-0 flex-1 rounded-lg border border-slate-200 px-2 text-[12px] focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
-                <button type="submit" className="h-8 rounded-lg bg-gradient-to-r from-indigo-600 to-fuchsia-600 px-2.5 text-[11px] font-bold text-white">OK</button>
+                  className="h-8 min-w-0 flex-1 rounded-lg border border-slate-200 px-2 text-[12px] focus:border-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-100" />
+                <button type="submit" className="h-8 rounded-lg bg-slate-900 px-2.5 text-[11px] font-bold text-white">OK</button>
                 <button type="button" onClick={() => answerUi(null)} className="h-8 rounded-lg border border-slate-200 px-2 text-[11px] font-bold text-slate-500 hover:bg-red-50 hover:text-red-600">{lang === 'ta' ? 'நிறுத்து' : 'Stop'}</button>
               </div>
             </form>
@@ -2012,17 +2012,17 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
       {active && createPortal(
         <div role="dialog" aria-label="Adviser" data-voice-ignore onMouseDown={(e) => e.stopPropagation()}
           style={{ left: popX, top: popY, width: popW, height: popHeight, display: mini ? 'none' : undefined }}
-          className="adviser-split no-glass fixed z-[70] flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_25px_70px_-15px_rgba(99,102,241,0.25),0_10px_30px_-10px_rgba(236,72,153,0.12),0_0_0_1px_rgba(226,232,240,0.8)] ring-1 ring-indigo-500/10">
+          className="adviser-split no-glass fixed z-[70] flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xl">
           {/* right edge: drag to make it wider or narrower (double-click = default width) */}
           <div role="separator" aria-orientation="vertical" aria-label="Resize the Adviser" title="Drag to resize · double-click to reset"
-            className="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none hover:bg-indigo-400/30"
+            className="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none hover:bg-slate-300/30"
             onPointerDown={(e) => { splitDrag.current = true; try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* not capturable */ } }}
             onPointerMove={(e) => { if (!splitDrag.current) return; setSplitW(Math.min(splitMax(), Math.max(320, Math.round(e.clientX - popX)))); }}
             onPointerUp={() => { if (!splitDrag.current) return; splitDrag.current = false; savePop(); }}
             onDoubleClick={() => { const d = Math.round(Math.min(560, Math.max(380, window.innerWidth * 0.34))); setSplitW(d); store.set(SPLIT_KEY, String(d)); }} />
           {/* bottom-right corner: drag to change width and height together (double-click = full height) */}
           <div aria-label="Resize the Adviser" title="Drag to resize · double-click for full height"
-            className="absolute bottom-0 right-0 z-20 h-4 w-4 cursor-nwse-resize touch-none rounded-tl bg-gradient-to-br from-indigo-300/50 to-fuchsia-300/60 hover:from-indigo-400 hover:to-fuchsia-400"
+            className="absolute bottom-0 right-0 z-20 h-4 w-4 cursor-nwse-resize touch-none rounded-tl bg-slate-200 hover:bg-slate-300"
             onPointerDown={(e) => { popDrag.current = { kind: 'corner', dx: 0, dy: 0 }; try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* not capturable */ } }}
             onPointerMove={(e) => {
               if (popDrag.current?.kind !== 'corner') return;
@@ -2033,7 +2033,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
             onDoubleClick={() => { setPopH(0); setPopPos((p) => ({ ...p, y: 0 })); store.set(H_KEY, '0'); }} />
           {/* title bar: drag to move the window anywhere (double-click = back to the left side) */}
           <div title="Drag to move · double-click to put it back on the left"
-            className="flex cursor-move touch-none select-none relative items-center gap-2 border-b border-slate-100/80 bg-gradient-to-b from-white via-white to-slate-50/50 px-3.5 py-3 text-slate-800 before:absolute before:inset-x-0 before:top-0 before:h-[3.5px] before:bg-gradient-to-r before:from-cyan-400 before:via-indigo-500 before:via-fuchsia-500 before:to-amber-400 before:shadow-[0_1px_8px_rgba(99,102,241,0.4)]"
+            className="flex cursor-move touch-none select-none items-center gap-2.5 border-b border-slate-100 bg-white px-3.5 py-2.5 text-slate-900"
             onPointerDown={(e) => {
               if ((e.target as HTMLElement).closest('button, select, input, a')) return;
               if (maxed) return;
@@ -2043,39 +2043,39 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
             onPointerMove={(e) => { if (popDrag.current?.kind !== 'move') return; setPopPos({ x: Math.round(e.clientX - popDrag.current.dx), y: Math.round(e.clientY - popDrag.current.dy) }); }}
             onPointerUp={() => { if (!popDrag.current) return; popDrag.current = null; savePop(); }}
             onDoubleClick={(e) => { if ((e.target as HTMLElement).closest('button, select, input, a')) return; setPopPos({ x: 0, y: 0 }); setPopH(0); store.set(POS_KEY, JSON.stringify({ x: 0, y: 0 })); store.set(H_KEY, '0'); }}>
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 text-white shadow-md shadow-purple-500/30 ring-2 ring-white/90"><Lightbulb size={18} /></span>
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600"><Lightbulb size={16} /></span>
             <div className="min-w-0 flex-1">
-              <p className="bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 bg-clip-text text-[15px] font-black tracking-tight text-transparent">Adviser</p>
-              <p className="truncate text-[10.5px] font-medium text-slate-500 flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0 inline-block" />Ask anything · Live Business Analysis, Actions &amp; Guidance</p>
+              <p className="text-[13px] font-semibold leading-tight">Adviser</p>
+              <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-slate-500"><span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />Ask about your business</p>
             </div>
             <button type="button" aria-label="E-mail" title={mail.state?.connected ? `E-mail connected: ${sendingFrom(mail.state)}` : 'Connect your e-mail so the Adviser can send e-mails for you'}
-              onClick={() => setMailOpen((v) => !v)} className={`relative rounded p-1.5 text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 ${mailOpen ? 'bg-indigo-50 text-indigo-600' : ''}`}>
+              onClick={() => setMailOpen((v) => !v)} className={`relative flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 hover:text-slate-700 ${mailOpen ? 'bg-slate-100 text-slate-900' : 'text-slate-400'}`}>
               <Mail size={16} />
               <span className={`absolute right-0.5 top-0.5 h-2 w-2 rounded-full border-2 border-white ${mail.state?.connected ? 'bg-lime-300' : 'bg-amber-300'}`} />
             </button>
             <button type="button" aria-label={autoExec ? 'Robotic Auto-Type & Save: Enabled' : 'Robotic Auto-Type & Save: Manual Confirm'}
               title={autoExec ? '⚡ Robotic Auto-Type & Save is ON (AI automatically navigates, types and saves). Click to switch to manual confirmation.' : 'Robotic Auto-Type & Save is in manual confirm mode. Click to enable instant hands-free automation.'}
               onClick={() => { const next = !autoExec; setAutoExec(next); setAutoExecuteEnabled(next); }}
-              className={`relative rounded p-1.5 transition-colors ${autoExec ? 'bg-amber-100 text-amber-700 shadow-sm' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'}`}>
-              <Sparkles size={16} className={autoExec ? 'text-amber-600 animate-pulse' : ''} />
+              className={`relative flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${autoExec ? 'bg-slate-100 text-slate-900' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'}`}>
+              <Sparkles size={15} />
               {autoExec && <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-white" />}
             </button>
             <button type="button" aria-label={speakOn ? 'Mute answers' : 'Read answers aloud'} title={speakOn ? 'Answers are read aloud (click to mute)' : 'Answers are silent (click to read aloud)'}
-              onClick={() => setSpeakOn((v) => !v)} className="rounded p-1.5 text-slate-500 hover:bg-indigo-50 hover:text-indigo-600">{speakOn ? <Volume2 size={16} /> : <VolumeX size={16} />}</button>
-            <span className="mx-0.5 h-5 w-px bg-slate-200" aria-hidden="true" />
+              onClick={() => setSpeakOn((v) => !v)} className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700">{speakOn ? <Volume2 size={16} /> : <VolumeX size={16} />}</button>
+            <span className="mx-0.5 h-4 w-px bg-slate-200" aria-hidden="true" />
             <button type="button" aria-label="Minimize the Adviser" title="Minimize (a small box stays in the corner)" onClick={() => { autoMini.current = false; setMini(true); }}
-              className="rounded p-1.5 text-slate-500 hover:bg-indigo-50 hover:text-indigo-600"><Minus size={17} /></button>
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"><Minus size={17} /></button>
             <button type="button" aria-label={maxed ? 'Restore the Adviser size' : 'Maximize the Adviser'} title={maxed ? 'Restore the size' : 'Maximize (full screen)'} onClick={() => setMaxed((v) => !v)}
-              className="rounded p-1.5 text-slate-500 hover:bg-indigo-50 hover:text-indigo-600">{maxed ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
-            <button type="button" aria-label="Close the Adviser" title="Close" onClick={() => endSession(false)} className="rounded p-1.5 text-slate-500 hover:bg-indigo-50 hover:text-indigo-600"><X size={17} /></button>
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700">{maxed ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
+            <button type="button" aria-label="Close the Adviser" title="Close" onClick={() => endSession(false)} className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"><X size={17} /></button>
           </div>
           {mailOpen && <MailConnect onClose={() => setMailOpen(false)} />}
 
-          <div className="flex items-center gap-1.5 border-b border-slate-100 bg-gradient-to-r from-slate-50/60 via-white to-slate-50/60 px-3.5 py-2">
+          <div className="flex items-center gap-1.5 bg-white px-3.5 pt-2">
             {/* two small choices: the language it answers in, and the voice that reads the answers */}
             <select aria-label="Language" value={lang} onChange={(e) => setLang(e.target.value as Lang)}
               title="The language the Adviser answers and speaks in"
-              className="h-7 rounded-full border border-indigo-200 bg-indigo-50/60 px-2.5 text-[11px] font-bold text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-100">
+              className="h-7 rounded-lg border-0 bg-slate-100 px-2 text-[11px] font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-200">
               {LANGS.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
             </select>
             <select aria-label="Voice"
@@ -2087,7 +2087,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                 stopSpeaking();
               }}
               title="The voice that reads the answers aloud"
-              className="h-7 rounded-full border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-100">
+              className="h-7 rounded-lg border-0 bg-slate-100 px-2 text-[11px] font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-200">
               {lang === 'ta' ? (<>
                 <option value="clear">Voice: Clear</option>
                 <option value="natural">Voice: Natural</option>
@@ -2098,16 +2098,16 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
               </>)}
             </select>
             {choices.length > 1 && !natural && (
-              <select aria-label="Choose the voice" value={chosen} onChange={(e) => pickVoice(e.target.value)} className="ml-auto h-6 max-w-[7.5rem] rounded border border-slate-200 bg-white px-1 text-[10px]">
+              <select aria-label="Choose the voice" value={chosen} onChange={(e) => pickVoice(e.target.value)} className="ml-auto h-7 max-w-[7.5rem] rounded-lg border-0 bg-slate-100 px-1.5 text-[10px] text-slate-700">
                 {choices.map((v) => <option key={v.name} value={v.name}>{v.name.replace(/^(Microsoft|Google)\s+/, '$1 ')}</option>)}
               </select>
             )}
           </div>
 
-          <div className="flex border-b border-slate-100 bg-slate-50/70 p-1 text-[12px] font-bold gap-1" role="tablist">
+          <div className="mx-3.5 my-2 flex gap-0.5 rounded-lg bg-slate-100 p-0.5 text-[12px] font-semibold" role="tablist">
             {([
-              { id: 'both' as const, label: 'Both (Side by side)', icon: Columns2 },
-              { id: 'report' as const, label: 'Report & ideas', icon: BarChart3 },
+              { id: 'both' as const, label: 'Both', icon: Columns2 },
+              { id: 'report' as const, label: 'Report', icon: BarChart3 },
               { id: 'chat' as const, label: 'Ask', icon: MessageCircle },
             ]).map((t) => (
               <button key={t.id} type="button" role="tab" aria-selected={view === t.id}
@@ -2117,7 +2117,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                   // two halves need room: widen the chat panel when it is narrow
                   if (t.id === 'both' && splitW < 720) { const w = Math.min(splitMax(), 760); setSplitW(w); store.set(SPLIT_KEY, String(w)); }
                 }}
-                className={`flex flex-1 items-center justify-center gap-1.5 px-3 py-1.5 whitespace-nowrap rounded-xl transition-all ${view === t.id ? 'bg-white text-indigo-700 font-extrabold shadow-sm shadow-slate-200/80 border border-slate-200/80 ring-1 ring-black/[0.02]' : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'}`}><t.icon size={13} className={view === t.id ? 'text-indigo-600' : 'text-slate-400'} />{t.label}</button>
+                className={`flex h-7 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 transition-colors ${view === t.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}><t.icon size={13} className={view === t.id ? 'text-slate-600' : 'text-slate-400'} />{t.label}</button>
             ))}
           </div>
           <div className={view === 'both' ? 'flex min-h-0 flex-1' : 'contents'}>
@@ -2125,7 +2125,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
             <div className={view === 'both' ? 'flex min-h-0 w-1/2 min-w-0 flex-col border-r border-slate-200 bg-slate-50/40' : 'contents'}>
               {view === 'both' && (
                 <div className="flex items-center justify-between border-b border-slate-100 bg-white px-3 py-1.5">
-                  <span className="flex items-center gap-1.5 text-[12px] font-bold text-indigo-700"><BarChart3 size={13} />Report &amp; ideas</span>
+                  <span className="flex items-center gap-1.5 text-[12px] font-bold text-slate-700"><BarChart3 size={13} />Report &amp; ideas</span>
                   <span className="text-[10px] text-slate-400">Business summary</span>
                 </div>
               )}
@@ -2138,18 +2138,18 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
           <div className={view === 'both' ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'contents'}>
           {view === 'both' && (
             <div className="flex items-center justify-between border-b border-slate-100 bg-white px-3 py-1.5">
-              <span className="flex items-center gap-1.5 text-[12px] font-bold text-indigo-700"><MessageCircle size={13} />Ask · Chat &amp; Voice</span>
+              <span className="flex items-center gap-1.5 text-[12px] font-bold text-slate-700"><MessageCircle size={13} />Ask · Chat &amp; Voice</span>
               <span className="text-[10px] text-slate-400">Ask anything</span>
             </div>
           )}
           <>
           <div className="flex items-center gap-1.5 border-b border-slate-100 bg-white px-2.5 py-1.5">
             <button type="button" onClick={() => setShowHistory((v) => !v)}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-bold ${showHistory ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-400 hover:text-indigo-700'}`}>
+              className={`inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold ${showHistory ? 'bg-slate-100 text-slate-900' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'}`}>
               <History size={12} />History
             </button>
             <button type="button" onClick={newChat} disabled={phase === 'thinking'}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-600 hover:border-indigo-400 hover:text-indigo-700 disabled:opacity-50">
+              className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50">
               <Plus size={12} />New chat
             </button>
             <span className="min-w-0 flex-1 truncate text-right text-[11px] text-slate-400" title={chatTitle}>{chatTitle || 'New chat'}</span>
@@ -2161,7 +2161,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
               <div key={g.day} className="mb-2">
                 <p className="mb-1 px-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">{g.day}</p>
                 {g.chats.map((c) => (
-                  <div key={c.id} className={`group mb-1 flex items-center gap-1 rounded-lg border px-2 py-1.5 ${c.id === chatIdRef.current ? 'border-indigo-300 bg-indigo-50' : 'border-slate-100 bg-white hover:border-indigo-200 hover:bg-indigo-50/40'}`}>
+                  <div key={c.id} className={`group mb-1 flex items-center gap-1 rounded-lg border px-2 py-1.5 ${c.id === chatIdRef.current ? 'border-slate-300 bg-slate-50' : 'border-slate-100 bg-white hover:border-slate-200 hover:bg-slate-50/40'}`}>
                     <button type="button" onClick={() => openChat(c)} className="min-w-0 flex-1 text-left">
                       <span className="block truncate text-xs font-semibold text-slate-800">{c.title}</span>
                       <span className="block text-[10px] text-slate-400">{new Date(c.updatedAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} · {c.msgs.filter((m) => m.role === 'user').length} questions</span>
@@ -2180,10 +2180,10 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
               <div key={m.id} className={m.role === 'user' ? 'flex justify-end' : 'flex'}>
                 <div className={`max-w-[88%] whitespace-pre-wrap px-4 py-2.5 text-[13px] leading-relaxed transition-all ${
                   m.role === 'user'
-                    ? 'rounded-2xl rounded-tr-xs bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-500/20 ring-1 ring-white/20 font-medium tracking-wide'
+                    ? 'rounded-2xl rounded-tr-xs bg-slate-900 text-white shadow-md shadow-slate-500/20 ring-1 ring-white/20 font-medium tracking-wide'
                     : m.error
                       ? 'rounded-2xl rounded-tl-xs border border-rose-200 bg-rose-50 text-rose-800 px-4 py-3 shadow-xs'
-                      : 'rounded-2xl rounded-tl-xs border border-slate-200/90 bg-white text-slate-800 shadow-md shadow-slate-900/[0.03] ring-1 ring-black/[0.02] hover:border-indigo-200/80 px-4 py-3'
+                      : 'rounded-2xl rounded-tl-xs border border-slate-200/90 bg-white text-slate-800 shadow-md shadow-slate-900/[0.03] ring-1 ring-black/[0.02] hover:border-slate-200/80 px-4 py-3'
                 }`}>
                   {m.role === 'assistant' && !m.error ? (() => {
                     const b = parseBlocks(m.text);
@@ -2206,9 +2206,9 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                           const k = `${m.id}-ui0`;
                           const st = uiStates[k]?.status ?? (liveIds.current.has(m.id) ? 'pending' : 'cancelled');
                           return (
-                            <div key={k} className="mt-2 overflow-hidden rounded-xl border border-indigo-200 bg-white shadow-sm">
-                              <div className="flex items-center gap-2 border-b border-indigo-100 bg-gradient-to-r from-indigo-50 to-fuchsia-50 px-2.5 py-1.5">
-                                <Sparkles size={13} className="text-fuchsia-500" />
+                            <div key={k} className="mt-2 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                              <div className="flex items-center gap-2 border-b border-slate-100 bg-slate-50 px-2.5 py-1.5">
+                                <Sparkles size={13} className="text-slate-500" />
                                 <span className="min-w-0 flex-1 truncate text-[12px] font-bold text-slate-800">{plan.title}</span>
                                 <span className="text-[10px] font-semibold text-slate-500">{lang === 'ta' ? 'திரையில் செய்யும்' : 'Done on screen'}</span>
                               </div>
@@ -2218,7 +2218,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                               {st === 'pending' && (
                                 <div className="flex items-center gap-1.5 border-t border-slate-100 px-2.5 py-1.5">
                                   <button type="button" onClick={() => { if (pendingUiRef.current?.key === k || !pendingUiRef.current) void runUiTask(k, plan); }}
-                                    className="inline-flex items-center gap-1 rounded-md bg-gradient-to-r from-indigo-600 to-fuchsia-600 px-2.5 py-1 text-[11px] font-bold text-white shadow hover:brightness-110">
+                                    className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-white shadow hover:brightness-110">
                                     <Check size={12} /> {lang === 'ta' ? 'சரி, செய்' : 'Yes, do it'}
                                   </button>
                                   <button type="button" onClick={() => { pendingUiRef.current = null; setUiStates((p) => ({ ...p, [k]: { status: 'cancelled' } })); }}
@@ -2228,7 +2228,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                                   <span className="ml-auto text-[10px] text-slate-400">{lang === 'ta' ? 'அல்லது "சரி" சொல்லுங்கள்' : 'or say "yes"'}</span>
                                 </div>
                               )}
-                              {st === 'running' && <p className="flex items-center gap-1.5 border-t border-slate-100 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700"><Loader2 size={12} className="animate-spin" />{uiStatus || (lang === 'ta' ? 'செய்கிறது…' : 'Working…')}</p>}
+                              {st === 'running' && <p className="flex items-center gap-1.5 border-t border-slate-100 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700"><Loader2 size={12} className="animate-spin" />{uiStatus || (lang === 'ta' ? 'செய்கிறது…' : 'Working…')}</p>}
                               {st === 'done' && <p className="border-t border-slate-100 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700">✓ {uiStates[k]?.message}</p>}
                               {st === 'error' && <p className="border-t border-slate-100 bg-red-50 px-2.5 py-1.5 text-[11px] font-semibold text-red-700">⚠ {uiStates[k]?.message}</p>}
                               {st === 'cancelled' && <p className="border-t border-slate-100 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-500">{lang === 'ta' ? 'ரத்து செய்யப்பட்டது.' : 'Not done.'}</p>}
@@ -2240,7 +2240,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                         {m.pending && /\[\[\s*WHATSAPP/.test(m.text) && <span className="mt-1 flex items-center gap-1 text-[11px] text-slate-400"><Loader2 size={12} className="animate-spin" />Writing the WhatsApp message…</span>}
                         {!m.pending && b.whatsapps.map((w, i) => <WhatsAppCard key={`wa${i}`} draft={w} />)}
                         {m.pending && /\[\[\s*DB_ACTION/.test(m.text) && (
-                          <span className="mt-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700">
+                          <span className="mt-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
                             <Loader2 size={12} className="animate-spin" />
                             {lang === 'ta' ? 'விவரங்களைத் தயாரிக்கிறது…' : 'Preparing the details…'}
                           </span>
@@ -2275,7 +2275,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                                 className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-extrabold shadow-md transition-all hover:scale-[1.02] ${
                                   isShowing
                                     ? 'bg-rose-600 text-white hover:bg-rose-700 shadow-rose-500/25'
-                                    : 'bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-white hover:from-amber-600 hover:to-orange-600 shadow-orange-500/25'
+                                    : 'bg-amber-500 text-white hover:from-amber-600 hover:to-orange-600 shadow-orange-500/25'
                                 }`}
                               >
                                 <Crosshair size={13} />
@@ -2288,7 +2288,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                         })}
                         {!m.pending && (b.charts.length > 0 || b.pdf) && (
                           <button type="button" onClick={() => void saveReportPdf(b.pdf?.title || b.charts[0]?.title || 'Adviser report', b.visible, b.charts, company?.company_name ?? '')}
-                            className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700">
+                            className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800">
                             <Download size={13} />Download PDF{b.pdf ? '' : ' report'}
                           </button>
                         )}
@@ -2304,18 +2304,18 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                 <div className="flex flex-wrap gap-1.5">
                   {STARTERS.map((s) => (
                     <button key={s.en} type="button" onClick={() => { stopListening(); stopSpeaking(); void ask(lang === 'ta' ? s.ta : s.en); }}
-                      className="rounded-full border border-indigo-100 bg-gradient-to-r from-indigo-50 to-fuchsia-50 px-2.5 py-1 text-left text-[11px] font-medium text-indigo-800 hover:from-indigo-100 hover:to-fuchsia-100">{lang === 'ta' ? s.ta : s.en}</button>
+                      className="rounded-full border border-slate-100 bg-slate-50 px-2.5 py-1 text-left text-[11px] font-medium text-slate-800 hover:from-slate-100 hover:to-slate-100">{lang === 'ta' ? s.ta : s.en}</button>
                   ))}
                 </div>
                 {suggestions.length > 0 && (
                   <div className="mt-2.5">
-                    <button type="button" onClick={() => setTips((v) => !v)} className="flex items-center gap-1 text-[11px] font-semibold text-indigo-700 hover:text-indigo-800">
+                    <button type="button" onClick={() => setTips((v) => !v)} className="flex items-center gap-1 text-[11px] font-semibold text-slate-700 hover:text-slate-800">
                       <Lightbulb size={12} />{tips ? 'Hide tips for this page' : 'Tips for this page'}
                     </button>
                     {tips && (
-                      <ul className="mt-1.5 space-y-1 rounded-lg border border-indigo-100 bg-indigo-50 p-2">
+                      <ul className="mt-1.5 space-y-1 rounded-lg border border-slate-100 bg-slate-50 p-2">
                         {suggestions.map((s, i) => (
-                          <li key={i} className="flex items-start gap-1.5 text-[11px] text-indigo-900"><span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-400" /><span>{lang === 'ta' ? s.ta : s.en}</span></li>
+                          <li key={i} className="flex items-start gap-1.5 text-[11px] text-slate-900"><span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-slate-300" /><span>{lang === 'ta' ? s.ta : s.en}</span></li>
                         ))}
                       </ul>
                     )}
@@ -2328,7 +2328,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
           )}
 
           {(phase === 'listening' || voiceDraft || voiceInterim) && (
-            <div className="border-t border-violet-200 bg-gradient-to-b from-violet-50/80 to-white px-2.5 py-2">
+            <div className="border-t border-slate-100 bg-white px-3 py-2">
               <div className="mb-1.5 flex items-center justify-between gap-1.5">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span className={`h-2 w-2 shrink-0 rounded-full ${phase === 'listening' ? 'animate-pulse bg-red-500' : 'bg-amber-500'}`} />
@@ -2353,7 +2353,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                   </button>
                   <button type="button" onClick={sendVoiceDraft} disabled={(!voiceDraft && !voiceInterim) || phase === 'thinking'}
                     title={lang === 'ta' ? 'இப்போது அனுப்பு (அல்லது "over" / "ஓவர்" சொல்லுங்கள்)' : 'Send now (or say "over")'}
-                    className="inline-flex h-6 items-center gap-1 rounded-md bg-indigo-600 px-2 text-[10px] font-bold text-white hover:bg-indigo-700 disabled:opacity-35">
+                    className="inline-flex h-6 items-center gap-1 rounded-md bg-slate-900 px-2 text-[10px] font-bold text-white hover:bg-slate-800 disabled:opacity-35">
                     <Send size={10} />{lang === 'ta' ? 'அனுப்பு' : 'Send'}
                   </button>
                 </div>
@@ -2369,14 +2369,14 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                   setHeard(val);
                 }}
                 placeholder={lang === 'ta' ? 'பேசுங்கள்… இங்கே நேரடியாகப் பதிவாகும் (கைமுறையாகவும் அல்லது குரலாலும் திருத்தலாம்)' : 'Speak now… your words appear here (edit by typing or by voice)'}
-                className="w-full resize-none rounded-lg border border-violet-200 bg-white px-2.5 py-1.5 text-[12px] leading-snug text-slate-800 placeholder:text-slate-400 focus:border-violet-500 focus:outline-none"
+                className="w-full resize-none rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[12px] leading-snug text-slate-800 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none"
               />
               {voiceInterim && (
-                <p className="mt-1 truncate text-[11px] italic text-violet-700">… {voiceInterim}</p>
+                <p className="mt-1 truncate text-[11px] italic text-slate-700">… {voiceInterim}</p>
               )}
               {!voiceInterim && voiceState && phase === 'listening' && (
-                <p role="status" className="mt-1 flex items-center gap-1.5 text-[11px] italic text-violet-700">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-violet-600" />
+                <p role="status" className="mt-1 flex items-center gap-1.5 text-[11px] italic text-slate-700">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-slate-900" />
                   {voiceState === 'hearing' ? (lang === 'ta' ? 'உங்கள் குரல் கேட்கிறது…' : 'Hearing you…') : (lang === 'ta' ? 'நீங்கள் சொன்னதை எழுதுகிறது…' : 'Writing what you said…')}
                 </p>
               )}
@@ -2384,7 +2384,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
               <div className="mt-1 flex items-center justify-between gap-2">
                 <p className="truncate text-[9.5px] text-slate-500">
                   {voiceHint
-                    ? <span className="font-bold text-indigo-700">✓ {voiceHint}</span>
+                    ? <span className="font-bold text-slate-700">✓ {voiceHint}</span>
                     : (lang === 'ta'
                         ? 'குரல் கட்டளை: "ஓவர்" அனுப்ப · "அழி" நீக்க · "கடைசி அழி" பின்செல்ல · "replace X with Y" திருத்த'
                         : 'Voice edit: say "over" to send · "delete" to clear · "undo" last · "replace X with Y"')}
@@ -2398,11 +2398,11 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
               {note && !status && <span className="text-slate-500">{note}</span>}
             </div>
           )}
-          <form className="flex items-center gap-2 border-t border-slate-100 bg-white/95 backdrop-blur-md p-2.5 shadow-sm" onSubmit={(e) => { e.preventDefault(); send(); }}>
+          <form className="flex items-center gap-1.5 border-t border-slate-100 bg-white p-2.5" onSubmit={(e) => { e.preventDefault(); send(); }}>
             <button type="button" onClick={toggleMic} aria-pressed={handsFree} aria-label={handsFree ? 'Turn the microphone off' : 'Talk using the microphone'}
               title={handsFree ? 'Voice recording is active (click to pause)' : 'Talk using the microphone'}
-              className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-all ${handsFree ? 'bg-gradient-to-tr from-rose-500 to-red-600 text-white shadow-lg shadow-rose-500/35 ring-4 ring-rose-100 animate-pulse' : 'border border-slate-200/90 bg-white text-slate-600 hover:text-indigo-600 hover:border-indigo-300 hover:bg-indigo-50/50 shadow-xs'}`}>
-              {phase === 'listening' && <span className="absolute inset-0 animate-ping rounded-full bg-rose-500/30" />}
+              className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors ${handsFree ? 'bg-red-600 text-white' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'}`}>
+              {phase === 'listening' && <span className="absolute inset-0 animate-ping rounded-full bg-red-500/20" />}
               <Mic size={16} className="relative" />
             </button>
             <button type="button" onClick={() => {
@@ -2414,11 +2414,11 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
               if (phase === 'listening') listenRef.current();
             }} aria-pressed={overMode}
               title={overMode ? 'OVER mode ON: message sends ONLY when you say "over" / "ஓவர்" (click to turn off)' : 'OVER mode OFF: sends automatically when you pause (click to turn ON)'}
-              className={`h-10 shrink-0 rounded-full px-3 text-[10.5px] font-black uppercase tracking-wider transition-all ${overMode ? 'bg-gradient-to-r from-violet-600 via-indigo-600 to-blue-600 text-white shadow-md shadow-violet-500/30 ring-1 ring-white/30' : 'border border-slate-200/90 bg-white text-slate-600 hover:text-indigo-600 hover:border-indigo-200 hover:bg-slate-50'}`}>{overMode ? 'OVER ✓' : 'OVER'}</button>
+              className={`h-8 shrink-0 rounded-full px-2.5 text-[11px] font-semibold transition-colors ${overMode ? 'bg-slate-100 text-slate-900' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'}`}>{overMode ? 'Over ✓' : 'Over'}</button>
             <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={lang === 'ta' ? 'உங்கள் கேள்வியை எழுதுங்கள்…' : 'Type your question…'} aria-label="Your question"
-              className="h-10 min-w-0 flex-1 rounded-full border border-slate-200/90 bg-slate-50/80 px-4 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none shadow-inner transition-all" />
+              className="h-10 min-w-0 flex-1 rounded-full border border-slate-200 bg-slate-50 px-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-200" />
             <button type="submit" disabled={(!input.trim() && !voiceDraft.trim()) || phase === 'thinking'} aria-label="Send" title="Send"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 text-white shadow-md shadow-purple-500/30 hover:scale-105 active:scale-95 transition-all disabled:opacity-35 disabled:hover:scale-100"><Send size={15} /></button>
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white transition-colors hover:bg-slate-800 disabled:opacity-30"><Send size={15} /></button>
           </form>
           </>
           </div>

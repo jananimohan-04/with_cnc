@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { GraduationCap, Languages, Pause, Play, SkipBack, SkipForward, FastForward, Square, Volume2, VolumeX } from 'lucide-react';
+import { GraduationCap, Pause, Play, SkipBack, SkipForward, FastForward, Square, Volume2, VolumeX } from 'lucide-react';
 import { pageTitles } from '@/config/navigation';
 import { useVisibleNavSections } from '@/lib/useVisibleNavSections';
 import { say, stopSpeaking, takeFloor, releaseFloor, useAiVoice } from '@/components/HelpAssistant';
@@ -37,7 +37,7 @@ const sameRect = (a: Rect | null, b: Rect | null) => (!a && !b) || (!!a && !!b &
 
 
 const CSS = `
-@keyframes tourPulse{0%{box-shadow:0 0 0 0 rgba(249,115,22,.75)}70%{box-shadow:0 0 0 14px rgba(249,115,22,0)}100%{box-shadow:0 0 0 0 rgba(249,115,22,0)}}
+@keyframes tourPulse{0%{box-shadow:0 0 0 0 rgba(37,99,235,.75)}70%{box-shadow:0 0 0 14px rgba(37,99,235,0)}100%{box-shadow:0 0 0 0 rgba(37,99,235,0)}}
 @keyframes tourBob{0%,100%{transform:translateY(0)}50%{transform:translateY(7px)}}
 @keyframes tourBobUp{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
 @keyframes tourIn{from{opacity:0;transform:translateY(12px) scale(.97)}to{opacity:1;transform:none}}
@@ -345,27 +345,27 @@ export function TeachingTour() {
       <style>{CSS}</style>
       {rect && (
         <div aria-hidden className="pointer-events-none fixed z-[90]" style={{ left: rect.x - 6, top: rect.y - 6, width: rect.w + 12, height: rect.h + 12, borderRadius: 12, boxShadow: '0 0 0 9999px rgba(15,23,42,.45)', transition: 'all .25s ease' }}>
-          <div className="absolute inset-0" style={{ borderRadius: 12, outline: '3px solid #f97316', animation: 'tourPulse 1.6s infinite' }} />
+          <div className="absolute inset-0" style={{ borderRadius: 12, outline: '3px solid #2563eb', animation: 'tourPulse 1.6s infinite' }} />
         </div>
       )}
       {rect && (
         <div aria-hidden className="pointer-events-none fixed z-[91]" style={{ left: rect.x + rect.w / 2 - 14, top: arrowAbove ? rect.y - 46 : rect.y + rect.h + 10, animation: `${arrowAbove ? 'tourBob' : 'tourBobUp'} .9s ease-in-out infinite` }}>
-          <svg width="28" height="34" viewBox="0 0 28 34" fill="#f97316" style={{ transform: arrowAbove ? 'none' : 'rotate(180deg)', filter: 'drop-shadow(0 2px 3px rgba(0,0,0,.35))' }}><path d="M14 34 2 16h8V0h8v16h8z" /></svg>
+          <svg width="28" height="34" viewBox="0 0 28 34" fill="#2563eb" style={{ transform: arrowAbove ? 'none' : 'rotate(180deg)', filter: 'drop-shadow(0 2px 3px rgba(0,0,0,.35))' }}><path d="M14 34 2 16h8V0h8v16h8z" /></svg>
         </div>
       )}
 
-      <div role="region" aria-label="Teaching" className={`fixed right-5 z-[95] w-[24rem] max-w-[calc(100vw-2.5rem)] rounded-2xl border border-orange-200 bg-white shadow-2xl ${cardTop ? 'top-20' : 'bottom-24'}`} style={{ animation: 'tourIn .3s ease-out' }}>
+      <div role="region" aria-label="Teaching" className={`fixed right-5 z-[95] w-[24rem] max-w-[calc(100vw-2.5rem)] rounded-2xl border border-slate-200 bg-white shadow-xl ${cardTop ? 'top-20' : 'bottom-24'}`} style={{ animation: 'tourIn .3s ease-out' }}>
         <div className="flex items-center gap-2 border-b border-slate-100 px-3.5 py-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-orange-100 text-orange-600"><GraduationCap size={17} /></span>
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-600"><GraduationCap size={17} /></span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[11px] font-bold uppercase tracking-wider text-slate-500">{view.kind === 'erp' ? (ta ? 'முழு Argus BI கற்பித்தல்' : 'Teaching · Whole Argus BI') : (ta ? 'இந்தப் பக்கம் கற்பித்தல்' : 'Teaching · This page')}</p>
-            <p className="truncate text-[10px] text-slate-400">
+            <p className="truncate text-[13px] font-semibold text-slate-900">{view.kind === 'erp' ? (ta ? 'முழு Argus BI கற்பித்தல்' : 'Teaching · Whole Argus BI') : (ta ? 'இந்தப் பக்கம் கற்பித்தல்' : 'Teaching · This page')}</p>
+            <p className="truncate text-[11px] text-slate-500">
               {view.kind === 'erp' && view.pageNo > 0 ? `${ta ? 'பக்கம்' : 'Page'} ${view.pageNo}/${view.pageCount} · ` : ''}{view.pageLabel}
               {view.itemCount > 0 && view.itemNo > 0 ? ` · ${view.inForm ? `${view.inForm} · ` : ''}${ta ? 'தேர்வு' : 'Option'} ${view.itemNo}/${view.itemCount}` : ''}
             </p>
           </div>
-          <button type="button" aria-label={voice ? 'Mute' : 'Read aloud'} title={voice ? 'Mute' : 'Read aloud'} onClick={toggleVoice} className="rounded p-1.5 text-slate-400 hover:bg-slate-100">{voice ? <Volume2 size={15} /> : <VolumeX size={15} />}</button>
-          <button type="button" aria-label="Language" title="தமிழ் / English" onClick={toggleLang} className="flex items-center gap-1 rounded p-1.5 text-[11px] font-bold text-slate-500 hover:bg-slate-100"><Languages size={14} />{ta ? 'EN' : 'தமிழ்'}</button>
+          <button type="button" aria-label={voice ? 'Mute' : 'Read aloud'} title={voice ? 'Mute' : 'Read aloud'} onClick={toggleVoice} className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700">{voice ? <Volume2 size={15} /> : <VolumeX size={15} />}</button>
+          <button type="button" aria-label="Language" title="தமிழ் / English" onClick={toggleLang} className="flex h-7 items-center rounded-lg px-1.5 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800">{ta ? 'EN' : 'தமிழ்'}</button>
         </div>
         <div className="max-h-[40vh] space-y-1.5 overflow-y-auto px-3.5 py-3">
           <p className="text-[15px] font-bold leading-snug text-slate-900">{view.heading}</p>
@@ -373,12 +373,12 @@ export function TeachingTour() {
           {view.text && <p className="text-[13px] leading-relaxed text-slate-700">{view.text}</p>}
         </div>
         {view.itemCount > 0 && (
-          <div className="px-3.5"><div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100"><div className="h-full bg-orange-500 transition-all duration-300" style={{ width: `${(view.itemNo / view.itemCount) * 100}%` }} /></div></div>
+          <div className="px-3.5"><div className="h-1 w-full overflow-hidden rounded-full bg-slate-100"><div className="h-full bg-slate-900 transition-all duration-300" style={{ width: `${(view.itemNo / view.itemCount) * 100}%` }} /></div></div>
         )}
         <div className="flex items-center justify-between gap-2 px-3 py-2.5">
           <div className="flex items-center gap-1">
             <button type="button" onClick={back} title={ta ? 'முந்தையது' : 'Previous option'} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"><SkipBack size={14} /></button>
-            <button type="button" onClick={togglePause} title={paused ? (ta ? 'தொடர்' : 'Resume') : (ta ? 'இடைநிறுத்து' : 'Pause')} className="inline-flex h-8 items-center gap-1 rounded-lg bg-orange-600 px-3 text-xs font-bold text-white hover:bg-orange-700">{paused ? <Play size={13} /> : <Pause size={13} />}{paused ? (ta ? 'தொடர்' : 'Resume') : (ta ? 'நிறுத்து' : 'Pause')}</button>
+            <button type="button" onClick={togglePause} title={paused ? (ta ? 'தொடர்' : 'Resume') : (ta ? 'இடைநிறுத்து' : 'Pause')} className="inline-flex h-8 items-center gap-1 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800">{paused ? <Play size={13} /> : <Pause size={13} />}{paused ? (ta ? 'தொடர்' : 'Resume') : (ta ? 'நிறுத்து' : 'Pause')}</button>
             <button type="button" onClick={next} title={ta ? 'அடுத்தது' : 'Next option'} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"><SkipForward size={14} /></button>
             {view.kind === 'erp' && <button type="button" onClick={skipPage} title={ta ? 'இந்தப் பக்கத்தைத் தவிர்' : 'Skip this page'} className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"><FastForward size={13} />{ta ? 'பக்கம்' : 'Page'}</button>}
           </div>
