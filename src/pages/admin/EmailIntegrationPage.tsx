@@ -116,6 +116,7 @@ export function EmailIntegrationPage() {
   const [assignIsShared, setAssignIsShared] = useState(false);
   const [assignUserIds, setAssignUserIds] = useState<string[]>([]);
   const [assignRules, setAssignRules] = useState<Record<string, string[]>>({});   // the chosen people's mail rules
+  const [assignDomains, setAssignDomains] = useState<{ domain: string; mails: number }[] | null>(null);   // companies found in its mails
   const [savingAssignment, setSavingAssignment] = useState(false);
 
   // Connection Form State
@@ -269,6 +270,8 @@ export function EmailIntegrationPage() {
     setAssignIsShared(acc.is_shared);
     setAssignUserIds(acc.assigned_user_ids || []);
     setAssignRules(acc.user_rules || {});
+    setAssignDomains(null);
+    mailIntegrationApi.mailDomains(acc.id).then((r) => setAssignDomains(r.domains || [])).catch(() => setAssignDomains([]));
   };
 
   // Save Direct User Assignment
@@ -494,6 +497,8 @@ export function EmailIntegrationPage() {
                 colleagues={colleagues}
                 myId={profile?.id || ''}
                 companyName={company?.company_name}
+                domains={assignDomains || []}
+                domainsLoading={assignDomains === null}
               />
             </div>
 

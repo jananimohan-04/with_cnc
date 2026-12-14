@@ -304,6 +304,19 @@ class Imap {
       attachments: attachmentsOf(parts).filter((a) => !shown.has(a.part)),
     };
   }
+  /** The companies (e-mail domains) in the newest `limit` mails of a folder, with how many mails each: for the rules list. */
+  async domains({ folder = 'inbox', limit = 400 }) {
+    await this.openFolder(folder, false);
+    const counts = {};
+    if (!this.exists) return counts;
+    const from = Math.max(1, this.exists - limit + 1);
+    for (const o of await this.fetchRows(`${from}:${this.exists}`, 'UID ENVELOPE', false)) {
+      const env = envelopeOf(o.ENVELOPE);
+      const seen = new Set([...env.from, ...env.to, ...env.cc].map((p) => (String(p.address).toLowerCase().split('@')[1] || '')).filter((d) => /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(d)));
+      for (const d of seen) counts[d] = (counts[d] || 0) + 1;
+    }
+    return counts;
+  }
   /** Who a mail is from, to and copied to (to check a person's mail rules before an attachment is given). */
   async people({ folder = 'inbox', uid }) {
     await this.openFolder(folder, false);

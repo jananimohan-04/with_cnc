@@ -435,6 +435,42 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
   });
 
   // ------------------------------------------------------------------------------------
+  // 2c. POST /api/mail-integration/accounts/domains - The companies in this mailbox's mails (for the mail rules list)
+  // ------------------------------------------------------------------------------------
+  const domainCache = new Map();   // account id -> { at, list }
+  app.post('/api/mail-integration/accounts/domains', async (req, res) => {
+    try {
+      const u = await authUser(req, res);
+      if (!u) return;
+      if (!u.isAdmin) return res.status(403).json({ ok: false, error: 'Only administrators can set mail rules.' });
+      const acc = findAccount((req.body || {}).id);
+      if (!acc || !mayManage(acc, u)) return res.status(404).json({ ok: false, error: 'Mail account not found.' });
+      if (!canReceive(acc)) return res.json({ ok: true, domains: [] });
+      const hit = domainCache.get(acc.id);
+      if (hit && Date.now() - hit.at < 10 * 60000) return res.json({ ok: true, domains: hit.list });
+      let pass = '';
+      try { pass = mailDec(acc.imap_pass_enc || acc.smtp_pass_enc); } catch { /* the key changed */ }
+      if (!pass) return res.json({ ok: true, domains: [] });
+      const own = String(acc.email || '').toLowerCase().split('@')[1] || '';
+      const counts = {};
+      let box;
+      try {
+        box = await openMailbox(boxConfig(acc, pass));
+        for (const folder of ['inbox', 'sent']) {
+          let c = {};
+          try { c = await box.domains({ folder, limit: 400 }); } catch { /* no Sent folder */ }
+          for (const [d, n] of Object.entries(c)) counts[d] = (counts[d] || 0) + n;
+        }
+      } finally { if (box) box.close(); }
+      // the mailbox's own company is in nearly every mail: it would only get in the way (unless it is a public mail service)
+      if (own && !/^(gmail|googlemail|yahoo|outlook|hotmail|live|zoho|rediffmail|icloud)\./.test(own)) delete counts[own];
+      const list = Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 300).map(([domain, mails]) => ({ domain: `@${domain}`, mails }));
+      domainCache.set(acc.id, { at: Date.now(), list });
+      res.json({ ok: true, domains: list });
+    } catch (e) { res.status(502).json({ ok: false, error: imapProblem(e) }); }
+  });
+
+  // ------------------------------------------------------------------------------------
   // 3. POST /api/mail-integration/accounts/test - Test connection
   // ------------------------------------------------------------------------------------
   app.post('/api/mail-integration/accounts/test', async (req, res) => {

@@ -237,6 +237,11 @@ export const mailIntegrationApi = {
     });
   },
 
+  // The companies (e-mail domains) found in a mailbox's newest mails, most mails first: the mail rules list
+  async mailDomains(id: string): Promise<{ ok: boolean; domains: { domain: string; mails: number }[] }> {
+    return request('/api/mail-integration/accounts/domains', { method: 'POST', body: JSON.stringify({ id }) });
+  },
+
   // One page of the mailbox, newest first (read live from the mail provider)
   async listMail(payload: { account_id: string; folder: MailFolder; page: number; q?: string }): Promise<{ mails: MailRow[]; total: number; more: boolean; rules?: string[] }> {
     return request('/api/mail-integration/mailbox/list', { method: 'POST', body: JSON.stringify(payload) });

@@ -1,7 +1,7 @@
 // Who may read and send from a connected mail ID: everyone, chosen people, or only me. All three choices are always in view.
 
-import { useState } from 'react';
-import { Building2, Filter, Search, User, Users } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Building2, Filter, Loader2, Search, User, Users, X } from 'lucide-react';
 
 export interface MailColleague { id: string; full_name: string; email: string; role: string }
 /** `rules`: for a chosen person, the companies ("@abc.com") or people whose mails they may see; none = every mail.
@@ -12,12 +12,15 @@ type Mode = 'all' | 'some' | 'me';
 /** Something is chosen: everyone, or at least one person. */
 export const mailUsersReady = (v: MailUsers) => v.shared || v.ids.length > 0;
 
-export function MailUsersPicker({ value, onChange, colleagues, myId, companyName }: {
+export interface MailDomain { domain: string; mails: number }
+
+export function MailUsersPicker({ value, onChange, colleagues, myId, companyName, domains, domainsLoading }: {
   value: MailUsers; onChange: (v: MailUsers) => void; colleagues: MailColleague[]; myId: string; companyName?: string;
+  /** The companies found in this mail ID's mails (each once), offered in the rules list. */
+  domains?: MailDomain[]; domainsLoading?: boolean;
 }) {
   const [mode, setMode] = useState<Mode>(value.shared ? 'all' : value.ids.length === 1 && value.ids[0] === myId ? 'me' : 'some');
   const [find, setFind] = useState('');
-  const [typing, setTyping] = useState<Record<string, string>>({});   // what is typed in a rules box, until it is left
   const withRules = !!value.rules;
   const pick = (m: Mode) => {
     if (m === mode) return;
@@ -25,8 +28,7 @@ export function MailUsersPicker({ value, onChange, colleagues, myId, companyName
     onChange({ ...value, shared: m === 'all', ids: m === 'me' ? [myId] : value.ids });
   };
   const toggle = (id: string) => onChange({ ...value, shared: false, ids: value.ids.includes(id) ? value.ids.filter((x) => x !== id) : [...value.ids, id] });
-  const setRules = (id: string, text: string) => {
-    const list = Array.from(new Set(text.split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean).map((x) => (x.includes('@') ? x : `@${x}`))));
+  const setRules = (id: string, list: string[]) => {
     const next = { ...(value.rules || {}) };
     if (list.length) next[id] = list; else delete next[id];
     onChange({ ...value, rules: next });
@@ -78,14 +80,10 @@ export function MailUsersPicker({ value, onChange, colleagues, myId, companyName
                         {withRules && on && <span className={`shrink-0 text-[10px] font-semibold ${rules.length ? 'text-blue-700' : 'text-slate-400'}`}>{rules.length ? `${rules.length} rule${rules.length > 1 ? 's' : ''}` : 'All mails'}</span>}
                       </label>
                       {withRules && on && (
-                        <div className="flex items-center gap-2 px-3 pb-2 pl-10">
-                          <Filter className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                          <input type="text" aria-label={`Mail rules for ${c.full_name || c.email}`} data-testid={`mail-rules-${c.id}`}
-                            value={typing[c.id] ?? rules.join(', ')}
-                            onChange={(e) => setTyping((t) => ({ ...t, [c.id]: e.target.value }))}
-                            onBlur={(e) => { setRules(c.id, e.target.value); setTyping((t) => { const n = { ...t }; delete n[c.id]; return n; }); }}
-                            placeholder="Only mails of: @abc.com, @xyz.com (empty = all mails)"
-                            className="min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none" />
+                        <div className="flex items-start gap-2 px-3 pb-2 pl-10">
+                          <Filter className="mt-1.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                          <RuleBox label={`Mail rules for ${c.full_name || c.email}`} testId={`mail-rules-${c.id}`} value={rules} onChange={(l) => setRules(c.id, l)}
+                            domains={domains} loading={domainsLoading} />
                         </div>
                       )}
                     </div>
@@ -94,11 +92,75 @@ export function MailUsersPicker({ value, onChange, colleagues, myId, companyName
                 {!shown.length && <p className="p-4 text-center text-xs text-slate-500">{q ? `Nobody matches "${find.trim()}".` : 'There are no active users yet.'}</p>}
               </div>
               {!value.ids.length && <p className="text-[11px] font-semibold text-amber-800">Choose at least one person.</p>}
-              {withRules && value.ids.length > 0 && <p className="text-[11px] text-slate-500">Rules: a person with rules sees only mails from, to or copied to those companies (@abc.com) or people (name@abc.com). Separate them with commas.</p>}
+              {withRules && value.ids.length > 0 && <p className="text-[11px] text-slate-500">Rules: a person with rules sees only mails from, to or copied to those companies (@abc.com) or people (name@abc.com). Pick them from the list, or type one and press Enter.</p>}
             </div>
           )}
         </div>
       ))}
+    </div>
+  );
+}
+
+/** One person's mail rules: chosen companies as chips, and a list of the companies found in the mails to pick from.
+ *  Something not in the list (a company that has not written yet, or one person's address) can be typed + Enter. */
+const RULE_OK = /^(@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}|[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,})$/;
+const asRule = (t: string) => { const x = t.trim().toLowerCase().replace(/^mailto:/, ''); return x.includes('@') ? x : `@${x}`; };
+
+function RuleBox({ label, testId, value, onChange, domains, loading }: {
+  label: string; testId: string; value: string[]; onChange: (v: string[]) => void; domains?: MailDomain[]; loading?: boolean;
+}) {
+  const [text, setText] = useState('');
+  const [open, setOpen] = useState(false);
+  const [bad, setBad] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+  const q = text.trim().toLowerCase().replace(/^@/, '');
+  const offers = (domains || []).filter((d) => !value.includes(d.domain) && (!q || d.domain.includes(q))).slice(0, 50);
+  const add = (r: string) => {
+    const rule = asRule(r);
+    if (!r.trim()) return;
+    if (!RULE_OK.test(rule)) { setBad(`"${r.trim()}" is not a company (@abc.com) or an e-mail address.`); return; }
+    if (!value.includes(rule)) onChange([...value, rule]);
+    setText(''); setBad('');
+    input.current?.focus();
+  };
+  return (
+    <div className="relative min-w-0 flex-1">
+      <div className="flex min-h-[28px] flex-wrap items-center gap-1 rounded-md border border-slate-200 bg-white px-1.5 py-1 focus-within:border-blue-500" onClick={() => input.current?.focus()}>
+        {value.map((r) => (
+          <span key={r} className="inline-flex items-center gap-0.5 rounded bg-blue-50 py-0.5 pl-1.5 pr-0.5 text-[11px] font-semibold text-blue-800">
+            {r}
+            <button type="button" aria-label={`Remove ${r}`} onClick={(e) => { e.stopPropagation(); onChange(value.filter((x) => x !== r)); }} className="rounded p-0.5 hover:bg-blue-100"><X className="h-3 w-3" /></button>
+          </span>
+        ))}
+        <input ref={input} type="text" aria-label={label} data-testid={testId} value={text}
+          onChange={(e) => { setText(e.target.value); setOpen(true); setBad(''); }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => window.setTimeout(() => setOpen(false), 150)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ',' || e.key === 'Tab') { if (text.trim()) { e.preventDefault(); add(offers.length === 1 && !text.includes('@') ? offers[0].domain : text); } }
+            else if (e.key === 'Backspace' && !text && value.length) onChange(value.slice(0, -1));
+            else if (e.key === 'Escape') setOpen(false);
+          }}
+          placeholder={value.length ? 'Add another…' : 'All mails (pick companies to limit)'}
+          className="min-w-[8rem] flex-1 border-0 bg-transparent px-0.5 py-0 text-[11px] text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-0" />
+      </div>
+      {open && (
+        <div role="listbox" className="mt-1 max-h-44 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-sm">
+          {loading && <p className="flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] text-slate-500"><Loader2 className="h-3 w-3 animate-spin" />Reading the companies in this mailbox…</p>}
+          {offers.map((d) => (
+            <button key={d.domain} type="button" role="option" aria-selected={false} onMouseDown={(e) => e.preventDefault()} onClick={() => add(d.domain)}
+              className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[11px] hover:bg-slate-50">
+              <span className="truncate font-semibold text-slate-800">{d.domain}</span>
+              <span className="shrink-0 text-slate-400">{d.mails} mail{d.mails === 1 ? '' : 's'}</span>
+            </button>
+          ))}
+          {!loading && text.trim() && RULE_OK.test(asRule(text)) && !offers.some((d) => d.domain === asRule(text)) && (
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => add(text)} className="block w-full px-2.5 py-1.5 text-left text-[11px] text-blue-700 hover:bg-slate-50">Add "{asRule(text)}"</button>
+          )}
+          {!loading && !offers.length && !text.trim() && <p className="px-2.5 py-1.5 text-[11px] text-slate-500">{domains?.length ? 'All companies in the list are chosen.' : 'No companies found in the mails. Type one, for example @abc.com, and press Enter.'}</p>}
+        </div>
+      )}
+      {bad && <p className="mt-0.5 text-[10px] font-semibold text-red-700">{bad}</p>}
     </div>
   );
 }
