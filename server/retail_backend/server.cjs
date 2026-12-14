@@ -1826,13 +1826,17 @@ require('../crm/routes.cjs')(app, SB);        // Leads CRM: Facebook / Instagram
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, time: new Date().toISOString(), storage: { enabled: persist.enabled, saved: persist.ok, error: persist.error, at: persist.at } }));
 app.get('/api/config', (_req, res) => res.json({ data: SB.publicConfig() }));
-app.get('/api/me', (req, res) => {
+const { menuIsOff } = require('./menuAccess.cjs');
+app.get('/api/me', async (req, res) => {
   const u = req.ctx.email ? db.users.find(x => (x.email || '').toLowerCase() === req.ctx.email) : null;
   const roleId = (u && u.role) || req.ctx.role;
   const roleObj = (db.roles || []).find(r => r.id === roleId);
   const effectivePermissions = getEffectivePermissionsForUser(u || req.ctx);
+  // "Retail Store" switched off for this person, or fully off for their company (BI > Access Management)
+  const storeOff = !!req.ctx.google && roleId !== 'super_admin' && await menuIsOff(SB, { email: req.ctx.email }, 'retail-store');
   res.json({
     data: {
+      storeOff,
       id: (u && u.id) || 'U-GUEST',
       role: roleId,
       companyId: roleId === 'super_admin' ? (u ? u.companyId : null) : ((u && u.companyId) || req.ctx.companyId),

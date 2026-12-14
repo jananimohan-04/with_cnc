@@ -3,7 +3,10 @@
 import { supabase } from './supabase';
 
 /** BI pages that belong to the Retail Store: hidden for a company whose Retail Store is switched off (Company Management). */
-export const RETAIL_LINKED_MODULES: readonly string[] = ['digital-store', 'retail-orders', 'partner-online-sales'];
+export const RETAIL_LINKED_MODULES: readonly string[] = ['digital-store', 'retail-orders', 'partner-online-sales', 'retail-store'];
+
+/** The menu entry of AI Attendance: hidden for a company whose AI Attendance is switched off (Company Management). */
+export const ATTENDANCE_LINKED_MODULES: readonly string[] = ['ai-attendance'];
 
 /** The modules that can never be switched off: they are how the others are switched back on. */
 export const NEVER_OFF: readonly string[] = ['dashboard', 'admin-access', 'settings'];

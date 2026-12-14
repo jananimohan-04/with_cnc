@@ -9,7 +9,7 @@ import { FormField, inputClass } from '@/components/ui/Modal';
 import { supabase } from '@/lib/supabase';
 import { fetchDisabledModules } from '@/lib/moduleSwitches';
 import { api as retailApi } from '@/retail/api';
-import { VISIBLE_MODULES } from '@/config/permissions';
+import { COMPANY_MODULES } from '@/config/permissions';
 import {
   deleteAccessPackage,
   fetchAccessPackages,
@@ -473,7 +473,7 @@ export function AccessPackagesPanel({ companies, onPackagesChanged }: { companie
     setRetailOn(true);
     setAttendanceOn(true);
     setSupportOpen(true);
-    setSelectedBi(new Set(VISIBLE_MODULES.filter((m) => !gBi.has(m.key)).map((m) => m.key)));
+    setSelectedBi(new Set(COMPANY_MODULES.filter((m) => !gBi.has(m.key)).map((m) => m.key)));
     const retailAvail = getAvailableRetailCategories(gRetail).flatMap((c) => c.items.map((i) => i.id));
     setSelectedRetail(new Set(retailAvail));
     setError(null);
@@ -540,7 +540,7 @@ export function AccessPackagesPanel({ companies, onPackagesChanged }: { companie
     setError(null);
     try {
       const compOffBi = new Set<string>((await fetchDisabledModules(co.id)) || []);
-      setSelectedBi(new Set(VISIBLE_MODULES.filter((m) => !globalDisabledBi.has(m.key) && !compOffBi.has(m.key)).map((m) => m.key)));
+      setSelectedBi(new Set(COMPANY_MODULES.filter((m) => !globalDisabledBi.has(m.key) && !compOffBi.has(m.key)).map((m) => m.key)));
       let retailPerms: string[] | null = null;
       try {
         const coRes = await retailApi.get('/api/companies/' + encodeURIComponent(co.code || co.id));

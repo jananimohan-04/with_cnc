@@ -96,7 +96,10 @@ export function AuthProvider({ children }) {
       termsAccepted: u.termsAccepted,
       effectivePermissions: u.effectivePermissions || [],
       menuOverrides: u.menuOverrides || {},
-      globalDisabledMenus: u.globalDisabledMenus || []
+      globalDisabledMenus: u.globalDisabledMenus || [],
+      retailOff: !!u.retailOff,   // the company's switch (Company Management)
+      biOff: !!u.biOff,
+      storeOff: !!u.storeOff      // this person's switch (Access Management)
     };
     setSession(s);
     setMe(s);

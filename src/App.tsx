@@ -535,14 +535,28 @@ function HomeRedirect() {
   const { canView, permissions } = useAuth();
   if (permissions === null) return null;
   if (canView('sales-pipeline')) return <Navigate to="/sales/in-house" replace />;
-  const first = MODULE_CATALOG.find((m) => m.pages.length > 0 && canView(m.key));
+  const first = MODULE_CATALOG.find((m) => m.pages.length > 0 && !m.platform && canView(m.key));   // never straight into the Retail Store or AI Attendance
   return <Navigate to={first ? `/${first.pages[0]}` : '/dashboard'} replace />;
 }
 
-function AttendanceGate() {
-  const { status, platformsReady } = useAuth();
+function AttendanceOff({ company }: { company: boolean }) {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
+      <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-6 text-center shadow-sm">
+        <h2 className="text-lg font-bold text-slate-800">AI Attendance is turned off</h2>
+        <p className="mt-2 text-sm text-slate-600">
+          {company ? 'AI Attendance is not enabled for your company.' : 'Your account does not have access to AI Attendance.'} Please contact your administrator.
+        </p>
+        <button className="mt-4 px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-semibold" onClick={() => window.location.assign('/')}>Go to Argus Business Intelligence</button>
+      </div>
+    </div>
+  );
+}
 
-  if (status === 'loading' || (status === 'authorized' && !platformsReady)) {
+function AttendanceGate() {
+  const { status, platformsReady, permissions, permsLoading, attendanceEnabled, canView } = useAuth();
+
+  if (status === 'loading' || (status === 'authorized' && (!platformsReady || (permissions === null && permsLoading)))) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50">
         <div className="w-10 h-10 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" />
@@ -551,6 +565,9 @@ function AttendanceGate() {
   }
   if (status === 'signed_out') return <LoginScreen />;
   if (status !== 'authorized') return <AccessDenied />;
+  // switched off for this person (Access Management) or for the whole company (Company Management).
+  // Rights that could not be read do not lock anybody out: the attendance server checks them again.
+  if (!attendanceEnabled || (permissions !== null && !canView('ai-attendance'))) return <AttendanceOff company={!attendanceEnabled} />;
   return <AttendanceApp />;
 }
 

@@ -53,8 +53,8 @@ export interface NavItem {
   iconClass?: string;
   /** Only shown to these roles (visibility only — the database enforces access). */
   roles?: ErpRole[];
-  /** Permission module owning this entry (sidebar hides it without view access). */
-  module?: string;
+  /** Permission module owning this entry (the menu hides it without view access). Required: every menu entry must have its row in Access Management. */
+  module: string;
 }
 
 export interface NavSection {
@@ -150,8 +150,8 @@ export const navSections: NavSection[] = [
       { label: 'Mail Integration', icon: Mail, page: 'admin/email-integration', iconClass: 'text-amber-400', module: 'email-integration' },
       { label: 'Support Raiser', icon: Send, page: 'support/raise', iconClass: 'text-cyan-400', module: 'support' },
       { label: 'Support Receiver', icon: Inbox, page: 'support/receive', iconClass: 'text-emerald-400', module: 'onsite-support' },
-      { label: 'Retail Store', icon: Store, page: 'store/home', iconClass: 'text-orange-400' },
-      { label: 'AI Attendance', icon: Camera, page: 'attendance/dashboard', iconClass: 'text-orange-500' },
+      { label: 'Retail Store', icon: Store, page: 'store/home', iconClass: 'text-orange-400', module: 'retail-store' },
+      { label: 'AI Attendance', icon: Camera, page: 'attendance/dashboard', iconClass: 'text-orange-500', module: 'ai-attendance' },
     ],
   },
   {

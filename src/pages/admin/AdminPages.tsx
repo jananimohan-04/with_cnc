@@ -6,7 +6,7 @@ import { fetchUserJdMap, saveUserJd, getUserJdId } from '@/lib/userJd';
 import { JobDescriptionModal, JobDescriptionViewModal, JobDescriptionFormFields, toDraft, fromDraft, type JdDraft } from '@/components/admin/JobDescriptionModal';
 import { CompanyMenuSelector, AccessPackagesPanel } from '@/components/admin/CompanyMenuSelector';
 import { SupportAccessLog } from './SupportAccessLog';
-import { NEVER_OFF, RETAIL_LINKED_MODULES, fetchDisabledModules, setModuleOff } from '@/lib/moduleSwitches';
+import { ATTENDANCE_LINKED_MODULES, NEVER_OFF, RETAIL_LINKED_MODULES, fetchDisabledModules, setModuleOff } from '@/lib/moduleSwitches';
 import { fetchAccessPackages, saveAccessPackage, getAvailableRetailCategories, RETAIL_COMPANY_CATEGORY_IDS, type AccessPackage } from '@/lib/accessPackages';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { DataTable, type Column } from '@/components/ui/DataTable';
@@ -23,7 +23,7 @@ import { DocumentProfilePage } from '@/pages/quotation/CompanyProfilePage';
 import { ProfilesCreatedPanel } from '@/pages/admin/ProfilesCreatedPanel';
 import { RetailRolesPanel } from '@/pages/admin/RetailRolesPanel';
 import {
-  ADMIN_RESERVED_MODULES, MODULE_CATALOG, PERM_CATEGORIES, SUPPORT_BLOCKED_MODULES, VISIBLE_MODULES,
+  ADMIN_RESERVED_MODULES, COMPANY_MODULES, MODULE_CATALOG, PERM_CATEGORIES, PLATFORM_MODULE_KEYS, SUPPORT_BLOCKED_MODULES, VISIBLE_MODULES,
   emptyMatrix, fullMatrix, matrixToPayload, rowsToMatrix,
   type PermAction, type PermMatrix,
 } from '@/config/permissions';
@@ -1221,7 +1221,7 @@ export function CompaniesPage() {
     setSelectedPackageId('');
     try {
       const compOffBi = new Set<string>((await fetchDisabledModules(src.id)) || []);
-      setSelectedBi(new Set(VISIBLE_MODULES.filter((m) => !globalDisabledBi.has(m.key) && !compOffBi.has(m.key)).map((m) => m.key)));
+      setSelectedBi(new Set(COMPANY_MODULES.filter((m) => !globalDisabledBi.has(m.key) && !compOffBi.has(m.key)).map((m) => m.key)));
 
       let retailPerms: string[] | null = null;
       try {
@@ -1280,7 +1280,7 @@ export function CompaniesPage() {
         applyPackagePreset(preselectPackageId, pkgList, gBi, gRetail);
       } else {
         // Default: select all non-globally-disabled modules for both BI & Retail
-        const biAvail = VISIBLE_MODULES.filter((m) => !gBi.has(m.key)).map((m) => m.key);
+        const biAvail = COMPANY_MODULES.filter((m) => !gBi.has(m.key)).map((m) => m.key);
         setSelectedBi(new Set(biAvail));
 
         const retailAvail: string[] = [];
@@ -1348,7 +1348,7 @@ export function CompaniesPage() {
       setGlobalDisabledBi(gBi);
 
       const compOffBiSet = new Set(compOffBi || []);
-      const biSelected = VISIBLE_MODULES
+      const biSelected = COMPANY_MODULES
         .filter((m) => !gBi.has(m.key) && !compOffBiSet.has(m.key))
         .map((m) => m.key);
       setSelectedBi(new Set(biSelected));
@@ -1454,10 +1454,14 @@ export function CompaniesPage() {
       }
 
       // 2. Save BI module access for this company
-      const biAvail = VISIBLE_MODULES.filter((m) => !globalDisabledBi.has(m.key));
+      const biAvail = COMPANY_MODULES.filter((m) => !globalDisabledBi.has(m.key));
       const unselectedBi = biAvail
         .filter((m) => !selectedBi.has(m.key))
         .map((m) => m.key);
+      // Retail Store / AI Attendance are not in this list: a "Full off" set for them in Access Management is kept
+      (await fetchDisabledModules(targetCompanyId)).forEach((key) => {
+        if (PLATFORM_MODULE_KEYS.includes(key) && !globalDisabledBi.has(key)) unselectedBi.push(key);
+      });
 
       const { error: rpcErr } = await supabase.rpc('erp_set_company_disabled_modules', {
         p_company_id: targetCompanyId,
@@ -2281,22 +2285,28 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
   // matrix rows still control the pipeline column, KPI tile and list access.
   const emptyFlags0 = { view: false, create: false, edit: false, delete: false, approve: false, export: false };
   const PIPELINE_ONLY: Record<string, boolean> = { enquiries: true, rejected: true, inward: true };
-  const { profile, isSuperAdmin, retailEnabled, refreshPermissions } = useAuth();
-  const [targetRetailEnabled, setTargetRetailEnabled] = useState<boolean>(retailEnabled);
+  const { profile, isSuperAdmin, retailEnabled, attendanceEnabled, refreshPermissions } = useAuth();
+  // The platform switches of this user's company (Company Management). A switched-off platform takes its menus with it:
+  // those rows stay in the list, locked and with the reason, so every menu of the app can always be found here.
+  const [target, setTarget] = useState({ retail: retailEnabled, attendance: attendanceEnabled });
   useEffect(() => {
-    if (!isSuperAdmin) { setTargetRetailEnabled(retailEnabled); return; }
-    if (!companyId) { setTargetRetailEnabled(true); return; }
+    if (!isSuperAdmin) { setTarget({ retail: retailEnabled, attendance: attendanceEnabled }); return; }
+    if (!companyId) { setTarget({ retail: true, attendance: true }); return; }
     let live = true;
-    supabase.from('companies').select('retail_enabled').eq('id', companyId).maybeSingle().then(({ data, error }) => {
+    supabase.from('companies').select('retail_enabled, attendance_enabled').eq('id', companyId).maybeSingle().then(({ data, error }) => {
       if (!live) return;
-      setTargetRetailEnabled(error || !data ? true : (data as any).retail_enabled !== false);
+      setTarget(error || !data ? { retail: true, attendance: true } : { retail: (data as any).retail_enabled !== false, attendance: (data as any).attendance_enabled !== false });
     });
     return () => { live = false; };
-  }, [isSuperAdmin, retailEnabled, companyId]);
-  const activeModules = useMemo(
-    () => (targetRetailEnabled ? VISIBLE_MODULES : VISIBLE_MODULES.filter((m) => !RETAIL_LINKED_MODULES.includes(m.key))),
-    [targetRetailEnabled],
-  );
+  }, [isSuperAdmin, retailEnabled, attendanceEnabled, companyId]);
+  const platformOff = useCallback((key: string): string | null => {
+    if (!target.retail && RETAIL_LINKED_MODULES.includes(key)) return 'Retail Store';
+    if (!target.attendance && ATTENDANCE_LINKED_MODULES.includes(key)) return 'AI Attendance';
+    return null;
+  }, [target]);
+  const activeModules = VISIBLE_MODULES;
+  const [find, setFind] = useState('');
+  const findText = find.trim().toLowerCase();
   const [matrix, setMatrix] = useState<PermMatrix>(emptyMatrix);
   const [saved, setSaved] = useState<PermMatrix | null>(null);
   const [loading, setLoading] = useState(true);
@@ -2335,7 +2345,7 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
     setMatrix((prev) => {
       const next = { ...prev };
       activeModules.filter((m) => m.category === cat).forEach((m) => {
-        if (lockedForCaller(m.key) || isSuperTarget) return;
+        if (lockedForCaller(m.key) || isSuperTarget || platformOff(m.key)) return;
         next[m.key] = on
           ? { ...next[m.key], view: true }
           : { view: false, create: false, edit: false, delete: false, approve: false, export: false };
@@ -2348,7 +2358,7 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
     setMatrix((prev) => {
       const next = { ...prev };
       activeModules.filter((m) => m.category === cat).forEach((m) => {
-        if (lockedForCaller(m.key) || isSuperTarget) return;
+        if (lockedForCaller(m.key) || isSuperTarget || platformOff(m.key)) return;
         if (action === 'clear') {
           next[m.key] = { ...next[m.key], create: false, edit: false, delete: false, approve: false, export: false };
         } else if ((m.actions as string[]).includes(action)) {
@@ -2394,7 +2404,8 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
     setMatrix((prev) => {
       const next = { ...prev };
       activeModules.forEach((m) => {
-        if (lockedForCaller(m.key)) return;
+        // the packages hold the company's menus; Retail Store and AI Attendance are not part of them and stay as they are
+        if (lockedForCaller(m.key) || m.platform || platformOff(m.key)) return;
         const on = modSet.has(m.key);
         next[m.key] = on
           ? { ...next[m.key], view: true }
@@ -2406,7 +2417,7 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
   };
 
   const dirty = saved !== null && JSON.stringify(matrix) !== JSON.stringify(saved);
-  const grantedCount = activeModules.filter((m) => matrix[m.key]?.view).length;
+  const grantedCount = activeModules.filter((m) => matrix[m.key]?.view && !fullOff.has(m.key) && !platformOff(m.key)).length;
 
   const setModule = (key: string, patch: Partial<Record<PermAction, boolean>>) => {
     setMatrix((prev) => {
@@ -2424,6 +2435,7 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
   const selectAll = () => {
     const next = emptyMatrix();
     activeModules.forEach((m) => {
+      if (platformOff(m.key)) { next[m.key] = { ...matrix[m.key] }; return; }   // switched off for the company: left as it was
       if (lockedForCaller(m.key)) return;
       m.actions.forEach((a) => { next[m.key][a] = true; });
     });
@@ -2460,6 +2472,11 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
           <p className="text-[11px] text-slate-500">{grantedCount} of {activeModules.length} modules enabled{dirty ? ' · unsaved changes' : ''}</p>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          <label className="relative">
+            <Search size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a menu" aria-label="Find a menu"
+              className="h-7 w-40 rounded-lg border border-slate-200 bg-white pl-7 pr-2 text-xs text-slate-700 focus:border-brand-500 focus:outline-none" />
+          </label>
           {!isSuperTarget && packages.length > 0 && (
             <select
               value=""
@@ -2485,9 +2502,11 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
       {(() => {
         const renderCategoryCard = (cat: string) => {
           const mods = activeModules.filter((m) => m.category === cat);
-          if (mods.length === 0) return null;
-          const isCollapsed = collapsed.has(cat);
-          const selectable = isSuperTarget ? [] : mods.filter((m) => !lockedForCaller(m.key));
+          // the search only narrows the rows that are shown; the counts and Select All stay about the whole category
+          const shown = findText && !cat.toLowerCase().includes(findText) ? mods.filter((m) => m.label.toLowerCase().includes(findText)) : mods;
+          if (shown.length === 0) return null;
+          const isCollapsed = collapsed.has(cat) && !findText;
+          const selectable = isSuperTarget ? [] : mods.filter((m) => !lockedForCaller(m.key) && !platformOff(m.key));
           const viewOn = selectable.filter((m) => matrix[m.key]?.view).length;
           const allOn = selectable.length > 0 && viewOn === selectable.length;
           const someOn = viewOn > 0 && viewOn < selectable.length;
@@ -2551,15 +2570,16 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
               </div>
               {!isCollapsed && (
                 <div className={`divide-y ${theme.divider}`}>
-                  {mods.map((m) => {
+                  {shown.map((m) => {
                     const locked = lockedForCaller(m.key);
-                    const isOff = fullOff.has(m.key);
+                    const byCompany = platformOff(m.key);
+                    const isOff = fullOff.has(m.key) || !!byCompany;
                     // A module that is fully off has no rights for anybody, so its row is shown switched off and locked.
                     const f = isOff ? emptyFlags0 : matrix[m.key];
                     return (
                       <div key={m.key} className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 py-1.5 ${theme.rowHover} transition-colors`}>
                         <label className="flex items-center gap-2 min-w-[9.5rem] cursor-pointer">
-                          <button type="button" role="switch" aria-checked={f.view} disabled={locked || isSuperTarget || fullOff.has(m.key)}
+                          <button type="button" role="switch" aria-checked={f.view} disabled={locked || isSuperTarget || isOff} aria-label={m.label}
                             onClick={() => setModule(m.key, { view: !f.view })}
                             className={`relative w-8 h-4.5 rounded-full transition-colors shrink-0 ${f.view ? theme.toggleOn : 'bg-slate-300'} ${(locked || isSuperTarget) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
                             style={{ height: '18px', width: '32px' }}>
@@ -2567,11 +2587,12 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
                           </button>
                           <span className="text-xs font-semibold text-slate-800 truncate">{m.label}</span>
                           {locked && <Lock size={12} className="text-slate-400 shrink-0" />}
-                          {fullOff.has(m.key) && <span className="rounded-full bg-red-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-red-700 whitespace-nowrap" data-testid="off-badge">Off for everyone</span>}
+                          {byCompany && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 whitespace-nowrap" title={`${byCompany} is switched off for this company. Switch it on in Company Management to use this menu.`}>{byCompany} is off for this company</span>}
+                          {!byCompany && fullOff.has(m.key) && <span className="rounded-full bg-red-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-red-700 whitespace-nowrap" data-testid="off-badge">Off for everyone</span>}
                           {PIPELINE_ONLY[m.key] && <span className="text-[10px] text-slate-400 whitespace-nowrap" title="No sidebar entry — this permission controls the Sales Pipeline column, KPI tile and list access">via Sales Pipeline</span>}
                         </label>
                         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                          {!NEVER_OFF.includes(m.key) && !locked && (
+                          {!NEVER_OFF.includes(m.key) && !locked && !byCompany && (
                             <button type="button" role="switch" aria-checked={fullOff.has(m.key)} aria-label={`Full off ${m.label}`}
                               title={fullOff.has(m.key) ? `Click to switch ${m.label} back on for the whole company` : `Switch ${m.label} fully off: its menu disappears for everyone in the company`}
                               onClick={() => void toggleFullOff(m.key, m.label)}
@@ -2598,9 +2619,12 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
         };
 
         // Distribute categories across two vertical columns so cards stack tightly with no blank gaps below shorter boxes
-        const leftCategories = ['Overview', 'Production', 'Inventory & Purchasing', 'AI Assistants'];
-        const rightCategories = ['Sales', 'Sales Pipeline Columns', 'Logistics', 'Finance', 'Administration'];
+        const leftCategories = ['Overview', 'Production', 'Inventory & Purchasing', 'Administration', 'AI Assistants'];
+        const rightCategories = ['Sales', 'Sales Pipeline Columns', 'Logistics', 'Finance'];
 
+        if (findText && !activeModules.some((m) => m.label.toLowerCase().includes(findText) || m.category.toLowerCase().includes(findText))) {
+          return <p className="rounded-xl border border-slate-200 bg-white px-3 py-6 text-center text-sm text-slate-500">No menu matches “{find.trim()}”.</p>;
+        }
         return (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start">
             <div className="flex flex-col gap-3">

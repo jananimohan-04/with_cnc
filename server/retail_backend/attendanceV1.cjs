@@ -17,6 +17,7 @@
 'use strict';
 const crypto = require('crypto');
 const express = require('express');
+const { menuIsOff } = require('./menuAccess.cjs');
 
 // ------------------------------------------------------------------ small helpers
 class HttpError extends Error { constructor(status, detail) { super(detail); this.status = status; this.detail = detail; } }
@@ -568,6 +569,7 @@ module.exports = function mountAttendanceV1({ app, SB, db, save }) {
     const want = req.headers['x-company-id'];
     if (isSuper && isUuid(want)) companyId = want;   // the Super Admin may work in another company
     if (!companyId) fail(403, 'Organization context required for this operation.');
+    if (!isSuper && await menuIsOff(SB, { person: bi }, 'ai-attendance')) fail(403, 'AI Attendance is turned off for your account. Please contact your administrator.');
     const company = await loadCompany(companyId);
     if (!company) fail(404, 'Organization not found');
     if (!isSuper && company.status && company.status !== 'Active') fail(403, 'Your organisation is not active. Please contact administrator.');

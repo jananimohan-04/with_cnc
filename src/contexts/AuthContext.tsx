@@ -2,7 +2,7 @@ import { androidGoogleSignIn, isAndroidApp } from '@/lib/android/auth';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { applyDisabledModules, effectiveMatrix, type PermAction, type PermMatrix } from '@/config/permissions';
-import { fetchDisabledModules, RETAIL_LINKED_MODULES } from '@/lib/moduleSwitches';
+import { ATTENDANCE_LINKED_MODULES, fetchDisabledModules, RETAIL_LINKED_MODULES } from '@/lib/moduleSwitches';
 import { isTauri } from '@/lib/desktop/isTauri';
 import { desktopGoogleSignIn } from '@/lib/desktop/auth';
 
@@ -154,6 +154,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const off = await fetchDisabledModules(menusCompanyRef.current);
       // a company with the Retail Store switched off also loses the BI pages linked to it (Digital Store, Retail Orders, Partner & Online Sales)
       if (!platformsRef.current.retail) RETAIL_LINKED_MODULES.forEach((k) => { if (!off.includes(k)) off.push(k); });
+      if (!platformsRef.current.attendance) ATTENDANCE_LINKED_MODULES.forEach((k) => { if (!off.includes(k)) off.push(k); });
       (window as unknown as { __fullOff?: string[] }).__fullOff = off;   // for support: type __fullOff in the browser console
       setPermissions(applyDisabledModules(effectiveMatrix(payload.role ?? role ?? null, payload.permissions, { readOnly: !!payload.support_read_only, demo: payload.demo ? { readOnly: payload.demo.read_only !== false, modules: payload.demo.modules ?? null } : null }), off));
     } catch (e) {

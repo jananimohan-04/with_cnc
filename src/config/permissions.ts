@@ -20,6 +20,9 @@ export interface ModuleDef {
   hidden?: boolean;
   /** On for everyone until an administrator switches it off (the AI assistants): a missing row means "on". */
   defaultOn?: boolean;
+  /** An app of its own (Retail Store, AI Attendance). A company gets it with the platform switch in Company Management,
+   *  so it is not repeated in the company form or the saved packages; here it is given or taken per user. */
+  platform?: 'retail' | 'attendance';
 }
 
 export const PERM_CATEGORIES = [
@@ -109,6 +112,8 @@ export const MODULE_CATALOG: ModuleDef[] = [
   { key: 'email-integration', label: 'Mail Integration', category: 'Administration', actions: [...VCEDX], pages: ['admin/email-integration'] },
 
   { key: 'support', label: 'Support Raiser (send queries & track yours)', category: 'Administration', actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'], pages: ['support/center', 'support/raise', 'support/technical'] },
+  { key: 'retail-store', label: 'Retail Store', category: 'Administration', actions: [...V], pages: ['store/home'], defaultOn: true, platform: 'retail' },
+  { key: 'ai-attendance', label: 'AI Attendance', category: 'Administration', actions: [...V], pages: ['attendance/dashboard'], defaultOn: true, platform: 'attendance' },
   { key: 'ai-teaching', label: 'Teaching (AI)', category: 'AI Assistants', actions: [...V], pages: [], defaultOn: true },
   { key: 'ai-guide', label: 'Guide (AI)', category: 'AI Assistants', actions: [...V], pages: [], defaultOn: true },
   { key: 'ai-coworker', label: 'Co-worker (AI)', category: 'AI Assistants', actions: [...V], pages: [], defaultOn: true },
@@ -118,6 +123,12 @@ export const MODULE_CATALOG: ModuleDef[] = [
 
 /** The rows shown in Access Management: one per menu entry. */
 export const VISIBLE_MODULES = MODULE_CATALOG.filter((m) => !m.hidden);
+
+/** The rows of the company form and the saved packages: the two platforms have their own switch there. */
+export const COMPANY_MODULES = VISIBLE_MODULES.filter((m) => !m.platform);
+
+/** The keys of the two platforms (Retail Store, AI Attendance). */
+export const PLATFORM_MODULE_KEYS: readonly string[] = MODULE_CATALOG.filter((m) => m.platform).map((m) => m.key);
 
 export const MODULE_KEYS = MODULE_CATALOG.map((m) => m.key);
 
