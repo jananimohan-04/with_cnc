@@ -446,7 +446,7 @@ function VoiceSwitch({ mode, label }: { mode: AiMode; label: string }) {
     <button type="button" role="switch" aria-checked={on} aria-label={`${label} voice`}
       title={on ? `${label} talks. Click to make it silent.` : `${label} is silent (text only). Click to let it talk.`}
       onClick={(e) => { e.stopPropagation(); set(!on); }}
-      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition-colors ${on ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'border-slate-200 bg-slate-50 text-slate-400 hover:bg-slate-100'}`}>
+      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition ${on ? 'text-slate-500 opacity-0 hover:bg-slate-100 hover:text-slate-900 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'}`}>
       {on ? <Volume2 size={14} /> : <VolumeX size={14} />}
     </button>
   );
@@ -787,6 +787,8 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     return () => window.removeEventListener('argus:coworker-status', h);
   }, []);
   const [menu, setMenu] = useState(false);
+  const [teachPick, setTeachPick] = useState(false);   // Teaching was tapped: choose this page or the whole app
+  useEffect(() => { if (!menu) setTeachPick(false); }, [menu]);
   const [apiModalOpen, setApiModalOpen] = useState(false);
   const [activeAiLabel, setActiveAiLabel] = useState(() => getActiveProviderLabel());
   const [micLabel, setMicLabel] = useState(() => getMicLabel());
@@ -1890,67 +1892,63 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
       className={`dock-help fixed z-[60] flex flex-col gap-2 font-sans pointer-events-none ${rightSide ? 'items-end' : 'items-start'}`}>
       {menu && (
         <div role="menu" aria-label="AI modes" data-voice-ignore onMouseDown={(e) => e.stopPropagation()}
-          className="pointer-events-auto w-64 max-h-[calc(100vh-6rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xl">
-          {/* Teaching: two kinds */}
-          {allowed.teaching && <div className={`mb-1 rounded-xl border px-2 py-1.5 ${modes.teaching ? 'border-red-300 bg-red-50' : 'border-transparent'}`}>
-            <div className="flex items-center gap-2">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-orange-100 text-orange-600"><GraduationCap size={15} /></span>
-              <span className="min-w-0 flex-1 truncate text-[13px] font-bold text-slate-800" title="Points at every option and explains it, one by one · Ctrl + Shift">
-                Teaching{modes.teaching && <span className="ml-1.5 rounded-full bg-red-600 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">On</span>}
-              </span>
-              <VoiceSwitch mode="teaching" label="Teaching" />
-            </div>
-            {modes.teaching ? (
-              <button type="button" role="menuitem" onClick={() => { setMenu(false); toggleMode('teaching'); }}
-                className="mt-1.5 w-full rounded-lg bg-red-600 py-1 text-xs font-bold text-white hover:bg-red-700">Stop teaching</button>
-            ) : (
-              <div className="mt-1.5 grid grid-cols-2 gap-1">
-                <button type="button" role="menuitem" onClick={() => { setMenu(false); toggleMode('teaching', 'page'); }}
-                  title="Only the screen you are on"
-                  className={`rounded-lg border px-2 py-1 text-xs font-bold hover:bg-orange-100 ${lastTeachKind === 'page' ? 'border-orange-300 bg-orange-50 text-orange-800' : 'border-orange-200 bg-white text-orange-700'}`}>This page</button>
-                <button type="button" role="menuitem" onClick={() => { setMenu(false); toggleMode('teaching', 'erp'); }}
-                  title="Every screen, every option"
-                  className={`rounded-lg border px-2 py-1 text-xs font-bold hover:bg-orange-100 ${lastTeachKind === 'erp' ? 'border-orange-300 bg-orange-50 text-orange-800' : 'border-orange-200 bg-white text-orange-700'}`}>Whole app</button>
-              </div>
-            )}
-          </div>}
+          className="pointer-events-auto w-72 max-h-[calc(100vh-6rem)] overflow-y-auto rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-xl">
+          {/* Four plain rows: icon, name, one quiet line. The voice switch shows when a row is pointed at (always on touch screens). */}
           {([
-            { id: 'coworker', icon: Bot, color: 'bg-violet-100 text-violet-600', title: 'Co-worker', sub: 'Type or speak commands — I\'ll do them: "add enquiry for ABC"', keys: 'Ctrl + CapsLock', on: modes.coworker },
-            { id: 'adviser', icon: Lightbulb, color: 'bg-emerald-100 text-emerald-600', title: 'Adviser', sub: 'Chat or talk: Argus BI help and any CNC machining question', keys: 'Ctrl + Alt', on: active },
+            { id: 'teaching', icon: GraduationCap, title: 'Teaching', keys: 'Ctrl + Shift', on: modes.teaching,
+              sub: modes.teaching ? 'On · tap to stop' : 'Explains the screen, step by step' },
+            { id: 'coworker', icon: Bot, title: 'Co-worker', keys: 'Ctrl + CapsLock', on: modes.coworker,
+              sub: modes.coworker ? 'On · tap to stop' : cw === 'listening' ? 'Say "Hi Raaju" to start' : cw === 'error' ? 'Microphone problem · tap to start' : cw === 'start' ? 'Tap to start the microphone' : 'Does the work you ask for' },
+            { id: 'adviser', icon: Lightbulb, title: 'Adviser', keys: 'Ctrl + Alt', on: active,
+              sub: active ? 'On · tap to stop' : 'Answers your questions' },
           ] as const).filter((m) => allowed[m.id]).map((m) => (
-            <div key={m.id} className={`mb-1 flex items-center gap-1 rounded-xl border pr-1.5 last:mb-0 ${m.on ? 'border-red-300 bg-red-50' : 'border-transparent hover:bg-slate-50'}`}>
-              <button type="button" role="menuitem" onClick={() => { setMenu(false); toggleMode(m.id); }}
-                title={`${m.sub} · ${m.keys}`}
-                className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left">
-                <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${m.color}`}><m.icon size={15} /></span>
-                <span className="min-w-0 flex-1 truncate text-[13px] font-bold text-slate-800">
-                  {m.title}{m.on && <span className="ml-1.5 rounded-full bg-red-600 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">On</span>}
-                  {m.id === 'coworker' && !m.on && cw === 'listening' && <span className="ml-1.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">Say "Hi Raaju"</span>}
-                  {m.id === 'coworker' && !m.on && (cw === 'start' || cw === 'error') && <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">{cw === 'error' ? 'Mic problem' : 'Start mic'}</span>}
-                </span>
-              </button>
-              <VoiceSwitch mode={m.id} label={m.title} />
+            <div key={m.id}>
+              <div className={`group flex items-center gap-1 rounded-xl pr-1.5 transition-colors ${m.on ? 'bg-slate-900/[0.04]' : 'hover:bg-slate-50'}`}>
+                <button type="button" role="menuitem" aria-expanded={m.id === 'teaching' && !m.on ? teachPick : undefined}
+                  onClick={() => {
+                    if (m.id === 'teaching' && !m.on) { setTeachPick((v) => !v); return; }
+                    setMenu(false); toggleMode(m.id);
+                  }}
+                  title={`${m.title} · ${m.keys}`}
+                  className="flex min-w-0 flex-1 items-center gap-3 px-2.5 py-2 text-left">
+                  <span className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${m.on ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}`}>
+                    <m.icon size={16} />
+                    {m.on && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-500" aria-hidden="true" />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-semibold text-slate-900">{m.title}</span>
+                    <span className={`block truncate text-[11px] ${m.on ? 'text-emerald-700' : m.id === 'coworker' && cw === 'error' ? 'text-amber-700' : 'text-slate-500'}`}>{m.sub}</span>
+                  </span>
+                </button>
+                <VoiceSwitch mode={m.id} label={m.title} />
+              </div>
+              {m.id === 'teaching' && !m.on && teachPick && (
+                <div className="mb-1 ml-[3.25rem] mr-2 flex gap-1 rounded-lg bg-slate-100 p-0.5">
+                  {([['page', 'This page'], ['erp', 'Whole app']] as const).map(([k, t]) => (
+                    <button key={k} type="button" role="menuitem" onClick={() => { setMenu(false); setTeachPick(false); toggleMode('teaching', k); }}
+                      className={`h-7 flex-1 rounded-md text-xs font-semibold transition-colors ${lastTeachKind === k ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t}</button>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
-          <div className="my-1 border-t border-slate-100 pt-1">
-            <button
-              type="button"
-              role="menuitem"
-              data-testid="open-link-ai-apis"
-              onClick={() => { setMenu(false); setApiModalOpen(true); }}
-              title="Link multiple AI APIs (ChatGPT, Gemini, Claude, Groq, DeepSeek…) and choose which one is Default"
-              className="flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left transition hover:bg-slate-50"
-            >
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-600"><Plug size={15} /></span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] font-bold text-slate-800">Link AI APIs</span>
-                <span data-testid="menu-active-ai-label" className="block truncate text-[10px] font-semibold text-emerald-700">
-                  Mic: {micLabel} · Answers: {activeAiLabel}
-                </span>
+          <div className="mx-2.5 my-1 border-t border-slate-100" />
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="open-link-ai-apis"
+            onClick={() => { setMenu(false); setApiModalOpen(true); }}
+            title="Choose the AI that hears you and the one that answers"
+            className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-slate-50"
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600"><Plug size={16} /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13px] font-semibold text-slate-900">Link AI APIs</span>
+              <span data-testid="menu-active-ai-label" className="block truncate text-[11px] text-slate-500">
+                Mic: {micLabel} · Answers: {activeAiLabel}
               </span>
-            </button>
-          </div>
-          <p className="px-2 pt-0.5 text-[10px] leading-tight text-slate-400">Point at a mode to see what it does and its shortcut.</p>
+            </span>
+          </button>
         </div>
       )}
       <AiApiModal open={apiModalOpen} onClose={() => setApiModalOpen(false)} />
