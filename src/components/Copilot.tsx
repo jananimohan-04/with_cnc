@@ -28,7 +28,7 @@ import {
   type PipelineCardSummary
 } from '@/lib/copilot/openai';
 import { AI_PROVIDERS_EVENT, OPEN_AI_APIS_EVENT, getActiveProvider } from '@/lib/ai/providers';
-import { micRecognizer } from '@/lib/ai/speechToText';
+import { MIC_HOLD_EVENT, micRecognizer } from '@/lib/ai/speechToText';
 
 const ENDPOINT = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/help-assistant`;
 type Lang = 'ta' | 'tanglish' | 'en';
@@ -841,8 +841,15 @@ export function Copilot({
         scheduleRestart(500);
       }
     };
+    // a microphone try-out (Link AI APIs, Train, Speak to fill) needs the microphone alone for a moment
+    const handleHold = (e: Event) => {
+      const on = !!(e as CustomEvent<{ on: boolean }>).detail?.on;
+      if (on) { pausedByRef.current.add('mic-test'); abortRec(); setListening(false); }
+      else if (pausedByRef.current.delete('mic-test') && pausedByRef.current.size === 0 && startedOnceRef.current) scheduleRestart(500);
+    };
     window.addEventListener('argus:mode', handleMode);
-    return () => window.removeEventListener('argus:mode', handleMode);
+    window.addEventListener(MIC_HOLD_EVENT, handleHold);
+    return () => { window.removeEventListener('argus:mode', handleMode); window.removeEventListener(MIC_HOLD_EVENT, handleHold); };
   }, [abortRec, scheduleRestart, embedded]);
 
   // Forward refs for closures

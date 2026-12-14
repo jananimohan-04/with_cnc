@@ -12,6 +12,8 @@ import { BROWSER_MIC_ID, WEB_ORIGIN, getAiConfig, getMicProvider, netFetch, pres
 export const VOICE_STATE_EVENT = 'argus:voice-state';
 /** The linked microphone API failed and the browser's own microphone takes over for a while (detail: the reason). */
 export const MIC_FALLBACK_EVENT = 'argus:mic-fallback';
+/** A try-out needs the microphone alone: the always-on listeners (Co-worker "Raaju", Adviser) step aside (detail: { on }). */
+export const MIC_HOLD_EVENT = 'argus:mic-hold';
 
 const HINT = 'Argus ERP for a CNC factory. Quotation, sales order, delivery challan, invoice, stock, job card, Raaju.';
 const RATE = 16000;
@@ -316,17 +318,35 @@ export function tryMic(lang: string, hint = ''): Promise<{ text?: string; error?
   micIsBack();
   const Rec = micRecognizer();
   if (!Rec) return Promise.resolve({ error: 'This browser has no microphone of its own. Choose a linked API, or use Chrome or Edge.' });
-  return new Promise((resolve) => {
+  const hold = (on: boolean) => window.dispatchEvent(new CustomEvent(MIC_HOLD_EVENT, { detail: { on } }));
+  window.dispatchEvent(new Event('argus:voice-pause'));
+  hold(true);
+  // Chrome lets one listener use its microphone at a time: a listener that was still running ends the try-out with
+  // "aborted". So it waits a moment for the others to step aside, and tries once more if that still happened.
+  const once = () => new Promise<{ text?: string; error?: string; sound?: Blob | null; aborted?: boolean }>((resolve) => {
     const r = new Rec();
     r.lang = lang; r.continuous = false; r.interimResults = false; r.trial = true; r.hint = hint;
-    let text = '', error = '';
+    let text = '', error = '', aborted = false;
     r.onresult = (e: any) => { text = String(e.results[e.results.length - 1][0]?.transcript || '').trim(); };
     r.onerror = (e: any) => {
-      error = e.error === 'not-allowed' ? 'The microphone is blocked. Allow it in the browser address bar.'
+      aborted = e.error === 'aborted';
+      error = e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'The microphone is blocked. Allow it in the browser address bar.'
         : e.error === 'audio-capture' ? 'No microphone was found.'
+        : e.error === 'aborted' ? 'Another program or tab is using the microphone. Close it and try again.'
+        : e.error === 'network' && !e.message ? 'The browser microphone needs the internet. Check the connection.'
         : e.error === 'no-speech' ? '' : e.message || `The microphone failed (${e.error}).`;
     };
-    r.onend = () => resolve(text ? { text, sound: r.lastSound ?? null } : { error: error || 'Nothing was heard. Press Try it and speak a sentence.' });
-    try { r.start(); } catch { resolve({ error: 'The microphone is busy. Please try again.' }); }
+    r.onend = () => resolve(text ? { text, sound: r.lastSound ?? null } : { error: error || 'Nothing was heard. Press Try it and speak a sentence.', aborted });
+    try { r.start(); } catch { resolve({ error: 'The microphone is busy. Please try again.', aborted: true }); }
   });
+  const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+  return (async () => {
+    try {
+      await wait(350);
+      let r = await once();
+      if (r.aborted) { await wait(700); r = await once(); }
+      const { aborted: _a, ...out } = r;
+      return out;
+    } finally { hold(false); }
+  })();
 }

@@ -29,7 +29,7 @@ import { getOpenAIApiKey } from '@/lib/copilot/openai';
 import { AiApiModal } from '@/components/AiApiModal';
 import { AI_PROVIDERS_EVENT, OPEN_AI_APIS_EVENT, getActiveProvider, getActiveProviderLabel, getMicLabel, streamProviderChat } from '@/lib/ai/providers';
 import { setArgusCompany } from '@/lib/ai/argusAi';
-import { MIC_FALLBACK_EVENT, VOICE_STATE_EVENT, micIsBack, micRecognizer } from '@/lib/ai/speechToText';
+import { MIC_HOLD_EVENT, MIC_FALLBACK_EVENT, VOICE_STATE_EVENT, micIsBack, micRecognizer } from '@/lib/ai/speechToText';
 const CONFIRM_DB_RE = /^(yes|yeah|yep|yup|ok|okay|confirm|confirmed|correct|crt|right|save|save it|add|add it|insert|do it|go ahead|proceed|sure|fine|yes confirm|yes save|yes correct|ok save|ok confirm|ஆம்|ஆமாம்|சரி|சரியா இருக்கு|சரி சேமி|சேமி|சேமிக்கவும்|போடு|போடுங்க|சேர்|சேர்த்துவிடு|கன்ஃபார்ம்|ஓகே|ஓகே சரி|ok sari|sari|aam|aama|correct dhaan|save pannu|add pannu|podu|podunga|confirm pannu|எஸ்|யெஸ்|எஸ் ஓகே|யெஸ் ஓகே|சரிங்க|கரெக்ட்|கன்பார்ம்|கன்ஃபார்ம் பண்ணு|சேவ் பண்ணு|ஓகே சேவ்)(?:\s+(?:sir|sar|madam|please|சார்|ஆர்|மேடம்|over|ஓவர்|ஓர்))*\s*[.!?]*$/i;
 const CANCEL_DB_RE = /^(no|nope|cancel|don't|dont|stop|abort|nevermind|never mind|wrong|இல்லை|வேண்டாம்|வேணாம்|ரத்து|கேன்சல்|தவறு|vendam|venam|illa|illai|cancel pannu|நோ)(?:\s+(?:sir|sar|madam|சார்|ஆர்|மேடம்|over|ஓவர்|ஓர்))*\s*[.!?]*$/i;
 import { rankNotes } from '../../supabase/functions/help-assistant/knowledge';
@@ -1510,8 +1510,18 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
   // The always-on "Raaju" listener while the Adviser is open: whenever its typing microphone is NOT taking your words
   // (talking, thinking, showing something on screen, or the mic is off) it still hears "Raaju mic on" / "Raaju mic off",
   // "close Raju", "stop" and "minimize" / "maximize". Its own voice coming back through the speakers is ignored.
+  const [micHeld, setMicHeld] = useState(false);   // a microphone try-out has it for a moment (Link AI APIs, Train...)
   useEffect(() => {
-    if (!BrowserSR || phase === 'idle' || phase === 'listening') return;
+    const on = (e: Event) => {
+      const held = !!(e as CustomEvent<{ on: boolean }>).detail?.on;
+      setMicHeld(held);
+      if (held && recRef.current) micCtl.current.off();   // its own listening stops; the mic button starts it again
+    };
+    window.addEventListener(MIC_HOLD_EVENT, on);
+    return () => window.removeEventListener(MIC_HOLD_EVENT, on);
+  }, []);
+  useEffect(() => {
+    if (!BrowserSR || micHeld || phase === 'idle' || phase === 'listening') return;
     const r = new BrowserSR();
     r.lang = lang === 'ta' ? 'ta-IN' : 'en-IN';
     r.continuous = true;
@@ -1551,7 +1561,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     try { r.start(); } catch { /* the microphone is busy */ }
     return () => { stopped = true; if (bargeRef.current === r) bargeRef.current = null; try { r.abort(); } catch { /* ended */ } };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [BrowserSR, phase, lang, !!liveGuide, endSession]);
+  }, [BrowserSR, micHeld, phase, lang, !!liveGuide, endSession]);
 
   // "Open Raju" / "Close Raju" / "Fullscreen" heard by the always-on microphone (or sent from anywhere in the app)
   useEffect(() => {
@@ -2175,15 +2185,15 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
             ))}
           </div>
           ) : (
-          <div className="flex-1 space-y-3 overflow-y-auto bg-gradient-to-b from-white via-slate-50/25 to-white px-3.5 py-3.5" aria-live="polite">
+          <div className="flex-1 space-y-3 overflow-y-auto overflow-x-hidden bg-white px-3.5 py-3.5" aria-live="polite">
             {msgs.map((m) => (
               <div key={m.id} className={m.role === 'user' ? 'flex justify-end' : 'flex'}>
-                <div className={`max-w-[88%] whitespace-pre-wrap px-4 py-2.5 text-[13px] leading-relaxed transition-all ${
+                <div className={`min-w-0 max-w-[88%] overflow-x-auto whitespace-pre-wrap break-words px-4 py-2.5 text-[13px] leading-relaxed transition-all [overflow-wrap:anywhere] ${
                   m.role === 'user'
-                    ? 'rounded-2xl rounded-tr-xs bg-slate-900 text-white shadow-md shadow-slate-500/20 ring-1 ring-white/20 font-medium tracking-wide'
+                    ? 'rounded-2xl rounded-tr-xs bg-slate-900 text-white'
                     : m.error
                       ? 'rounded-2xl rounded-tl-xs border border-rose-200 bg-rose-50 text-rose-800 px-4 py-3 shadow-xs'
-                      : 'rounded-2xl rounded-tl-xs border border-slate-200/90 bg-white text-slate-800 shadow-md shadow-slate-900/[0.03] ring-1 ring-black/[0.02] hover:border-slate-200/80 px-4 py-3'
+                      : 'rounded-2xl rounded-tl-xs bg-slate-50 text-slate-800 px-4 py-3'
                 }`}>
                   {m.role === 'assistant' && !m.error ? (() => {
                     const b = parseBlocks(m.text);
@@ -2328,11 +2338,11 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
           )}
 
           {(phase === 'listening' || voiceDraft || voiceInterim) && (
-            <div className="border-t border-slate-100 bg-white px-3 py-2">
-              <div className="mb-1.5 flex items-center justify-between gap-1.5">
+            <div className="border-t border-slate-100 bg-white px-3 py-1.5">
+              <div className="flex items-center justify-between gap-1.5">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span className={`h-2 w-2 shrink-0 rounded-full ${phase === 'listening' ? 'animate-pulse bg-red-500' : 'bg-amber-500'}`} />
-                  <span className="truncate text-[10.5px] font-bold text-slate-700">
+                  <span className="truncate text-[11px] font-semibold text-slate-700" title={lang === 'ta' ? 'குரல் கட்டளை: "ஓவர்" அனுப்ப · "அழி" நீக்க · "கடைசி அழி" பின்செல்ல · "replace X with Y" திருத்த' : 'Voice edit: say "over" to send · "delete" to clear · "undo" last · "replace X with Y"'}>
                     {phase === 'listening'
                       ? (overMode
                           ? (lang === 'ta' ? 'பதிவாகிறது… அனுப்ப "ஓவர்" / "over" சொல்லுங்கள்' : 'Recording… say "over" to send')
@@ -2358,7 +2368,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                   </button>
                 </div>
               </div>
-              <textarea
+              {(voiceDraft || phase !== 'listening') && <textarea
                 rows={2}
                 value={voiceDraft}
                 onChange={(e) => {
@@ -2369,8 +2379,8 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                   setHeard(val);
                 }}
                 placeholder={lang === 'ta' ? 'பேசுங்கள்… இங்கே நேரடியாகப் பதிவாகும் (கைமுறையாகவும் அல்லது குரலாலும் திருத்தலாம்)' : 'Speak now… your words appear here (edit by typing or by voice)'}
-                className="w-full resize-none rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[12px] leading-snug text-slate-800 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none"
-              />
+                className="mt-1.5 w-full resize-none rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[12px] leading-snug text-slate-800 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none"
+              />}
               {voiceInterim && (
                 <p className="mt-1 truncate text-[11px] italic text-slate-700">… {voiceInterim}</p>
               )}
@@ -2381,15 +2391,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                 </p>
               )}
               {micTrouble && <p role="alert" className="mt-1 text-[11px] font-semibold text-amber-700">{micTrouble}</p>}
-              <div className="mt-1 flex items-center justify-between gap-2">
-                <p className="truncate text-[9.5px] text-slate-500">
-                  {voiceHint
-                    ? <span className="font-bold text-slate-700">✓ {voiceHint}</span>
-                    : (lang === 'ta'
-                        ? 'குரல் கட்டளை: "ஓவர்" அனுப்ப · "அழி" நீக்க · "கடைசி அழி" பின்செல்ல · "replace X with Y" திருத்த'
-                        : 'Voice edit: say "over" to send · "delete" to clear · "undo" last · "replace X with Y"')}
-                </p>
-              </div>
+              {voiceHint && <p className="mt-1 truncate text-[10px] font-semibold text-slate-700">✓ {voiceHint}</p>}
             </div>
           )}
           {(status || note) && phase !== 'listening' && (
