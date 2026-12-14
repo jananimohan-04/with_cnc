@@ -27,7 +27,8 @@ import { useDockDrag } from './AssistantDock';
 import { useResizable, ResizeGrip } from '@/lib/useResizable';
 import { getOpenAIApiKey } from '@/lib/copilot/openai';
 import { AiApiModal } from '@/components/AiApiModal';
-import { AI_PROVIDERS_EVENT, OPEN_AI_APIS_EVENT, getActiveProvider, getActiveProviderLabel, streamProviderChat } from '@/lib/ai/providers';
+import { AI_PROVIDERS_EVENT, OPEN_AI_APIS_EVENT, getActiveProvider, getActiveProviderLabel, getMicLabel, streamProviderChat } from '@/lib/ai/providers';
+import { MIC_FALLBACK_EVENT, VOICE_STATE_EVENT, micIsBack, micRecognizer } from '@/lib/ai/speechToText';
 const CONFIRM_DB_RE = /^(yes|yeah|yep|yup|ok|okay|confirm|confirmed|correct|crt|right|save|save it|add|add it|insert|do it|go ahead|proceed|sure|fine|yes confirm|yes save|yes correct|ok save|ok confirm|ஆம்|ஆமாம்|சரி|சரியா இருக்கு|சரி சேமி|சேமி|சேமிக்கவும்|போடு|போடுங்க|சேர்|சேர்த்துவிடு|கன்ஃபார்ம்|ஓகே|ஓகே சரி|ok sari|sari|aam|aama|correct dhaan|save pannu|add pannu|podu|podunga|confirm pannu|எஸ்|யெஸ்|எஸ் ஓகே|யெஸ் ஓகே|சரிங்க|கரெக்ட்|கன்பார்ம்|கன்ஃபார்ம் பண்ணு|சேவ் பண்ணு|ஓகே சேவ்)(?:\s+(?:sir|sar|madam|please|சார்|ஆர்|மேடம்|over|ஓவர்|ஓர்))*\s*[.!?]*$/i;
 const CANCEL_DB_RE = /^(no|nope|cancel|don't|dont|stop|abort|nevermind|never mind|wrong|இல்லை|வேண்டாம்|வேணாம்|ரத்து|கேன்சல்|தவறு|vendam|venam|illa|illai|cancel pannu|நோ)(?:\s+(?:sir|sar|madam|சார்|ஆர்|மேடம்|over|ஓவர்|ஓர்))*\s*[.!?]*$/i;
 import { rankNotes } from '../../supabase/functions/help-assistant/knowledge';
@@ -766,7 +767,10 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
   const location = useLocation();
   const allowedRef = useRef(allowed);
   allowedRef.current = allowed;
-  const SR: any = typeof window !== 'undefined' ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : null;
+  // BrowserSR is always on in the background (it waits for "Raaju mic on", "stop"...); SR takes the spoken questions and is the
+  // microphone chosen in Link AI APIs (a linked API, or the browser's own one).
+  const BrowserSR: any = typeof window !== 'undefined' ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : null;
+  const SR: any = micRecognizer();
   const [phase, setPhase] = useState<Phase>('idle');
   const [heard, setHeard] = useState('');
   const [note, setNote] = useState('');
@@ -784,8 +788,20 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
   const [menu, setMenu] = useState(false);
   const [apiModalOpen, setApiModalOpen] = useState(false);
   const [activeAiLabel, setActiveAiLabel] = useState(() => getActiveProviderLabel());
+  const [micLabel, setMicLabel] = useState(() => getMicLabel());
+  const [voiceState, setVoiceState] = useState<'' | 'hearing' | 'writing'>('');
   useEffect(() => {
-    const onChanged = () => setActiveAiLabel(getActiveProviderLabel());
+    const onState = (e: Event) => setVoiceState((e as CustomEvent<'' | 'hearing' | 'writing'>).detail);
+    window.addEventListener(VOICE_STATE_EVENT, onState);
+    return () => window.removeEventListener(VOICE_STATE_EVENT, onState);
+  }, []);
+  useEffect(() => {
+    const onChanged = () => {
+      setActiveAiLabel(getActiveProviderLabel());
+      setMicLabel(getMicLabel());
+      micIsBack();
+      if (recRef.current && activeRef.current) window.setTimeout(() => { if (recRef.current && activeRef.current) listenRef.current(); }, 0);   // listen on with the new choice
+    };
     const onOpenApis = () => { setMenu(false); setApiModalOpen(true); };
     window.addEventListener(AI_PROVIDERS_EVENT, onChanged);
     window.addEventListener(OPEN_AI_APIS_EVENT, onOpenApis);
@@ -806,6 +822,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
   const [voiceDraft, setVoiceDraft] = useState('');
   const [voiceInterim, setVoiceInterim] = useState('');
   const [voiceHint, setVoiceHint] = useState('');
+  const [micTrouble, setMicTrouble] = useState('');
   const voiceHintTimer = useRef<number>(0);
   const overHit = useRef(false);      // the person explicitly said "over"
   const [tips, setTips] = useState(false);
@@ -919,6 +936,16 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     window.clearTimeout(voiceHintTimer.current);
     setVoiceHint(msg);
     voiceHintTimer.current = window.setTimeout(() => setVoiceHint(''), 2600);
+  }, []);
+
+  useEffect(() => {
+    const on = (e: Event) => {
+      const why = String((e as CustomEvent<string>).detail || '');
+      setMicTrouble(langRef.current === 'ta' ? `மைக் AI வேலை செய்யவில்லை (${why}). இப்போது பிரவுசர் மைக் கேட்கிறது; மீண்டும் சொல்லுங்கள்.` : `The microphone AI failed (${why}). The browser's microphone listens now; please say that again.`);
+      window.setTimeout(() => setMicTrouble(''), 12000);
+    };
+    window.addEventListener(MIC_FALLBACK_EVENT, on);
+    return () => window.removeEventListener(MIC_FALLBACK_EVENT, on);
   }, []);
 
   const syncVoiceDraft = useCallback((segs: string[]) => {
@@ -1298,7 +1325,8 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     if (!SR || !activeRef.current) return;
     stopBarge();   // the "while talking" listener hands the microphone back first
     stopListening();
-    const r = new SR();
+    const Rec = micRecognizer();   // asked each time: the browser's microphone takes over while the linked API is down
+    const r = new Rec();
     r.lang = langRef.current === 'ta' ? 'ta-IN' : 'en-IN';
     r.interimResults = true;
     r.continuous = overRef.current;   // "over" mode: keep listening through pauses until user says "over"
@@ -1479,8 +1507,8 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
   // (talking, thinking, showing something on screen, or the mic is off) it still hears "Raaju mic on" / "Raaju mic off",
   // "close Raju", "stop" and "minimize" / "maximize". Its own voice coming back through the speakers is ignored.
   useEffect(() => {
-    if (!SR || phase === 'idle' || phase === 'listening') return;
-    const r = new SR();
+    if (!BrowserSR || phase === 'idle' || phase === 'listening') return;
+    const r = new BrowserSR();
     r.lang = lang === 'ta' ? 'ta-IN' : 'en-IN';
     r.continuous = true;
     r.interimResults = true;
@@ -1519,7 +1547,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     try { r.start(); } catch { /* the microphone is busy */ }
     return () => { stopped = true; if (bargeRef.current === r) bargeRef.current = null; try { r.abort(); } catch { /* ended */ } };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [SR, phase, lang, !!liveGuide, endSession]);
+  }, [BrowserSR, phase, lang, !!liveGuide, endSession]);
 
   // "Open Raju" / "Close Raju" / "Fullscreen" heard by the always-on microphone (or sent from anywhere in the app)
   useEffect(() => {
@@ -1915,7 +1943,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[13px] font-bold text-slate-800">Link AI APIs</span>
                 <span data-testid="menu-active-ai-label" className="block truncate text-[10px] font-semibold text-emerald-700">
-                  Default: {activeAiLabel}
+                  Mic: {micLabel} · Answers: {activeAiLabel}
                 </span>
               </span>
             </button>
@@ -2346,6 +2374,13 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
               {voiceInterim && (
                 <p className="mt-1 truncate text-[11px] italic text-violet-700">… {voiceInterim}</p>
               )}
+              {!voiceInterim && voiceState && phase === 'listening' && (
+                <p role="status" className="mt-1 flex items-center gap-1.5 text-[11px] italic text-violet-700">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-violet-600" />
+                  {voiceState === 'hearing' ? (lang === 'ta' ? 'உங்கள் குரல் கேட்கிறது…' : 'Hearing you…') : (lang === 'ta' ? 'நீங்கள் சொன்னதை எழுதுகிறது…' : 'Writing what you said…')}
+                </p>
+              )}
+              {micTrouble && <p role="alert" className="mt-1 text-[11px] font-semibold text-amber-700">{micTrouble}</p>}
               <div className="mt-1 flex items-center justify-between gap-2">
                 <p className="truncate text-[9.5px] text-slate-500">
                   {voiceHint

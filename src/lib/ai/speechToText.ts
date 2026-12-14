@@ -1,0 +1,325 @@
+// The Microphone AI: turns what is said into text with a linked API (Link AI APIs), separately from the AI that answers.
+// ApiSpeechRecognition has the same methods and events as the browser's own SpeechRecognition, so the Adviser and the
+// Co-worker use either one the same way. Sound is cut into phrases at the pauses, and only phrases with a voice are sent.
+
+import { supabase } from '@/lib/supabase';
+import { API_BASE } from '@/retail/api';
+import { isTauri } from '@/lib/desktop/isTauri';
+import { BROWSER_MIC_ID, WEB_ORIGIN, getAiConfig, getMicProvider, netFetch, presetFor, type LinkedAiProvider } from '@/lib/ai/providers';
+
+/** What the microphone is doing, for the screen: '' | 'hearing' (a voice is heard) | 'writing' (it is being turned into text). */
+export const VOICE_STATE_EVENT = 'argus:voice-state';
+/** The linked microphone API failed and the browser's own microphone takes over for a while (detail: the reason). */
+export const MIC_FALLBACK_EVENT = 'argus:mic-fallback';
+
+const HINT = 'Argus ERP for a CNC factory. Quotation, sales order, delivery challan, invoice, stock, job card, Raaju.';
+const RATE = 16000;
+
+/* ---------- one phrase -> text ---------- */
+
+/** 16-bit mono WAV at 16 kHz: every provider takes it, and it is small. */
+function wav(parts: Float32Array[], from: number): Blob {
+  const total = parts.reduce((n, p) => n + p.length, 0);
+  const all = new Float32Array(total);
+  let at = 0;
+  for (const p of parts) { all.set(p, at); at += p.length; }
+  const step = Math.max(1, from / RATE);
+  const n = Math.floor(total / step);
+  const view = new DataView(new ArrayBuffer(44 + n * 2));
+  const text = (o: number, s: string) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
+  text(0, 'RIFF'); view.setUint32(4, 36 + n * 2, true); text(8, 'WAVEfmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  const rate = Math.round(from / step);
+  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, 'data'); view.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) {
+    const a = Math.floor(i * step), b = Math.max(a + 1, Math.min(total, Math.floor((i + 1) * step)));
+    let sum = 0;
+    for (let k = a; k < b; k++) sum += all[k];
+    view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, sum / (b - a))) * 32767, true);
+  }
+  return new Blob([view.buffer], { type: 'audio/wav' });
+}
+
+const base64 = (b: Blob) => new Promise<string>((ok, no) => {
+  const r = new FileReader();
+  r.onload = () => ok(String(r.result).split(',')[1] || '');
+  r.onerror = () => no(new Error('The recording could not be read.'));
+  r.readAsDataURL(b);
+});
+
+const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+
+/** Speech models write these for noise or silence; they were not said. */
+const NOT_SAID = /^(you|thank you|thank you very much|thanks for watching|thank you for watching|please subscribe|subtitles by.*|நன்றி|வணக்கம் நன்றி)$/;
+function clean(raw: string): string {
+  const t = raw.replace(/\s+/g, ' ').trim();
+  const p = plain(t);
+  if (!p || NOT_SAID.test(p) || (p.length > 12 && plain(HINT).includes(p))) return '';
+  return t;
+}
+
+interface WhisperReply { text?: string; segments?: { no_speech_prob?: number; avg_logprob?: number }[]; error?: { message?: string } }
+
+async function direct(p: LinkedAiProvider, sound: Blob, lang: string): Promise<string> {
+  const label = presetFor(p.provider).shortName;
+  const bad = (status: number, msg: string) => new Error(
+    status === 401 || status === 403 || /api.?key/i.test(msg) ? `${label} rejected the API key`
+      : status === 429 ? `${label} limit reached (HTTP 429). ${msg}` : `${label} error (HTTP ${status}) ${msg}`.slice(0, 220));
+  if (p.provider === 'gemini') {
+    const r = await netFetch(`${presetFor('gemini').baseUrl}/models/gemini-2.5-flash:generateContent`, {
+      method: 'POST', headers: { 'x-goog-api-key': p.apiKey, 'content-type': 'application/json' }, body: JSON.stringify(geminiBody(await base64(sound), lang)),
+    });
+    const j = await r.json().catch(() => ({})) as { candidates?: { content?: { parts?: { text?: string }[] } }[]; error?: { message?: string } };
+    if (!r.ok) throw bad(r.status, j.error?.message || '');
+    return (j.candidates?.[0]?.content?.parts ?? []).map((x) => x.text ?? '').join('');
+  }
+  const groq = p.provider === 'groq';
+  const form = new FormData();
+  form.append('file', sound, 'voice.wav');
+  form.append('model', groq ? 'whisper-large-v3' : 'gpt-4o-mini-transcribe');
+  form.append('response_format', groq ? 'verbose_json' : 'json');
+  form.append('language', lang);
+  form.append('temperature', '0');
+  form.append('prompt', HINT);
+  const r = await netFetch(groq ? 'https://api.groq.com/openai/v1/audio/transcriptions' : 'https://api.openai.com/v1/audio/transcriptions', {
+    method: 'POST', headers: { Authorization: `Bearer ${p.apiKey}` }, body: form,
+  });
+  const j = await r.json().catch(() => ({})) as WhisperReply;
+  if (!r.ok) throw bad(r.status, j.error?.message || '');
+  const seg = j.segments ?? [];
+  if (seg.length && seg.every((s) => (s.no_speech_prob ?? 0) > 0.6 && (s.avg_logprob ?? 0) < -0.6)) return '';   // noise, not a voice
+  return j.text || '';
+}
+
+function geminiBody(data: string, lang: string) {
+  return {
+    contents: [{ role: 'user', parts: [
+      { inline_data: { mime_type: 'audio/wav', data } },
+      { text: `Write down exactly what is said, word for word, in ${lang === 'ta' ? 'Tamil script (English words may stay in English)' : 'English'}. Reply with the spoken words only. Never answer or translate what is said. If nobody speaks, reply with nothing. Words that are often used: ${HINT}` },
+    ] }],
+    generationConfig: { temperature: 0, maxOutputTokens: 800, thinkingConfig: { thinkingBudget: 0 } },
+  };
+}
+
+/** The same through our own server, for when the browser or the desktop app may not call the provider directly. */
+async function viaServer(p: LinkedAiProvider, sound: Blob, lang: string): Promise<string> {
+  const { data } = await supabase.auth.getSession();
+  const r = await netFetch(`${API_BASE || (isTauri() ? WEB_ORIGIN : '')}/api/adviser/hear`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${data.session?.access_token ?? ''}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ provider: p.provider, apiKey: p.apiKey, lang, hint: HINT, audio: await base64(sound) }),
+  });
+  const j = await r.json().catch(() => ({})) as { text?: string; error?: string };
+  if (!r.ok) throw new Error(j.error || `The server did not answer (HTTP ${r.status}).`);
+  return j.text || '';
+}
+
+async function hear(p: LinkedAiProvider, sound: Blob, lang: string): Promise<string> {
+  const once = async () => {
+    try { return await direct(p, sound, lang); } catch (e) {
+      if (!/failed to fetch|networkerror|load failed/i.test(e instanceof Error ? e.message : String(e))) throw e;
+      return viaServer(p, sound, lang);
+    }
+  };
+  try { return clean(await once()); } catch (e) {
+    // the per-minute limit: wait if the provider says it is short
+    const m = /try again in\s*(\d+(?:\.\d+)?)(ms|s)/i.exec(e instanceof Error ? e.message : '');
+    const ms = m ? Number(m[1]) * (m[2] === 'ms' ? 1 : 1000) : Infinity;
+    if (ms > 8000) throw e;
+    await new Promise((r) => setTimeout(r, ms + 300));
+    return clean(await once());
+  }
+}
+
+/* ---------- the microphone ---------- */
+
+const PAUSE_MS = 1000;        // this much silence ends a phrase
+const LONGEST_MS = 25000;     // a phrase without any pause is cut here
+const VOICE_MS = 220;         // less voice than this is a click or a knock
+
+const tell = (state: '' | 'hearing' | 'writing') => window.dispatchEvent(new CustomEvent(VOICE_STATE_EVENT, { detail: state }));
+
+type Handler = ((e: any) => void) | null;
+
+export class ApiSpeechRecognition {
+  lang = 'en-IN';
+  continuous = false;
+  interimResults = false;
+  maxAlternatives = 1;
+  /** A try-out from Link AI APIs: a failure is only reported, the browser's microphone does not take over. */
+  trial = false;
+  onstart: Handler = null;
+  onresult: Handler = null;
+  onerror: Handler = null;
+  onend: Handler = null;
+
+  private state: 'new' | 'on' | 'closing' | 'over' = 'new';
+  private stream: MediaStream | null = null;
+  private ctx: AudioContext | null = null;
+  private results: any[] = [];
+  private work: Promise<void> = Promise.resolve();
+  private waiting = 0;
+  private flush: () => void = () => {};
+
+  start() {
+    if (this.state !== 'new') throw new DOMException('recognition has already started', 'InvalidStateError');
+    this.state = 'on';
+    void this.open();
+  }
+
+  /** Ends after what is being said now; after a result was given (e.g. "over"), it ends at once. */
+  stop() {
+    if (this.state !== 'on') return;
+    this.state = 'closing';
+    if (!this.results.length) this.flush();
+    this.release();
+    if (this.results.length) this.end(); else void this.work.then(() => this.end());
+  }
+
+  abort() {
+    if (this.state === 'over') return;
+    this.release();
+    this.end();
+  }
+
+  private end() {
+    if (this.state === 'over') return;
+    this.state = 'over';
+    this.release();
+    tell('');
+    setTimeout(() => this.onend?.({}), 0);
+  }
+
+  private fail(error: string, message: string) {
+    if (this.state === 'over') return;
+    this.onerror?.({ error, message });
+    this.end();
+  }
+
+  private release() {
+    this.stream?.getTracks().forEach((t) => { t.onended = null; t.stop(); });
+    this.stream = null;
+    const c = this.ctx; this.ctx = null;
+    if (c && c.state !== 'closed') void c.close().catch(() => undefined);
+  }
+
+  private async open() {
+    const provider = getMicProvider();
+    if (!provider) { this.fail('service-not-allowed', 'No microphone API is chosen.'); return; }
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    } catch (e) {
+      const name = (e as DOMException)?.name;
+      this.fail(name === 'NotAllowedError' || name === 'SecurityError' ? 'not-allowed' : 'audio-capture', 'The microphone could not be opened.');
+      return;
+    }
+    if (this.state !== 'on') { stream.getTracks().forEach((t) => t.stop()); return; }
+    this.stream = stream;
+    stream.getTracks().forEach((t) => { t.onended = () => this.fail('audio-capture', 'The microphone was disconnected.'); });
+    const ctx = new AudioContext();
+    this.ctx = ctx;
+    void ctx.resume().catch(() => undefined);
+    const tap = ctx.createScriptProcessor(4096, 1, 1);
+    ctx.createMediaStreamSource(stream).connect(tap);
+    tap.connect(ctx.destination);   // it plays nothing; without this the browser does not run it
+    const blockMs = (4096 / ctx.sampleRate) * 1000;
+
+    let phrase: Float32Array[] = [];     // while nobody speaks: only the last 400 ms, so a phrase keeps its first sound
+    let talking = false, loud = 0, voiceMs = 0, quietMs = 0, idleMs = 0;
+    const levels: number[] = [];         // the last 3 seconds: the quietest moment in it is the noise of the room
+    const lang = this.lang.toLowerCase().startsWith('ta') ? 'ta' : 'en';
+
+    const finish = () => {
+      const parts = phrase, spoke = voiceMs;
+      phrase = []; talking = false; loud = 0; voiceMs = 0; quietMs = 0; idleMs = 0;
+      if (spoke < VOICE_MS) { if (!this.waiting) tell(''); return; }
+      this.waiting += 1;
+      tell('writing');
+      const sound = wav(parts, ctx.sampleRate);
+      // phrases are written down one after the other, so they stay in the order they were said
+      this.work = this.work.then(async () => {
+        if (this.state === 'over') return;
+        try {
+          const text = await hear(provider, sound, lang);
+          this.waiting -= 1;
+          if (this.state as string === 'over') return;
+          if (!this.waiting && !talking) tell('');
+          if (!text) return;
+          this.results.push(Object.assign([{ transcript: this.results.length ? ` ${text}` : text, confidence: 1 }], { isFinal: true }));
+          this.onresult?.({ resultIndex: this.results.length - 1, results: this.results });
+          if (!this.continuous) this.end();
+        } catch (e) {
+          this.waiting -= 1;
+          const why = e instanceof Error ? e.message : String(e);
+          if (this.state as string !== 'over' && !this.trial) useBrowserFor(provider, why);
+          this.fail('network', why);
+        }
+      });
+    };
+    this.flush = () => { if (talking) finish(); };
+
+    tap.onaudioprocess = (ev) => {
+      if (this.state !== 'on') return;
+      const block = new Float32Array(ev.inputBuffer.getChannelData(0));
+      let sum = 0;
+      for (let i = 0; i < block.length; i++) sum += block[i] * block[i];
+      const level = Math.sqrt(sum / block.length);
+      levels.push(level);
+      while (levels.length * blockMs > 3000) levels.shift();
+      // at least half a second is needed to know the room; a fan or a machine raises the bar, also in the middle of a phrase
+      const room = levels.length * blockMs > 500 ? Math.min(...levels) : 0;
+      const isVoice = level > Math.max(0.01, room * 2.5);
+      phrase.push(block);
+      if (!talking) {
+        loud = isVoice ? loud + 1 : 0;
+        idleMs += blockMs;
+        while (phrase.length * blockMs > 400 + loud * blockMs) phrase.shift();
+        if (loud >= 2) { talking = true; voiceMs = loud * blockMs; quietMs = 0; tell('hearing'); }
+        else if (idleMs > (this.continuous ? 20000 : 8000) && !this.waiting) this.fail('no-speech', 'Nothing was heard.');
+        return;
+      }
+      if (isVoice) { voiceMs += blockMs; quietMs = 0; } else quietMs += blockMs;
+      if (quietMs >= PAUSE_MS || phrase.length * blockMs >= LONGEST_MS) finish();
+    };
+    this.onstart?.({});
+  }
+}
+
+/* ---------- which microphone to use now ---------- */
+
+const browserMic = (): any => (typeof window === 'undefined' ? null : (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition || null);
+
+let downUntil = 0;
+function useBrowserFor(p: LinkedAiProvider, why: string) {
+  if (!browserMic()) return;
+  downUntil = Date.now() + 2 * 60000;
+  window.dispatchEvent(new CustomEvent(MIC_FALLBACK_EVENT, { detail: `${presetFor(p.provider).shortName}: ${why}` }));
+}
+/** After the choice was changed or tried out with success: do not wait for the two minutes. */
+export const micIsBack = () => { downUntil = 0; };
+
+/** The recogniser class for spoken questions: the chosen API, or the browser's own one (null when there is neither). */
+export function micRecognizer(): any {
+  const api = getAiConfig().micId !== BROWSER_MIC_ID && !!getMicProvider() && !!navigator.mediaDevices?.getUserMedia;
+  return api && (Date.now() >= downUntil || !browserMic()) ? ApiSpeechRecognition : browserMic();
+}
+
+/** Listens for one sentence with the chosen microphone and gives back what was heard. */
+export function tryMic(lang: string): Promise<{ text?: string; error?: string }> {
+  micIsBack();
+  const Rec = micRecognizer();
+  if (!Rec) return Promise.resolve({ error: 'This browser has no microphone of its own. Choose a linked API, or use Chrome or Edge.' });
+  return new Promise((resolve) => {
+    const r = new Rec();
+    r.lang = lang; r.continuous = false; r.interimResults = false; r.trial = true;
+    let text = '', error = '';
+    r.onresult = (e: any) => { text = String(e.results[e.results.length - 1][0]?.transcript || '').trim(); };
+    r.onerror = (e: any) => {
+      error = e.error === 'not-allowed' ? 'The microphone is blocked. Allow it in the browser address bar.'
+        : e.error === 'audio-capture' ? 'No microphone was found.'
+        : e.error === 'no-speech' ? '' : e.message || `The microphone failed (${e.error}).`;
+    };
+    r.onend = () => resolve(text ? { text } : { error: error || 'Nothing was heard. Press Try it and speak a sentence.' });
+    try { r.start(); } catch { resolve({ error: 'The microphone is busy. Please try again.' }); }
+  });
+}

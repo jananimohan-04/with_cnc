@@ -1,6 +1,7 @@
 // Central multi-provider AI registry, local storage, and unified streaming/completion adapters.
 // Supports OpenAI (ChatGPT), Google Gemini, Anthropic Claude, Groq, DeepSeek, Mistral, xAI, OpenRouter,
-// and Custom OpenAI-compatible APIs. One linked API (or 'server' built-in) is marked Default at a time.
+// and Custom OpenAI-compatible APIs. Two choices are kept: the AI that answers (defaultId; 'server' = built-in) and the one that
+// turns the voice from the microphone into text (micId; 'browser' = the browser's own, see speechToText.ts).
 
 import { supabase } from '@/lib/supabase';
 import { API_BASE } from '@/retail/api';
@@ -148,16 +149,23 @@ export interface AiProviderConfig {
   providers: LinkedAiProvider[];
   /** 'server' uses the built-in server ChatGPT key; any other value matches a LinkedAiProvider.id. */
   defaultId: string;
+  /** The microphone: 'browser' uses the browser's own speech recognition; any other value matches a LinkedAiProvider.id. */
+  micId: string;
 }
 
 const STORAGE_KEY = 'argus.ai.providers.v1';
 const LEGACY_OPENAI_KEY = 'argus.coworker.openai_key';
 export const SERVER_DEFAULT_ID = 'server';
+export const BROWSER_MIC_ID = 'browser';
 export const AI_PROVIDERS_EVENT = 'argus:ai-providers-changed';
 export const OPEN_AI_APIS_EVENT = 'argus:open-ai-apis';
 
 export const presetFor = (kind: ProviderKind): ProviderPreset =>
   AI_PROVIDERS.find((p) => p.id === kind) ?? AI_PROVIDERS[0];
+
+/** The providers that can turn a voice into text, and the model they use for it. The others can only read and write. */
+const HEARING: Partial<Record<ProviderKind, string>> = { groq: 'Whisper', openai: 'GPT-4o Transcribe', gemini: 'Gemini Flash' };
+export const hearingModel = (kind: ProviderKind): string | null => HEARING[kind] ?? null;
 
 const uid = () =>
   typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -185,11 +193,13 @@ function syncLegacyKey(cfg: AiProviderConfig) {
   } catch { /* ignore */ }
 }
 
-function saveConfig(cfg: AiProviderConfig): AiProviderConfig {
+function saveConfig(cfg: Omit<AiProviderConfig, 'micId'> & { micId?: string }): AiProviderConfig {
   const validIds = new Set(cfg.providers.map((p) => p.id));
+  const micId = cfg.micId ?? getAiConfig().micId;
   const clean: AiProviderConfig = {
     providers: cfg.providers,
     defaultId: cfg.defaultId !== SERVER_DEFAULT_ID && validIds.has(cfg.defaultId) ? cfg.defaultId : SERVER_DEFAULT_ID,
+    micId: cfg.providers.some((p) => p.id === micId && hearingModel(p.provider)) ? micId : BROWSER_MIC_ID,
   };
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(clean));
@@ -214,7 +224,8 @@ export function getAiConfig(): AiProviderConfig {
       const defaultId = typeof parsed.defaultId === 'string' && (parsed.defaultId === SERVER_DEFAULT_ID || list.some((p) => p.id === parsed.defaultId))
         ? parsed.defaultId
         : SERVER_DEFAULT_ID;
-      return { providers: list, defaultId };
+      const micId = list.some((p) => p.id === parsed.micId && hearingModel(p.provider)) ? (parsed.micId as string) : BROWSER_MIC_ID;
+      return { providers: list, defaultId, micId };
     }
     // Migrate legacy browser OpenAI key once if present
     const legacy = (localStorage.getItem(LEGACY_OPENAI_KEY) || '').trim();
@@ -227,18 +238,33 @@ export function getAiConfig(): AiProviderConfig {
         model: 'gpt-4o-mini',
         createdAt: new Date().toISOString(),
       };
-      const cfg: AiProviderConfig = { providers: [migrated], defaultId: migrated.id };
+      const cfg: AiProviderConfig = { providers: [migrated], defaultId: migrated.id, micId: BROWSER_MIC_ID };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
       return cfg;
     }
   } catch { /* ignore */ }
-  return { providers: [], defaultId: SERVER_DEFAULT_ID };
+  return { providers: [], defaultId: SERVER_DEFAULT_ID, micId: BROWSER_MIC_ID };
 }
 
 export function getActiveProvider(): LinkedAiProvider | null {
   const cfg = getAiConfig();
   if (cfg.defaultId === SERVER_DEFAULT_ID) return null;
   return cfg.providers.find((p) => p.id === cfg.defaultId) ?? null;
+}
+
+/** The linked API that listens, or null for the browser's own microphone. */
+export function getMicProvider(): LinkedAiProvider | null {
+  const cfg = getAiConfig();
+  return cfg.providers.find((p) => p.id === cfg.micId) ?? null;
+}
+
+export function getMicLabel(): string {
+  const p = getMicProvider();
+  return p ? `${presetFor(p.provider).shortName} ${hearingModel(p.provider)}` : 'Browser';
+}
+
+export function setMicProvider(id: string): AiProviderConfig {
+  return saveConfig({ ...getAiConfig(), micId: id });
 }
 
 export function getActiveProviderLabel(): string {
@@ -257,6 +283,7 @@ export function maskKey(key: string): string {
 export function addLinkedProvider(
   input: { provider: ProviderKind; label?: string; apiKey: string; model?: string; baseUrl?: string },
   makeDefault = true,
+  useForMic = false,
 ): AiProviderConfig {
   const cfg = getAiConfig();
   const preset = presetFor(input.provider);
@@ -272,6 +299,7 @@ export function addLinkedProvider(
   return saveConfig({
     providers: [entry, ...cfg.providers],
     defaultId: makeDefault ? entry.id : cfg.defaultId,
+    micId: useForMic ? entry.id : cfg.micId,
   });
 }
 
@@ -329,9 +357,9 @@ export interface AiRequestOpts {
   onStatus?: (message: string) => void;
 }
 
-const WEB_ORIGIN = 'https://with-cnc.vercel.app';
+export const WEB_ORIGIN = 'https://with-cnc.vercel.app';
 
-async function netFetch(input: string, init?: RequestInit): Promise<Response> {
+export async function netFetch(input: string, init?: RequestInit): Promise<Response> {
   if (isTauri()) {
     const { fetch: desktopFetch } = await import('@tauri-apps/plugin-http');
     try {

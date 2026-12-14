@@ -107,6 +107,53 @@ module.exports = function mountAdviser(app, SB) {
     res.end();
   });
 
+  // The same for the Microphone AI: one phrase (WAV, base64) -> { text }, when the browser or the desktop app cannot call the
+  // provider directly. Only these three fixed addresses are ever called; the key and the sound are never logged or saved.
+  app.post('/api/adviser/hear', async (req, res) => {
+    if (!(await who(req, res))) return;
+    const b = req.body || {};
+    const apiKey = String(b.apiKey || '').trim();
+    const lang = b.lang === 'ta' ? 'ta' : 'en';
+    const hint = String(b.hint || '').slice(0, 400);
+    const audio = String(b.audio || '');
+    if (!apiKey || !audio || audio.length > 6000000) return res.status(400).json({ error: 'Nothing to listen to.' });
+    const name = { groq: 'Groq', openai: 'ChatGPT', gemini: 'Gemini' }[b.provider];
+    if (!name) return res.status(400).json({ error: 'This AI cannot turn a voice into text.' });
+    try {
+      let up;
+      if (b.provider === 'gemini') {
+        up = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+          method: 'POST', headers: { 'x-goog-api-key': apiKey, 'content-type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/wav', data: audio } },
+              { text: `Write down exactly what is said, word for word, in ${lang === 'ta' ? 'Tamil script (English words may stay in English)' : 'English'}. Reply with the spoken words only. Never answer or translate what is said. If nobody speaks, reply with nothing. Words that are often used: ${hint}` }] }],
+            generationConfig: { temperature: 0, maxOutputTokens: 800, thinkingConfig: { thinkingBudget: 0 } },
+          }),
+        });
+      } else {
+        const form = new FormData();
+        form.append('file', new Blob([Buffer.from(audio, 'base64')], { type: 'audio/wav' }), 'voice.wav');
+        form.append('model', b.provider === 'groq' ? 'whisper-large-v3' : 'gpt-4o-mini-transcribe');
+        form.append('response_format', b.provider === 'groq' ? 'verbose_json' : 'json');
+        form.append('language', lang);
+        form.append('temperature', '0');
+        if (hint) form.append('prompt', hint);
+        up = await fetch(b.provider === 'groq' ? 'https://api.groq.com/openai/v1/audio/transcriptions' : 'https://api.openai.com/v1/audio/transcriptions', {
+          method: 'POST', headers: { Authorization: `Bearer ${apiKey}` }, body: form,
+        });
+      }
+      const j = await up.json().catch(() => ({}));
+      if (!up.ok) {
+        const m = String((j && j.error && j.error.message) || '').slice(0, 300);
+        return res.status(502).json({ error: up.status === 401 || up.status === 403 ? `${name} rejected the API key` : `${name} error (HTTP ${up.status}) ${m}` });
+      }
+      const seg = Array.isArray(j.segments) ? j.segments : [];
+      const noise = seg.length > 0 && seg.every((s) => (s.no_speech_prob || 0) > 0.6 && (s.avg_logprob || 0) < -0.6);
+      const text = b.provider === 'gemini' ? ((((j.candidates || [])[0] || {}).content || {}).parts || []).map((p) => p.text || '').join('') : String(j.text || '');
+      res.json({ text: noise ? '' : text.trim() });
+    } catch { res.status(502).json({ error: `${name} could not be reached.` }); }
+  });
+
   // Pass-through proxy for user-linked APIs (Gemini, Anthropic Claude, Groq, DeepSeek, Mistral, xAI, OpenRouter, custom)
   // when browser CORS prevents direct calls. The key stays scoped to this authenticated request and is never logged or saved.
   app.post('/api/adviser/proxy', async (req, res) => {

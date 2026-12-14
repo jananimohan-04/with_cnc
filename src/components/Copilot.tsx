@@ -28,6 +28,7 @@ import {
   type PipelineCardSummary
 } from '@/lib/copilot/openai';
 import { AI_PROVIDERS_EVENT, OPEN_AI_APIS_EVENT, getActiveProvider } from '@/lib/ai/providers';
+import { micRecognizer } from '@/lib/ai/speechToText';
 
 const ENDPOINT = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/help-assistant`;
 type Lang = 'ta' | 'tanglish' | 'en';
@@ -1159,7 +1160,10 @@ export function Copilot({
     if (!SR || micMutedRef.current || haltedRef.current || pausedByRef.current.size > 0) return;
     if (recRef.current) return;   // already listening: never start a second recogniser
 
-    const r = new SR();
+    // Waiting for "Raaju" all day stays with the browser's own recogniser; the microphone chosen in Link AI APIs listens
+    // only while the panel is open, so nothing said around the computer is sent to a linked API.
+    const Rec = (openRef.current && micRecognizer()) || SR;
+    const r = new Rec();
     r.lang = speechLangRef.current;
     r.continuous = false;
     r.interimResults = true;

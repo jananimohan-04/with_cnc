@@ -1,20 +1,24 @@
 import { useEffect, useState } from 'react';
-import { Check, CheckCircle2, Eye, EyeOff, Key, Loader2, Plus, Plug, Server, Star, Trash2, AlertTriangle } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, Key, Loader2, MessageSquareText, Mic, Plus, Plug, Trash2, AlertTriangle } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import {
   AI_PROVIDERS,
   AI_PROVIDERS_EVENT,
+  BROWSER_MIC_ID,
   SERVER_DEFAULT_ID,
   addLinkedProvider,
   getAiConfig,
+  hearingModel,
   maskKey,
   presetFor,
   removeLinkedProvider,
   setDefaultProvider,
+  setMicProvider,
   testProviderConnection,
   type AiProviderConfig,
   type ProviderKind,
 } from '@/lib/ai/providers';
+import { tryMic } from '@/lib/ai/speechToText';
 
 export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [cfg, setCfg] = useState<AiProviderConfig>(() => getAiConfig());
@@ -23,6 +27,9 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
   const [baseUrl, setBaseUrl] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [makeDefault, setMakeDefault] = useState(true);
+  const [useForMic, setUseForMic] = useState(false);
+  const [trying, setTrying] = useState<'' | 'ta-IN' | 'en-IN'>('');
+  const [heard, setHeard] = useState<{ text?: string; error?: string } | null>(null);
   const [testing, setTesting] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [linking, setLinking] = useState(false);
@@ -38,6 +45,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
     if (open) {
       setCfg(getAiConfig());
       setStatus(null);
+      setHeard(null);
     }
   }, [open]);
 
@@ -61,12 +69,15 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
       setStatus({ kind: 'err', text: 'Enter the Custom API endpoint URL (e.g. https://.../v1/chat/completions).' });
       return;
     }
+    const forMic = useForMic && !!hearingModel(provider);
+    const usedFor = makeDefault && forMic ? 'It now listens and answers.' : makeDefault ? 'It now answers your questions.' : forMic ? 'It now listens to your voice.' : '';
     // the same key linked twice: just make the existing one Default instead of adding a copy
     const dup = cfg.providers.find((p) => p.provider === provider && p.apiKey === trimmedKey && (provider !== 'custom' || (p.baseUrl || '') === baseUrl.trim()));
     if (dup) {
       if (makeDefault) setCfg(setDefaultProvider(dup.id));
+      if (forMic) setCfg(setMicProvider(dup.id));
       setApiKey('');
-      setStatus({ kind: 'ok', text: `${preset.shortName} is already linked${makeDefault ? ' and is now the Default AI.' : '.'}` });
+      setStatus({ kind: 'ok', text: `${preset.shortName} is already linked. ${usedFor}` });
       return;
     }
     // check the key works before saving it, so a wrong key never becomes the Default
@@ -91,12 +102,13 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
         ...(provider === 'custom' ? { baseUrl: baseUrl.trim() } : {}),
       },
       makeDefault,
+      forMic,
     );
     setCfg(nextCfg);
     setApiKey('');
     setStatus({
       kind: 'ok',
-      text: `${preset.shortName} linked${makeDefault ? ' and set as active Default AI.' : '.'}`,
+      text: `${preset.shortName} linked. ${usedFor}`,
     });
   };
 
@@ -127,18 +139,28 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
     setStatus(res.ok ? { kind: 'ok', text: `${item.label} (${item.model}) is working!` } : { kind: 'err', text: res.error || 'Test failed.' });
   };
 
-  const activeProvider = cfg.defaultId === SERVER_DEFAULT_ID ? null : cfg.providers.find((p) => p.id === cfg.defaultId) ?? null;
+  const tryNow = async (lang: 'ta-IN' | 'en-IN') => {
+    setHeard(null);
+    setTrying(lang);
+    setHeard(await tryMic(lang));
+    setTrying('');
+  };
+  // the last characters of the key tell two links of the same provider apart
+  const nameOf = (p: AiProviderConfig['providers'][number]) =>
+    `${p.label}${cfg.providers.filter((x) => x.provider === p.provider).length > 1 ? ` (…${p.apiKey.slice(-4)})` : ''}`;
+  const ears = cfg.providers.filter((p) => hearingModel(p.provider));
+  const selectClass = 'mt-2 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20';
 
   return (
     <Modal
       open={open}
       onClose={onClose}
       title="Link AI APIs"
-      subtitle={`Active Default: ${activeProvider ? `${activeProvider.label} (${activeProvider.model})` : 'Built-in Server (ChatGPT)'}`}
+      subtitle="Choose one AI to hear your voice and one to answer"
       size="lg"
       footer={
         <div className="flex w-full items-center justify-between gap-2">
-          <span className="text-[11px] text-slate-500">All AI features (Adviser, Teaching, Co-worker, Reports) use the selected Default API.</span>
+          <span className="text-[11px] text-slate-500">Your choices and keys are kept in this browser only.</span>
           <button
             type="button"
             onClick={onClose}
@@ -164,6 +186,45 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
             <span>{status.text}</span>
           </div>
         )}
+
+        {/* The two jobs: hearing and answering */}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <section data-testid="mic-ai" className="rounded-xl border border-violet-200 bg-violet-50/60 p-3.5">
+            <h3 className="flex items-center gap-1.5 text-xs font-bold text-violet-900"><Mic size={14} /> 1. Microphone</h3>
+            <p className="mt-0.5 text-[11px] text-slate-600">Turns what you say into text.</p>
+            <select aria-label="Microphone AI" data-testid="mic-ai-select" value={cfg.micId} className={selectClass}
+              onChange={(e) => { setHeard(null); setCfg(setMicProvider(e.target.value)); }}>
+              <option value={BROWSER_MIC_ID}>Browser microphone (free)</option>
+              {ears.map((p) => <option key={p.id} value={p.id}>{nameOf(p)} · {hearingModel(p.provider)}</option>)}
+            </select>
+            {!ears.length && <p className="mt-1.5 text-[11px] text-slate-500">Link Groq, ChatGPT or Gemini below to use it as the microphone.</p>}
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {(['ta-IN', 'en-IN'] as const).map((l) => (
+                <button key={l} type="button" disabled={!!trying} onClick={() => void tryNow(l)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-violet-300 bg-white px-2 py-1 text-[11px] font-semibold text-violet-800 hover:bg-violet-100 disabled:opacity-60">
+                  {trying === l ? <Loader2 size={11} className="animate-spin" /> : <Mic size={11} />}
+                  {trying === l ? 'Speak now…' : l === 'ta-IN' ? 'Try in Tamil' : 'Try in English'}
+                </button>
+              ))}
+            </div>
+            {heard && (
+              <p role="status" data-testid="mic-heard" className={`mt-2 text-[11px] ${heard.text ? 'text-slate-800' : 'text-red-700'}`}>
+                {heard.text ? <>Heard: <b>{heard.text}</b></> : heard.error}
+              </p>
+            )}
+          </section>
+
+          <section data-testid="answer-ai" className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5">
+            <h3 className="flex items-center gap-1.5 text-xs font-bold text-emerald-900"><MessageSquareText size={14} /> 2. Answers</h3>
+            <p className="mt-0.5 text-[11px] text-slate-600">Answers after you say "over" or press Send.</p>
+            <select aria-label="Answering AI" data-testid="answer-ai-select" value={cfg.defaultId} className={selectClass}
+              onChange={(e) => setCfg(setDefaultProvider(e.target.value))}>
+              <option value={SERVER_DEFAULT_ID}>Built-in Server (ChatGPT)</option>
+              {cfg.providers.map((p) => <option key={p.id} value={p.id}>{nameOf(p)} · {p.model}</option>)}
+            </select>
+            <p className="mt-1.5 text-[11px] text-slate-500">Also used by Teaching, Co-worker and Reports. If it fails, the built-in server answers.</p>
+          </section>
+        </div>
 
         {/* Add / Link new API */}
         <section className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
@@ -230,15 +291,20 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
-              <input
-                type="checkbox"
-                checked={makeDefault}
-                onChange={(e) => setMakeDefault(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
-              />
-              Set as default immediately
-            </label>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-slate-700">
+              <span>Use it for</span>
+              <label className={`inline-flex items-center gap-2 ${hearingModel(provider) ? 'cursor-pointer' : 'cursor-not-allowed text-slate-400'}`}
+                title={hearingModel(provider) ? undefined : `${preset.shortName} cannot turn a voice into text`}>
+                <input type="checkbox" disabled={!hearingModel(provider)} checked={useForMic && !!hearingModel(provider)} onChange={(e) => setUseForMic(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500" />
+                Microphone
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-2">
+                <input type="checkbox" checked={makeDefault} onChange={(e) => setMakeDefault(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500" />
+                Answers
+              </label>
+            </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -263,62 +329,21 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
           </div>
         </section>
 
-        {/* Linked APIs list + single Default selector */}
-        <section className="space-y-2">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-              Linked APIs ({cfg.providers.length + 1})
-            </h3>
-            <span className="text-[11px] text-slate-400">Select one Default API to use now</span>
-          </div>
+        {/* Linked APIs: the keys. Which one does what is chosen above. */}
+        {cfg.providers.length > 0 && <section className="space-y-2">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">Linked APIs ({cfg.providers.length})</h3>
 
-          <div className="space-y-1.5 max-h-60 overflow-y-auto pr-0.5">
-            {/* Built-in server ChatGPT option */}
-            <div
-              data-testid="ai-provider-row-server"
-              className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 transition ${
-                cfg.defaultId === SERVER_DEFAULT_ID
-                  ? 'border-emerald-300 bg-emerald-50/70'
-                  : 'border-slate-200 bg-white'
-              }`}
-            >
-              <div className="flex min-w-0 items-center gap-2.5">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
-                  <Server size={15} />
-                </span>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="truncate text-xs font-bold text-slate-800">Built-in Server (ChatGPT)</span>
-                    {cfg.defaultId === SERVER_DEFAULT_ID && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                        <Check size={10} /> Default (In Use)
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-slate-500">Always available. Also answers whenever a linked API fails.</p>
-                </div>
-              </div>
-              {cfg.defaultId !== SERVER_DEFAULT_ID && (
-                <button
-                  type="button"
-                  data-testid="set-default-server"
-                  onClick={() => setCfg(setDefaultProvider(SERVER_DEFAULT_ID))}
-                  className="shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-emerald-400 hover:text-emerald-700"
-                >
-                  Set Default
-                </button>
-              )}
-            </div>
-
+          <div className="space-y-1.5">
             {cfg.providers.map((item) => {
               const p = presetFor(item.provider);
               const isDef = cfg.defaultId === item.id;
+              const isMic = cfg.micId === item.id;
               return (
                 <div
                   key={item.id}
                   data-testid={`ai-provider-row-${item.id}`}
                   className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 transition ${
-                    isDef ? 'border-emerald-300 bg-emerald-50/70' : 'border-slate-200 bg-white'
+                    isDef || isMic ? 'border-emerald-300 bg-emerald-50/70' : 'border-slate-200 bg-white'
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
@@ -330,11 +355,8 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
                         <span className="truncate text-xs font-bold text-slate-800">{item.label}</span>
                         <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">{p.shortName}</span>
                         <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600">{item.model}</span>
-                        {isDef && (
-                          <span data-testid="active-default-badge" className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                            <Star size={9} /> Default (In Use)
-                          </span>
-                        )}
+                        {isMic && <span className="inline-flex items-center gap-1 rounded-full bg-violet-600 px-2 py-0.5 text-[10px] font-bold text-white"><Mic size={9} /> Microphone</span>}
+                        {isDef && <span data-testid="active-default-badge" className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white"><MessageSquareText size={9} /> Answers</span>}
                       </div>
                       <p className="font-mono text-[11px] text-slate-500">
                         Key: {maskKey(item.apiKey)}{item.baseUrl ? ` · ${item.baseUrl}` : ''}
@@ -342,16 +364,6 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
-                    {!isDef && (
-                      <button
-                        type="button"
-                        data-testid={`set-default-${item.id}`}
-                        onClick={() => setCfg(setDefaultProvider(item.id))}
-                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-emerald-400 hover:text-emerald-700"
-                      >
-                        Set Default
-                      </button>
-                    )}
                     <button
                       type="button"
                       disabled={testingId === item.id}
@@ -374,7 +386,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
               );
             })}
           </div>
-        </section>
+        </section>}
       </div>
     </Modal>
   );
