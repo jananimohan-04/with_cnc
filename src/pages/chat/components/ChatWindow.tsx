@@ -12,6 +12,7 @@ import {
   Folder,
   Calendar,
   Image as ImageIcon,
+  Film,
   ArrowDown,
   ChevronLeft,
   Search,
@@ -19,6 +20,10 @@ import {
 } from 'lucide-react';
 import type { Conversation, ChatMessage, UserColleague, Meeting } from '../types';
 import { MessageBubble } from './MessageBubble';
+import { isVideoFile, uploadChatVideo } from '../services/chatMedia';
+
+/** A video on its way to the storage (or one that did not get there, with the reason). */
+interface VideoUpload { id: string; conversationId: string; name: string; pct: number; error?: string; stop: () => void }
 
 /** "Last seen" in words: "just now", "5 min ago", "today 14:05", "yesterday 18:20", "1 Dec, 19:19". */
 function formatLastSeen(iso: string): string {
@@ -91,6 +96,8 @@ export function ChatWindow({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
+  const [uploads, setUploads] = useState<VideoUpload[]>([]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -175,11 +182,29 @@ export function ChatWindow({
     }
   };
 
+  // A video goes to the file storage first; the message is sent to the chat it was picked in once it is there,
+  // also when another chat has been opened in the meantime.
+  const sendVideo = async (file: File, folderPath: string) => {
+    const id = `${Date.now()}-${Math.random()}`;
+    const abort = new AbortController();
+    const patch = (p: Partial<VideoUpload>) => setUploads((all) => all.map((u) => (u.id === id ? { ...u, ...p } : u)));
+    const drop = () => setUploads((all) => all.filter((u) => u.id !== id));
+    setUploads((all) => [...all, { id, conversationId: conversation.id, name: file.name, pct: 0, stop: () => { abort.abort(); drop(); } }]);
+    try {
+      const done = await uploadChatVideo(file, conversation.id, (pct) => patch({ pct }), abort.signal);
+      onSendMessage({ content: '', type: 'file', attachments: [{ ...done, folder_path: folderPath }] });
+      drop();
+    } catch (err) {
+      if (!abort.signal.aborted) patch({ error: err instanceof Error ? err.message : 'The video could not be uploaded.' });
+    }
+  };
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>, folderPath = '/') => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
     Array.from(files).forEach((file) => {
+      if (isVideoFile(file)) { void sendVideo(file, folderPath); return; }
       const reader = new FileReader();
       reader.onload = () => {
         const url = reader.result as string;
@@ -428,6 +453,21 @@ export function ChatWindow({
         </div>
       )}
 
+      {/* Videos being uploaded to this chat */}
+      {uploads.filter((u) => u.conversationId === conversation.id).map((u) => (
+        <div key={u.id} role="status" className={`flex items-center gap-3 border-t px-4 py-2 text-xs shrink-0 ${u.error ? 'border-red-200 bg-red-50 text-red-800' : 'border-slate-200 bg-slate-50 text-slate-700'}`}>
+          <Film size={15} className="shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-semibold">{u.name}</p>
+            {u.error ? <p className="text-[11px]">{u.error}</p> : (
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-brand-600 transition-all" style={{ width: `${u.pct}%` }} /></div>
+            )}
+          </div>
+          {!u.error && <span className="w-9 text-right font-semibold">{u.pct}%</span>}
+          <button type="button" onClick={u.stop} title={u.error ? 'Close' : 'Cancel this upload'} aria-label={u.error ? 'Close' : 'Cancel this upload'} className="p-1 rounded-md text-slate-400 hover:text-slate-700"><X size={15} /></button>
+        </div>
+      ))}
+
       {/* Attachment Menu Popup */}
       {showAttachMenu && (
         <div className="absolute bottom-16 left-4 z-30 bg-white border border-slate-200 rounded-2xl shadow-xl p-2 w-56 animate-scale-in">
@@ -440,6 +480,17 @@ export function ChatWindow({
               <ImageIcon size={15} />
             </div>
             <span>Photos & Images</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => videoInputRef.current?.click()}
+            className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-orange-50 hover:text-brand-600 rounded-xl transition-colors text-left"
+          >
+            <div className="w-7 h-7 rounded-lg bg-violet-50 text-violet-600 flex items-center justify-center shrink-0">
+              <Film size={15} />
+            </div>
+            <span>Videos</span>
           </button>
 
           <button
@@ -519,6 +570,14 @@ export function ChatWindow({
         multiple
         className="hidden"
         onChange={(e) => handleFileUpload(e, '/Images')}
+      />
+      <input
+        ref={videoInputRef}
+        type="file"
+        accept="video/*,.mkv,.avi"
+        multiple
+        className="hidden"
+        onChange={(e) => handleFileUpload(e, '/Videos')}
       />
       <input
         ref={folderInputRef}

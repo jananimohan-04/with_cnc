@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import type { ChatMessage, Meeting } from '../types';
 import { MeetingCard } from './MeetingCard';
+import { ChatVideo } from './ChatVideo';
+import { isVideoFile } from '../services/chatMedia';
 
 function renderContentWithLinks(content: string, isOwn: boolean) {
   const urlRegex = /(https?:\/\/[^\s]+)/g;
@@ -190,13 +192,15 @@ export function MessageBubble({
           )}
 
           {/* Attachments rendering */}
-          {message.attachments && message.attachments.length > 0 && (
+          {!message.is_deleted && message.attachments && message.attachments.length > 0 && (
             <div className="space-y-1.5 mb-1.5">
               {message.attachments.map((att) => {
                 const isImage = att.file_type.startsWith('image/');
                 return (
                   <div key={att.id} className="overflow-hidden rounded-xl">
-                    {isImage ? (
+                    {isVideoFile({ name: att.file_name, type: att.file_type }) ? (
+                      <ChatVideo name={att.file_name} fileRef={att.file_url} bytes={att.file_size} isOwn={isOwn} />
+                    ) : isImage ? (
                       <div
                         onClick={() => onPreviewFile?.({ name: att.file_name, url: att.file_url, type: att.file_type, size: att.file_size })}
                         className="cursor-pointer overflow-hidden rounded-lg bg-black/10 hover:opacity-95 transition-opacity"

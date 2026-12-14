@@ -562,6 +562,7 @@ export const chatService = {
 
     let preview = params.content;
     if (type === 'image') preview = '📷 Photo';
+    else if (type === 'file' && params.attachments?.[0]?.file_type.startsWith('video/')) preview = '🎬 Video';
     else if (type === 'file') preview = `📎 ${params.attachments?.[0]?.file_name || 'Attachment'}`;
     else if (type === 'meeting') preview = `📅 Meeting: ${params.metadata?.title || 'Invitation'}`;
     else if (type === 'call_log') preview = params.content;
@@ -793,9 +794,19 @@ export const chatService = {
             filter: `conversation_id=eq.${conversationId}`,
           },
           (payload: any) => {
-            if (payload?.new) {
-              onMessage(payload.new as ChatMessage);
-            }
+            const row = payload?.new as ChatMessage | undefined;
+            if (!row) return;
+            if (row.type !== 'image' && row.type !== 'file') { onMessage(row); return; }
+            // the row comes without its photo / video / document, which is saved a moment later: show them together
+            void (async () => {
+              let attachments: ChatAttachment[] = [];
+              for (let i = 0; i < 6 && !attachments.length; i++) {
+                if (i) await new Promise((r) => setTimeout(r, 400 * i));
+                const { data } = await supabase.from('bi_chat_attachments').select('*').eq('message_id', row.id);
+                attachments = (data as ChatAttachment[]) || [];
+              }
+              onMessage({ ...row, sender_name: row.metadata?.sender_name || '', reply_to: row.metadata?.reply_to, attachments });
+            })();
           }
         )
         .on(

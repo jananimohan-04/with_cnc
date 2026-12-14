@@ -15,6 +15,8 @@ import {
   Video,
 } from 'lucide-react';
 import type { Conversation, ChatMessage, UserColleague, Meeting } from '../types';
+import { VideoTile } from './ChatVideo';
+import { isVideoFile } from '../services/chatMedia';
 import { downloadMeetingIcs } from '../services/icsGenerator';
 
 export function InfoPanel({
@@ -49,7 +51,7 @@ export function InfoPanel({
   const allAttachments = useMemo(() => {
     const list: any[] = [];
     messages.forEach((m) => {
-      if (m.attachments && m.attachments.length > 0) {
+      if (!m.is_deleted && m.attachments && m.attachments.length > 0) {
         m.attachments.forEach((att) => {
           list.push({ ...att, sender_name: m.sender_name, message_date: m.created_at });
         });
@@ -59,11 +61,11 @@ export function InfoPanel({
   }, [messages]);
 
   const mediaFiles = useMemo(() => {
-    return allAttachments.filter((a) => a.file_type.startsWith('image/'));
+    return allAttachments.filter((a) => a.file_type.startsWith('image/') || isVideoFile({ name: a.file_name, type: a.file_type }));
   }, [allAttachments]);
 
   const docFiles = useMemo(() => {
-    return allAttachments.filter((a) => !a.file_type.startsWith('image/'));
+    return allAttachments.filter((a) => !a.file_type.startsWith('image/') && !isVideoFile({ name: a.file_name, type: a.file_type }));
   }, [allAttachments]);
 
   // Grouped folders
@@ -249,7 +251,7 @@ export function InfoPanel({
             {mediaFiles.length === 0 ? (
               <div className="py-12 text-center text-slate-400">
                 <Image size={28} className="mx-auto mb-1.5 text-slate-300" />
-                <p>No photos shared yet</p>
+                <p>No photos or videos shared yet</p>
               </div>
             ) : (
               <div className="grid grid-cols-3 gap-1.5">
@@ -259,7 +261,9 @@ export function InfoPanel({
                     onClick={() => onPreviewFile({ name: m.file_name, url: m.file_url, type: m.file_type, size: m.file_size })}
                     className="aspect-square rounded-lg overflow-hidden bg-slate-100 cursor-pointer hover:opacity-90 border border-slate-200 transition-opacity"
                   >
-                    <img src={m.file_url} alt={m.file_name} className="w-full h-full object-cover" />
+                    {isVideoFile({ name: m.file_name, type: m.file_type })
+                      ? <VideoTile name={m.file_name} fileRef={m.file_url} />
+                      : <img src={m.file_url} alt={m.file_name} className="w-full h-full object-cover" />}
                   </div>
                 ))}
               </div>

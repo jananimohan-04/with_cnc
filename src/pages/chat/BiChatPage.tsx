@@ -286,6 +286,7 @@ function BiChatInner() {
     const unsubscribe = chatService.subscribeToConversation(
       activeConversation.id,
       (newMsg) => {
+        if (!isMounted) return;   // its photo or video arrived after another chat was opened
         setMessages((prev) => {
           if (prev.some((m) => m.id === newMsg.id)) return prev;
           return [...prev, newMsg];
@@ -307,7 +308,8 @@ function BiChatInner() {
       },
       (updatedMsg) => {
         setMessages((prev) =>
-          prev.map((m) => (m.id === updatedMsg.id ? updatedMsg : m))
+          // the changed row has no attachments of its own: keep the ones already shown (pin, edit)
+          prev.map((m) => (m.id === updatedMsg.id ? { ...m, ...updatedMsg, attachments: m.attachments } : m))
         );
       }
     );
@@ -359,6 +361,9 @@ function BiChatInner() {
     setMobileView('chat');
   };
 
+  const activeIdRef = useRef<string | null>(null);
+  activeIdRef.current = activeConversation?.id ?? null;
+
   const handleSendMessage = async (params: {
     content: string;
     type?: 'text' | 'image' | 'file';
@@ -387,10 +392,10 @@ function BiChatInner() {
         conversationName: activeConversation.type === 'group' ? activeConversation.title || '' : '',
       });
 
-      setMessages((prev) => {
-        if (prev.some((m) => m.id === msg.id)) return prev;
-        return [...prev, msg];
-      });
+      // a video can finish uploading after another chat was opened: it is shown only in its own chat
+      if (activeIdRef.current === activeConversation.id) {
+        setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev.map((m) => (m.id === msg.id ? msg : m)) : [...prev, msg]));
+      }
 
       setConversations((prev) =>
         prev.map((c) =>

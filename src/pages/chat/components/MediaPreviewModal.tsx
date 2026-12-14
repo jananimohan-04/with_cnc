@@ -1,4 +1,5 @@
 import { X, Download, FileText } from 'lucide-react';
+import { downloadUrl, isVideoFile, useFileUrl } from '../services/chatMedia';
 
 export function MediaPreviewModal({
   file,
@@ -7,9 +8,11 @@ export function MediaPreviewModal({
   file: { name: string; url: string; type: string; size?: number } | null;
   onClose: () => void;
 }) {
+  const { url, failed } = useFileUrl(file?.url);
   if (!file) return null;
 
   const isImage = file.type.startsWith('image/');
+  const isVideo = isVideoFile(file);
   const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
 
   return (
@@ -29,7 +32,7 @@ export function MediaPreviewModal({
           </div>
           <div className="flex items-center gap-2">
             <a
-              href={file.url}
+              href={downloadUrl(url, file.name)}
               download={file.name}
               target="_blank"
               rel="noreferrer"
@@ -48,7 +51,10 @@ export function MediaPreviewModal({
 
         {/* Content Preview */}
         <div className="w-full max-h-[80vh] flex items-center justify-center overflow-auto rounded-b-xl bg-slate-950 p-2">
-          {isImage ? (
+          {isVideo ? (
+            url ? <video src={url} controls autoPlay playsInline className="max-h-[75vh] max-w-full rounded bg-black" />
+              : <p className="py-16 text-sm text-slate-300">{failed ? 'This video could not be opened.' : 'Opening the video…'}</p>
+          ) : isImage ? (
             <img src={file.url} alt={file.name} className="max-h-[75vh] max-w-full object-contain rounded shadow-lg" />
           ) : isPdf ? (
             <iframe src={file.url} title={file.name} className="w-full h-[75vh] rounded border-0" />

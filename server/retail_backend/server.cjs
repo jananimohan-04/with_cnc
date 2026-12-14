@@ -2257,6 +2257,8 @@ app.post('/api/permissions/global-disabled', (req, res) => {
 
 require('./accessPackages.cjs')(app, { ok, db, save, audit, SB });
 
+require('./chatMedia.cjs')({ app, SB });   // BI Chat videos
+
 /* BI Chat — Company user directory & participant resolution */
 app.get('/api/bi-chat/colleagues', async (req, res) => {
   try {
