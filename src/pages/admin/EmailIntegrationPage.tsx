@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import {
   Mail,
-  Send,
   Inbox,
   CheckCircle2,
   AlertCircle,
@@ -13,17 +12,11 @@ import {
   ExternalLink,
   Users,
   Search,
-  Building2,
   Server,
-  Key,
-  Clock,
   X,
-  Shield,
   Check,
   ChevronDown,
   Info,
-  UserCheck,
-  UserX,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { MailboxPanel } from './MailboxPanel';
@@ -164,6 +157,12 @@ export function EmailIntegrationPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {                                        // a success message goes away by itself
+    if (feedback?.type !== 'success') return;
+    const t = setTimeout(() => setFeedback(null), 5000);
+    return () => clearTimeout(t);
+  }, [feedback]);
 
   // Open Connect Modal
   const handleOpenConnect = (acc?: EmailAccount) => {
@@ -309,9 +308,9 @@ export function EmailIntegrationPage() {
     setFeedback(null);
     try {
       const res = await mailIntegrationApi.testConnection({ id: acc.id, test_type: testType });
-      setFeedback({ type: 'success', message: `✅ ${acc.email} (${testType.toUpperCase()}): ${res.message}` });
+      setFeedback({ type: 'success', message: `${acc.email} (${testType.toUpperCase()}): ${res.message}` });
     } catch (e: any) {
-      setFeedback({ type: 'error', message: `❌ ${acc.email} (${testType.toUpperCase()}): ${e.message}` });
+      setFeedback({ type: 'error', message: `${acc.email} (${testType.toUpperCase()}): ${e.message}` });
     } finally {
       setTestingId(null);
     }
@@ -352,345 +351,99 @@ export function EmailIntegrationPage() {
     });
   }, [accounts, typeFilter, searchQuery, colleagues]);
 
+  // the mailbox that is open below (the panel opens the first readable one by itself)
+  const usable = accounts.filter((a) => a.can_use !== false);
+  const openBoxId = (usable.find((a) => a.id === boxId) ?? usable.find((a) => a.type !== 'sending') ?? usable[0])?.id;
+  const iconBtn = 'inline-flex h-7 min-w-[1.75rem] items-center justify-center rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50';
+
   const canManage = isSuperAdmin || isCompanyAdmin || callerPerms.can_connect_sending || callerPerms.can_connect_receiving;
 
   return (
-    <div className="min-h-full p-4 sm:p-6 lg:p-8 space-y-6 bg-[#f8fbff] text-slate-800 font-sans">
-      {/* Single Compact Header & Controls Bar */}
-      <div className="bg-white px-4 py-3 rounded-2xl border border-slate-200 shadow-2xs flex flex-wrap xl:flex-nowrap items-center justify-between gap-3">
-        {/* Title */}
-        <div className="flex items-center gap-2.5 shrink-0">
-          <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center shrink-0">
-            <Mail className="w-4 h-4" />
+    <div className="min-h-full space-y-2.5 bg-[#f8fbff] p-2.5 font-sans text-slate-800 sm:p-3">
+      {/* The connected mail IDs: one slim block, so the mailbox below gets the screen */}
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs" data-testid="mail-ids">
+        <div className="flex flex-wrap items-center gap-2 px-3 py-1.5">
+          <h1 className="flex shrink-0 items-center gap-1.5 text-sm font-black text-slate-900"><Mail className="h-4 w-4 text-blue-600" />Email Integration</h1>
+          <span className="shrink-0 text-[11px] text-slate-500">{accounts.length} mail ID{accounts.length === 1 ? '' : 's'}</span>
+          <div className="relative min-w-[9rem] flex-1 sm:max-w-[16rem]">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input type="text" placeholder="Search mail ID or user" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)}
+              className="h-7 w-full rounded-lg border border-slate-200 bg-white !pl-8 pr-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-none" />
           </div>
-          <h1 className="text-base sm:text-lg font-black text-slate-900 tracking-tight whitespace-nowrap">
-            Email Integration
-          </h1>
-        </div>
-
-        {/* Search & Type Filter */}
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 justify-start xl:justify-center min-w-0">
-          <div className="relative w-full sm:w-64 lg:w-72">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              placeholder="Search by mail ID, user, or provider..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl bg-slate-50 border border-slate-200 text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-
-          <div className="flex max-w-full flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs sm:shrink-0">
-            {(
-              [
-                { id: 'all', label: 'All Mail IDs' },
-                { id: 'both', label: 'Send & Receive' },
-                { id: 'sending', label: 'Sending' },
-                { id: 'receiving', label: 'Receiving' },
-              ] as const
-            ).map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTypeFilter(t.id)}
-                className={`px-2.5 py-1 rounded-lg font-bold text-[11px] cursor-pointer transition-all whitespace-nowrap ${
-                  typeFilter === t.id
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {t.label}
-              </button>
+          <div className="flex items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+            {([['all', 'All'], ['both', 'Send & Receive'], ['sending', 'Sending'], ['receiving', 'Receiving']] as const).map(([id, label]) => (
+              <button key={id} type="button" onClick={() => setTypeFilter(id)}
+                className={`whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-bold ${typeFilter === id ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'}`}>{label}</button>
             ))}
           </div>
-        </div>
-
-        {/* Right Actions: Refresh + Connect Mail ID */}
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={loadData}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors shadow-2xs cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 text-blue-600 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </button>
-
-          {canManage && (
-            <button
-              type="button"
-              onClick={() => handleOpenConnect()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 font-bold text-xs text-white shadow-sm shadow-blue-500/25 transition-all cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Connect Mail ID</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Global Feedback Banner */}
-      {feedback && (
-        <div
-          className={`flex items-center justify-between p-3.5 rounded-xl border text-xs font-medium shadow-xs transition-all ${
-            feedback.type === 'success'
-              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-              : 'bg-red-50 border-red-300 text-red-900'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {feedback.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            ) : (
-              <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
-            )}
-            <span>{feedback.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="opacity-70 hover:opacity-100 cursor-pointer p-1"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {/* Connected Mail IDs List / Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
-        {filteredAccounts.length === 0 ? (
-          <div className="p-12 text-center bg-white space-y-3">
-            <div className="w-16 h-16 rounded-3xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center mx-auto mb-3 shadow-2xs">
-              <Mail className="w-8 h-8" />
-            </div>
-            <h3 className="text-base font-bold text-slate-900">No Connected Mail IDs Found</h3>
-            <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-              Connect your business or personal mailbox (Gmail, Outlook, Zoho, Custom SMTP/IMAP) to enable AI email dispatch and team communication.
-            </p>
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            <button type="button" onClick={loadData} disabled={loading} title="Refresh" aria-label="Refresh" className={iconBtn}><RefreshCw className={`h-3.5 w-3.5 text-blue-600 ${loading ? 'animate-spin' : ''}`} /></button>
             {canManage && (
-              <button
-                type="button"
-                onClick={() => handleOpenConnect()}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 font-bold text-xs text-white shadow-md shadow-blue-500/25 transition-all cursor-pointer mt-2"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Connect Your First Mail ID</span>
-              </button>
+              <button type="button" onClick={() => handleOpenConnect()} className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 px-2.5 text-xs font-bold text-white hover:bg-blue-500"><Plus className="h-3.5 w-3.5" />Connect Mail ID</button>
             )}
           </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-600 min-w-[780px]">
-              <thead className="bg-slate-50/80 text-[10px] text-slate-400 uppercase font-mono font-bold tracking-wider border-b border-slate-200">
-                <tr>
-                  <th className="p-4">CONNECTED MAIL ID</th>
-                  <th className="p-4">SUPPORTED USERS (WHO CAN USE THIS MAIL)</th>
-                  <th className="p-4">CAPABILITIES</th>
-                  <th className="p-4">SERVER PROTOCOLS</th>
-                  <th className="p-4 text-right">ACTIONS</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 font-medium">
-                {filteredAccounts.map((acc) => {
-                  const isTestingSmtp = testingId === `${acc.id}-smtp`;
-                  const isTestingImap = testingId === `${acc.id}-imap`;
-                  const assignedUsers = (acc.assigned_user_ids || [])
-                    .map((uid) => colleagues.find((c) => c.id === uid))
-                    .filter(Boolean) as { id: string; full_name: string; email: string; role: string }[];
+        </div>
 
-                  return (
-                    <tr key={acc.id} className="hover:bg-slate-50/80 transition-colors">
-                      {/* Column 1: Connected Mail ID & Provider */}
-                      <td className="p-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center font-bold text-xs shrink-0 shadow-2xs">
-                            {acc.provider === 'gmail'
-                              ? 'G'
-                              : acc.provider === 'outlook'
-                              ? 'MS'
-                              : acc.provider === 'zoho'
-                              ? 'Z'
-                              : 'M'}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-slate-900 text-xs truncate max-w-[200px]">
-                                {acc.email}
-                              </span>
-                              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase font-mono bg-slate-100 text-slate-600 border border-slate-200">
-                                {acc.provider}
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-slate-500 font-medium mt-0.5 truncate max-w-[220px]">
-                              {acc.name || acc.from_name || 'Mailbox'}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Column 2: Supported Users (Straight to that Selecting the Users) */}
-                      <td className="p-4">
-                        <div className="flex items-center justify-between gap-2 max-w-sm">
-                          <div className="flex-1 min-w-0">
-                            {acc.is_shared ? (
-                              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
-                                <Building2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                <span>All Users (Company-wide Support)</span>
-                              </div>
-                            ) : assignedUsers.length > 0 ? (
-                              <div className="flex flex-wrap items-center gap-1">
-                                {assignedUsers.slice(0, 3).map((u) => (
-                                  <span
-                                    key={u.id}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-semibold"
-                                  >
-                                    <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-                                    <span className="truncate max-w-[100px]">{u.full_name || u.email}</span>
-                                  </span>
-                                ))}
-                                {assignedUsers.length > 3 && (
-                                  <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 font-mono text-[10px] font-bold border border-slate-200">
-                                    +{assignedUsers.length - 3} more
-                                  </span>
-                                )}
-                              </div>
-                            ) : (
-                              <span className="text-slate-400 text-xs italic">
-                                No users assigned yet
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Direct Inline Selector Button */}
-                          {canManage && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenAssignModal(acc)}
-                              className="px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-300 text-[11px] font-bold transition-all flex items-center gap-1 shrink-0 cursor-pointer shadow-2xs"
-                              title="Select which users this mail ID supports"
-                            >
-                              <Users className="w-3.5 h-3.5 text-blue-600" />
-                              <span>Select Users</span>
-                              <ChevronDown className="w-3 h-3 text-slate-400" />
-                            </button>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Column 3: Capabilities */}
-                      <td className="p-4">
-                        <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase font-mono ${
-                            acc.type === 'both'
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : acc.type === 'sending'
-                              ? 'bg-purple-50 text-purple-700 border border-purple-200'
-                              : 'bg-blue-50 text-blue-700 border border-blue-200'
-                          }`}
-                        >
-                          {acc.type === 'both'
-                            ? 'Send & Receive'
-                            : acc.type === 'sending'
-                            ? 'Sending Only'
-                            : 'Receiving Only'}
-                        </span>
-                      </td>
-
-                      {/* Column 4: Server Protocols & Live Tests */}
-                      <td className="p-4">
-                        <div className="flex items-center gap-1.5">
-                          {(acc.type === 'sending' || acc.type === 'both') && (
-                            <button
-                              type="button"
-                              disabled={isTestingSmtp}
-                              onClick={() => handleTestAccount(acc, 'smtp')}
-                              className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold border border-slate-200 transition-colors inline-flex items-center gap-1 cursor-pointer"
-                              title="Verify SMTP Outbound"
-                            >
-                              {isTestingSmtp ? (
-                                <Loader2 className="w-3 h-3 animate-spin text-blue-600" />
-                              ) : (
-                                <Server className="w-3 h-3 text-slate-500" />
-                              )}
-                              <span>SMTP</span>
-                            </button>
-                          )}
-
-                          {(acc.type === 'receiving' || acc.type === 'both') && (
-                            <button
-                              type="button"
-                              disabled={isTestingImap}
-                              onClick={() => handleTestAccount(acc, 'imap')}
-                              className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold border border-slate-200 transition-colors inline-flex items-center gap-1 cursor-pointer"
-                              title="Verify IMAP Inbound"
-                            >
-                              {isTestingImap ? (
-                                <Loader2 className="w-3 h-3 animate-spin text-blue-600" />
-                              ) : (
-                                <Inbox className="w-3 h-3 text-slate-500" />
-                              )}
-                              <span>IMAP</span>
-                            </button>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Column 5: Actions */}
-                      <td className="p-4 text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          {acc.can_use !== false && (
-                            <button
-                              type="button"
-                              onClick={() => openBox(acc.id)}
-                              className="mr-1 inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-blue-500 cursor-pointer"
-                              title={acc.type === 'sending' ? 'Write a mail' : 'Read and send mail'}
-                            >
-                              {acc.type === 'sending' ? <Send className="w-3.5 h-3.5" /> : <Inbox className="w-3.5 h-3.5" />}
-                              <span>Open mail</span>
-                            </button>
-                          )}
-                          {canManage && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenConnect(acc)}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
-                                title="Edit Connection"
-                              >
-                                <Edit2 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteAccount(acc.id, acc.email)}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
-                                title="Disconnect Mail ID"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+        {feedback && (
+          <div className={`flex items-center gap-2 border-t px-3 py-1 text-xs font-medium ${feedback.type === 'success' ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-red-200 bg-red-50 text-red-900'}`}>
+            {feedback.type === 'success' ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" /> : <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-600" />}
+            <span className="min-w-0 flex-1 break-words">{feedback.message}</span>
+            <button type="button" onClick={() => setFeedback(null)} aria-label="Close message" className="shrink-0 p-0.5 opacity-70 hover:opacity-100"><X className="h-3.5 w-3.5" /></button>
           </div>
         )}
 
-        {/* Table Footer */}
-        <div className="border-t border-slate-100 p-3.5 flex items-center justify-between text-xs text-slate-500 font-medium bg-slate-50/50">
-          <div>
-            Showing <strong className="text-slate-800">{filteredAccounts.length}</strong> connected mail IDs
+        {filteredAccounts.length === 0 ? (
+          <p className="border-t border-slate-100 px-3 py-3 text-center text-xs text-slate-500">
+            {loading ? 'Loading…' : accounts.length ? 'No mail ID matches your search.' : 'No mail ID is connected yet. Press "Connect Mail ID" to add your Gmail, Outlook, Zoho or company mail.'}
+          </p>
+        ) : (
+          <div className="max-h-[40vh] divide-y divide-slate-100 overflow-y-auto border-t border-slate-100 md:max-h-[114px]">
+            {filteredAccounts.map((acc) => {
+              const names = (acc.assigned_user_ids || []).map((id) => colleagues.find((x) => x.id === id)).filter(Boolean).map((x) => x!.full_name || x!.email);
+              const people = acc.is_shared ? 'All users' : !names.length ? 'No users yet' : names.length > 2 ? `${names.slice(0, 2).join(', ')} +${names.length - 2}` : names.join(', ');
+              const isOpen = acc.id === openBoxId;
+              return (
+                <div key={acc.id} className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 text-xs ${isOpen ? 'bg-blue-50' : 'hover:bg-slate-50'}`}>
+                  <span className="flex min-w-0 basis-full items-center gap-2 md:basis-0 md:grow" title={acc.name || acc.email}>
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${acc.last_error ? 'bg-red-500' : 'bg-emerald-500'}`} title={acc.last_error || 'Connected'} />
+                    <b className="truncate text-slate-900">{acc.email}</b>
+                    <span className="shrink-0 text-[11px] text-slate-500">{acc.type === 'both' ? 'Send & Receive' : acc.type === 'sending' ? 'Sending only' : 'Receiving only'}</span>
+                  </span>
+                  {canManage ? (
+                    <button type="button" onClick={() => handleOpenAssignModal(acc)} title={`Who can use it: ${acc.is_shared ? 'all users' : names.join(', ') || 'nobody yet'}. Press to change.`} className={`${iconBtn} max-w-[16rem] gap-1 px-2`}>
+                      <Users className="h-3.5 w-3.5 shrink-0 text-blue-600" /><span className="truncate">{people}</span><ChevronDown className="h-3 w-3 shrink-0 text-slate-400" />
+                    </button>
+                  ) : <span className="max-w-[16rem] truncate text-slate-600">{people}</span>}
+                  <span className="ml-auto flex items-center gap-1 md:ml-0">
+                    {acc.type !== 'receiving' && (
+                      <button type="button" disabled={testingId === `${acc.id}-smtp`} onClick={() => handleTestAccount(acc, 'smtp')} title="Test sending (SMTP)" aria-label="Test sending" className={iconBtn}>
+                        {testingId === `${acc.id}-smtp` ? <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" /> : <Server className="h-3.5 w-3.5" />}
+                      </button>
+                    )}
+                    {acc.type !== 'sending' && (
+                      <button type="button" disabled={testingId === `${acc.id}-imap`} onClick={() => handleTestAccount(acc, 'imap')} title="Test receiving (IMAP)" aria-label="Test receiving" className={iconBtn}>
+                        {testingId === `${acc.id}-imap` ? <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" /> : <Inbox className="h-3.5 w-3.5" />}
+                      </button>
+                    )}
+                    {canManage && <>
+                      <button type="button" onClick={() => handleOpenConnect(acc)} title="Edit connection" aria-label="Edit connection" className={iconBtn}><Edit2 className="h-3.5 w-3.5" /></button>
+                      <button type="button" onClick={() => handleDeleteAccount(acc.id, acc.email)} title="Disconnect mail ID" aria-label="Disconnect mail ID" className={`${iconBtn} hover:!text-red-600`}><Trash2 className="h-3.5 w-3.5" /></button>
+                    </>}
+                    {acc.can_use !== false && (
+                      <button type="button" onClick={() => openBox(acc.id)} className={`ml-1 inline-flex h-7 w-[5.5rem] items-center justify-center gap-1 rounded-lg text-[11px] font-bold ${isOpen ? 'border border-blue-300 bg-white text-blue-700' : 'bg-blue-600 text-white hover:bg-blue-500'}`}>
+                        {isOpen ? 'Opened' : 'Open mail'}
+                      </button>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
           </div>
-        </div>
+        )}
       </div>
 
       {/* The mailbox itself: received mail, sent mail, new mail */}
-      <div ref={boxRef} className="scroll-mt-4">
+      <div ref={boxRef} className="scroll-mt-2">
         <MailboxPanel accounts={accounts} selectedId={boxId} onSelect={setBoxId} />
       </div>
 

@@ -195,7 +195,7 @@ export function MailboxPanel({ accounts, selectedId, onSelect }: { accounts: Ema
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs" data-testid="mailbox">
       {/* bar */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-3 py-2.5">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-3 py-1.5">
         {usable.length > 1 ? (
           <select value={acc.id} onChange={(e) => go(e.target.value, 'inbox')} aria-label="Mail ID" className="max-w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800">
             {usable.map((a) => <option key={a.id} value={a.id}>{a.email}</option>)}
@@ -226,7 +226,7 @@ export function MailboxPanel({ accounts, selectedId, onSelect }: { accounts: Ema
       {!readable ? (
         <p className="p-8 text-center text-xs text-slate-500">This mail ID is connected for sending only. Edit it and choose "Send &amp; Receive" to see its mails here.</p>
       ) : (
-        <div className="flex h-[70vh] min-h-[420px]">
+        <div className="flex h-[70vh] min-h-[420px] md:h-[calc(100vh-300px)]">
           {/* the mails */}
           <div className={`${openUid != null ? 'hidden md:flex' : 'flex'} w-full flex-col border-slate-200 md:w-[320px] md:shrink-0 md:border-r lg:w-[380px]`}>
             <div className="flex-1 overflow-y-auto">
