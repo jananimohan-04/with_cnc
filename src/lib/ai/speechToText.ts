@@ -70,7 +70,7 @@ async function direct(p: LinkedAiProvider, sound: Blob, lang: string, hint: stri
     status === 401 || status === 403 || /api.?key/i.test(msg) ? `${label} rejected the API key`
       : status === 429 ? `${label} limit reached (HTTP 429). ${msg}` : `${label} error (HTTP ${status}) ${msg}`.slice(0, 220));
   if (p.provider === 'gemini') {
-    const r = await netFetch(`${presetFor('gemini').baseUrl}/models/gemini-2.5-flash:generateContent`, {
+    const r = await netFetch(`${presetFor('gemini').baseUrl}/models/gemini-3.5-flash-lite:generateContent`, {
       method: 'POST', headers: { 'x-goog-api-key': p.apiKey, 'content-type': 'application/json' }, body: JSON.stringify(geminiBody(await base64(sound), lang)),
     });
     const j = await r.json().catch(() => ({})) as { candidates?: { content?: { parts?: { text?: string }[] } }[]; error?: { message?: string } };
@@ -101,7 +101,7 @@ function geminiBody(data: string, lang: string) {
       { inline_data: { mime_type: 'audio/wav', data } },
       { text: `Write down exactly what is said, word for word, in ${lang === 'ta' ? 'Tamil script (English words may stay in English)' : 'English'}. Reply with the spoken words only. Never answer or translate what is said. If nobody speaks, reply with nothing. Words that are often used: ${HINT}` },
     ] }],
-    generationConfig: { temperature: 0, maxOutputTokens: 800, thinkingConfig: { thinkingBudget: 0 } },
+    generationConfig: { temperature: 0, maxOutputTokens: 1200 },   // Flash-Lite thinks very little by default
   };
 }
 

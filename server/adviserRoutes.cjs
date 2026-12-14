@@ -32,6 +32,8 @@ module.exports = function mountAdviser(app, SB) {
     if (r.error) { res.status(r.error).json({ error: r.message }); return null; }
     return { ...b, provider: r.entry.provider, apiKey: r.entry.apiKey, model: r.entry.model || b.model, baseUrl: r.entry.baseUrl || '' };
   }
+  /** Google no longer gives the Gemini 2.x models to new keys: an old saved choice uses the current model. */
+  const geminiModel = (m) => (!m || /^gemini-(1\.|2\.0|2\.5)/i.test(m) ? 'gemini-3.5-flash-lite' : m);
   const hits = new Map();   // person -> [timestamps]
   const limit = () => Number(process.env.ADVISER_PER_MINUTE || 40);
 
@@ -134,12 +136,12 @@ module.exports = function mountAdviser(app, SB) {
     try {
       let up;
       if (b.provider === 'gemini') {
-        up = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+        up = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', {
           method: 'POST', headers: { 'x-goog-api-key': apiKey, 'content-type': 'application/json' },
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/wav', data: audio } },
               { text: `Write down exactly what is said, word for word, in ${lang === 'ta' ? 'Tamil script (English words may stay in English)' : 'English'}. Reply with the spoken words only. Never answer or translate what is said. If nobody speaks, reply with nothing. Words that are often used: ${hint}` }] }],
-            generationConfig: { temperature: 0, maxOutputTokens: 800, thinkingConfig: { thinkingBudget: 0 } },
+            generationConfig: { temperature: 0, maxOutputTokens: 1200 },
           }),
         });
       } else {
@@ -190,14 +192,14 @@ module.exports = function mountAdviser(app, SB) {
     let up;
     try {
       if (provider === 'gemini') {
-        const ep = `${baseUrl || 'https://generativelanguage.googleapis.com/v1beta'}/models/${encodeURIComponent(model || 'gemini-2.5-flash')}:streamGenerateContent?alt=sse`;
+        const ep = `${baseUrl || 'https://generativelanguage.googleapis.com/v1beta'}/models/${encodeURIComponent(geminiModel(model))}:streamGenerateContent?alt=sse`;
         up = await fetch(ep, {
           method: 'POST',
           headers: { 'x-goog-api-key': apiKey, 'content-type': 'application/json' },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: system }] },
             contents: msgs.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-            generationConfig: { temperature, maxOutputTokens: maxTokens, ...(/2.5-flash/i.test(model || 'gemini-2.5-flash') ? { thinkingConfig: { thinkingBudget: 0 } } : {}), ...(b.jsonMode ? { responseMimeType: 'application/json' } : {}) },
+            generationConfig: { temperature, maxOutputTokens: maxTokens,  ...(b.jsonMode ? { responseMimeType: 'application/json' } : {}) },
           }),
           signal: ctl.signal,
         });

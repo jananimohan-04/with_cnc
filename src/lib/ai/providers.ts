@@ -51,8 +51,9 @@ export const AI_PROVIDERS: ProviderPreset[] = [
     shortName: 'Gemini',
     protocol: 'gemini',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    defaultModel: 'gemini-2.5-flash',
-    models: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash', 'gemini-2.0-flash-lite'],
+    // Google stopped giving the 2.x models to new keys (404 "no longer available to new users")
+    defaultModel: 'gemini-3.5-flash-lite',
+    models: ['gemini-3.5-flash-lite', 'gemini-3.5-flash'],
     keyPlaceholder: 'AIzaSy...',
     docsHint: 'aistudio.google.com',
   },
@@ -227,11 +228,16 @@ function saveConfig(cfg: Omit<AiProviderConfig, 'micId'> & { micId?: string }): 
 }
 
 const GROQ_RETIRED = /^(llama-3|llama3-|mixtral|gemma)/i;
+/** Gemini models Google no longer gives to new keys: links saved with them use the current default. */
+export const GEMINI_RETIRED = /^gemini-(1\.|2\.0|2\.5)/i;
+const current = (p: LinkedAiProvider): LinkedAiProvider =>
+  p.provider === 'groq' && GROQ_RETIRED.test(p.model || '') ? { ...p, model: 'openai/gpt-oss-120b' }
+    : p.provider === 'gemini' && GEMINI_RETIRED.test(p.model || '') ? { ...p, model: 'gemini-3.5-flash-lite' } : p;
 
 /** The AI setup in use: the company's (when a company admin shared one) or the one linked in this browser. */
 export function getAiConfig(): AiProviderConfig {
   const c = companyAi.setup;
-  if (c) return { providers: c.providers.map((p) => ({ ...p, apiKey: p.apiKey || '', shared: true })), defaultId: c.defaultId, micId: c.micId };
+  if (c) return { providers: c.providers.map((p) => current({ ...p, apiKey: p.apiKey || '', shared: true })), defaultId: c.defaultId, micId: c.micId };
   return getLocalAiConfig();
 }
 
@@ -243,8 +249,8 @@ export function getLocalAiConfig(): AiProviderConfig {
       const parsed = JSON.parse(raw) as Partial<AiProviderConfig>;
       const list = Array.isArray(parsed.providers)
         ? parsed.providers.filter((p): p is LinkedAiProvider => Boolean(p && typeof p.id === 'string' && typeof p.provider === 'string' && typeof p.apiKey === 'string'))
-            // a Groq link saved with a model Groq no longer offers on its normal plans uses the current default instead
-            .map((p) => (p.provider === 'groq' && GROQ_RETIRED.test(p.model || '') ? { ...p, model: 'openai/gpt-oss-120b' } : p))
+            // a link saved with a model its provider no longer offers on normal plans uses the current default instead
+            .map(current)
         : [];
       const defaultId = typeof parsed.defaultId === 'string' && (parsed.defaultId === SERVER_DEFAULT_ID || list.some((p) => p.id === parsed.defaultId))
         ? parsed.defaultId

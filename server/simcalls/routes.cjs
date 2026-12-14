@@ -123,7 +123,7 @@ module.exports = function mountSimCalls(app, SB, deps = {}) {
 
   // One request: the transcript and the summary together.
   async function geminiTranscribe(audio, ext) {
-    const model = String(process.env.GEMINI_TRANSCRIBE_MODEL || 'gemini-2.5-flash').trim();
+    const model = String(process.env.GEMINI_TRANSCRIBE_MODEL || 'gemini-3.5-flash-lite').trim();
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey() },
@@ -274,7 +274,7 @@ module.exports = function mountSimCalls(app, SB, deps = {}) {
         return String((sj.choices && sj.choices[0] && sj.choices[0].message && sj.choices[0].message.content) || '').trim();
       }
       if (geminiKey()) {
-        const model = String(process.env.GEMINI_TRANSCRIBE_MODEL || 'gemini-2.5-flash').trim();
+        const model = String(process.env.GEMINI_TRANSCRIBE_MODEL || 'gemini-3.5-flash-lite').trim();
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey() },
@@ -488,7 +488,7 @@ module.exports = function mountSimCalls(app, SB, deps = {}) {
           if (!r.ok) { const e = new Error(String((j && j.error && (j.error.message || j.error.code)) || '')); e.status = r.status; throw e; }
           return String((j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '').trim();
         }
-        const model = String(process.env.GEMINI_TRANSCRIBE_MODEL || 'gemini-2.5-flash').trim();
+        const model = String(process.env.GEMINI_TRANSCRIBE_MODEL || 'gemini-3.5-flash-lite').trim();
         const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey() },
