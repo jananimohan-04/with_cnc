@@ -66,6 +66,7 @@
     "jspdf-autotable": "^3.8.4",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.446.0",
+    "mediabunny": "^1.66.7",
     "multer": "^2.5.0",
     "nodemailer": "^6.9.16",
     "pdfjs-dist": "^3.11.174",

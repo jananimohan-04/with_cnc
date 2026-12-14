@@ -20,10 +20,10 @@ import {
 } from 'lucide-react';
 import type { Conversation, ChatMessage, UserColleague, Meeting } from '../types';
 import { MessageBubble } from './MessageBubble';
-import { isVideoFile, uploadChatVideo } from '../services/chatMedia';
+import { isVideoFile, uploadChatVideo, type VideoStep } from '../services/chatMedia';
 
 /** A video on its way to the storage (or one that did not get there, with the reason). */
-interface VideoUpload { id: string; conversationId: string; name: string; pct: number; error?: string; stop: () => void }
+interface VideoUpload { id: string; conversationId: string; name: string; pct: number; step: VideoStep; error?: string; stop: () => void }
 
 /** "Last seen" in words: "just now", "5 min ago", "today 14:05", "yesterday 18:20", "1 Dec, 19:19". */
 function formatLastSeen(iso: string): string {
@@ -189,9 +189,9 @@ export function ChatWindow({
     const abort = new AbortController();
     const patch = (p: Partial<VideoUpload>) => setUploads((all) => all.map((u) => (u.id === id ? { ...u, ...p } : u)));
     const drop = () => setUploads((all) => all.filter((u) => u.id !== id));
-    setUploads((all) => [...all, { id, conversationId: conversation.id, name: file.name, pct: 0, stop: () => { abort.abort(); drop(); } }]);
+    setUploads((all) => [...all, { id, conversationId: conversation.id, name: file.name, pct: 0, step: 'send', stop: () => { abort.abort(); drop(); } }]);
     try {
-      const done = await uploadChatVideo(file, conversation.id, (pct) => patch({ pct }), abort.signal);
+      const done = await uploadChatVideo(file, conversation.id, (pct, step) => patch({ pct, step }), abort.signal);
       onSendMessage({ content: '', type: 'file', attachments: [{ ...done, folder_path: folderPath }] });
       drop();
     } catch (err) {
@@ -459,6 +459,7 @@ export function ChatWindow({
           <Film size={15} className="shrink-0" />
           <div className="min-w-0 flex-1">
             <p className="truncate font-semibold">{u.name}</p>
+            {!u.error && <p className="text-[11px] text-slate-500">{u.step === 'shrink' ? 'This video is big: making it smaller first. Keep this page open.' : 'Sending…'}</p>}
             {u.error ? <p className="text-[11px]">{u.error}</p> : (
               <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-brand-600 transition-all" style={{ width: `${u.pct}%` }} /></div>
             )}

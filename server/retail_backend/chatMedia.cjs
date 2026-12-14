@@ -60,7 +60,7 @@ module.exports = function chatMedia({ app, SB }) {
       if (!type) return res.status(400).json({ error: 'This is not a video type that can be shared. Use MP4, MOV or WebM.' });
       const size = Number(fileSize) || 0;
       if (size <= 0) return res.status(400).json({ error: 'This video file is empty.' });
-      if (size > MAX_MB * 1048576) return res.status(413).json({ error: `This video is ${Math.ceil(size / 1048576)} MB. A video can be up to ${MAX_MB} MB; please send a shorter or smaller one.` });
+      if (size > MAX_MB * 1048576) return res.status(413).json({ maxMb: MAX_MB, error: `This video is ${Math.ceil(size / 1048576)} MB. A video can be up to ${MAX_MB} MB; please send a shorter or smaller one.` });
       if (!(await myConversations(ids, [conversationId])).has(conversationId)) return res.status(403).json({ error: 'You are not part of this conversation.' });
       const { data: conv, error } = await SB.admin.from('bi_chat_conversations').select('company_id').eq('id', conversationId).maybeSingle();
       if (error) throw error;

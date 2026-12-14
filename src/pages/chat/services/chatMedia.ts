@@ -18,20 +18,34 @@ async function ask(path: string, body: unknown): Promise<any> {
     body: JSON.stringify(body),
   });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json.error || 'The server did not answer. Please try again.');
+  if (!res.ok) throw Object.assign(new Error(json.error || 'The server did not answer. Please try again.'), { maxMb: Number(json.maxMb) || 0 });
   return json;
 }
 
 export interface UploadedVideo { file_name: string; file_type: string; file_size: number; file_url: string }
 
-/** Uploads one video. onProgress gets 0-100. Aborting the signal stops the upload (the promise then rejects with "cancelled"). */
-export async function uploadChatVideo(file: File, conversationId: string, onProgress: (pct: number) => void, signal: AbortSignal): Promise<UploadedVideo> {
-  const start = await ask('upload', { conversationId, fileName: file.name, fileSize: file.size });
+export type VideoStep = 'shrink' | 'send';
+
+/** Uploads one video; one that is too big for the storage is first made smaller on this computer. onProgress gets 0-100 for
+ *  each of the two steps. Aborting the signal stops it (the promise then rejects). */
+export async function uploadChatVideo(original: File, conversationId: string, onProgress: (pct: number, step: VideoStep) => void, signal: AbortSignal): Promise<UploadedVideo> {
+  let file = original;
+  const begin = () => ask('upload', { conversationId, fileName: file.name, fileSize: file.size });
+  let start: any;
+  try { start = await begin(); } catch (e) {
+    const maxMb = (e as { maxMb?: number }).maxMb;
+    if (!maxMb) throw e;
+    onProgress(0, 'shrink');
+    const { shrinkVideo } = await import('./shrinkVideo');
+    file = await shrinkVideo(original, maxMb, (pct) => onProgress(pct, 'shrink'), signal);
+    onProgress(0, 'send');
+    start = await begin();
+  }
   if (signal.aborted) throw new Error('cancelled');
   await new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest();   // fetch cannot report how much has been sent
     xhr.open('PUT', start.url);
-    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.min(99, Math.round((e.loaded / e.total) * 100))); };
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.min(99, Math.round((e.loaded / e.total) * 100)), 'send'); };
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) resolve();
       else reject(new Error(xhr.status === 413 || /maximum allowed size/i.test(xhr.responseText) ? 'This video is too big for the storage. Please send a shorter or smaller one.' : 'The video could not be uploaded. Please try again.'));
