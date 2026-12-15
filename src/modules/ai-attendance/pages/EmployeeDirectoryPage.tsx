@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Users, User, Camera, Edit2, Trash2 } from 'lucide-react';
+import { Plus, Users, User, Camera, Edit2, Trash2, UserCog, KeyRound, Briefcase, Eye, ShieldCheck } from 'lucide-react';
+import { loginOf, type PeopleLink, type PeopleUser } from '@/lib/peopleLink';
 import { employeeService } from '../services/employeeService';
 import type { AttendanceEmployee } from '../types/employee.types';
 import { EmployeeModal } from '../components/modals/EmployeeModal';
@@ -12,7 +13,13 @@ interface Props {
   companyName?: string;
   quotaLimit?: number;
   headerExtra?: React.ReactNode;
+  /** Employees and Argus BI users in one list: each employee with their sign-in, and the sign-ins with no employee entry. */
+  people?: PeopleLink;
 }
+
+/** One row: an employee (with their sign-in, if any), or a sign-in that has no employee entry yet. */
+type Row = AttendanceEmployee & { _login?: PeopleUser; _loginOnly?: boolean };
+const LOGIN_ONLY = 'login:';
 
 type SortKey =
   | 'employee_code'
@@ -43,6 +50,7 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
   companyName,
   quotaLimit = 25,
   headerExtra,
+  people,
 }) => {
   const [employees, setEmployees] = useState<AttendanceEmployee[]>([]);
   const [loading, setLoading] = useState(true);
@@ -54,6 +62,7 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
   const [entriesLimit, setEntriesLimit] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [addOpen, setAddOpen] = useState(false);
 
   // Modals state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -88,7 +97,10 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
   }, [fetchEmployees]);
 
   const handleDelete = async (id: string, name: string) => {
+    const row = rows.find((r) => r.id === id);
+    if (row?._loginOnly && row._login) { people?.remove(row._login); return; }   // only a sign-in: the Users delete dialog
     if (!window.confirm(`Are you sure you want to delete employee "${name}"?`)) return;
+    if (row?._login && people?.canEdit(row._login) && window.confirm(`Also remove the Argus BI sign-in of "${name}" (${row._login.email})?`)) people.remove(row._login);
     try {
       await employeeService.deleteEmployee(id);
       setSelectedIds((prev) => prev.filter((x) => x !== id));
@@ -99,10 +111,11 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
   };
 
   const handleBulkDelete = async () => {
-    if (!selectedIds.length) return;
-    if (!window.confirm(`Delete ${selectedIds.length} selected employee(s)?`)) return;
+    const ids = selectedIds.filter((id) => !id.startsWith(LOGIN_ONLY));   // sign-ins are removed one by one
+    if (!ids.length) return;
+    if (!window.confirm(`Delete ${ids.length} selected employee(s)?`)) return;
     try {
-      await Promise.all(selectedIds.map((id) => employeeService.deleteEmployee(id)));
+      await Promise.all(ids.map((id) => employeeService.deleteEmployee(id)));
       setSelectedIds([]);
       await fetchEmployees();
     } catch (err) {
@@ -110,15 +123,53 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
     }
   };
 
+  // each person once: employees with their sign-in, then the sign-ins without an employee entry
+  const rows = useMemo<Row[]>(() => {
+    if (!people) return employees;
+    const used = new Set<string>();
+    const list: Row[] = employees.map((e) => {
+      const u = loginOf(people.users, e);
+      if (u) used.add(u.id);
+      return { ...e, _login: u };
+    });
+    for (const u of people.users) {
+      if (used.has(u.id)) continue;
+      const name = u.full_name || u.email.split('@')[0];
+      list.push({
+        id: LOGIN_ONLY + u.id, company_id: companyId, user_id: u.id, employee_code: '', first_name: name, last_name: '', employee_name: name,
+        email: u.email, phone: u.mobile ?? null, department: '', designation: people.roleLabel(u), employment_type: 'FULL_TIME', shift_type: 'FIXED',
+        shift_start: '', shift_end: '', hourly_rate: 0, face_embeddings: [], enrolled_samples_count: 0, biometric_consent: false,
+        is_active: u.status === 'Active', created_at: '', updated_at: '', _login: u, _loginOnly: true,
+      } as Row);
+    }
+    return list;
+  }, [employees, people, companyId]);
+
+  /** Give or change the sign-in; an employee's name and mobile go with it. */
+  const loginAction = (r: Row) => {
+    if (!people) return;
+    const from = r._loginOnly ? undefined : { full_name: r.employee_name || `${r.first_name} ${r.last_name}`.trim(), mobile: r.phone || '', email: r.email || '' };
+    if (r._login) people.edit(r._login, from); else people.create(from);
+  };
+  const editRow = (r: Row) => {
+    if (r._loginOnly) { if (r._login) people?.edit(r._login); return; }
+    setEditingEmployee(r);
+    setIsModalOpen(true);
+  };
+
   const activeCount = useMemo(() => employees.filter((e) => e.is_active !== false).length, [employees]);
   const inactiveCount = useMemo(() => employees.filter((e) => e.is_active === false).length, [employees]);
+  const rowsActive = useMemo(() => rows.filter((e) => e.is_active !== false).length, [rows]);
+  const rowsInactive = rows.length - rowsActive;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = employees.filter((emp) => {
+    const list = rows.filter((emp) => {
       const matchesSearch =
         !q ||
         emp.employee_name?.toLowerCase().includes(q) ||
+        emp.email?.toLowerCase().includes(q) ||
+        emp._login?.role.toLowerCase().includes(q) ||
         emp.employee_code?.toLowerCase().includes(q) ||
         emp.designation?.toLowerCase().includes(q) ||
         emp.department?.toLowerCase().includes(q);
@@ -150,7 +201,7 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
       const sb = String(b[key] ?? '');
       return sa.localeCompare(sb) * mul;
     });
-  }, [employees, search, statusFilter, sortBy]);
+  }, [rows, search, statusFilter, sortBy]);
 
   const totalPages = Math.ceil(filtered.length / entriesLimit) || 1;
   const safePage = Math.min(currentPage, totalPages);
@@ -196,8 +247,9 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
       'Day Salary',
       'Half Day Salary',
       'Monthly Salary',
+      ...(people ? ['Email', 'Sign-in role', 'Sign-in status'] : []),
     ];
-    const rows = filtered.map((e) => [
+    const lines = filtered.map((e) => [
       e.employee_code || e.id.slice(0, 8),
       e.employee_name || '',
       e.designation || 'Staff',
@@ -207,11 +259,12 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
       Number(e.day_salary || 0),
       Number(e.half_day_salary || 0),
       Number(e.monthly_salary || 0),
+      ...(people ? [e.email || '', e._login ? people.roleLabel(e._login) : 'No sign-in', e._login?.status || ''] : []),
     ]);
 
     if (type === 'copy') {
       try {
-        const text = [headers.join('\t'), ...rows.map((r) => r.join('\t'))].join('\n');
+        const text = [headers.join('\t'), ...lines.map((r) => r.join('\t'))].join('\n');
         await navigator.clipboard.writeText(text);
         alert('Copied employee records to clipboard!');
       } catch {
@@ -221,13 +274,13 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
     }
 
     if (type === 'csv') {
-      exportCsv(`Employees_${slug}`, [headers, ...rows]);
+      exportCsv(`Employees_${slug}`, [headers, ...lines]);
       return;
     }
 
     if (type === 'excel') {
       const th = headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('');
-      const tr = rows
+      const tr = lines
         .map((r) => `<tr>${r.map((c) => `<td>${escapeHtml(c)}</td>`).join('')}</tr>`)
         .join('');
       const html = `<html><head><meta charset="utf-8"></head><body><table><thead><tr>${th}</tr></thead><tbody>${tr}</tbody></table></body></html>`;
@@ -254,7 +307,7 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
       autoTable(doc, {
         startY: 26,
         head: [headers],
-        body: rows.map((r) => r.map(String)),
+        body: lines.map((r) => r.map(String)),
         styles: { fontSize: 8 },
         headStyles: { fillColor: [15, 23, 42] },
       });
@@ -288,6 +341,28 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
     return <User className="w-4 h-4 text-slate-400" />;
   };
 
+  /** The sign-in cell: role and JD, or a button to give one. */
+  const signIn = (emp: Row) => {
+    if (!people) return null;
+    const u = emp._login;
+    if (!u) {
+      return (
+        <button type="button" onClick={() => loginAction(emp)} className="inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-semibold rounded-md border border-dashed border-indigo-300 text-indigo-600 hover:bg-indigo-50" title="Give an Argus BI sign-in (Google account)">
+          <Plus className="w-3 h-3" /> Give sign-in
+        </button>
+      );
+    }
+    const jd = people.jdTitle(u);
+    return (
+      <div className="flex flex-col items-start gap-0.5">
+        <span className={`inline-block px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${u.role === 'USER' ? 'bg-slate-100 text-slate-700 border-slate-200' : 'bg-indigo-50 text-indigo-700 border-indigo-200'}`}>
+          {people.roleLabel(u)}{u.status !== 'Active' ? ' · Inactive' : ''}
+        </span>
+        {jd && <button type="button" onClick={() => people.jd(u)} className="text-[10.5px] font-semibold text-orange-700 hover:underline truncate max-w-[140px]" title="Job Description">{jd}</button>}
+      </div>
+    );
+  };
+
   const sortArrow = (key: SortKey) =>
     sortBy?.key === key ? (sortBy.dir === 'asc' ? '↑' : '↓') : '⇅';
 
@@ -301,7 +376,7 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
           </div>
           <div className="banner-text-group">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="banner-title">EMPLOYEE DETAILS</h2>
+              <h2 className="banner-title">{people ? 'EMPLOYEES & USERS' : 'EMPLOYEE DETAILS'}</h2>
               <div className="quota-badge" title="Active employees vs Allocated restriction limit">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
                 <span>Active Quota:</span>
@@ -311,7 +386,7 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
               </div>
             </div>
             <p className="banner-subtitle">
-              Manage employee information, salary details and attendance settings
+              {people ? 'Employee details, salary, attendance, Argus BI sign-in, role and access, for each person in one place' : 'Manage employee information, salary details and attendance settings'}
             </p>
           </div>
         </div>
@@ -327,18 +402,42 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
               Delete Selected ({selectedIds.length})
             </button>
           )}
-          <button
-            type="button"
-            className="btn-primary-action"
-            disabled={!companyId}
-            onClick={() => {
-              setEditingEmployee(null);
-              setIsModalOpen(true);
-            }}
-          >
-            <Plus className="w-4 h-4" />
-            <span>New Entry</span>
-          </button>
+          {people?.retailRoles && (
+            <button type="button" onClick={people.retailRoles} className="px-3 py-1.5 rounded-md text-xs font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5" /> Retail roles
+            </button>
+          )}
+          <div className="relative">
+            <button
+              type="button"
+              className="btn-primary-action"
+              disabled={!companyId}
+              aria-haspopup={people ? 'menu' : undefined}
+              onClick={() => {
+                if (people) { setAddOpen((v) => !v); return; }
+                setEditingEmployee(null);
+                setIsModalOpen(true);
+              }}
+            >
+              <Plus className="w-4 h-4" />
+              <span>New Entry</span>
+            </button>
+            {people && addOpen && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setAddOpen(false)} />
+                <div role="menu" className="absolute right-0 top-full mt-1 z-40 w-64 rounded-lg border border-slate-200 bg-white p-1 shadow-xl text-left">
+                  <button type="button" role="menuitem" onClick={() => { setAddOpen(false); setEditingEmployee(null); setIsModalOpen(true); }} className="w-full rounded-md px-3 py-2 text-left hover:bg-slate-50">
+                    <span className="block text-xs font-bold text-slate-800">Employee</span>
+                    <span className="block text-[11px] text-slate-500">Details, salary, attendance · give a sign-in after</span>
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => { setAddOpen(false); people.create(); }} className="w-full rounded-md px-3 py-2 text-left hover:bg-slate-50">
+                    <span className="block text-xs font-bold text-slate-800">Sign-in only</span>
+                    <span className="block text-[11px] text-slate-500">Google account and role, no employee details</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
@@ -360,7 +459,7 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
               <input
                 id="tableSearch"
                 type="text"
-                placeholder="Search employees..."
+                placeholder={people ? 'Search name, e-mail, role…' : 'Search employees...'}
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
@@ -432,7 +531,7 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                All ({employees.length})
+                All ({rows.length})
               </button>
               <button
                 type="button"
@@ -446,7 +545,7 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
                     : 'text-emerald-700 hover:text-emerald-900'
                 }`}
               >
-                Active ({activeCount})
+                Active ({people ? rowsActive : activeCount})
               </button>
               <button
                 type="button"
@@ -460,7 +559,7 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
                     : 'text-rose-600 hover:text-rose-900'
                 }`}
               >
-                Inactive ({inactiveCount})
+                Inactive ({people ? rowsInactive : inactiveCount})
               </button>
             </div>
 
@@ -533,6 +632,7 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
                   <th style={{ minWidth: '140px' }} className="cursor-pointer select-none" onClick={() => toggleSort('employee_name')}>
                     EMPLOYEE NAME {sortArrow('employee_name')}
                   </th>
+                  {people && <th>SIGN-IN</th>}
                   <th className="cursor-pointer select-none" onClick={() => toggleSort('designation')}>
                     DESIGNATION {sortArrow('designation')}
                   </th>
@@ -560,13 +660,13 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan={12} className="text-center py-8 text-slate-400 font-mono">
+                    <td colSpan={people ? 13 : 12} className="text-center py-8 text-slate-400 font-mono">
                       Loading employee directory...
                     </td>
                   </tr>
                 ) : paginated.length === 0 ? (
                   <tr>
-                    <td colSpan={12} className="text-center py-8 text-slate-400">
+                    <td colSpan={people ? 13 : 12} className="text-center py-8 text-slate-400">
                       No employees matching filter criteria
                     </td>
                   </tr>
@@ -584,14 +684,18 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
                           />
                         </td>
                         <td className="font-mono text-[11px] text-slate-500 font-semibold">
-                          {emp.employee_code || emp.id.slice(0, 8)}
+                          {emp._loginOnly ? '—' : emp.employee_code || emp.id.slice(0, 8)}
                         </td>
                         <td style={{ textAlign: 'center' }}>
                           <div className="w-8 h-8 rounded-full overflow-hidden bg-slate-100 border border-slate-300 mx-auto flex items-center justify-center text-slate-500 font-bold text-xs">
                             {renderAvatar(emp)}
                           </div>
                         </td>
-                        <td className="font-bold text-slate-900">{emp.employee_name}</td>
+                        <td className="font-bold text-slate-900">
+                          {emp.employee_name}
+                          {people && emp.email && <div className="text-[10.5px] font-normal text-slate-500">{emp.email}</div>}
+                        </td>
+                        {people && <td>{signIn(emp)}</td>}
                         <td className="text-slate-600">{emp.designation || 'Staff'}</td>
                         <td>
                           <span
@@ -605,30 +709,27 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
                           </span>
                         </td>
                         <td>
-                          <span className="inline-block px-2 py-0.5 rounded text-[10.5px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          {emp._loginOnly ? <span className="text-slate-400">—</span> : <span className="inline-block px-2 py-0.5 rounded text-[10.5px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                             {salaryBasisLabel(emp.salary_type)}
-                          </span>
+                          </span>}
                         </td>
-                        <td className="text-slate-700">₹{Number(emp.hourly_salary || 0).toFixed(2)}</td>
-                        <td className="font-semibold text-slate-900">₹{Number(emp.day_salary || 0)}</td>
-                        <td className="text-slate-700">₹{Number(emp.half_day_salary || 0)}</td>
-                        <td className="font-semibold text-slate-900">₹{Number(emp.monthly_salary || 0)}</td>
+                        <td className="text-slate-700">{emp._loginOnly ? '—' : `₹${Number(emp.hourly_salary || 0).toFixed(2)}`}</td>
+                        <td className="font-semibold text-slate-900">{emp._loginOnly ? '—' : `₹${Number(emp.day_salary || 0)}`}</td>
+                        <td className="text-slate-700">{emp._loginOnly ? '—' : `₹${Number(emp.half_day_salary || 0)}`}</td>
+                        <td className="font-semibold text-slate-900">{emp._loginOnly ? '—' : `₹${Number(emp.monthly_salary || 0)}`}</td>
                         <td style={{ textAlign: 'center' }}>
                           <div className="inline-flex items-center gap-1.5">
-                            <button
+                            {!emp._loginOnly && <button
                               type="button"
                               onClick={() => setEnrollingEmployee(emp)}
                               className="p-1.5 rounded-md hover:bg-sky-50 text-[#0284c7] transition-colors"
                               title="Enroll Face Biometrics"
                             >
                               <Camera className="w-3.5 h-3.5" />
-                            </button>
+                            </button>}
                             <button
                               type="button"
-                              onClick={() => {
-                                setEditingEmployee(emp);
-                                setIsModalOpen(true);
-                              }}
+                              onClick={() => editRow(emp)}
                               className="p-1.5 rounded-md hover:bg-amber-50 text-amber-600 transition-colors"
                               title="Edit Employee"
                             >
@@ -638,10 +739,37 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
                               type="button"
                               onClick={() => void handleDelete(emp.id, emp.employee_name || 'Employee')}
                               className="p-1.5 rounded-md hover:bg-rose-50 text-rose-600 transition-colors"
-                              title="Delete Employee"
+                              title={emp._loginOnly ? 'Delete sign-in' : 'Delete Employee'}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
+                            {people && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => loginAction(emp)}
+                                  className="p-1.5 rounded-md hover:bg-indigo-50 text-indigo-600 transition-colors"
+                                  title={emp._login ? 'Sign-in and role' : 'Give an Argus BI sign-in'}
+                                >
+                                  <UserCog className="w-3.5 h-3.5" />
+                                </button>
+                                {emp._login && (
+                                  <>
+                                    {people.canEdit(emp._login) && (
+                                      <button type="button" onClick={() => people.access(emp._login!)} className="p-1.5 rounded-md hover:bg-emerald-50 text-emerald-600 transition-colors" title="Manage access">
+                                        <KeyRound className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                    <button type="button" onClick={() => people.jd(emp._login!)} className="p-1.5 rounded-md hover:bg-orange-50 text-orange-600 transition-colors" title="Job Description">
+                                      <Briefcase className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button type="button" onClick={() => people.view(emp._login!)} className="p-1.5 rounded-md hover:bg-slate-100 text-slate-500 transition-colors" title="Sign-in details (last login)">
+                                      <Eye className="w-3.5 h-3.5" />
+                                    </button>
+                                  </>
+                                )}
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -671,7 +799,7 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
                     <div className="min-w-0 flex-1">
                       <div className="text-sm font-bold text-slate-900 truncate">{emp.employee_name}</div>
                       <div className="text-[11px] text-slate-500 truncate">
-                        {emp.employee_code} · {emp.designation || 'Staff'}
+                        {emp._loginOnly ? emp.email : `${emp.employee_code} · ${emp.designation || 'Staff'}`}
                       </div>
                     </div>
                     <span
@@ -684,27 +812,25 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
                       {emp.is_active !== false ? 'Active' : 'Inactive'}
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 gap-1 text-[11px] text-slate-600 bg-slate-50 rounded p-2">
+                  {!emp._loginOnly && <div className="grid grid-cols-2 gap-1 text-[11px] text-slate-600 bg-slate-50 rounded p-2">
                     <div>Basis: <strong>{salaryBasisLabel(emp.salary_type)}</strong></div>
                     <div>Hourly: <strong>₹{Number(emp.hourly_salary || 0).toFixed(2)}</strong></div>
                     <div>Day: <strong>₹{Number(emp.day_salary || 0)}</strong></div>
                     <div>Monthly: <strong>₹{Number(emp.monthly_salary || 0)}</strong></div>
-                  </div>
+                  </div>}
+                  {people && <div className="text-[11px]">{signIn(emp)}</div>}
                   <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-slate-100">
-                    <button
+                    {!emp._loginOnly && <button
                       type="button"
                       onClick={() => setEnrollingEmployee(emp)}
                       className="p-1.5 rounded-md hover:bg-sky-50 text-[#0284c7]"
                       title="Enroll Face Biometrics"
                     >
                       <Camera className="w-3.5 h-3.5" />
-                    </button>
+                    </button>}
                     <button
                       type="button"
-                      onClick={() => {
-                        setEditingEmployee(emp);
-                        setIsModalOpen(true);
-                      }}
+                      onClick={() => editRow(emp)}
                       className="p-1.5 rounded-md hover:bg-amber-50 text-amber-600"
                       title="Edit Employee"
                     >
@@ -714,10 +840,37 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
                       type="button"
                       onClick={() => void handleDelete(emp.id, emp.employee_name || 'Employee')}
                       className="p-1.5 rounded-md hover:bg-rose-50 text-rose-600"
-                      title="Delete Employee"
+                      title={emp._loginOnly ? 'Delete sign-in' : 'Delete Employee'}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
+                    {people && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => loginAction(emp)}
+                                  className="p-1.5 rounded-md hover:bg-indigo-50 text-indigo-600 transition-colors"
+                                  title={emp._login ? 'Sign-in and role' : 'Give an Argus BI sign-in'}
+                                >
+                                  <UserCog className="w-3.5 h-3.5" />
+                                </button>
+                                {emp._login && (
+                                  <>
+                                    {people.canEdit(emp._login) && (
+                                      <button type="button" onClick={() => people.access(emp._login!)} className="p-1.5 rounded-md hover:bg-emerald-50 text-emerald-600 transition-colors" title="Manage access">
+                                        <KeyRound className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                    <button type="button" onClick={() => people.jd(emp._login!)} className="p-1.5 rounded-md hover:bg-orange-50 text-orange-600 transition-colors" title="Job Description">
+                                      <Briefcase className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button type="button" onClick={() => people.view(emp._login!)} className="p-1.5 rounded-md hover:bg-slate-100 text-slate-500 transition-colors" title="Sign-in details (last login)">
+                                      <Eye className="w-3.5 h-3.5" />
+                                    </button>
+                                  </>
+                                )}
+                              </>
+                            )}
                   </div>
                 </div>
               ))

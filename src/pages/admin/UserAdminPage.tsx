@@ -3,6 +3,7 @@ import { Building2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { EmployeeDirectoryPage } from '@/modules/ai-attendance/pages/EmployeeDirectoryPage';
 import '@/modules/ai-attendance/styles/exactAttendance.css';
+import { UsersPage } from './AdminPages';
 
 /**
  * User Admin page under Administration.
@@ -72,10 +73,20 @@ export const UserAdminPage: React.FC = () => {
 
   return (
     <div className="att-view-split-2080 p-3 sm:p-4 bg-[#f1f5f9] min-h-full">
-      <EmployeeDirectoryPage
-        companyId={activeCompanyId}
-        companyName={activeCompanyName}
-        headerExtra={companyPicker}
+      {/* employees and their Argus BI sign-ins in one list (the Users page gives its forms and checks) */}
+      <UsersPage
+        embeddedCompanyId={activeCompanyId}
+        people={{
+          main: true,
+          render: (link) => (
+            <EmployeeDirectoryPage
+              companyId={activeCompanyId}
+              companyName={activeCompanyName}
+              headerExtra={companyPicker}
+              people={link}
+            />
+          ),
+        }}
       />
     </div>
   );

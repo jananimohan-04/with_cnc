@@ -50,6 +50,7 @@ export interface AttendanceEmployee {
   face_embeddings: number[][]; // 128-d unit-normalized float arrays
   face_embedding?: number[];
   enrolled_samples_count: number;
+  is_enrolled?: boolean;
   biometric_consent: boolean;
   consent_timestamp?: string | null;
   is_active: boolean;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, Edit, Edit2, Trash2, Users as UsersIcon, Building2, ShieldCheck, Settings as SettingsIcon, FileText, ChevronDown, ChevronRight, Search, Lock, KeyRound, Plus, Download, Upload, Power, Briefcase, CheckSquare, Square, Check, X, Layers, SlidersHorizontal, CheckCircle2, AlertCircle, Handshake, Sparkles, Package } from 'lucide-react';
 import { fetchJobDescriptions, createJobDescription, EMPTY_JD, type JobDescription } from '@/lib/jdBuild';
@@ -28,6 +28,9 @@ import {
   type PermAction, type PermMatrix,
 } from '@/config/permissions';
 import { MENU_CATALOG } from '@/retail/menuCatalog';
+import type { FromEmployee, PeopleLink } from '@/lib/peopleLink';
+import { EmployeeDirectoryPage } from '@/modules/ai-attendance/pages/EmployeeDirectoryPage';
+import '@/modules/ai-attendance/styles/exactAttendance.css';
 import { api as retailApi } from '@/retail/api';
 
 // ---------------------------------------------------------------------------------------
@@ -145,9 +148,16 @@ function PartnerTree({ mainId, links, companies, onOpen }: { mainId: string; lin
 
 const emptyUserForm = { id: null as string | null, full_name: '', email: '', role: 'USER' as ErpRole, status: 'Active' as 'Active' | 'Inactive', company_id: '', mobile: '', retail_role: '', terms: false, support_read_only: false,
   // demo access ('' = follow the company setting, 'none' = no demo, or a demo company id), changes allowed, demo menus (null = same as their account)
-  demo_choice: '', demo_edit: false, demo_menus: null as string[] | null };
+  demo_choice: '', demo_edit: false, demo_menus: null as string[] | null,
+  // name and mobile are kept in the employee entry: not asked again here
+  from_employee: false };
 
-export function UsersPage({ embeddedCompanyId }: { embeddedCompanyId?: string } = {}) {
+/**
+ * people: the Users page without its own table. Its forms, checks and dialogs stay here; the list is the employee
+ * directory, which shows each person once (employee details and sign-in together). main: the company's own page (Super
+ * Admins also see the Super Admin and support accounts there, and the support access log).
+ */
+export function UsersPage({ embeddedCompanyId, people }: { embeddedCompanyId?: string; people?: { render: (link: PeopleLink) => ReactNode; main?: boolean } } = {}) {
   const navigate = useNavigate();
   const { profile, company, isSuperAdmin, isCompanyAdmin, retailEnabled } = useAuth();
   const [searchParams] = useSearchParams();
@@ -247,9 +257,9 @@ export function UsersPage({ embeddedCompanyId }: { embeddedCompanyId?: string } 
   useEffect(() => { loadUsers(); }, [loadUsers]);
 
   const visibleUsers = useMemo(
-    () => (embeddedCompanyId ? users.filter(u => u.company_id === embeddedCompanyId)
+    () => (embeddedCompanyId ? users.filter(u => u.company_id === embeddedCompanyId || (!!people?.main && isSuperAdmin && spansCompanies(u.role)))
       : isSuperAdmin && companyFilter ? users.filter(u => u.company_id === companyFilter || spansCompanies(u.role)) : users),
-    [users, companyFilter, isSuperAdmin, embeddedCompanyId],
+    [users, companyFilter, isSuperAdmin, embeddedCompanyId, people?.main],
   );
 
   // A Super Admin may edit anyone except themselves (self-edit stays blocked
@@ -257,8 +267,10 @@ export function UsersPage({ embeddedCompanyId }: { embeddedCompanyId?: string } 
   const canEdit = (u: UserRow) =>
     u.id !== profile?.id && (isSuperAdmin || (isCompanyAdmin && !spansCompanies(u.role) && u.company_id === profile?.company_id));
 
-  const openCreate = () => {
-    setForm({ ...emptyUserForm, company_id: isSuperAdmin ? companyFilter || company?.id || '' : profile?.company_id ?? '' });
+  const openCreate = (from?: FromEmployee) => {
+    const emp = from && 'full_name' in from ? from : undefined;   // (a click event is not an employee)
+    setForm({ ...emptyUserForm, company_id: isSuperAdmin ? embeddedCompanyId || companyFilter || company?.id || '' : profile?.company_id ?? '',
+      ...(emp ? { full_name: emp.full_name, mobile: emp.mobile, email: emp.email, from_employee: true } : {}) });
     setSelectedJdId(null);
     setShowJdFormInline(false);
     setJdDraft(toDraft({ ...EMPTY_JD, title: '' }));
@@ -266,8 +278,9 @@ export function UsersPage({ embeddedCompanyId }: { embeddedCompanyId?: string } 
     setShowForm(true);
   };
 
-  const openEdit = (u: UserRow) => {
-    setForm({ ...emptyUserForm, id: u.id, full_name: u.full_name, email: u.email, role: u.role, status: u.status, company_id: u.company_id ?? '', mobile: u.mobile ?? '', retail_role: u.retail_role ?? '', terms: false, support_read_only: !!u.support_read_only });
+  const openEdit = (u: UserRow, from?: FromEmployee) => {
+    setForm({ ...emptyUserForm, id: u.id, full_name: u.full_name, email: u.email, role: u.role, status: u.status, company_id: u.company_id ?? '', mobile: u.mobile ?? '', retail_role: u.retail_role ?? '', terms: false, support_read_only: !!u.support_read_only,
+      ...(from ? { full_name: from.full_name || u.full_name, mobile: from.mobile || (u.mobile ?? ''), from_employee: true } : {}) });
     if (isSuperAdmin && demoInfo.ready) {
       void supabase.from('company_users').select('demo_company_id, demo_blocked, demo_read_only, demo_modules').eq('id', u.id).maybeSingle().then(({ data }) => {
         const d = data as { demo_company_id: string | null; demo_blocked: boolean; demo_read_only: boolean; demo_modules: string[] | null } | null;
@@ -645,20 +658,36 @@ export function UsersPage({ embeddedCompanyId }: { embeddedCompanyId?: string } 
     };
   }, [setHeader, setHeaderCenter, setTabActions, visibleUsers.length, activeCount, inactiveCount, isSuperAdmin, isCompanyAdmin, showRetailHeader, companyFilter, companies, search, embeddedCompanyId]);
 
+  const link: PeopleLink | null = people ? {
+    users: visibleUsers,
+    loading,
+    roleLabel: (u) => ROLE_LABELS[u.role as ErpRole] ?? u.role,
+    jdTitle: (u) => allJds.find(j => j.id === getUserJdId(userJdMap, u as UserRow))?.title ?? null,
+    canEdit: (u) => canEdit(u as UserRow),
+    create: (from) => openCreate(from),
+    edit: (u, from) => openEdit(u as UserRow, from),
+    view: (u) => setViewing(u as UserRow),
+    jd: (u) => { const jd = allJds.find(j => j.id === getUserJdId(userJdMap, u as UserRow)); if (jd) setViewingJd(jd); else openAssignJdForUser(u as UserRow); },
+    access: (u) => navigate(`/admin/access?user=${u.id}${(u as UserRow).company_id ? `&company=${(u as UserRow).company_id}` : ''}`),
+    remove: (u) => { setDeleteError(null); setToDelete(u as UserRow); },
+    retailRoles: (isSuperAdmin || isCompanyAdmin) && showRetailHeader ? () => setShowRoles(true) : null,
+  } : null;
+
   return (
     <div className={embeddedCompanyId ? 'space-y-2' : 'p-3 sm:p-4 lg:px-4 lg:pt-1.5 lg:pb-4 bg-grid min-h-full space-y-2'}>
-      {isSuperAdmin && !embeddedCompanyId && users.some(u => u.role === 'SUPPORT') && <SupportAccessLog />}
-      {embeddedCompanyId && (
+      {isSuperAdmin && (!embeddedCompanyId || people?.main) && users.some(u => u.role === 'SUPPORT') && <SupportAccessLog />}
+      {link && people!.render(link)}
+      {embeddedCompanyId && !link && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-slate-500"><b className="text-slate-800">{visibleUsers.length}</b> users · <b className="text-emerald-700">{activeCount}</b> active</span>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search users…" className="h-8 w-44 px-2.5 text-xs rounded-md border border-slate-200 bg-white focus:outline-none focus:ring-1 focus:ring-brand-500/30 focus:border-brand-500" />
             {(isSuperAdmin || isCompanyAdmin) && showRetailHeader && <Button variant="secondary" size="sm" icon={<ShieldCheck size={13} />} onClick={() => setShowRoles(true)} className="h-8 text-xs">RETAIL ROLES</Button>}
-            <Button size="sm" icon={<Plus size={14} />} onClick={openCreate} className="h-8 text-xs">Create User</Button>
+            <Button size="sm" icon={<Plus size={14} />} onClick={() => openCreate()} className="h-8 text-xs">Create User</Button>
           </div>
         </div>
       )}
-      <div className={embeddedCompanyId ? 'hidden' : 'lg:hidden'}>
+      {!link && <><div className={embeddedCompanyId ? 'hidden' : 'lg:hidden'}>
         <PageHeader
           title="Employee and User Management"
           description={isSuperAdmin ? 'All Argus BI users across companies. Users sign in with their Google account — no passwords.' : `Users of ${ownCompanyName}. Users sign in with their Google account — no passwords.`}
@@ -679,11 +708,11 @@ export function UsersPage({ embeddedCompanyId }: { embeddedCompanyId?: string } 
         data={searchedUsers}
         columns={columns}
         searchKeys={['full_name', 'email', 'role', 'company_name']}
-        onAdd={openCreate}
+        onAdd={() => openCreate()}
         addLabel="Create User"
         emptyMessage={loading ? 'Loading…' : 'No users yet'}
         hideToolbar
-      />
+      /></>}
 
       {showRetailHeader && <RetailRolesPanel open={showRoles} onClose={() => setShowRoles(false)} onChanged={() => void loadRetailRoles()} canEdit={isSuperAdmin} />}
 
@@ -701,9 +730,15 @@ export function UsersPage({ embeddedCompanyId }: { embeddedCompanyId?: string } 
         }
       >
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <FormField label="Full Name">
-            <input className={inputClass} value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} placeholder="e.g. Priya Sharma" />
-          </FormField>
+          {form.from_employee ? (
+            <p className="md:col-span-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+              <b className="text-slate-800">{form.full_name || 'This employee'}</b>{form.mobile ? ` · ${form.mobile}` : ''} — name and mobile come from the employee details.
+            </p>
+          ) : (
+            <FormField label="Full Name">
+              <input className={inputClass} value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} placeholder="e.g. Priya Sharma" />
+            </FormField>
+          )}
           <FormField label="Gmail / Google Account Email" required>
             <input className={inputClass} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="name@gmail.com" />
           </FormField>
@@ -798,9 +833,11 @@ export function UsersPage({ embeddedCompanyId }: { embeddedCompanyId?: string } 
               </div>
             );
           })()}
-          <FormField label="Mobile Number">
-            <input className={inputClass} value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value })} placeholder="Optional" />
-          </FormField>
+          {!form.from_employee && (
+            <FormField label="Mobile Number">
+              <input className={inputClass} value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value })} placeholder="Optional" />
+            </FormField>
+          )}
           {form.role === 'USER' && showRetailInForm && (
             <FormField label="Retail Store Role">
               <select className={inputClass} value={form.retail_role} onChange={(e) => setForm({ ...form, retail_role: e.target.value, terms: false })}>
@@ -1066,7 +1103,7 @@ function CompanyHub({ company, onBack, onEdit, links, companies, onOpen }: { com
         </div>
       </div>
       <div className="flex gap-1 border-b border-slate-200">
-        {([['users', 'Users'], ['details', 'Company details'], ...((!isPartner && partnerCount) || (isPartner && link!.partner_type !== 'referral') ? [['partners', isPartner ? 'Partners under it' : `Retail partners (${partnerCount})`]] : [])] as [typeof tab, string][]).map(([k, label]) => (
+        {([['users', 'Employees & users'], ['details', 'Company details'], ...((!isPartner && partnerCount) || (isPartner && link!.partner_type !== 'referral') ? [['partners', isPartner ? 'Partners under it' : `Retail partners (${partnerCount})`]] : [])] as [typeof tab, string][]).map(([k, label]) => (
           <button key={k} onClick={() => setTab(k)} className={`px-4 py-2 text-sm font-semibold -mb-px border-b-2 ${tab === k ? 'border-brand-500 text-brand-600' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>{label}</button>
         ))}
       </div>
@@ -1075,7 +1112,11 @@ function CompanyHub({ company, onBack, onEdit, links, companies, onOpen }: { com
           Everyone in this company signs in as a <b>{partnerLabel(link!.partner_type)}</b> of {coName(link!.partner_of)} in the Retail Store, whatever Retail role is chosen below. In Argus BI they see only this company.
         </p>
       )}
-      {tab === 'users' && <UsersPage embeddedCompanyId={company.id} />}
+      {tab === 'users' && (
+        <div className="att-view-split-2080">
+          <UsersPage embeddedCompanyId={company.id} people={{ render: (link) => <EmployeeDirectoryPage companyId={company.id} companyName={company.company_name} people={link} /> }} />
+        </div>
+      )}
       {tab === 'partners' && (isPartner
         ? <PartnerTree mainId={link!.partner_of!} links={new Map([...links].filter(([id]) => { let p = links.get(id)?.partner_parent_id; while (p) { if (p === company.id) return true; p = links.get(p)?.partner_parent_id; } return false; }).map(([id, l]) => [id, l.partner_parent_id === company.id ? { ...l, partner_parent_id: null } : l]))} companies={companies} onOpen={onOpen} />
         : <PartnerTree mainId={company.id} links={links} companies={companies} onOpen={onOpen} />)}
