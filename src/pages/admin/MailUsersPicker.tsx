@@ -6,7 +6,9 @@ import { Building2, Filter, Loader2, Search, User, Users, X } from 'lucide-react
 export interface MailColleague { id: string; full_name: string; email: string; role: string }
 /** `rules`: for a chosen person, the companies ("@abc.com") or people whose mails they may see; none = every mail.
  *  Leave it out where rules are not offered (connecting a new mail ID). */
-export interface MailUsers { shared: boolean; ids: string[]; rules?: Record<string, string[]> }
+export type MailAccess = 'read' | 'send' | 'both';
+/** `access`: a chosen person may only receive ('read') or only send ('send'); missing = both. Offered together with rules. */
+export interface MailUsers { shared: boolean; ids: string[]; rules?: Record<string, string[]>; access?: Record<string, 'read' | 'send'> }
 type Mode = 'all' | 'some' | 'me';
 
 /** Something is chosen: everyone, or at least one person. */
@@ -33,13 +35,20 @@ export function MailUsersPicker({ value, onChange, colleagues, myId, companyName
     if (list.length) next[id] = list; else delete next[id];
     onChange({ ...value, rules: next });
   };
+  const setAccess = (id: string, v: MailAccess) => {
+    const next = { ...(value.access || {}) };
+    if (v === 'both') delete next[id]; else next[id] = v;
+    const rules = { ...(value.rules || {}) };
+    if (v === 'send') delete rules[id];          // rules only limit what is read
+    onChange({ ...value, access: next, rules });
+  };
   const q = find.trim().toLowerCase();
   const shown = colleagues.filter((c) => !q || `${c.full_name} ${c.email} ${c.role}`.toLowerCase().includes(q));
   const chosen = colleagues.filter((c) => value.ids.includes(c.id)).length;
 
   const choices = [
     { id: 'all', Icon: Building2, title: 'All users', help: `Every active employee in ${companyName || 'the company'} can read and send mail with this mail ID.` },
-    { id: 'some', Icon: Users, title: 'Only selected users', help: 'Choose the people who can read and send mail with this mail ID. The person who connected it can always use it.' },
+    { id: 'some', Icon: Users, title: 'Only selected users', help: 'Choose the people who can use this mail ID, and for each one: Receive, Send or Both. The person who connected it can always do both.' },
     { id: 'me', Icon: User, title: 'Only me', help: 'Nobody else is given this mailbox.' },
   ] as const;
 
@@ -69,6 +78,7 @@ export function MailUsersPicker({ value, onChange, colleagues, myId, companyName
                 {shown.map((c) => {
                   const on = value.ids.includes(c.id);
                   const rules = value.rules?.[c.id] || [];
+                  const access: MailAccess = value.access?.[c.id] || 'both';
                   return (
                     <div key={c.id} className={on ? 'bg-blue-50/60' : 'hover:bg-slate-50'}>
                       <label className="flex cursor-pointer items-center gap-3 px-3 py-2 text-xs">
@@ -77,9 +87,21 @@ export function MailUsersPicker({ value, onChange, colleagues, myId, companyName
                           <span className="block truncate font-bold text-slate-900">{c.full_name || 'Staff user'}{c.id === myId && ' (me)'}</span>
                           <span className="block truncate text-[11px] text-slate-500">{c.email}</span>
                         </span>
-                        {withRules && on && <span className={`shrink-0 text-[10px] font-semibold ${rules.length ? 'text-blue-700' : 'text-slate-400'}`}>{rules.length ? `${rules.length} rule${rules.length > 1 ? 's' : ''}` : 'All mails'}</span>}
+                        {withRules && on && access !== 'send' && <span className={`shrink-0 text-[10px] font-semibold ${rules.length ? 'text-blue-700' : 'text-slate-400'}`}>{rules.length ? `${rules.length} rule${rules.length > 1 ? 's' : ''}` : 'All mails'}</span>}
                       </label>
                       {withRules && on && (
+                        <div className="flex items-center gap-2 px-3 pb-2 pl-10">
+                          <span className="text-[10px] font-semibold text-slate-500">Can</span>
+                          <div role="radiogroup" aria-label={`What ${c.full_name || c.email} can do`} className="inline-flex rounded-md border border-slate-200 bg-white p-0.5">
+                            {([['read', 'Receive'], ['send', 'Send'], ['both', 'Both']] as const).map(([v, t]) => (
+                              <button key={v} type="button" role="radio" aria-checked={access === v} data-testid={`mail-access-${c.id}-${v}`} onClick={() => setAccess(c.id, v)}
+                                className={`rounded px-2 py-0.5 text-[10px] font-bold ${access === v ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>{t}</button>
+                            ))}
+                          </div>
+                          <span className="truncate text-[10px] text-slate-400">{access === 'read' ? 'reads mails, cannot send' : access === 'send' ? 'sends mails, cannot read the inbox' : 'reads and sends'}</span>
+                        </div>
+                      )}
+                      {withRules && on && access !== 'send' && (
                         <div className="flex items-start gap-2 px-3 pb-2 pl-10">
                           <Filter className="mt-1.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
                           <RuleBox label={`Mail rules for ${c.full_name || c.email}`} testId={`mail-rules-${c.id}`} value={rules} onChange={(l) => setRules(c.id, l)}

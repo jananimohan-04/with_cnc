@@ -9,8 +9,8 @@ const PAGE = 30;
 const MAX_ATTACH = 3000000;   // all files of one mail together (the server takes at most 4.5 MB per request, and files grow by a third on the way)
 const REFRESH_MS = 180000;
 
-const canRead = (a: EmailAccount) => a.can_use !== false && a.type !== 'sending';
-const canSend = (a: EmailAccount) => a.can_use !== false && a.type !== 'receiving';
+const canRead = (a: EmailAccount) => a.can_use !== false && a.can_read !== false && a.type !== 'sending';
+const canSend = (a: EmailAccount) => a.can_use !== false && a.can_send !== false && a.type !== 'receiving';
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const who = (p?: MailPerson) => (p ? p.name || p.address : '');
 const full = (p: MailPerson) => (p.name ? `${p.name} <${p.address}>` : p.address);

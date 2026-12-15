@@ -18,6 +18,8 @@ export interface EmailAccount {
   assigned_user_ids: string[];
   /** A person's mail rules: the companies ("@abc.com") or people whose mails they may see. Missing = every mail. */
   user_rules?: Record<string, string[]>;
+  /** A chosen person's access: 'read' = receive only, 'send' = send only. Missing = both. */
+  user_access?: Record<string, 'read' | 'send'>;
   smtp_host?: string;
   smtp_port?: number;
   smtp_user?: string;
@@ -36,6 +38,8 @@ export interface EmailAccount {
   updated_at?: string;
   /** May this person send from it and read its mail? */
   can_use?: boolean;
+  can_read?: boolean;
+  can_send?: boolean;
   can_manage?: boolean;
 }
 
@@ -167,6 +171,7 @@ export const mailIntegrationApi = {
     is_shared: boolean;
     assigned_user_ids: string[];
     user_rules?: Record<string, string[]>;
+    user_access?: Record<string, 'read' | 'send'>;
   }): Promise<{ ok: boolean; account: EmailAccount; message: string }> {
     return request<{ ok: boolean; account: EmailAccount; message: string }>(
       '/api/mail-integration/accounts/assign-users',

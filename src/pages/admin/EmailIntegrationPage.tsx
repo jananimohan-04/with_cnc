@@ -116,6 +116,7 @@ export function EmailIntegrationPage() {
   const [assignIsShared, setAssignIsShared] = useState(false);
   const [assignUserIds, setAssignUserIds] = useState<string[]>([]);
   const [assignRules, setAssignRules] = useState<Record<string, string[]>>({});   // the chosen people's mail rules
+  const [assignAccess, setAssignAccess] = useState<Record<string, 'read' | 'send'>>({});   // receive only / send only
   const [assignDomains, setAssignDomains] = useState<{ domain: string; mails: number }[] | null>(null);   // companies found in its mails
   const [savingAssignment, setSavingAssignment] = useState(false);
 
@@ -270,6 +271,7 @@ export function EmailIntegrationPage() {
     setAssignIsShared(acc.is_shared);
     setAssignUserIds(acc.assigned_user_ids || []);
     setAssignRules(acc.user_rules || {});
+    setAssignAccess(acc.user_access || {});
     setAssignDomains(null);
     mailIntegrationApi.mailDomains(acc.id).then((r) => setAssignDomains(r.domains || [])).catch(() => setAssignDomains([]));
   };
@@ -284,12 +286,13 @@ export function EmailIntegrationPage() {
         is_shared: assignIsShared,
         assigned_user_ids: assignUserIds,
         user_rules: assignRules,
+        user_access: assignAccess,
       });
 
       setAccounts((prev) =>
         prev.map((a) =>
           a.id === assignModalAccount.id
-            ? { ...a, is_shared: assignIsShared, assigned_user_ids: assignUserIds, user_rules: assignRules }
+            ? { ...a, is_shared: assignIsShared, assigned_user_ids: assignUserIds, user_rules: assignRules, user_access: assignAccess }
             : a
         )
       );
@@ -492,8 +495,8 @@ export function EmailIntegrationPage() {
             {/* Body */}
             <div className="p-5 space-y-4 overflow-y-auto flex-1">
               <MailUsersPicker
-                value={{ shared: assignIsShared, ids: assignUserIds, rules: assignRules }}
-                onChange={(v) => { setAssignIsShared(v.shared); setAssignUserIds(v.ids); setAssignRules(v.rules || {}); }}
+                value={{ shared: assignIsShared, ids: assignUserIds, rules: assignRules, access: assignAccess }}
+                onChange={(v) => { setAssignIsShared(v.shared); setAssignUserIds(v.ids); setAssignRules(v.rules || {}); setAssignAccess(v.access || {}); }}
                 colleagues={colleagues}
                 myId={profile?.id || ''}
                 companyName={company?.company_name}

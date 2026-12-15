@@ -121,6 +121,12 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
   }
   const rulesFor = (a, u) => (a.is_shared ? [] : ((a.user_rules || {})[u.userId] || []));
   const ruleHit = (address, rules) => { const x = String(address || '').toLowerCase(); return rules.some((r) => (r.startsWith('@') ? x.endsWith(r) : x === r)); };
+  /* What a chosen person may do with the mailbox: 'read' (receive only), 'send' (send only) or 'both' (the default).
+     Company-wide mailboxes and the person who connected it may always do both. */
+  const ACCESS = ['read', 'send', 'both'];
+  const accessOf = (a, u) => (a.is_shared || a.created_by === u.userId || !(a.assigned_user_ids || []).includes(u.userId) ? 'both' : (ACCESS.includes((a.user_access || {})[u.userId]) ? a.user_access[u.userId] : 'both'));
+  const mayRead = (a, u) => mayUse(a, u) && accessOf(a, u) !== 'send';
+  const maySend = (a, u) => accessOf(a, u) !== 'read';
   const mailAllowed = (people, rules) => !rules.length || !!people && [...(people.from || []), ...(people.to || []), ...(people.cc || [])].some((p) => ruleHit(p.address, rules));
 
   // Format account for client (strip encrypted secrets)
@@ -135,6 +141,7 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
       is_shared: !!a.is_shared,
       assigned_user_ids: Array.isArray(a.assigned_user_ids) ? a.assigned_user_ids : [],
       user_rules: a.user_rules && typeof a.user_rules === 'object' ? a.user_rules : {},
+      user_access: a.user_access && typeof a.user_access === 'object' ? a.user_access : {},
       smtp_host: a.smtp_host || '',
       smtp_port: a.smtp_port || 587,
       smtp_user: a.smtp_user || '',
@@ -162,6 +169,7 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
     const acc = findAccount(b.account_id);
     if (!acc || !maySee(acc, u)) return res.status(404).json({ ok: false, error: 'Mail account not found.' });
     if (!mayUse(acc, u)) return res.status(403).json({ ok: false, error: 'This mailbox is not given to you. Press "Select Users" to add yourself first.' });
+    if (!mayRead(acc, u)) return res.status(403).json({ ok: false, error: 'You may only send mail with this mail ID, not read its mails.' });
     if (!canReceive(acc)) return res.status(400).json({ ok: false, error: 'This mail ID is connected for sending only, so its mails cannot be read here.' });
     let pass = '';
     try { pass = mailDec(acc.imap_pass_enc || acc.smtp_pass_enc); } catch { /* the key changed */ }
@@ -234,7 +242,7 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
 
       res.json({
         ok: true,
-        accounts: accounts.map((a) => ({ ...sanitizeAccount(a), can_use: mayUse(a, u), can_manage: mayManage(a, u) })),
+        accounts: accounts.map((a) => ({ ...sanitizeAccount(a), can_use: mayUse(a, u), can_read: mayRead(a, u), can_send: mayUse(a, u) && maySend(a, u), can_manage: mayManage(a, u) })),
         caller_permissions: perms,
         user_id: u.userId,
       });
@@ -421,6 +429,12 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
       const rules = {};
       if (!acc.is_shared) for (const id of acc.assigned_user_ids) { const r = cleanRules(given[id]); if (r.length) rules[id] = r; }
       acc.user_rules = rules;
+      // receive only / send only for the chosen people ('both' is not stored)
+      const givenAccess = b.user_access && typeof b.user_access === 'object' ? b.user_access : (acc.user_access || {});
+      const access = {};
+      if (!acc.is_shared) for (const id of acc.assigned_user_ids) { const v = givenAccess[id]; if (v === 'read' || v === 'send') access[id] = v; }
+      acc.user_access = access;
+      for (const id of Object.keys(acc.user_rules)) if (access[id] === 'send') delete acc.user_rules[id];   // rules are about reading
       acc.updated_at = new Date().toISOString();
       save();
 
@@ -634,6 +648,7 @@ module.exports = function mountMailIntegration({ app, SB, db, save, mailEnc, mai
       const acc = findAccount(b.account_id);
       if (!acc || !maySee(acc, u)) return res.status(404).json({ ok: false, error: 'Selected mail account not found.' });
       if (!canSend(acc)) return res.status(400).json({ ok: false, error: 'The selected account is configured for receiving only.' });
+      if (!maySend(acc, u)) return res.status(403).json({ ok: false, error: 'You may only read the mails of this mail ID, not send from it.' });
 
       const to = addressList(b.to), cc = addressList(b.cc), bcc = addressList(b.bcc);
       if (!to.length) return res.status(400).json({ ok: false, error: 'Enter recipient e-mail address (To).' });
@@ -910,7 +925,7 @@ Argus Technologies | Precision Engineering`;
   // ------------------------------------------------------------------------------------
   function sendersFor(u, companyId) {
     const rank = (a) => ((a.assigned_user_ids || []).includes(u.userId) && !a.is_shared ? 0 : a.created_by === u.userId ? 1 : 2);
-    return (db.email_accounts || []).filter((a) => canSend(a) && mayUse(a, u) && (!u.isSuper || !companyId || !a.company_id || a.company_id === companyId)).sort((a, b) => rank(a) - rank(b));
+    return (db.email_accounts || []).filter((a) => canSend(a) && mayUse(a, u) && maySend(a, u) && (!u.isSuper || !companyId || !a.company_id || a.company_id === companyId)).sort((a, b) => rank(a) - rank(b));
   }
   return { sendersFor, sendFrom };
 };

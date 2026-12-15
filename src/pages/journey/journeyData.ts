@@ -64,7 +64,7 @@ export const custOf = (r: any) => r?.customer_name ?? r?.customer ?? r?.party_na
 async function receivedFrom(addresses: string[]): Promise<any[]> {
   if (!addresses.length) return [];
   const { accounts } = await mailIntegrationService.getAccounts().catch(() => ({ accounts: [] }));
-  const boxes = accounts.filter((a) => a.can_use !== false && a.type !== 'sending').slice(0, 3);
+  const boxes = accounts.filter((a) => a.can_use !== false && a.can_read !== false && a.type !== 'sending').slice(0, 3);
   const found = await Promise.all(boxes.flatMap((a) => addresses.slice(0, 2).map((q) => mailIntegrationService.listMail({ account_id: a.id, folder: 'inbox', page: 0, q })
     .then((r) => r.mails.filter((m) => m.from.some((p) => addresses.includes(p.address.toLowerCase())))
       .map((m) => ({ id: `in-${a.id}-${m.uid}`, subject: m.subject, from_address: m.from[0]?.address, from_name: m.from[0]?.name, received_at: m.at, snippet: '' })))
