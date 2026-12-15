@@ -6,7 +6,7 @@ import { serverAiReady } from '@/lib/adviser/serverAi';
 import {
   Bot, CheckCircle2, Loader2, Mic, MicOff, Send, Volume2, VolumeX, X,
   Key, Sparkles, Search, ChevronDown, ChevronUp, Edit3, Trash2, PlusCircle, RefreshCw,
-  ArrowRight, Check, HelpCircle,
+  ArrowRight, HelpCircle,
   MoreHorizontal,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -2014,8 +2014,8 @@ export function Copilot({
             title={`${micMuted ? 'The microphone is off. Click to listen again.' : 'Listening all the time. Click to turn the microphone off.'} · ${hasApiKey ? 'Online AI' : 'Built-in understanding'}`}
             className="mt-0.5 flex max-w-full items-center gap-1.5 truncate text-[11px] text-slate-500 hover:text-slate-800"
           >
-            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${micMuted ? 'bg-slate-300' : 'bg-emerald-500'}`} />
-            <span className="truncate">{micMuted ? L('Microphone off', 'மைக் அணைந்துள்ளது') : L('Listening · say "Raaju"', 'கேட்கிறது · "ராஜு" சொல்லுங்கள்')}</span>
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${micMuted ? 'bg-slate-300' : listening ? 'bg-emerald-500 animate-pulse' : 'bg-emerald-500'}`} />
+            <span className="truncate">{micMuted ? L('Microphone off', 'மைக் அணைந்துள்ளது') : /^(Heard|Submitted|Opening|Speech|Microphone|No microphone)/.test(speechStatusText) ? speechStatusText : L('Listening · say "Raaju"', 'கேட்கிறது · "ராஜு" சொல்லுங்கள்')}</span>
           </button>
         </div>
 
@@ -2269,15 +2269,32 @@ export function Copilot({
 
       {/* Messages area */}
       <div className="flex-1 space-y-2.5 overflow-y-auto px-3 py-3 text-[13px]">
-        {/* STEP 1: Ask which of the 8 boxes to add to */}
-        <div className="rounded-xl border border-slate-100 bg-slate-50 p-2.5 shadow-2xs">
-          <div className="flex items-center justify-between mb-1.5">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-900 flex items-center gap-1">
-              <span>📋</span> {L('Step 1: Choose which stage to add to (8 Boxes):', 'படி 1: எந்த stage-ல் சேர்க்க வேண்டும்? (8 பெட்டிகள்):')}
-            </p>
-            {activeAddStage && (
+        {/* Where to add: small chips; once chosen, one line with the stage and a way to change it */}
+        {!activeBox ? (
+          <div>
+            <p className="mb-1.5 text-[11px] font-medium text-slate-400">{L('Add to', 'எதில் சேர்க்க')}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {PIPELINE_8_BOXES.map((box) => (
+                <button key={box.id} type="button" onClick={() => selectStage(box.id)}
+                  title={box.isNewOnly ? L('New entry', 'புதிய பதிவு') : L(`Move on from ${box.sourceStageName}`, `${box.sourceStageNameTa}-லிருந்து நகர்த்து`)}
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50">
+                  <span className="text-[12px]">{box.icon}</span>{ta ? box.nameTa : box.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-2.5 py-1.5">
+              <span className="text-sm">{activeBox.icon}</span>
+              <p className="min-w-0 flex-1 truncate text-[12px] font-semibold text-slate-800">
+                {ta ? activeBox.nameTa : activeBox.name}
+                {!activeBox.isNewOnly && <span className="font-normal text-slate-400"> · {L(`from ${activeBox.sourceStageName}`, `${activeBox.sourceStageNameTa}-லிருந்து`)}</span>}
+              </p>
               <button
                 type="button"
+                aria-label={L('Change stage', 'நிலையை மாற்று')}
+                title={L('Change stage', 'நிலையை மாற்று')}
                 onClick={() => {
                   setActiveAddStage(null);
                   activeAddStageRef.current = null;
@@ -2286,175 +2303,63 @@ export function Copilot({
                   setTransitionPreview(null);
                   setExtractedPreview(null);
                 }}
-                className="text-[10px] text-slate-700 hover:underline font-semibold cursor-pointer"
+                className="flex h-6 w-6 items-center justify-center rounded-md text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
               >
-                {L('Change Stage', 'மாற்று')}
+                <X size={13} />
               </button>
-            )}
-          </div>
-
-          <div className="grid grid-cols-2 gap-1.5">
-            {PIPELINE_8_BOXES.map((box) => {
-              const isSelected = activeAddStage === box.id;
-              return (
-                <button
-                  key={box.id}
-                  type="button"
-                  onClick={() => selectStage(box.id)}
-                  className={`flex items-center gap-1.5 p-1.5 rounded-lg border text-left transition-all cursor-pointer ${
-                    isSelected
-                      ? 'border-slate-900 bg-slate-900 text-white shadow-xs font-bold'
-                      : 'border-slate-200 bg-white/90 text-slate-800 hover:border-slate-300 hover:bg-slate-50/50'
-                  }`}
-                >
-                  <span className="text-sm shrink-0">{box.icon}</span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <p className={`text-[11px] leading-tight font-semibold truncate ${isSelected ? 'text-white' : 'text-slate-800'}`}>
-                        {box.name}
-                      </p>
-                      <span className={`text-[8px] font-bold px-1 rounded-sm ${
-                        box.isNewOnly
-                          ? isSelected ? 'bg-emerald-500 text-white' : 'bg-emerald-100 text-emerald-800'
-                          : isSelected ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'
-                      }`}>
-                        {box.isNewOnly ? L('New', 'புதிய') : L('Advance', 'நகர்த்து')}
-                      </span>
-                    </div>
-                    <p className={`text-[9px] truncate mt-0.5 ${isSelected ? 'text-slate-100' : 'text-slate-400'}`}>
-                      {box.nameTa}
-                    </p>
-                  </div>
-                  {isSelected && <Check size={12} className="text-white shrink-0" />}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* STEP 2: Selected Stage Flow */}
-        {activeBox && (
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 shadow-xs animate-in fade-in duration-200 space-y-2.5">
-            {/* Stage Title and Flow Badge */}
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                <span className="text-base">{activeBox.icon}</span>
-                <span>
-                  {activeBox.name} —{' '}
-                  {activeBox.isNewOnly
-                    ? L('New Entry (Filling Boxes):', 'புதிய பதிவு (பூர்த்தி செய்ய வேண்டிய பெட்டிகள்):')
-                    : L(`Advance from ${activeBox.sourceStageName}:`, `${activeBox.sourceStageNameTa}-லிருந்து அடுத்த நிலைக்கு நகர்த்தவும்:`)}
-                </span>
-              </span>
-              <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${
-                activeBox.isNewOnly ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-800'
-              }`}>
-                {activeBox.isNewOnly ? L('✨ Add New', '✨ புதியது') : L(`➡️ From ${activeBox.sourceStageName}`, `➡️ ${activeBox.sourceStageNameTa}`)}
-              </span>
             </div>
 
-            {/* SUBCASE 1: If advancing from previous stage and no card selected yet -> SHOW PREVIOUS STAGE CARDS */}
-            {!activeBox.isNewOnly && !selectedSourceCard && (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] text-slate-700 font-semibold">
-                  <span>
-                    {L(
-                      `Step 2: Choose which ${activeBox.sourceStageName} to advance:`,
-                      `படி 2: எந்த ${activeBox.sourceStageNameTa}-ஐ நகர்த்த வேண்டும்? தேர்ந்தெடுக்கவும்:`
-                    )}
-                  </span>
-                  <span className="text-[10px] text-slate-400">
-                    {getSourceCardsForStage(activeBox, pipelineCards).length} {L('Available', 'உள்ளன')}
-                  </span>
-                </div>
-
-                <div className="max-h-48 overflow-y-auto space-y-1.5 pr-0.5">
-                  {getSourceCardsForStage(activeBox, pipelineCards).length === 0 ? (
-                    <div className="rounded-lg border border-dashed border-slate-200 bg-white p-3 text-center text-xs text-slate-500">
-                      <p className="font-semibold text-slate-700">
-                        {L(`No ${activeBox.sourceStageName} records found in pipeline.`, `பதிவுகள் எதுவும் கிடைக்கவில்லை.`)}
-                      </p>
-                      <p className="text-[10px] text-slate-400 mt-0.5">
-                        {L(`Add an Enquiry first or speak/type a card reference below.`, `முதலில் ஒரு Enquiry சேர்க்கவும் அல்லது கார்டு எண் சொல்லவும்.`)}
-                      </p>
-                    </div>
+            {/* Moving a record on: pick it from the list */}
+            {!activeBox.isNewOnly && !selectedSourceCard && (() => {
+              const cards = getSourceCardsForStage(activeBox, pipelineCards);
+              return (
+                <div>
+                  <p className="mb-1 text-[11px] font-medium text-slate-400">
+                    {L(`Which ${activeBox.sourceStageName}?`, `எந்த ${activeBox.sourceStageNameTa}?`)} <span className="text-slate-300">· {cards.length}</span>
+                  </p>
+                  {cards.length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-slate-200 px-3 py-2.5 text-center text-[11px] text-slate-500">
+                      {L(`No ${activeBox.sourceStageName} yet.`, `பதிவுகள் எதுவும் இல்லை.`)}
+                    </p>
                   ) : (
-                    getSourceCardsForStage(activeBox, pipelineCards).map((card, idx) => (
-                      <div
-                        key={`${card.type}-${card.id}-${idx}`}
-                        onClick={() => selectSourceCard(card)}
-                        className="flex items-center justify-between gap-2 p-2 rounded-lg border border-slate-100 bg-white hover:border-slate-300 hover:bg-slate-50/70 transition-all cursor-pointer shadow-2xs group"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <span className="rounded bg-slate-100 px-1.5 py-0.2 text-[9px] font-bold text-slate-800">
-                              #{idx + 1}
+                    <div className="max-h-48 space-y-1 overflow-y-auto pr-0.5">
+                      {cards.map((card, idx) => (
+                        <button key={`${card.type}-${card.id}-${idx}`} type="button" onClick={() => selectSourceCard(card)}
+                          className="group flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-slate-50">
+                          <span className="w-5 shrink-0 text-[10px] font-semibold text-slate-400">{idx + 1}</span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[12px] text-slate-800"><b className="font-semibold">{card.refNo}</b> · {card.customer}</span>
+                            <span className="block truncate text-[10px] text-slate-500">
+                              {card.part}{card.qty > 0 ? ` · Qty ${card.qty}` : ''}{card.value > 0 ? ` · ₹${card.value.toLocaleString('en-IN')}` : ''}
                             </span>
-                            <span className="font-bold text-slate-800 text-[11px] truncate">
-                              {card.refNo}
-                            </span>
-                            <span className="text-slate-600 text-[11px] font-semibold truncate">
-                              · {card.customer}
-                            </span>
-                          </div>
-                          <p className="text-[10px] text-slate-500 truncate mt-0.5">
-                            {card.part} {card.qty > 0 ? `· Qty: ${card.qty}` : ''} {card.value > 0 ? `· ₹${card.value.toLocaleString('en-IN')}` : ''}
-                          </p>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            selectSourceCard(card);
-                          }}
-                          className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-white shadow-xs group-hover:bg-slate-800 shrink-0 cursor-pointer"
-                        >
-                          <span>{L('Select', 'தேர்ந்தெடு')}</span>
-                          <ArrowRight size={11} />
+                          </span>
+                          <ArrowRight size={13} className="shrink-0 text-slate-300 group-hover:text-slate-700" />
                         </button>
-                      </div>
-                    ))
+                      ))}
+                    </div>
                   )}
                 </div>
+              );
+            })()}
 
-                <p className="text-[10px] text-slate-500 italic">
-                  {L('🎙️ Speak "card 1" or the Customer name into mic, or click a card above.', '🎙️ மைக் மூலம் "card 1" அல்லது கஸ்டமர் பெயர் சொல்லலாம், அல்லது மேலே கிளிக் செய்யலாம்.')}
+            {/* The record being moved on */}
+            {!activeBox.isNewOnly && selectedSourceCard && (
+              <div className="flex items-center gap-2 rounded-lg border border-slate-100 px-2.5 py-1.5">
+                <p className="min-w-0 flex-1 truncate text-[12px] text-slate-800">
+                  <b className="font-semibold">{selectedSourceCard.refNo}</b> · {selectedSourceCard.customer}
+                  <span className="text-[10px] text-slate-500"> · {selectedSourceCard.part}{selectedSourceCard.qty > 0 ? ` · Qty ${selectedSourceCard.qty}` : ''}</span>
                 </p>
-              </div>
-            )}
-
-            {/* SUBCASE 2: Source card IS selected (or brand new Enquiry) -> Show Base info + Extra Filling Boxes */}
-            {(activeBox.isNewOnly || selectedSourceCard) && (
-              <div className="space-y-2">
-                {/* Selected card banner */}
-                {!activeBox.isNewOnly && selectedSourceCard && (
-                  <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white/95 p-2 shadow-2xs">
-                    <div className="min-w-0 flex-1">
-                      <span className="text-[9px] uppercase font-bold text-slate-700 tracking-wider">
-                        {L('Selected Record to Advance:', 'நகர்த்தப்படும் பதிவு:')}
-                      </span>
-                      <p className="font-bold text-slate-800 text-xs truncate">
-                        {selectedSourceCard.refNo} · {selectedSourceCard.customer}
-                      </p>
-                      <p className="text-[10px] text-slate-500 truncate">
-                        {selectedSourceCard.part} · Qty: {selectedSourceCard.qty}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedSourceCard(null);
-                        selectedSourceCardRef.current = null;
-                        setTransitionPreview(null);
-                      }}
-                      className="text-[10px] text-slate-700 font-semibold underline hover:text-slate-900 shrink-0 ml-2 cursor-pointer"
-                    >
-                      {L('Change Card', 'மாற்று')}
-                    </button>
-                  </div>
-                )}
-
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedSourceCard(null);
+                    selectedSourceCardRef.current = null;
+                    setTransitionPreview(null);
+                  }}
+                  className="shrink-0 text-[11px] font-medium text-slate-500 hover:text-slate-900"
+                >
+                  {L('Change', 'மாற்று')}
+                </button>
               </div>
             )}
           </div>
@@ -2860,14 +2765,6 @@ export function Copilot({
         </div>
       )}
 
-      {/* Live Speech Recognition Diagnostic Status Bar */}
-      <div className="flex items-center justify-between border-t border-slate-100 bg-white px-3.5 py-1.5 text-[11px] text-slate-500 select-none">
-        <div className="flex items-center gap-1.5 truncate">
-          <span className={`h-2 w-2 rounded-full shrink-0 ${listening ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
-          <span className="truncate">{speechStatusText}</span>
-        </div>
-      </div>
-
       {/* Input & Continuous Microphone form */}
       <form
         className="flex items-center gap-1.5 bg-white px-2.5 pb-2.5 pt-1 shrink-0"
@@ -2897,21 +2794,13 @@ export function Copilot({
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder={
-            micMuted
-              ? L('Mic is muted. Type command or click mic...', 'மைக் அணைக்கப்பட்டுள்ளது. தட்டச்சு செய்யுங்கள்...')
+            wizard
+              ? (wizard.phase === 'review' ? L('Say "yes" to save, or "cancel"…', 'சேமிக்க "yes", அல்லது "cancel"…') : L('Say or type the answer…', 'பதிலைச் சொல்லுங்கள்…'))
               : activeBox && !activeBox.isNewOnly && !selectedSourceCard
-              ? L(`🎙️ Choose a ${activeBox.sourceStageName} card above or speak name/number...`, `🎙️ மேலே உள்ள கார்டைத் தேர்ந்தெடுக்கவும்...`)
-              : wizard
-              ? (wizard.phase === 'review'
-                ? L('🎙️ Say "yes" to save, "change quantity", or "cancel"...', '🎙️ சேமிக்க "yes", மாற்ற "change quantity", அல்லது "cancel"...')
-                : L('🎙️ Say or type the answer (or "skip")...', '🎙️ பதிலைச் சொல்லுங்கள் அல்லது தட்டச்சு செய்யுங்கள் (அல்லது "skip")...'))
-              : activeBox && selectedSourceCard
-              ? L(`🎙️ Say extra details for #${selectedSourceCard.refNo} (e.g. ${activeBox.fields.map(f => f.label).join(', ')})...`, `🎙️ கூடுதல் விவரங்களைச் சொல்லுங்கள்...`)
-              : activeBox && activeBox.isNewOnly
-              ? L(`🎙️ Say details for Enquiry (Customer, Part, Qty)...`, `🎙️ விவரங்களைச் சொல்லுங்கள்...`)
-              : listening
-              ? L('🎙️ Listening… Choose a stage or speak command…', '🎙️ கேட்கிறேன்… ஒரு நிலையைத் தேர்ந்தெடுக்கவும்…')
-              : L('Speak or type command…', 'கட்டளை சொல்லுங்கள்…')
+              ? L('Pick one above, or say its number…', 'மேலே ஒன்றைத் தேர்ந்தெடுக்கவும்…')
+              : activeBox
+              ? L('Say the details…', 'விவரங்களைச் சொல்லுங்கள்…')
+              : L('Speak or type…', 'சொல்லுங்கள் அல்லது தட்டச்சு செய்யுங்கள்…')
           }
           className="h-10 min-w-0 flex-1 rounded-full border border-slate-200 bg-slate-50 px-4 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-400/20"
         />
