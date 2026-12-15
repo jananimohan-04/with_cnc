@@ -818,7 +818,8 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
   const [input, setInput] = useState('');
   const [speakOn, setSpeakOn] = useAiVoice('adviser');        // read the answers aloud (off until switched on)
   const [handsFree, setHandsFree] = useState(() => store.get('help.handsfree', '1') === '1'); // listen again after each answer
-  const [overMode, setOverMode] = useState(() => store.get('help.over.v2', '1') === '1');       // ON by default: only send when user says "over" (or clicks Send)
+  // Always: what is said is typed into the draft box (it can be edited there), and it is sent only when "over" is said or Send is pressed
+  const overMode = true;
   const overRef = useRef(overMode); overRef.current = overMode;
   const accRef = useRef('');          // joined draft text kept across recognition restarts
   const voiceSegmentsRef = useRef<string[]>([]); // finalized voice chunks so Undo / Delete / Voice-Edit work cleanly
@@ -2386,7 +2387,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                   </button>
                 </div>
               </div>
-              {(voiceDraft || phase !== 'listening') && <textarea
+              {<textarea
                 rows={2}
                 value={voiceDraft}
                 onChange={(e) => {
@@ -2400,7 +2401,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                 className="mt-1.5 w-full resize-none rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[12px] leading-snug text-slate-800 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none"
               />}
               {voiceInterim && (
-                <p className="mt-1 truncate text-[11px] italic text-slate-700">… {voiceInterim}</p>
+                <p className="mt-1 break-words text-[11px] italic text-slate-700">… {voiceInterim}</p>
               )}
               {!voiceInterim && voiceState && phase === 'listening' && (
                 <p role="status" className="mt-1 flex items-center gap-1.5 text-[11px] italic text-slate-700">
@@ -2425,16 +2426,6 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
               {phase === 'listening' && <span className="absolute inset-0 animate-ping rounded-full bg-red-500/20" />}
               <Mic size={16} className="relative" />
             </button>
-            <button type="button" onClick={() => {
-              const v = !overMode;
-              setOverMode(v);
-              overRef.current = v;
-              store.set('help.over.v2', v ? '1' : '0');
-              overHit.current = false;
-              if (phase === 'listening') listenRef.current();
-            }} aria-pressed={overMode}
-              title={overMode ? 'OVER mode ON: message sends ONLY when you say "over" / "ஓவர்" (click to turn off)' : 'OVER mode OFF: sends automatically when you pause (click to turn ON)'}
-              className={`h-8 shrink-0 rounded-full px-2.5 text-[11px] font-semibold transition-colors ${overMode ? 'bg-slate-100 text-slate-900' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'}`}>{overMode ? 'Over ✓' : 'Over'}</button>
             <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={lang === 'ta' ? 'உங்கள் கேள்வியை எழுதுங்கள்…' : 'Type your question…'} aria-label="Your question"
               className="h-10 min-w-0 flex-1 rounded-full border border-slate-200 bg-slate-50 px-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-200" />
             {phase === 'thinking' || phase === 'speaking'
