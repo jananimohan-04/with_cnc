@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AiAccess } from '@/lib/aiAccess';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { BarChart3, Bot, Columns2, Crosshair, Download, Mail, Check, CheckCircle2, GraduationCap, Lightbulb, Loader2, MessageCircle, Mic, Plug, Send, Sparkles, Square, Undo2, Volume2, VolumeX, X, History, Plus, Trash2, Minus, Maximize2, Minimize2 } from 'lucide-react';
+import { BarChart3, Bot, Columns2, Crosshair, Download, Mail, Check, CheckCircle2, GraduationCap, Lightbulb, Loader2, MessageCircle, Mic, Plug, Send, Sparkles, Square, Undo2, Volume2, VolumeX, X, History, Plus, Trash2, Minus, Maximize2, Minimize2, MoreHorizontal } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { AdviserReportPanel } from '@/components/AdviserReport';
 import { serverChat, serverSpeech, ServerAiError } from '@/lib/adviser/serverAi';
@@ -882,6 +882,9 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
   const [uiReply, setUiReply] = useState('');
   const canDoRef = useRef(canDo); canDoRef.current = canDo;
   const [mailOpen, setMailOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  // "Both" needs room: in a narrow window it shows Ask instead
+  useEffect(() => { if (view === 'both' && !maxed && splitW < 700) setView('chat'); }, [view, maxed, splitW]);   // the ⋯ menu: language, voice, sound, auto-save, e-mail
   // chat history (kept per person and company)
   const owner = `${profile?.id ?? profile?.email ?? ''}.${company?.id ?? 'all'}`;
   const ownerRef = useRef(owner); ownerRef.current = owner;
@@ -2073,24 +2076,81 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
             onPointerUp={() => { if (!popDrag.current) return; popDrag.current = null; savePop(); }}
             onDoubleClick={(e) => { if ((e.target as HTMLElement).closest('button, select, input, a')) return; setPopPos({ x: 0, y: 0 }); setPopH(0); store.set(POS_KEY, JSON.stringify({ x: 0, y: 0 })); store.set(H_KEY, '0'); }}>
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600"><Lightbulb size={16} /></span>
-            <div className="min-w-0 flex-1">
-              <p className="text-[13px] font-semibold leading-tight">Adviser</p>
-              <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-slate-500"><span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />Ask about your business</p>
+            <p className="shrink-0 text-[13px] font-semibold leading-tight">Adviser</p>
+            <div className="ml-1 flex min-w-0 flex-1 justify-center overflow-hidden">
+              <div className="flex gap-0.5 rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold" role="tablist">
+                {([
+                  ...(maxed || splitW >= 700 ? [{ id: 'both' as const, label: 'Both', icon: Columns2 }] : []),
+                  { id: 'chat' as const, label: 'Ask', icon: MessageCircle },
+                  { id: 'report' as const, label: 'Report', icon: BarChart3 },
+                ]).map((t) => (
+                  <button key={t.id} type="button" role="tab" aria-selected={view === t.id}
+                    onClick={() => {
+                      setView(t.id);
+                      if (t.id === 'report') { stopListening(); stopSpeaking('adviser'); }
+                    }}
+                    className={`flex h-6 items-center gap-1 whitespace-nowrap rounded-md px-2.5 transition-colors ${view === t.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`} title={t.label}><t.icon size={12} />{(maxed || splitW >= 400) && t.label}</button>
+                ))}
+              </div>
             </div>
-            <button type="button" aria-label="E-mail" title={mail.state?.connected ? `E-mail connected: ${sendingFrom(mail.state)}` : 'Connect your e-mail so the Adviser can send e-mails for you'}
-              onClick={() => setMailOpen((v) => !v)} className={`relative flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 hover:text-slate-700 ${mailOpen ? 'bg-slate-100 text-slate-900' : 'text-slate-400'}`}>
-              <Mail size={16} />
-              <span className={`absolute right-0.5 top-0.5 h-2 w-2 rounded-full border-2 border-white ${mail.state?.connected ? 'bg-lime-300' : 'bg-amber-300'}`} />
-            </button>
-            <button type="button" aria-label={autoExec ? 'Robotic Auto-Type & Save: Enabled' : 'Robotic Auto-Type & Save: Manual Confirm'}
-              title={autoExec ? '⚡ Robotic Auto-Type & Save is ON (AI automatically navigates, types and saves). Click to switch to manual confirmation.' : 'Robotic Auto-Type & Save is in manual confirm mode. Click to enable instant hands-free automation.'}
-              onClick={() => { const next = !autoExec; setAutoExec(next); setAutoExecuteEnabled(next); }}
-              className={`relative flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${autoExec ? 'bg-slate-100 text-slate-900' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'}`}>
-              <Sparkles size={15} />
-              {autoExec && <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-white" />}
-            </button>
-            <button type="button" aria-label={speakOn ? 'Mute answers' : 'Read answers aloud'} title={speakOn ? 'Answers are read aloud (click to mute)' : 'Answers are silent (click to read aloud)'}
-              onClick={() => setSpeakOn((v) => !v)} className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700">{speakOn ? <Volume2 size={16} /> : <VolumeX size={16} />}</button>
+            <div className="relative">
+              <button type="button" aria-label="Settings" aria-expanded={menuOpen} title="Language, voice, sound, auto-save, e-mail" data-testid="adviser-menu"
+                onClick={() => setMenuOpen((v) => !v)} className={`relative flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 hover:text-slate-700 ${menuOpen ? 'bg-slate-100 text-slate-900' : 'text-slate-400'}`}>
+                <MoreHorizontal size={17} />
+              </button>
+              {menuOpen && (
+                <>
+                  <div className="fixed inset-0 z-30" onClick={() => setMenuOpen(false)} />
+                  <div role="menu" className="absolute right-0 top-8 z-40 w-60 cursor-default space-y-2 rounded-xl border border-slate-200 bg-white p-3 text-[12px] text-slate-700 shadow-xl">
+                    <label className="flex items-center justify-between gap-2">Language
+                      <select aria-label="Language" value={lang} onChange={(e) => setLang(e.target.value as Lang)}
+                        className="h-7 rounded-lg border-0 bg-slate-100 px-2 text-[11px] font-medium text-slate-700 focus:outline-none">
+                        {LANGS.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
+                      </select>
+                    </label>
+                    <label className="flex items-center justify-between gap-2">Voice
+                      <select aria-label="Voice"
+                        value={lang === 'ta' ? tamilPick : natural ? 'natural' : 'basic'}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          if (lang === 'ta') { const t = v as TamilEngine; setTamilEngine(t); setTamilPick(t); setNatural(t !== 'browser'); }
+                          else setNatural(v === 'natural');
+                          stopSpeaking();
+                        }}
+                        className="h-7 rounded-lg border-0 bg-slate-100 px-2 text-[11px] font-medium text-slate-700 focus:outline-none">
+                        {lang === 'ta' ? (<>
+                          <option value="clear">Clear</option>
+                          <option value="natural">Natural</option>
+                          <option value="browser">Basic</option>
+                        </>) : (<>
+                          <option value="natural">Natural</option>
+                          <option value="basic">Basic</option>
+                        </>)}
+                      </select>
+                    </label>
+                    {choices.length > 1 && !natural && (
+                      <select aria-label="Choose the voice" value={chosen} onChange={(e) => pickVoice(e.target.value)} className="h-7 w-full rounded-lg border-0 bg-slate-100 px-1.5 text-[11px] text-slate-700">
+                        {choices.map((v) => <option key={v.name} value={v.name}>{v.name.replace(/^(Microsoft|Google)\s+/, '$1 ')}</option>)}
+                      </select>
+                    )}
+                    <div className="border-t border-slate-100 pt-2" />
+                    <button type="button" role="menuitemcheckbox" aria-checked={speakOn} onClick={() => setSpeakOn((v) => !v)} className="flex w-full items-center justify-between gap-2 text-left">
+                      <span className="flex items-center gap-2">{speakOn ? <Volume2 size={14} /> : <VolumeX size={14} />}Read answers aloud</span>
+                      <span className={`h-4 w-7 rounded-full p-0.5 transition-colors ${speakOn ? 'bg-slate-900' : 'bg-slate-200'}`}><span className={`block h-3 w-3 rounded-full bg-white transition-transform ${speakOn ? 'translate-x-3' : ''}`} /></span>
+                    </button>
+                    <button type="button" role="menuitemcheckbox" aria-checked={autoExec} title="On: the Adviser types into the screen and saves by itself. Off: it asks you first."
+                      onClick={() => { const next = !autoExec; setAutoExec(next); setAutoExecuteEnabled(next); }} className="flex w-full items-center justify-between gap-2 text-left">
+                      <span className="flex items-center gap-2"><Sparkles size={14} />Fill and save by itself</span>
+                      <span className={`h-4 w-7 rounded-full p-0.5 transition-colors ${autoExec ? 'bg-slate-900' : 'bg-slate-200'}`}><span className={`block h-3 w-3 rounded-full bg-white transition-transform ${autoExec ? 'translate-x-3' : ''}`} /></span>
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setMailOpen(true); }} className="flex w-full items-center justify-between gap-2 text-left">
+                      <span className="flex items-center gap-2"><Mail size={14} />E-mail</span>
+                      <span className={`text-[11px] ${mail.state?.connected ? 'text-emerald-600' : 'text-amber-600'}`}>{mail.state?.connected ? 'Connected' : 'Connect'}</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
             <span className="mx-0.5 h-4 w-px bg-slate-200" aria-hidden="true" />
             <button type="button" aria-label="Minimize the Adviser" title="Minimize (a small box stays in the corner)" onClick={() => { autoMini.current = false; setMini(true); }}
               className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"><Minus size={17} /></button>
@@ -2100,64 +2160,9 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
           </div>
           {mailOpen && <MailConnect onClose={() => setMailOpen(false)} />}
 
-          <div className="flex items-center gap-1.5 bg-white px-3.5 pt-2">
-            {/* two small choices: the language it answers in, and the voice that reads the answers */}
-            <select aria-label="Language" value={lang} onChange={(e) => setLang(e.target.value as Lang)}
-              title="The language the Adviser answers and speaks in"
-              className="h-7 rounded-lg border-0 bg-slate-100 px-2 text-[11px] font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-200">
-              {LANGS.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
-            </select>
-            <select aria-label="Voice"
-              value={lang === 'ta' ? tamilPick : natural ? 'natural' : 'basic'}
-              onChange={(e) => {
-                const v = e.target.value;
-                if (lang === 'ta') { const t = v as TamilEngine; setTamilEngine(t); setTamilPick(t); setNatural(t !== 'browser'); }
-                else setNatural(v === 'natural');
-                stopSpeaking();
-              }}
-              title="The voice that reads the answers aloud"
-              className="h-7 rounded-lg border-0 bg-slate-100 px-2 text-[11px] font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-200">
-              {lang === 'ta' ? (<>
-                <option value="clear">Voice: Clear</option>
-                <option value="natural">Voice: Natural</option>
-                <option value="browser">Voice: Basic</option>
-              </>) : (<>
-                <option value="natural">Voice: Natural</option>
-                <option value="basic">Voice: Basic</option>
-              </>)}
-            </select>
-            {choices.length > 1 && !natural && (
-              <select aria-label="Choose the voice" value={chosen} onChange={(e) => pickVoice(e.target.value)} className="ml-auto h-7 max-w-[7.5rem] rounded-lg border-0 bg-slate-100 px-1.5 text-[10px] text-slate-700">
-                {choices.map((v) => <option key={v.name} value={v.name}>{v.name.replace(/^(Microsoft|Google)\s+/, '$1 ')}</option>)}
-              </select>
-            )}
-          </div>
-
-          <div className="mx-3.5 my-2 flex gap-0.5 rounded-lg bg-slate-100 p-0.5 text-[12px] font-semibold" role="tablist">
-            {([
-              { id: 'both' as const, label: 'Both', icon: Columns2 },
-              { id: 'report' as const, label: 'Report', icon: BarChart3 },
-              { id: 'chat' as const, label: 'Ask', icon: MessageCircle },
-            ]).map((t) => (
-              <button key={t.id} type="button" role="tab" aria-selected={view === t.id}
-                onClick={() => {
-                  setView(t.id);
-                  if (t.id === 'report') { stopListening(); stopSpeaking('adviser'); }
-                  // two halves need room: widen the chat panel when it is narrow
-                  if (t.id === 'both' && splitW < 720) { const w = Math.min(splitMax(), 760); setSplitW(w); store.set(SPLIT_KEY, String(w)); }
-                }}
-                className={`flex h-7 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 transition-colors ${view === t.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}><t.icon size={13} className={view === t.id ? 'text-slate-600' : 'text-slate-400'} />{t.label}</button>
-            ))}
-          </div>
           <div className={view === 'both' ? 'flex min-h-0 flex-1' : 'contents'}>
           {view !== 'chat' && (
             <div className={view === 'both' ? 'flex min-h-0 w-1/2 min-w-0 flex-col border-r border-slate-200 bg-slate-50/40' : 'contents'}>
-              {view === 'both' && (
-                <div className="flex items-center justify-between border-b border-slate-100 bg-white px-3 py-1.5">
-                  <span className="flex items-center gap-1.5 text-[12px] font-bold text-slate-700"><BarChart3 size={13} />Report &amp; ideas</span>
-                  <span className="text-[10px] text-slate-400">Business summary</span>
-                </div>
-              )}
               <AdviserReportPanel lang={lang} speakOn={speakOn} can={canView}
                 onOpenPage={(pg) => { endSession(false); navigate(`/${pg}`); }}
                 say={(text, onEnd) => say(text, onEnd ?? (() => {}), setNote, 'adviser')} stopSpeaking={stopSpeaking} />
@@ -2165,21 +2170,15 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
           )}
           {view !== 'report' && (
           <div className={view === 'both' ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'contents'}>
-          {view === 'both' && (
-            <div className="flex items-center justify-between border-b border-slate-100 bg-white px-3 py-1.5">
-              <span className="flex items-center gap-1.5 text-[12px] font-bold text-slate-700"><MessageCircle size={13} />Ask · Chat &amp; Voice</span>
-              <span className="text-[10px] text-slate-400">Ask anything</span>
-            </div>
-          )}
           <>
           <div className="flex items-center gap-1.5 border-b border-slate-100 bg-white px-2.5 py-1.5">
-            <button type="button" onClick={() => setShowHistory((v) => !v)}
+            <button type="button" onClick={() => setShowHistory((v) => !v)} title="Earlier chats" aria-label="History"
               className={`inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold ${showHistory ? 'bg-slate-100 text-slate-900' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'}`}>
-              <History size={12} />History
+              <History size={13} /><span className="sr-only">History</span>
             </button>
-            <button type="button" onClick={newChat} disabled={phase === 'thinking'}
+            <button type="button" onClick={newChat} disabled={phase === 'thinking'} title="New chat" aria-label="New chat"
               className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50">
-              <Plus size={12} />New chat
+              <Plus size={13} /><span className="sr-only">New chat</span>
             </button>
             <span className="min-w-0 flex-1 truncate text-right text-[11px] text-slate-400" title={chatTitle}>{chatTitle || 'New chat'}</span>
           </div>
@@ -2373,12 +2372,12 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                   <button type="button" onClick={undoVoiceDraft} disabled={!voiceDraft}
                     title={lang === 'ta' ? 'கடைசி பகுதியை நீக்கு (அல்லது "undo" / "கடைசி அழி" சொல்லுங்கள்)' : 'Undo last spoken part (or say "undo")'}
                     className="inline-flex h-6 items-center gap-1 rounded-md border border-slate-200 bg-white px-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-35">
-                    <Undo2 size={11} />{lang === 'ta' ? 'பின்செல்' : 'Undo'}
+                    <Undo2 size={12} />
                   </button>
                   <button type="button" onClick={() => clearVoiceDraft(true)} disabled={!voiceDraft && !voiceInterim}
                     title={lang === 'ta' ? 'பதிவை முழுவதும் அழி (அல்லது "delete" / "அழி" சொல்லுங்கள்)' : 'Delete freshly recorded text (or say "delete" / "clear")'}
                     className="inline-flex h-6 items-center gap-1 rounded-md border border-red-200 bg-red-50 px-1.5 text-[10px] font-bold text-red-600 hover:bg-red-100 disabled:opacity-35">
-                    <Trash2 size={11} />{lang === 'ta' ? 'அழி' : 'Delete'}
+                    <Trash2 size={12} />
                   </button>
                   <button type="button" onClick={sendVoiceDraft} disabled={(!voiceDraft && !voiceInterim) || phase === 'thinking'}
                     title={lang === 'ta' ? 'இப்போது அனுப்பு (அல்லது "over" / "ஓவர்" சொல்லுங்கள்)' : 'Send now (or say "over")'}

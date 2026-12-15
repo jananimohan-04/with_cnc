@@ -5,7 +5,8 @@ import { serverAiReady } from '@/lib/adviser/serverAi';
 import {
   Bot, CheckCircle2, Loader2, Mic, MicOff, Send, Volume2, VolumeX, X,
   Key, Sparkles, Search, ChevronDown, ChevronUp, Edit3, Trash2, PlusCircle, RefreshCw,
-  ArrowRight, Check, HelpCircle
+  ArrowRight, Check, HelpCircle,
+  MoreHorizontal,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useResizable, ResizeGrip } from '@/lib/useResizable';
@@ -600,6 +601,7 @@ export function Copilot({
   pipelineCardsRef.current = pipelineCards;
   const [loadingPipeline, setLoadingPipeline] = useState(false);
   const [showCardsDrawer, setShowCardsDrawer] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);   // the ⋯ menu: languages, voice, pipeline cards, mic test, AI key
   const [cardFilter, setCardFilter] = useState<string>('all');
   const [cardSearch, setCardSearch] = useState('');
 
@@ -2015,38 +2017,54 @@ export function Copilot({
           </button>
         </div>
 
-        <button
-          type="button"
-          aria-label="AI settings"
-          title="Set the AI key"
-          onClick={() => setShowKeyModal((v) => !v)}
-          className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${showKeyModal ? 'bg-slate-100 text-slate-900' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'}`}
-        >
-          <Key size={14} />
-        </button>
-
-        {!embedded && (
-          <>
-            <button
-              type="button"
-              aria-label={speak ? 'Mute replies' : 'Speak replies'}
-              title={speak ? 'Mute replies' : 'Speak replies'}
-              onClick={toggleSpeak}
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-            >
-              {speak ? <Volume2 size={15} /> : <VolumeX size={15} />}
+        {embedded ? (
+          <button
+            type="button"
+            aria-label="AI settings"
+            title="Set the AI key"
+            onClick={() => setShowKeyModal((v) => !v)}
+            className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${showKeyModal ? 'bg-slate-100 text-slate-900' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'}`}
+          >
+            <Key size={14} />
+          </button>
+        ) : (
+          <div className="relative">
+            <button type="button" aria-label="Settings" aria-expanded={menuOpen} title={L('Language, voice, cards, microphone test, AI key', 'மொழி, குரல், கார்டுகள், மைக் சோதனை')} data-testid="coworker-menu"
+              onClick={() => setMenuOpen((v) => !v)} className={`flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 hover:text-slate-700 ${menuOpen ? 'bg-slate-100 text-slate-900' : 'text-slate-400'}`}>
+              <MoreHorizontal size={17} />
             </button>
-
-            <button
-              type="button"
-              aria-label="Language"
-              title="தமிழ் / English"
-              onClick={toggleLang}
-              className="flex h-7 items-center rounded-lg px-1.5 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-            >
-              {ta ? 'EN' : 'தமிழ்'}
-            </button>
-          </>
+            {menuOpen && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setMenuOpen(false)} />
+                <div role="menu" className="absolute right-0 top-8 z-40 w-64 space-y-2.5 rounded-xl border border-slate-200 bg-white p-3 text-[12px] text-slate-700 shadow-xl">
+                  <div className="flex items-center justify-between gap-2">{L('Replies in', 'பதில் மொழி')}
+                    <div className="flex rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold">
+                      <button type="button" onClick={() => { if (ta) toggleLang(); }} className={`rounded-md px-2 py-0.5 ${!ta ? 'bg-white shadow-sm' : 'text-slate-500'}`}>English</button>
+                      <button type="button" onClick={() => { if (!ta) toggleLang(); }} className={`rounded-md px-2 py-0.5 ${ta ? 'bg-white shadow-sm' : 'text-slate-500'}`}>தமிழ்</button>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">{L('Listens in', 'கேட்கும் மொழி')}
+                    <div className="flex rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold">
+                      <button type="button" onClick={() => { if (speechLang !== 'en-IN') toggleSpeechLang(); }} className={`rounded-md px-2 py-0.5 ${speechLang === 'en-IN' ? 'bg-white shadow-sm' : 'text-slate-500'}`}>English</button>
+                      <button type="button" onClick={() => { if (speechLang === 'en-IN') toggleSpeechLang(); }} className={`rounded-md px-2 py-0.5 ${speechLang !== 'en-IN' ? 'bg-white shadow-sm' : 'text-slate-500'}`}>தமிழ்</button>
+                    </div>
+                  </div>
+                  <div className="border-t border-slate-100" />
+                  <button type="button" role="menuitemcheckbox" aria-checked={speak} onClick={toggleSpeak} className="flex w-full items-center justify-between gap-2 text-left">
+                    <span className="flex items-center gap-2">{speak ? <Volume2 size={14} /> : <VolumeX size={14} />}{L('Speak replies', 'பதிலைப் பேசு')}</span>
+                    <span className={`h-4 w-7 shrink-0 rounded-full p-0.5 transition-colors ${speak ? 'bg-slate-900' : 'bg-slate-200'}`}><span className={`block h-3 w-3 rounded-full bg-white transition-transform ${speak ? 'translate-x-3' : ''}`} /></span>
+                  </button>
+                  <button type="button" role="menuitemcheckbox" aria-checked={showCardsDrawer} onClick={() => { setShowCardsDrawer((v) => !v); setMenuOpen(false); }} className="flex w-full items-center justify-between gap-2 text-left">
+                    <span>{L('Pipeline cards', 'பைப்லைன் கார்டுகள்')} <span className="text-slate-400">({loadingPipeline ? '…' : pipelineCards.length})</span></span>
+                    <span className={`h-4 w-7 shrink-0 rounded-full p-0.5 transition-colors ${showCardsDrawer ? 'bg-slate-900' : 'bg-slate-200'}`}><span className={`block h-3 w-3 rounded-full bg-white transition-transform ${showCardsDrawer ? 'translate-x-3' : ''}`} /></span>
+                  </button>
+                  <div className="border-t border-slate-100" />
+                  <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void runMicTest(); }} className="block w-full text-left hover:text-slate-900">{L('Test the microphone', 'மைக் சோதனை')}</button>
+                  <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setShowKeyModal(true); }} className="block w-full text-left hover:text-slate-900">{L('AI key', 'AI கீ')}</button>
+                </div>
+              </>
+            )}
+          </div>
         )}
 
         {embedded && (
@@ -2135,8 +2153,8 @@ export function Copilot({
       )}
 
       {/* Pipeline Quick Bar & Drawer Toggle */}
-      <div className="border-b border-slate-100 bg-slate-50/80 px-3 py-1.5 text-xs shrink-0">
-        <div className="flex items-center justify-between gap-1">
+      <div className={`border-b border-slate-100 bg-slate-50/80 px-3 py-1.5 text-xs shrink-0 ${!embedded && !showCardsDrawer ? 'hidden' : ''}`}>
+        <div className={`flex items-center justify-between gap-1 ${embedded ? '' : 'hidden'}`}>
           <button
             type="button"
             onClick={() => setShowCardsDrawer((v) => !v)}
@@ -2847,13 +2865,6 @@ export function Copilot({
           <span className={`h-2 w-2 rounded-full shrink-0 ${listening ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
           <span className="truncate">{speechStatusText}</span>
         </div>
-        <button
-          type="button"
-          onClick={runMicTest}
-          className="ml-2 shrink-0 font-semibold text-slate-600 hover:text-slate-900"
-        >
-          {L('Test Mic', 'மைக் டெஸ்ட்')}
-        </button>
       </div>
 
       {/* Input & Continuous Microphone form */}
@@ -2878,16 +2889,6 @@ export function Copilot({
           }`}
         >
           {micMuted ? <MicOff size={18} /> : <Mic size={18} />}
-        </button>
-
-        {/* Speech Recognition Language Toggle (EN / TA) */}
-        <button
-          type="button"
-          onClick={toggleSpeechLang}
-          title={speechLang === 'en-IN' ? 'Listening in English. Click to switch to Tamil.' : 'Listening in Tamil. Click to switch to English.'}
-          className="flex h-10 shrink-0 items-center rounded-full px-2.5 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800 select-none"
-        >
-          <span>{speechLang === 'en-IN' ? 'EN' : 'தமிழ்'}</span>
         </button>
 
 <input

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Eye, EyeOff, Key, Loader2, MessageSquareText, Mic, Plus, Plug, Trash2, AlertTriangle, GraduationCap, Building2 } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, Key, Loader2, MessageSquareText, Mic, Plus, Plug, Trash2, AlertTriangle, GraduationCap, Building2, X } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import {
   AI_PROVIDERS,
@@ -38,6 +38,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
   const [testingId, setTestingId] = useState<string | null>(null);
   const [linking, setLinking] = useState(false);
   const [train, setTrain] = useState(false);
+  const [connectOpen, setConnectOpen] = useState(false);   // the "Connect a new AI" form
   const [status, setStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [co, setCo] = useState(() => getCompanyAi());
   const [saving, setSaving] = useState(false);
@@ -134,6 +135,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
     }
     if (shared) {
       setApiKey('');
+      setConnectOpen(false);
       void company({ action: 'add', provider, label: preset.name, apiKey: trimmedKey, model: preset.defaultModel, ...(hasUrl ? { baseUrl: baseUrl.trim() } : {}), useForMic: forMic, useForAnswers: makeDefault },
         `${preset.shortName} linked for everyone in the company. ${usedFor}`);
       return;
@@ -151,6 +153,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
     );
     setCfg(nextCfg);
     setApiKey('');
+    setConnectOpen(false);
     setStatus({
       kind: 'ok',
       text: `${preset.shortName} linked. ${usedFor}`,
@@ -293,14 +296,21 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
           </section>
         </div>
 
-        {/* Add / Link new API */}
-        {canEdit && <section className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-3">
-          <div className="flex items-center justify-between">
+        {/* Add / Link new API: folded away until asked for (open by itself while nothing is linked) */}
+        {canEdit && !(connectOpen || !cfg.providers.length) && (
+          <button type="button" data-testid="open-connect" onClick={() => setConnectOpen(true)}
+            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 py-2.5 text-xs font-semibold text-slate-600 hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900">
+            <Plus size={14} /> Connect a new AI
+          </button>
+        )}
+        {canEdit && (connectOpen || !cfg.providers.length) && <section className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
             <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-900">
               <Plug size={14} className="text-slate-500" />
               Connect a new AI
             </h3>
-            <span className="text-[11px] text-slate-400">{preset.docsHint}</span>
+            <span className="ml-auto truncate text-[11px] text-slate-400">{preset.docsHint}</span>
+            {cfg.providers.length > 0 && <button type="button" aria-label="Close" onClick={() => setConnectOpen(false)} className="rounded p-1 text-slate-400 hover:bg-white hover:text-slate-700"><X size={14} /></button>}
           </div>
 
           <div className="grid gap-2.5 sm:grid-cols-2">

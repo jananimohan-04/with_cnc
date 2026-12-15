@@ -246,14 +246,14 @@ export function AdviserReportPanel({ lang, speakOn, can, onOpenPage, say, stopSp
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="adviser-report">
-      <div className="flex items-center gap-1.5 border-b border-slate-100/90 bg-gradient-to-r from-slate-50/60 via-white to-slate-50/60 px-3 py-2">
+      <div className="flex items-center gap-1 border-b border-slate-100 bg-white px-3 py-1.5">
         <span className="text-[11px] font-bold text-slate-700">{loading ? 'Reading your records…' : report ? `Report · ${new Date(report.generatedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true })}` : ''}</span>
         <button type="button" onClick={() => { setHistoryList(readHistory()); setShowHistory((v) => !v); }} title="Every day's advice, date wise" aria-label="History"
-          className={`ml-auto flex h-6 items-center gap-1 rounded-lg border px-2 text-[10px] font-bold transition-all ${showHistory ? 'border-violet-600 bg-violet-600 text-white shadow-xs' : 'border-violet-200/80 bg-violet-50/60 text-violet-700 hover:bg-violet-100'}`}><History size={11} />History</button>
+          className={`ml-auto flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${showHistory ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'}`}><History size={14} /></button>
         <button type="button" onClick={() => void load()} disabled={loading} title="Read the records again" aria-label="Refresh the report"
-          className="flex h-6 items-center gap-1 rounded-lg border border-sky-200/80 bg-sky-50/60 px-2 text-[10px] font-bold text-sky-700 hover:bg-sky-100 disabled:opacity-40 transition-all"><RefreshCw size={11} className={loading ? 'animate-spin' : ''} />Refresh</button>
+          className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40"><RefreshCw size={14} className={loading ? 'animate-spin' : ''} /></button>
         <button type="button" onClick={readAloud} disabled={!report || loading} title={reading ? 'Stop reading' : 'Read the main points aloud'} aria-label="Read the report aloud"
-          className="flex h-6 items-center gap-1 rounded-lg border border-emerald-200/80 bg-emerald-50/60 px-2 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100 disabled:opacity-40 transition-all">{reading ? <VolumeX size={11} /> : <Volume2 size={11} />}{reading ? 'Stop' : 'Read'}</button>
+          className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors disabled:opacity-40 ${reading ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'}`}>{reading ? <VolumeX size={14} /> : <Volume2 size={14} />}</button>
         {onClose && <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 text-slate-400 hover:bg-slate-100"><X size={13} /></button>}
       </div>
 
