@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { GraduationCap, Pause, Play, SkipBack, SkipForward, FastForward, Square, Volume2, VolumeX } from 'lucide-react';
+import { GraduationCap, Pause, Play, SkipBack, SkipForward, FastForward, Volume2, MoreHorizontal, X } from 'lucide-react';
+import { useClickAway } from '@/lib/useClickAway';
 import { pageTitles } from '@/config/navigation';
 import { useVisibleNavSections } from '@/lib/useVisibleNavSections';
 import { say, stopSpeaking, takeFloor, releaseFloor, useAiVoice } from '@/components/HelpAssistant';
@@ -49,6 +50,9 @@ export function TeachingTour() {
   const [view, setView] = useState<View | null>(null);
   const [rect, setRect] = useState<Rect | null>(null);
   const [paused, setPaused] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuOpenRef = useRef(false); menuOpenRef.current = menuOpen;
+  const menuRef = useClickAway<HTMLDivElement>(menuOpen, () => setMenuOpen(false));
   const [lang, setLang] = useState<TourLang>(readLang);
   const [voice, setVoice] = useAiVoice('teaching');   // off until switched on
 
@@ -313,10 +317,10 @@ export function TeachingTour() {
     return () => cancelAnimationFrame(raf);
   }, [!!view]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Escape ends it.
+  // Escape ends it (with the ⋯ menu open, Escape only closes the menu).
   useEffect(() => {
     if (!view) return;
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !topDialog()) { e.stopImmediatePropagation(); stop(); } };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !topDialog() && !menuOpenRef.current) { e.stopImmediatePropagation(); stop(); } };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
   }, [!!view, stop]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -364,8 +368,27 @@ export function TeachingTour() {
               {view.itemCount > 0 && view.itemNo > 0 ? ` · ${view.inForm ? `${view.inForm} · ` : ''}${ta ? 'தேர்வு' : 'Option'} ${view.itemNo}/${view.itemCount}` : ''}
             </p>
           </div>
-          <button type="button" aria-label={voice ? 'Mute' : 'Read aloud'} title={voice ? 'Mute' : 'Read aloud'} onClick={toggleVoice} className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700">{voice ? <Volume2 size={15} /> : <VolumeX size={15} />}</button>
-          <button type="button" aria-label="Language" title="தமிழ் / English" onClick={toggleLang} className="flex h-7 items-center rounded-lg px-1.5 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800">{ta ? 'EN' : 'தமிழ்'}</button>
+          <div ref={menuRef} className="relative">
+            <button type="button" aria-label="Settings" title={ta ? 'அமைப்புகள்' : 'Settings'} aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}
+              className={`flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 hover:text-slate-700 ${menuOpen ? 'bg-slate-100 text-slate-700' : 'text-slate-400'}`}><MoreHorizontal size={16} /></button>
+            {menuOpen && (
+              <div role="menu" aria-label="Teaching settings" className="absolute right-0 top-8 z-10 w-56 space-y-2.5 rounded-xl border border-slate-200 bg-white p-3 text-[12px] text-slate-700 shadow-xl">
+                <div className="flex items-center justify-between gap-2">{ta ? 'மொழி' : 'Language'}
+                  <div className="flex gap-0.5 rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold">
+                    {(['en', 'ta'] as const).map((l) => (
+                      <button key={l} type="button" role="menuitemradio" aria-checked={lang === l} onClick={() => { if (lang !== l) toggleLang(); }}
+                        className={`rounded-md px-2 py-0.5 ${lang === l ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>{l === 'en' ? 'English' : 'தமிழ்'}</button>
+                    ))}
+                  </div>
+                </div>
+                <button type="button" role="menuitemcheckbox" aria-checked={voice} onClick={toggleVoice} className="flex w-full items-center justify-between gap-2 text-left">
+                  <span className="flex items-center gap-2"><Volume2 size={14} />{ta ? 'சத்தமாகப் படி' : 'Read aloud'}</span>
+                  <span className={`h-4 w-7 rounded-full p-0.5 transition-colors ${voice ? 'bg-slate-900' : 'bg-slate-200'}`}><span className={`block h-3 w-3 rounded-full bg-white transition-transform ${voice ? 'translate-x-3' : ''}`} /></span>
+                </button>
+              </div>
+            )}
+          </div>
+          <button type="button" aria-label={ta ? 'முடி' : 'End teaching'} title={ta ? 'முடி' : 'End teaching'} onClick={stop} className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"><X size={16} /></button>
         </div>
         <div className="max-h-[40vh] space-y-1.5 overflow-y-auto px-3.5 py-3">
           <p className="text-[15px] font-bold leading-snug text-slate-900">{view.heading}</p>
@@ -375,14 +398,11 @@ export function TeachingTour() {
         {view.itemCount > 0 && (
           <div className="px-3.5"><div className="h-1 w-full overflow-hidden rounded-full bg-slate-100"><div className="h-full bg-slate-900 transition-all duration-300" style={{ width: `${(view.itemNo / view.itemCount) * 100}%` }} /></div></div>
         )}
-        <div className="flex items-center justify-between gap-2 px-3 py-2.5">
-          <div className="flex items-center gap-1">
-            <button type="button" onClick={back} title={ta ? 'முந்தையது' : 'Previous option'} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"><SkipBack size={14} /></button>
-            <button type="button" onClick={togglePause} title={paused ? (ta ? 'தொடர்' : 'Resume') : (ta ? 'இடைநிறுத்து' : 'Pause')} className="inline-flex h-8 items-center gap-1 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800">{paused ? <Play size={13} /> : <Pause size={13} />}{paused ? (ta ? 'தொடர்' : 'Resume') : (ta ? 'நிறுத்து' : 'Pause')}</button>
-            <button type="button" onClick={next} title={ta ? 'அடுத்தது' : 'Next option'} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"><SkipForward size={14} /></button>
-            {view.kind === 'erp' && <button type="button" onClick={skipPage} title={ta ? 'இந்தப் பக்கத்தைத் தவிர்' : 'Skip this page'} className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"><FastForward size={13} />{ta ? 'பக்கம்' : 'Page'}</button>}
-          </div>
-          <button type="button" onClick={stop} className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-red-600 hover:bg-red-50"><Square size={12} />{ta ? 'முடி' : 'Stop'}</button>
+        <div className="flex items-center justify-center gap-1 px-3 py-2.5">
+          <button type="button" onClick={back} aria-label={ta ? 'முந்தையது' : 'Previous'} title={ta ? 'முந்தையது' : 'Previous'} className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-800"><SkipBack size={15} /></button>
+          <button type="button" onClick={togglePause} aria-label={paused ? (ta ? 'தொடர்' : 'Resume') : (ta ? 'இடைநிறுத்து' : 'Pause')} title={paused ? (ta ? 'தொடர்' : 'Resume') : (ta ? 'இடைநிறுத்து' : 'Pause')} className="mx-1 inline-flex h-9 w-9 items-center justify-center rounded-full bg-slate-900 text-white hover:bg-slate-800">{paused ? <Play size={15} /> : <Pause size={15} />}</button>
+          <button type="button" onClick={next} aria-label={ta ? 'அடுத்தது' : 'Next'} title={ta ? 'அடுத்தது' : 'Next'} className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-800"><SkipForward size={15} /></button>
+          {view.kind === 'erp' && <button type="button" onClick={skipPage} aria-label={ta ? 'இந்தப் பக்கத்தைத் தவிர்' : 'Skip this page'} title={ta ? 'இந்தப் பக்கத்தைத் தவிர்' : 'Skip this page'} className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-800"><FastForward size={15} /></button>}
         </div>
       </div>
     </div>,
