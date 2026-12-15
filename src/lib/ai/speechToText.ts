@@ -17,7 +17,8 @@ export interface MicTrouble { name: string; kind: 'busy' | 'limit' | 'key' | 'of
 /** A try-out needs the microphone alone: the always-on listeners (Co-worker "Raaju", Adviser) step aside (detail: { on }). */
 export const MIC_HOLD_EVENT = 'argus:mic-hold';
 
-const HINT = 'Argus ERP for a CNC factory. Quotation, sales order, delivery challan, invoice, stock, job card, Raaju.';
+// a plain word list: a sentence here is what speech models write back when they only hear noise
+const HINT = 'Quotation, sales order, delivery challan, invoice, stock, job card, Raaju';
 const RATE = 16000;
 
 /* ---------- one phrase -> text ---------- */
@@ -55,14 +56,24 @@ const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, '
 
 /** Speech models write these for noise or silence; they were not said. */
 const NOT_SAID = /^(you|thank you|thank you very much|thanks for watching|thank you for watching|please subscribe|subtitles by.*|நன்றி|வணக்கம் நன்றி)$/;
+/** What speech models write for noise: times like 00:00, the old hint sentence, and one phrase said over and over. */
+export function dropEchoes(raw: string): string {
+  let t = raw.replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, ' ')
+    .replace(/\bargus\s*(?:erp|bi)?\s*for\s*(?:a\s*)?cnc\s*factory\b[.,]?/gi, ' ')
+    .replace(/(?:\bargus\s*(?:erp|bi)\b[\s.,]*){2,}/gi, ' ');
+  // the same 1-6 words three or more times in a row: keep them once
+  for (let n = 6; n >= 1; n--) t = t.replace(new RegExp(`((?:\\S+\\s+){${n - 1}}\\S+)(?:[\\s.,]+\\1){2,}`, 'giu'), '$1');
+  return t.replace(/\s+/g, ' ').replace(/^[\s.,]+/, '').trim();
+}
+
 function clean(raw: string): string {
-  const t = raw.replace(/\s+/g, ' ').trim();
+  const t = dropEchoes(raw);
   const p = plain(t);
   if (!p || NOT_SAID.test(p) || (p.length > 12 && plain(HINT).includes(p))) return '';
   return t;
 }
 
-interface WhisperReply { text?: string; segments?: { no_speech_prob?: number; avg_logprob?: number }[]; error?: { message?: string } }
+interface WhisperReply { text?: string; segments?: { text?: string; no_speech_prob?: number; avg_logprob?: number; compression_ratio?: number }[]; error?: { message?: string } }
 
 async function direct(p: LinkedAiProvider, sound: Blob, lang: string, hint: string): Promise<string> {
   if (p.provider === 'argus') return argusHear(p, sound, lang, hint);
@@ -92,8 +103,9 @@ async function direct(p: LinkedAiProvider, sound: Blob, lang: string, hint: stri
   });
   const j = await r.json().catch(() => ({})) as WhisperReply;
   if (!r.ok) throw bad(r.status, j.error?.message || '');
+  // each piece on its own: noise (not a voice) and loops (one phrase over and over) are left out
   const seg = j.segments ?? [];
-  if (seg.length && seg.every((s) => (s.no_speech_prob ?? 0) > 0.6 && (s.avg_logprob ?? 0) < -0.6)) return '';   // noise, not a voice
+  if (seg.length) return seg.filter((s) => !((s.no_speech_prob ?? 0) > 0.6 && (s.avg_logprob ?? 0) < -0.6) && (s.compression_ratio ?? 0) <= 2.4).map((s) => s.text ?? '').join(' ');
   return j.text || '';
 }
 
@@ -101,7 +113,7 @@ function geminiBody(data: string, lang: string) {
   return {
     contents: [{ role: 'user', parts: [
       { inline_data: { mime_type: 'audio/wav', data } },
-      { text: `Write down exactly what is said, word for word, in ${lang === 'ta' ? 'Tamil script (English words may stay in English)' : 'English'}. Reply with the spoken words only. Never answer or translate what is said. If nobody speaks, reply with nothing. Words that are often used: ${HINT}` },
+      { text: `Write down exactly what is said, word for word, in ${lang === 'ta' ? 'Tamil script (English words may stay in English)' : 'English'}. Reply with the spoken words only. Write only the one person speaking close to the microphone; leave out voices in the background, a TV, a video, music and people far away. Never answer or translate what is said. Never write times or numbers like 00:00 that were not said. If nobody speaks close to the microphone, reply with nothing. Words that may be used: ${HINT}` },
     ] }],
     generationConfig: { temperature: 0, maxOutputTokens: 1200 },   // Flash-Lite thinks very little by default
   };
@@ -162,6 +174,7 @@ const LONGEST_MS = 15000;     // a phrase without any pause is cut here
 const SOON_MS = 6000;         // after this long, a short breath already ends the phrase, so the words appear while talking
 const BREATH_MS = 350;
 const VOICE_MS = 220;         // less voice than this is a click or a knock
+const NEAR_LEVEL = 0.025;     // a phrase never louder than this is far from the microphone
 
 const tell = (state: '' | 'hearing' | 'writing') => window.dispatchEvent(new CustomEvent(VOICE_STATE_EVENT, { detail: state }));
 
@@ -256,14 +269,16 @@ export class ApiSpeechRecognition {
     const blockMs = (4096 / ctx.sampleRate) * 1000;
 
     let phrase: Float32Array[] = [];     // while nobody speaks: only the last 400 ms, so a phrase keeps its first sound
-    let talking = false, loud = 0, voiceMs = 0, quietMs = 0, idleMs = 0, peak = 0;
+    let talking = false, loud = 0, voiceMs = 0, quietMs = 0, idleMs = 0, peak = 0, top = 0;   // top: the loudest moment of the phrase
     const levels: number[] = [];         // the last 3 seconds: the quietest moment in it is the noise of the room
     const lang = this.lang.toLowerCase().startsWith('ta') ? 'ta' : 'en';
 
     const finish = () => {
       const parts = phrase, spoke = voiceMs;
-      phrase = []; talking = false; loud = 0; voiceMs = 0; quietMs = 0; idleMs = 0; peak = 0;
-      if (spoke < VOICE_MS) { if (!this.waiting) tell(''); return; }
+      const loudest = top, room = levels.length ? Math.min(...levels) : 0;
+      phrase = []; talking = false; loud = 0; voiceMs = 0; quietMs = 0; idleMs = 0; peak = 0; top = 0;
+      // too little voice, or too quiet to be the person at the microphone (a TV, a video, people across the room)
+      if (spoke < VOICE_MS || loudest < Math.max(NEAR_LEVEL, room * 4)) { if (!this.waiting) tell(''); return; }
       this.waiting += 1;
       tell('writing');
       const sound = wav(parts, ctx.sampleRate);
@@ -313,6 +328,7 @@ export class ApiSpeechRecognition {
       // inside a phrase, a sound far below the voice's own loudness is the room (a fan, a TV, people far away), not
       // more words: otherwise steady noise keeps the phrase open and nothing is written down
       peak = Math.max(peak * 0.995, level);
+      top = Math.max(top, level);
       const still = level > Math.max(0.01, room * 2.5, peak * 0.18);
       if (still) { voiceMs += blockMs; quietMs = 0; } else quietMs += blockMs;
       const long = phrase.length * blockMs;

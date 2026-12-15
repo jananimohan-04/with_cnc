@@ -140,7 +140,7 @@ module.exports = function mountAdviser(app, SB) {
           method: 'POST', headers: { 'x-goog-api-key': apiKey, 'content-type': 'application/json' },
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/wav', data: audio } },
-              { text: `Write down exactly what is said, word for word, in ${lang === 'ta' ? 'Tamil script (English words may stay in English)' : 'English'}. Reply with the spoken words only. Never answer or translate what is said. If nobody speaks, reply with nothing. Words that are often used: ${hint}` }] }],
+              { text: `Write down exactly what is said, word for word, in ${lang === 'ta' ? 'Tamil script (English words may stay in English)' : 'English'}. Reply with the spoken words only. Write only the one person speaking close to the microphone; leave out voices in the background, a TV, a video, music and people far away. Never answer or translate what is said. Never write times or numbers like 00:00 that were not said. If nobody speaks close to the microphone, reply with nothing. Words that may be used: ${hint}` }] }],
             generationConfig: { temperature: 0, maxOutputTokens: 1200 },
           }),
         });
@@ -162,9 +162,11 @@ module.exports = function mountAdviser(app, SB) {
         return res.status(502).json({ error: up.status === 401 || up.status === 403 ? `${name} rejected the API key` : `${name} error (HTTP ${up.status}) ${m}` });
       }
       const seg = Array.isArray(j.segments) ? j.segments : [];
-      const noise = seg.length > 0 && seg.every((s) => (s.no_speech_prob || 0) > 0.6 && (s.avg_logprob || 0) < -0.6);
-      const text = b.provider === 'gemini' ? ((((j.candidates || [])[0] || {}).content || {}).parts || []).map((p) => p.text || '').join('') : String(j.text || '');
-      res.json({ text: noise ? '' : text.trim() });
+      // each piece on its own: noise (not a voice) and loops (one phrase over and over) are left out
+      const text = b.provider === 'gemini' ? ((((j.candidates || [])[0] || {}).content || {}).parts || []).map((p) => p.text || '').join('')
+        : seg.length ? seg.filter((s) => !((s.no_speech_prob || 0) > 0.6 && (s.avg_logprob || 0) < -0.6) && (s.compression_ratio || 0) <= 2.4).map((s) => s.text || '').join(' ')
+        : String(j.text || '');
+      res.json({ text: text.replace(/\s+/g, ' ').trim() });
     } catch { res.status(502).json({ error: `${name} could not be reached.` }); }
   });
 
