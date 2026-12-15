@@ -751,6 +751,8 @@ function EnquiryEditForm({ raw, companies, productNames, companyId, editMode, sa
   // The day the enquiry was received (shown as Enquiry Date in the list).
   const [receivedDate, setReceivedDate] = useState(String(raw?.received_date || raw?.created_at || '').slice(0, 10));
   const [company, setCompany] = useState(String(raw?.customer || ''));
+  // the office this enquiry is from (kept in "city"; a plain city name is not an address)
+  const [address, setAddress] = useState(looksLikeAddress(String(raw?.city || '').trim()) ? String(raw.city).trim() : '');
   const [contacts, setContacts] = useState<any[]>(Array.isArray(raw?.contacts) && raw.contacts.length ? raw.contacts : [{ person: raw?.contact_person || '', phone: raw?.phone || '', email: raw?.email || '' }]);
   const [items, setItems] = useState<any[]>(initItems);
   const [saving, setSaving] = useState(false);
@@ -793,6 +795,7 @@ function EnquiryEditForm({ raw, companies, productNames, companyId, editMode, sa
         lead_no: leadNo.trim(),
         enquiry_no: leadNo.trim(),
         customer: company.trim(),
+        ...(address.trim() ? { city: address.trim() } : {}),
         contact_person: c0.person || raw?.contact_person || '',
         phone: c0.phone || raw?.phone || '',
         email: c0.email || raw?.email || '',
@@ -834,6 +837,7 @@ function EnquiryEditForm({ raw, companies, productNames, companyId, editMode, sa
             required
             value={company}
             onChange={(val) => {
+              if (val.trim().toLowerCase() !== company.trim().toLowerCase()) setAddress('');
               setCompany(val);
               const matched = (companies || []).find((c: any) => String(c.company || '').toLowerCase() === val.trim().toLowerCase());
               if (matched && (matched.contact_person || matched.phone || matched.email)) {
@@ -842,6 +846,7 @@ function EnquiryEditForm({ raw, companies, productNames, companyId, editMode, sa
             }}
             onSelectCustomer={(c: any) => {
               setCompany(c.company);
+              if (c.chosenAddress || c.address) setAddress(String(c.chosenAddress || c.address));
               if (c.contact_person || c.phone || c.email) {
                 setContacts([{ person: c.contact_person || '', phone: c.phone || '', email: c.email || '' }]);
               }
@@ -854,6 +859,12 @@ function EnquiryEditForm({ raw, companies, productNames, companyId, editMode, sa
           <FormField label="Company Name" required>
             <input readOnly aria-label="Company name" className={fieldClass(false)} value={company} />
           </FormField>
+        )}
+        {(address || (editMode && company.trim())) && (
+          <div className="-mt-2 flex min-w-0 items-center gap-1.5 text-[11px] text-slate-500 md:col-span-2">
+            {address && <span data-testid="enquiry-edit-address" title={address} className="truncate">📍 {address}</span>}
+            {editMode && <AddressPick name={company} value={address} onPick={setAddress} />}
+          </div>
         )}
         <FormField label="Enquiry Date" required>
           {editMode ? (
@@ -10970,7 +10981,7 @@ export function SalesPipelinePage() {
                   <EnquiryEditForm
                     key={viewModalData.enquiry.id || 'enq'}
                     raw={viewModalData.enquiry}
-                    companies={allKnownCompanies}
+                    companies={companyAddressRows}
                     productNames={existingProductNames}
                     companyId={company?.id}
                     editMode={viewEditMode}
