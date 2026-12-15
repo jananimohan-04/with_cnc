@@ -62,6 +62,7 @@ import { buildDeliveryChallanDocument, buildSalesInvoiceDocument, fillMissingHsn
 import { downloadBrandedDocument, viewBrandedDocument, downloadDeliveryChallan, viewDeliveryChallan, downloadSalesInvoice, fetchCompanyPrintDetails, viewSalesInvoice, deliveryChallanPreviewUrl, salesInvoicePreviewUrl, combinedInvoiceAndDcPreviewUrl, downloadCombinedInvoiceAndDc, viewCombinedInvoiceAndDc } from '@/lib/brandedDocument';
 import { buildQuotePdf, downloadQuotePdf, type PdfThemeId, type QuoteDoc } from '@/lib/quotationDocument';
 import { quoteFromDb, loadQuotes } from '@/lib/quotationStore';
+import { AddressPick } from '@/components/AddressPick';
 import { fillClientDetails } from '@/lib/quoteClients';
 import { resolveSeller, syncProfileStore } from '@/lib/companyProfile';
 import { generateUniqueProjectNo } from '@/lib/projectNumber';
@@ -1500,7 +1501,7 @@ function DcSection({ rows, qtyTracking, editMode: editing, saveRef, customers, c
         </div>
         {editMode ? (
           <>
-            <div><span className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Company Address</span><input className={inputCls} value={partyAddress} onChange={(e) => setPartyAddress(e.target.value)} /></div>
+            <div><span className="mb-0.5 flex items-center justify-between gap-1 text-[10px] font-bold uppercase text-slate-500">Company Address<AddressPick name={partyName} value={partyAddress} onPick={setPartyAddress} /></span><input className={inputCls} value={partyAddress} onChange={(e) => setPartyAddress(e.target.value)} /></div>
             <div><span className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Company GSTIN</span><input className={inputCls} value={partyGstin} onChange={(e) => setPartyGstin(e.target.value)} /></div>
           </>
         ) : (
@@ -7056,6 +7057,9 @@ export function SalesPipelinePage() {
       }
       const custName = String(raw.customer || target.customer || '').trim();
       const master = custName ? lookupCompanyDetails(custName) : null;
+      // the address chosen when it was made stays (the company may have more than one office)
+      const savedQ = loadQuotes(company?.id).find(q => (raw.id && (q.id === raw.id || q.id === `db-${raw.id}`)) || (raw.quote_no && q.quoteNo === raw.quote_no));
+      const savedAddress = String(savedQ?.clients?.[0]?.address || raw.customer_address || '');
       return {
         isEdit: true,
         quoteId: raw.id ? String(raw.id) : undefined,
@@ -7069,7 +7073,7 @@ export function SalesPipelinePage() {
           email: String(raw.email || master?.email || ''),
           phone: String(raw.phone || master?.phone || ''),
           gstin: String(raw.gst || raw.gstin || master?.gstin || ''),
-          address: String(master?.address || raw.address || raw.city || ''),
+          address: String(savedAddress || master?.address || raw.address || raw.city || ''),
         } : undefined,
         lines: parsedItems.map((it: any) => ({
           hsn: String(it.hsn || it.hsnCode || ''),
@@ -9253,7 +9257,8 @@ export function SalesPipelinePage() {
               inputClass={`${dcInput} w-[9.5rem]`}
               placeholder="Select company..."
             />
-            {renderDcField("Address", <input className={`${dcInput} w-[8.5rem]`} placeholder="Company Address" value={dcForm.partyAddress || ''} onChange={e=>setDcForm({...dcForm, partyAddress: e.target.value})} />)}
+            {renderDcField("Address", <span className="inline-flex items-center gap-1"><input className={`${dcInput} w-[8.5rem]`} placeholder="Company Address" value={dcForm.partyAddress || ''} onChange={e=>setDcForm({...dcForm, partyAddress: e.target.value})} />
+              <AddressPick name={String(dcForm.partyName || '')} value={dcForm.partyAddress || ''} onPick={(a) => setDcForm((f: any) => ({ ...f, partyAddress: a }))} /></span>)}
             {renderDcField("GSTIN", <input className={`${dcInput} w-[7.5rem]`} placeholder="GSTIN" value={dcForm.partyGstin || ''} onChange={e=>setDcForm({...dcForm, partyGstin: e.target.value})} />)}
             {renderDcField("Code", <input className={`${dcInput} w-[4.5rem]`} placeholder="Code" value={dcForm.partyCode || ''} onChange={e=>setDcForm({...dcForm, partyCode: e.target.value})} />)}
             {renderDcField("Phone", <input className={`${dcInput} w-[6rem]`} placeholder="Phone" value={dcForm.phone || ''} onChange={e=>setDcForm({...dcForm, phone: e.target.value})} />)}

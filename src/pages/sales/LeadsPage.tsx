@@ -13,6 +13,7 @@ import { useGlobalDateFilter } from '@/contexts/DateRangeContext';
 import { recordDateOf } from '@/lib/globalDate';
 import { generateUniqueProjectNo } from '@/lib/projectNumber';
 import { CustomerAutocomplete } from '@/components/ui/CustomerAutocomplete';
+import { useCompanyAddresses } from '@/components/AddressPick';
 import { fetchOrderQty } from '@/lib/orderQuantities';
 
 async function uploadLeadProductFile(companyId: string | undefined | null, file: File) {
@@ -37,6 +38,7 @@ export function LeadsPage({ hideHeader = false, toolbarLeft }: { hideHeader?: bo
   const [viewTarget, setViewTarget] = useState<any | null>(null);
   const [viewData, setViewData] = useState({ enquiries: 0, quotes: 0, orders: 0 });
   const [viewHistory, setViewHistory] = useState<any[]>([]);
+  const viewAddresses = useCompanyAddresses(String(viewTarget?.company || ''), String(viewTarget?.city || ''));
   const [purchaseHistory, setPurchaseHistory] = useState<any[]>([]);
   const [completedInwards, setCompletedInwards] = useState<any[]>([]);
 
@@ -904,9 +906,16 @@ export function LeadsPage({ hideHeader = false, toolbarLeft }: { hideHeader?: bo
               <h4 className="font-bold text-slate-800 text-xl mb-1">{viewTarget.company}</h4>
               <div className="flex gap-4 text-sm text-slate-600">
                 <span className="flex items-center gap-1"><FileText size={14} /> {viewTarget.leadNo}</span>
-                <span>{viewTarget.city}</span>
                 <span>GST: {viewTarget.gst || 'N/A'}</span>
               </div>
+              {viewAddresses.length > 0 && (
+                <div className="mt-2 space-y-1">
+                  {viewAddresses.length > 1 && <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{viewAddresses.length} addresses</p>}
+                  {viewAddresses.map((a, i) => (
+                    <p key={i} className="flex items-start gap-1.5 text-sm text-slate-600"><span className="mt-0.5 shrink-0 rounded bg-slate-100 px-1.5 text-[10px] font-bold text-slate-500">{i + 1}</span>{a}</p>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div>

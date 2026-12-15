@@ -20,6 +20,7 @@ import { PdfTemplateSelectorModal } from './PdfTemplateSelectorModal';
 import { WhatsappQuoteModal } from './WhatsappQuoteModal';
 import { EmailQuoteModal } from './EmailQuoteModal';
 import { SeparatePdfExportModal } from './SeparatePdfExportModal';
+import { AddressPick } from '@/components/AddressPick';
 
 const cell = 'w-full h-8 px-2 text-sm bg-white border border-slate-200 rounded-md focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20';
 const numeric = (v: string) => v.replace(/[^0-9.,]/g, '');
@@ -448,7 +449,9 @@ export function CreateQuotationPage({ embed }: { embed?: QuotationEmbed } = {}) 
                 {clients.map(c => (
                   <tr key={c.key} className="border-t border-slate-100">
                     <td className="px-3 py-1 font-medium text-slate-800">{c.name}</td><td className="px-3 py-1">{c.email || '—'}</td><td className="px-3 py-1">{c.phone || '—'}</td>
-                    <td className="px-3 py-1">{c.address || '—'}</td><td className="px-3 py-1">{c.gstin || '—'}</td>
+                    <td className="px-3 py-1"><span className="flex items-start gap-1.5"><span className="min-w-0">{c.address || '—'}</span>
+                      <AddressPick name={c.name} value={c.address || ''} onPick={(a) => setClients(cs => cs.map(x => (x.key === c.key ? { ...x, address: a } : x)))} /></span></td>
+                    <td className="px-3 py-1">{c.gstin || '—'}</td>
                     <td className="px-3 py-1"><button aria-label={`Remove ${c.name}`} onClick={() => togglePick(c)} className="text-slate-400 hover:text-red-600"><Trash2 size={15} /></button></td>
                   </tr>
                 ))}
