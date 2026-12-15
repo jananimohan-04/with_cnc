@@ -1,6 +1,8 @@
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { FormField } from './Modal';
+import { useAuth } from '@/contexts/AuthContext';
+import { addAddress, allCompanyAddresses } from '@/lib/companyAddresses';
 
 export interface CustomerOption {
   company: string;
@@ -48,6 +50,16 @@ export function CustomerAutocomplete({
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const { company: myCompany } = useAuth();
+  // A company with more than one office is listed once per address; the chosen row's address is `chosenAddress`
+  // (and `address` / `city`), so every form fills in the office that was picked.
+  const [offices, setOffices] = useState<Map<string, string[]> | null>(null);
+  const wantOffices = useRef(false);
+  const loadOffices = useCallback(() => {
+    if (wantOffices.current) return;
+    wantOffices.current = true;
+    void allCompanyAddresses(myCompany?.id).then(setOffices).catch(() => undefined);
+  }, [myCompany?.id]);
 
   // Substring match: typing "poly" finds both "POLYMECH" and "AABEE POLY PRODUCTS".
   // Multi-word search: each word must appear somewhere in the company name.
@@ -62,6 +74,13 @@ export function CustomerAutocomplete({
       })
       .slice(0, 500);
   }, [value, companies]);
+  const rows = useMemo(() => filtered.flatMap((c) => {
+    if (c.chosenAddress) return [c];                    // the list was split by office already
+    let l: string[] = [];
+    for (const a of [c.address, c.billing_address, c.city]) l = addAddress(l, a);
+    for (const a of offices?.get(String(c.company || '').trim().toLowerCase()) || []) l = addAddress(l, a);
+    return l.length > 1 ? l.map((a) => ({ ...c, address: a, city: a, chosenAddress: a })) : [c];
+  }), [filtered, offices]);
 
   // The menu is portalled to the body with viewport coordinates, so no
   // ancestor scroll container (table rows, modal bodies, page mains) can
@@ -78,7 +97,8 @@ export function CustomerAutocomplete({
       setMenuPos({ top: r.bottom + 4, left: Math.max(8, Math.min(r.left, window.innerWidth - 328)), minWidth: r.width });
     }
     setIsOpen(true);
-  }, [disabled]);
+    loadOffices();
+  }, [disabled, loadOffices]);
 
   const closeMenu = useCallback(() => {
     setIsOpen(false);
@@ -153,8 +173,8 @@ export function CustomerAutocomplete({
               ...(menuPos.top != null ? { top: menuPos.top } : { bottom: menuPos.bottom }),
             }}
           >
-            {filtered.length > 0 ? (
-              filtered.map((c, i) => (
+            {rows.length > 0 ? (
+              rows.map((c, i) => (
                 <div
                   key={`${c.company}-${i}`}
                   className="px-3.5 py-2.5 text-sm text-slate-700 hover:bg-brand-50 hover:text-brand-800 cursor-pointer border-b border-slate-50 last:border-0 flex justify-between items-center transition-colors"

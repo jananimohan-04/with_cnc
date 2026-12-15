@@ -1448,7 +1448,7 @@ function DcSection({ rows, qtyTracking, editMode: editing, saveRef, customers, c
     const nm = String(c.company || c.name || '');
     const norm = nm.trim().toLowerCase();
     const m: any = (customers || []).find((x: any) => String(x.name || '').trim().toLowerCase() === norm) || {};
-    const addr = c.address || m.address || m.billing_address || m.city || c.city || '';
+    const addr = c.chosenAddress || c.address || m.address || m.billing_address || m.city || c.city || '';
     const gstVal = c.gst || c.gstin || m.gst || m.gstin || m.gst_number || (c as any).gst || '';
     setPartyName(nm);
     setPartyCode(m.id || c.id || '');
@@ -9281,16 +9281,16 @@ export function SalesPipelinePage() {
                 const matchingOrder = (salesOrdersList || []).find((o: any) =>
                   String(o.customer || o.customer_name || '').trim().toLowerCase() === nm.toLowerCase()
                 );
-                const bestAddress = details?.address || c.address || c.city || '';
+                const bestAddress = c.chosenAddress || details?.address || c.address || c.city || '';
                 const bestGstin = details?.gstin || c.gst || c.gstin || '';
                 const bestPhone = details?.phone || c.phone || '';
                 const bestCode = details?.partyCode || c.id || '';
-                const bestCity = details?.city || c.city || '';
+                const bestCity = details?.city || (c.chosenAddress ? '' : c.city) || '';
                 setDcForm((prev: any) => ({
                   ...prev,
                   partyName: nm,
                   partyCode: bestCode || prev.partyCode || '',
-                  partyAddress: bestAddress || prev.partyAddress || '',
+                  partyAddress: c.chosenAddress || bestAddress || prev.partyAddress || '',
                   partyGstin: bestGstin || prev.partyGstin || '',
                   phone: bestPhone || prev.phone || '',
                   placeOfSupply: prev.placeOfSupply || bestCity || matchingOrder?.place_of_supply || '',
@@ -10734,7 +10734,7 @@ export function SalesPipelinePage() {
                 contacts: (c.contact_person || c.phone || c.email)
                   ? [{ person: c.contact_person || '', phone: details?.phone || c.phone || '', email: c.email || '' }]
                   : prev.contacts,
-                city: details?.address || c.address || c.city || prev.city,
+                city: c.chosenAddress || details?.address || c.address || c.city || prev.city,
                 gst: details?.gstin || c.gst || (c as any).gstin || prev.gst
               }));
             }}

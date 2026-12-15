@@ -63,5 +63,37 @@ export function companyAddresses(name: string, companyId?: string | null): Promi
   return list;
 }
 
+const allCache = new Map<string, { at: number; map: Promise<Map<string, string[]>> }>();
+
+/** Every company's addresses at once (name in small letters -> addresses), for the company lists. Kept for two minutes. */
+export function allCompanyAddresses(companyId?: string | null): Promise<Map<string, string[]>> {
+  const ck = companyId || '';
+  const hit = allCache.get(ck);
+  if (hit && Date.now() - hit.at < 120000) return hit.map;
+  const map = (async () => {
+    const out = new Map<string, string[]>();
+    const found = await Promise.all(SOURCES.map(async (s) => {
+      try {
+        let q = supabase.from(s.table).select('*').order('created_at', { ascending: false }).limit(3000);
+        if (companyId) q = q.eq('company_id', companyId);
+        const { data } = await q;
+        return (data || []) as Record<string, unknown>[];
+      } catch { return []; }
+    }));
+    found.forEach((rows, i) => {
+      for (const r of rows) {
+        const k = str(r[SOURCES[i].name[0]]).toLowerCase();
+        if (!k) continue;
+        let l = out.get(k) || [];
+        for (const f of SOURCES[i].addr) l = addAddress(l, r[f]);
+        out.set(k, l);
+      }
+    });
+    return out;
+  })();
+  allCache.set(ck, { at: Date.now(), map });
+  return map;
+}
+
 /** After a document is saved with an address, it is offered at once (not a minute later). */
-export const forgetCompanyAddresses = () => cache.clear();
+export const forgetCompanyAddresses = () => { cache.clear(); allCache.clear(); };
