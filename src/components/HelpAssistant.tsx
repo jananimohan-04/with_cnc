@@ -1676,7 +1676,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     const adviserOn = activeRef.current;
     const wasOn = id === 'teaching' ? m.teaching : id === 'coworker' ? m.coworker : adviserOn;
     // switched off in Access Management (for this company or this user): it cannot be started
-    if (!wasOn && !allowedRef.current[id]) { setNote(`${id === 'teaching' ? 'Teaching' : id === 'coworker' ? 'Co-worker' : 'Adviser'} is switched off for you in Access Management.`); return; }
+    if (!wasOn && !allowedRef.current[id]) { setNote(`${id === 'teaching' ? 'Teaching' : id === 'coworker' ? 'Co-worker' : 'Assistant'} is switched off for you in Access Management.`); return; }
     // one mode at a time: the other two are switched off first
     if (id !== 'teaching' && m.teaching) window.dispatchEvent(new CustomEvent('argus:teach', { detail: { on: false } }));
     if (id !== 'coworker' && m.coworker) window.dispatchEvent(new CustomEvent('argus:copilot', { detail: { on: false } }));
@@ -1964,7 +1964,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
               sub: modes.teaching ? 'On · tap to stop' : 'Explains the screen, step by step' },
             { id: 'coworker', icon: Bot, title: 'Co-worker', keys: 'Ctrl + CapsLock', on: modes.coworker,
               sub: modes.coworker ? 'On · tap to stop' : cw === 'listening' ? 'Say "Hi Raaju" to start' : cw === 'error' ? 'Microphone problem · tap to start' : cw === 'start' ? 'Tap to start the microphone' : 'Does the work you ask for' },
-            { id: 'adviser', icon: Lightbulb, title: 'Adviser', keys: 'Ctrl + Alt', on: active,
+            { id: 'adviser', icon: Lightbulb, title: 'Assistant', keys: 'Ctrl + Alt', on: active,
               sub: active ? 'On · tap to stop' : 'Answers your questions' },
           ] as const).filter((m) => allowed[m.id]).map((m) => (
             <div key={m.id}>
@@ -2027,11 +2027,11 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
       {active && mini && createPortal(
         <div role="dialog" aria-label="Adviser (minimized)" data-voice-ignore onMouseDown={(e) => e.stopPropagation()}
           className="no-glass fixed bottom-4 left-4 z-[70] flex w-[340px] flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200/90 bg-white/95 backdrop-blur-xl px-3 py-2.5 shadow-xl">
-          <button type="button" onClick={() => { autoMini.current = false; setMini(false); }} title="Open the Adviser"
+          <button type="button" onClick={() => { autoMini.current = false; setMini(false); }} title="Open the Assistant"
             className="flex min-w-0 flex-1 items-center gap-2 text-left">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white shadow-md"><Lightbulb size={16} /></span>
             <span className="min-w-0">
-              <span className="block text-[13px] font-bold leading-tight text-slate-800">Adviser</span>
+              <span className="block text-[13px] font-bold leading-tight text-slate-800">Assistant</span>
               <span className="block truncate text-[11px] text-slate-500">
                 {uiQuestion
                   ? (lang === 'ta' ? 'உங்கள் பதில் தேவை' : 'Needs your answer')
@@ -2109,13 +2109,13 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
             onPointerUp={() => { if (!popDrag.current) return; popDrag.current = null; savePop(); }}
             onDoubleClick={(e) => { if ((e.target as HTMLElement).closest('button, select, input, a, [role="menu"]')) return; setPopPos({ x: 0, y: 0 }); setPopH(0); store.set(POS_KEY, JSON.stringify({ x: 0, y: 0 })); store.set(H_KEY, '0'); }}>
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600"><Lightbulb size={16} /></span>
-            <p className="shrink-0 text-[13px] font-semibold leading-tight">Adviser</p>
+            <p className="shrink-0 text-[13px] font-semibold leading-tight">Assistant</p>
             <div className="ml-1 flex min-w-0 flex-1 justify-center overflow-hidden">
               <div className="flex gap-0.5 rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold" role="tablist">
                 {([
                   ...(maxed || splitW >= 700 ? [{ id: 'both' as const, label: 'Both', icon: Columns2 }] : []),
-                  { id: 'chat' as const, label: 'Ask', icon: MessageCircle },
-                  { id: 'report' as const, label: 'Report', icon: BarChart3 },
+                  { id: 'chat' as const, label: 'Manager', icon: MessageCircle },
+                  { id: 'report' as const, label: 'Advices', icon: BarChart3 },
                 ]).map((t) => (
                   <button key={t.id} type="button" role="tab" aria-selected={view === t.id}
                     onClick={() => {
@@ -2170,7 +2170,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                       <span className="flex items-center gap-2">{speakOn ? <Volume2 size={14} /> : <VolumeX size={14} />}Read answers aloud</span>
                       <span className={`h-4 w-7 rounded-full p-0.5 transition-colors ${speakOn ? 'bg-slate-900' : 'bg-slate-200'}`}><span className={`block h-3 w-3 rounded-full bg-white transition-transform ${speakOn ? 'translate-x-3' : ''}`} /></span>
                     </button>
-                    <button type="button" role="menuitemcheckbox" aria-checked={autoExec} title="On: the Adviser types into the screen and saves by itself. Off: it asks you first."
+                    <button type="button" role="menuitemcheckbox" aria-checked={autoExec} title="On: the Assistant types into the screen and saves by itself. Off: it asks you first."
                       onClick={() => { const next = !autoExec; setAutoExec(next); setAutoExecuteEnabled(next); }} className="flex w-full items-center justify-between gap-2 text-left">
                       <span className="flex items-center gap-2"><Sparkles size={14} />Fill and save by itself</span>
                       <span className={`h-4 w-7 rounded-full p-0.5 transition-colors ${autoExec ? 'bg-slate-900' : 'bg-slate-200'}`}><span className={`block h-3 w-3 rounded-full bg-white transition-transform ${autoExec ? 'translate-x-3' : ''}`} /></span>
@@ -2347,7 +2347,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                           );
                         })}
                         {!m.pending && (b.charts.length > 0 || b.pdf) && (
-                          <button type="button" onClick={() => void saveReportPdf(b.pdf?.title || b.charts[0]?.title || 'Adviser report', b.visible, b.charts, company?.company_name ?? '')}
+                          <button type="button" onClick={() => void saveReportPdf(b.pdf?.title || b.charts[0]?.title || 'Assistant report', b.visible, b.charts, company?.company_name ?? '')}
                             className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800">
                             <Download size={13} />Download PDF{b.pdf ? '' : ' report'}
                           </button>

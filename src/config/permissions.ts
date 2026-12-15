@@ -117,7 +117,7 @@ export const MODULE_CATALOG: ModuleDef[] = [
   { key: 'ai-teaching', label: 'Teaching (AI)', category: 'AI Assistants', actions: [...V], pages: [], defaultOn: true },
   { key: 'ai-guide', label: 'Guide (AI)', category: 'AI Assistants', actions: [...V], pages: [], defaultOn: true },
   { key: 'ai-coworker', label: 'Co-worker (AI)', category: 'AI Assistants', actions: [...V], pages: [], defaultOn: true },
-  { key: 'ai-adviser', label: 'Adviser (AI)', category: 'AI Assistants', actions: [...V], pages: [], defaultOn: true },
+  { key: 'ai-adviser', label: 'Assistant (AI)', category: 'AI Assistants', actions: [...V], pages: [], defaultOn: true },
   { key: 'onsite-support', label: 'Support Receiver (view all raised queries & resolve)', category: 'Administration', actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'], pages: ['support/receive', 'support/onsite'], parent: 'support' },
 ];
 

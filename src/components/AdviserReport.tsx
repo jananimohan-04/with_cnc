@@ -247,7 +247,7 @@ export function AdviserReportPanel({ lang, speakOn, can, onOpenPage, say, stopSp
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="adviser-report">
       <div className="flex items-center gap-1 border-b border-slate-100 bg-white px-3 py-1.5">
-        <span className="text-[11px] font-bold text-slate-700">{loading ? 'Reading your records…' : report ? `Report · ${new Date(report.generatedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true })}` : ''}</span>
+        <span className="text-[11px] font-bold text-slate-700">{loading ? 'Reading your records…' : report ? `Advices · ${new Date(report.generatedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true })}` : ''}</span>
         <button type="button" onClick={() => { setHistoryList(readHistory()); setShowHistory((v) => !v); }} title="Every day's advice, date wise" aria-label="History"
           className={`ml-auto flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${showHistory ? 'bg-slate-900 text-white' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'}`}><History size={14} /></button>
         <button type="button" onClick={() => void load()} disabled={loading} title="Read the records again" aria-label="Refresh the report"
