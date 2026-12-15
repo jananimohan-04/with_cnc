@@ -6,12 +6,14 @@ import { supabase } from '@/lib/supabase';
 import { API_BASE } from '@/retail/api';
 import { isTauri } from '@/lib/desktop/isTauri';
 import { argusHear } from '@/lib/ai/argusAi';
-import { BROWSER_MIC_ID, WEB_ORIGIN, getAiConfig, getMicProvider, netFetch, presetFor, type LinkedAiProvider } from '@/lib/ai/providers';
+import { BROWSER_MIC_ID, WEB_ORIGIN, getAiConfig, getMicProvider, hearingModel, netFetch, presetFor, type LinkedAiProvider } from '@/lib/ai/providers';
 
 /** What the microphone is doing, for the screen: '' | 'hearing' (a voice is heard) | 'writing' (it is being turned into text). */
 export const VOICE_STATE_EVENT = 'argus:voice-state';
 /** The linked microphone API failed and the browser's own microphone takes over for a while (detail: the reason). */
 export const MIC_FALLBACK_EVENT = 'argus:mic-fallback';
+/** Why the chosen microphone API gave up: a short kind for the message, the full reason for the tooltip. */
+export interface MicTrouble { name: string; kind: 'busy' | 'limit' | 'key' | 'offline' | 'other'; why: string }
 /** A try-out needs the microphone alone: the always-on listeners (Co-worker "Raaju", Adviser) step aside (detail: { on }). */
 export const MIC_HOLD_EVENT = 'argus:mic-hold';
 
@@ -118,7 +120,25 @@ async function viaServer(p: LinkedAiProvider, sound: Blob, lang: string): Promis
   return j.text || '';
 }
 
+/** The provider is overloaded or down for a moment (Gemini "high demand", HTTP 500/502/503/504): worth another try. */
+const BUSY = /HTTP 50[0234]|high demand|overloaded|unavailable|try again later/i;
+const msgOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Writes the sound down with the chosen API; when it is busy, tries once more, then any other linked API that can hear. */
 async function hear(p: LinkedAiProvider, sound: Blob, lang: string, hint = ''): Promise<string> {
+  try { return await hearWith(p, sound, lang, hint); } catch (e) {
+    if (!BUSY.test(msgOf(e))) throw e;
+    await new Promise((r) => setTimeout(r, 800));
+    try { return await hearWith(p, sound, lang, hint); } catch (again) { if (!BUSY.test(msgOf(again))) throw again; }
+    for (const q of getAiConfig().providers) {
+      if (q.id === p.id || q.provider === 'argus' || !hearingModel(q.provider)) continue;
+      try { return await hearWith(q, sound, lang, hint); } catch { /* the next one */ }
+    }
+    throw e;
+  }
+}
+
+async function hearWith(p: LinkedAiProvider, sound: Blob, lang: string, hint = ''): Promise<string> {
   const once = async () => {
     try { return await direct(p, sound, lang, hint); } catch (e) {
       if (p.provider === 'argus' || !/failed to fetch|networkerror|load failed/i.test(e instanceof Error ? e.message : String(e))) throw e;
@@ -310,7 +330,9 @@ let downUntil = 0;
 function useBrowserFor(p: LinkedAiProvider, why: string) {
   if (!browserMic()) return;
   downUntil = Date.now() + 2 * 60000;
-  window.dispatchEvent(new CustomEvent(MIC_FALLBACK_EVENT, { detail: `${presetFor(p.provider).shortName}: ${why}` }));
+  const kind: MicTrouble['kind'] = BUSY.test(why) ? 'busy' : /HTTP 429|limit/i.test(why) ? 'limit' : /api key/i.test(why) ? 'key'
+    : /fetch|network|reach|load failed/i.test(why) ? 'offline' : 'other';
+  window.dispatchEvent(new CustomEvent<MicTrouble>(MIC_FALLBACK_EVENT, { detail: { name: presetFor(p.provider).shortName, kind, why } }));
 }
 /** After the choice was changed or tried out with success: do not wait for the two minutes. */
 export const micIsBack = () => { downUntil = 0; };

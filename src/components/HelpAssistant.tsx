@@ -30,7 +30,7 @@ import { getOpenAIApiKey } from '@/lib/copilot/openai';
 import { AiApiModal } from '@/components/AiApiModal';
 import { loadCompanyAi, AI_PROVIDERS_EVENT, OPEN_AI_APIS_EVENT, getActiveProvider, getActiveProviderLabel, getMicLabel, streamProviderChat } from '@/lib/ai/providers';
 import { setArgusCompany } from '@/lib/ai/argusAi';
-import { MIC_HOLD_EVENT, MIC_FALLBACK_EVENT, VOICE_STATE_EVENT, micIsBack, micRecognizer } from '@/lib/ai/speechToText';
+import { MIC_HOLD_EVENT, MIC_FALLBACK_EVENT, VOICE_STATE_EVENT, micIsBack, micRecognizer, type MicTrouble } from '@/lib/ai/speechToText';
 const CONFIRM_DB_RE = /^(yes|yeah|yep|yup|ok|okay|confirm|confirmed|correct|crt|right|save|save it|add|add it|insert|do it|go ahead|proceed|sure|fine|yes confirm|yes save|yes correct|ok save|ok confirm|ஆம்|ஆமாம்|சரி|சரியா இருக்கு|சரி சேமி|சேமி|சேமிக்கவும்|போடு|போடுங்க|சேர்|சேர்த்துவிடு|கன்ஃபார்ம்|ஓகே|ஓகே சரி|ok sari|sari|aam|aama|correct dhaan|save pannu|add pannu|podu|podunga|confirm pannu|எஸ்|யெஸ்|எஸ் ஓகே|யெஸ் ஓகே|சரிங்க|கரெக்ட்|கன்பார்ம்|கன்ஃபார்ம் பண்ணு|சேவ் பண்ணு|ஓகே சேவ்)(?:\s+(?:sir|sar|madam|please|சார்|ஆர்|மேடம்|over|ஓவர்|ஓர்))*\s*[.!?]*$/i;
 const CANCEL_DB_RE = /^(no|nope|cancel|don't|dont|stop|abort|nevermind|never mind|wrong|இல்லை|வேண்டாம்|வேணாம்|ரத்து|கேன்சல்|தவறு|vendam|venam|illa|illai|cancel pannu|நோ)(?:\s+(?:sir|sar|madam|சார்|ஆர்|மேடம்|over|ஓவர்|ஓர்))*\s*[.!?]*$/i;
 import { rankNotes } from '../../supabase/functions/help-assistant/knowledge';
@@ -952,9 +952,18 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
 
   useEffect(() => {
     const on = (e: Event) => {
-      const why = String((e as CustomEvent<string>).detail || '');
-      setMicTrouble(langRef.current === 'ta' ? `மைக் AI வேலை செய்யவில்லை (${why}). இப்போது பிரவுசர் மைக் கேட்கிறது; மீண்டும் சொல்லுங்கள்.` : `The microphone AI failed (${why}). The browser's microphone listens now; please say that again.`);
-      window.setTimeout(() => setMicTrouble(''), 12000);
+      const d = (e as CustomEvent<MicTrouble>).detail;
+      const n = d?.name || 'AI';
+      const ta = langRef.current === 'ta';
+      const what = ({
+        busy: ta ? `${n} இப்போது பிஸி` : `${n} is busy right now`,
+        limit: ta ? `${n} வரம்பு முடிந்தது` : `${n} limit reached`,
+        key: ta ? `${n} கீ ஏற்கப்படவில்லை` : `${n} rejected the key`,
+        offline: ta ? `${n} கிடைக்கவில்லை` : `${n} cannot be reached`,
+        other: ta ? `${n} பதில் தரவில்லை` : `${n} did not answer`,
+      } as const)[d?.kind ?? 'other'];
+      setMicTrouble(ta ? `${what} · பிரவுசர் மைக் கேட்கிறது, மீண்டும் சொல்லுங்கள்` : `${what} · the browser mic listens now, please say it again`);
+      window.setTimeout(() => setMicTrouble(''), 8000);
     };
     window.addEventListener(MIC_FALLBACK_EVENT, on);
     return () => window.removeEventListener(MIC_FALLBACK_EVENT, on);
@@ -2393,7 +2402,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                   {voiceState === 'hearing' ? (lang === 'ta' ? 'உங்கள் குரல் கேட்கிறது…' : 'Hearing you…') : (lang === 'ta' ? 'நீங்கள் சொன்னதை எழுதுகிறது…' : 'Writing what you said…')}
                 </p>
               )}
-              {micTrouble && <p role="alert" className="mt-1 text-[11px] font-semibold text-amber-700">{micTrouble}</p>}
+              {micTrouble && <p role="alert" className="mt-1 text-[11px] text-amber-700">{micTrouble}</p>}
               {voiceHint && <p className="mt-1 truncate text-[10px] font-semibold text-slate-700">✓ {voiceHint}</p>}
             </div>
           )}
