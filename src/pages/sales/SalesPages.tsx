@@ -10,6 +10,7 @@ import { tint } from '@/lib/entryTints';
 import { compactInput } from '@/lib/compactFields';
 import { fetchPartyOpenings, openingKey, sideLabel, loadPartyOpening, savePartyOpening, type ExistingOpening, type OpeningInput } from '@/lib/openingBalances';
 import { OpeningBalanceFields, emptyOpening } from '@/components/OpeningBalanceFields';
+import { AddressPick, CompanySelect } from '@/components/AddressPick';
 import type { Quotation, SalesOrder, Customer } from '@/data/mockData';
 
 export { LeadsPage } from './LeadsPage';
@@ -295,7 +296,7 @@ export function QuotationsPage() {
 
   const resetForm = () => ({
     quoteNo: `QT-2026-${Math.floor(100 + Math.random() * 900)}`,
-    customer: '', enquiryNo: '', partName: '', quantity: '', unitPrice: '', validTill: '', paymentTerms: 'Net 30', status: 'Draft'
+    customer: '', enquiryNo: '', partName: '', quantity: '', unitPrice: '', validTill: '', paymentTerms: 'Net 30', status: 'Draft', address: ''
   });
   const [formData, setFormData] = useState(resetForm());
 
@@ -344,7 +345,8 @@ export function QuotationsPage() {
       unitPrice: (r.unitPrice ?? '').toString(),
       validTill: r.validTill || '',
       paymentTerms: r.paymentTerms || 'Net 30',
-      status: r.status === 'Accepted' ? 'Converted' : r.status
+      status: r.status === 'Accepted' ? 'Converted' : r.status,
+      address: '',
     });
     setEditId(r.id);
     setShowAdd(true);
@@ -458,10 +460,8 @@ export function QuotationsPage() {
     <div className="flex flex-wrap items-center gap-2">
       <FormField label="Quotation Number" required inline><input className={`${compactInput} w-[10rem]`} value={formData.quoteNo} onChange={e => setFormData({...formData, quoteNo: e.target.value})} /></FormField>
       <FormField label="Company" required inline>
-        <select className={`${compactInput} w-[15rem]`} value={formData.customer} onChange={e => setFormData({...formData, customer: e.target.value})}>
-          <option value="">Select company...</option>{customerOptions.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
-          {formData.customer && !customerOptions.some(c => c.name === formData.customer) && <option value={formData.customer}>{formData.customer}</option>}
-        </select>
+        <CompanySelect className={`${compactInput} w-[15rem]`} companies={customerOptions as any[]} value={formData.customer} address={formData.address || ''}
+          onChange={(name, address) => setFormData({...formData, customer: name, address})} />
       </FormField>
       <FormField label="Enquiry Reference" inline>
         <select className={`${compactInput} w-[12rem]`} value={formData.enquiryNo} onChange={e => setFormData({...formData, enquiryNo: e.target.value})}>
@@ -564,7 +564,7 @@ export function QuotationsPage() {
 
 // ============ SALES ORDERS ============
 
-type SalesOrderRow = Omit<SalesOrder, 'status'> & { status: string; customerId?: string | null; quotationId?: string | null };
+type SalesOrderRow = Omit<SalesOrder, 'status'> & { status: string; customerId?: string | null; quotationId?: string | null; address?: string };
 
 export function SalesOrdersPage() {
   const [showAdd, setShowAdd] = useState(false);
@@ -593,7 +593,7 @@ export function SalesOrdersPage() {
 
   const resetForm = () => ({
     orderNo: `SO-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-    customer: '', quoteNo: '', partName: '', partNo: '', quantity: '', deliveryDate: '', status: 'Confirmed'
+    customer: '', quoteNo: '', partName: '', partNo: '', quantity: '', deliveryDate: '', status: 'Confirmed', address: ''
   });
   const [formData, setFormData] = useState(resetForm());
 
@@ -627,7 +627,8 @@ export function SalesOrdersPage() {
             status: d.status,
             customerId: d.customer_id ?? null,
             quotationId: d.quotation_id ?? null,
-          }));
+            address: d.billing_address || '',
+          } as SalesOrderRow));
           setOrdersData(formattedData);
         }
       } catch (err) {
@@ -644,6 +645,7 @@ export function SalesOrdersPage() {
     setFormData({
       orderNo: r.orderNo,
       customer: r.customer,
+      address: r.address || '',
       quoteNo: r.quoteNo || '',
       partName: r.partName,
       partNo: r.partNo || '',
@@ -679,6 +681,7 @@ export function SalesOrdersPage() {
       quantity: qty,
       delivery_date: formData.deliveryDate || null,
       status: formData.status,
+      ...(formData.address ? { billing_address: formData.address } : {}),   // the office chosen in the company list
       ...(linkedQuote ? { quotation_id: linkedQuote.id, value: orderValue, total_value: orderValue } : {}),
       ...(linkedCustomer ? { customer_id: linkedCustomer.id } : {})
     };
@@ -820,10 +823,8 @@ export function SalesOrdersPage() {
         <div className="grid grid-cols-2 gap-4">
           <FormField label="Order Number" required><input className={inputClass} value={formData.orderNo} onChange={e => setFormData({...formData, orderNo: e.target.value})} /></FormField>
           <FormField label="Company" required>
-            <select className={inputClass} value={formData.customer} onChange={e => setFormData({...formData, customer: e.target.value})}>
-              <option value="">Select company...</option>{customerOptions.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
-              {formData.customer && !customerOptions.some(c => c.name === formData.customer) && <option value={formData.customer}>{formData.customer}</option>}
-            </select>
+            <CompanySelect className={inputClass} companies={customerOptions as any[]} value={formData.customer} address={formData.address || ''}
+              onChange={(name, address) => setFormData({...formData, customer: name, address})} />
           </FormField>
           <FormField label="Quotation Reference">
             <select className={inputClass} value={formData.quoteNo} onChange={e => setFormData({...formData, quoteNo: e.target.value})}>
@@ -863,7 +864,8 @@ export function SalesOrdersPage() {
           <FormField label="Delivery Number" required><input className={inputClass} value={deliveryForm.deliveryNo} disabled /></FormField>
           <FormField label="Dispatch Quantity" required><input type="number" className={inputClass} value={deliveryForm.dispatchQty} onChange={e => setDeliveryForm({...deliveryForm, dispatchQty: e.target.value})} placeholder={deliveryTarget ? String(Math.max(0, (Number(deliveryTarget.quantity) || 0) - (Number(deliveryTarget.delivered) || 0))) : ''} /></FormField>
           <div className="col-span-2">
-            <FormField label="Delivery Address" required><input className={inputClass} value={deliveryForm.deliveryAddress} onChange={e => setDeliveryForm({...deliveryForm, deliveryAddress: e.target.value})} /></FormField>
+            <FormField label="Delivery Address" required><div className="flex items-center gap-1.5"><input className={inputClass} value={deliveryForm.deliveryAddress} onChange={e => setDeliveryForm({...deliveryForm, deliveryAddress: e.target.value})} />
+              <AddressPick name={String(deliveryTarget?.customer || '')} value={deliveryForm.deliveryAddress} onPick={(a) => setDeliveryForm(f => ({...f, deliveryAddress: a}))} /></div></FormField>
           </div>
           <FormField label="Transport / Courier"><input className={inputClass} value={deliveryForm.transport} onChange={e => setDeliveryForm({...deliveryForm, transport: e.target.value})} /></FormField>
           <FormField label="Vehicle Number"><input className={inputClass} value={deliveryForm.vehicleNo} onChange={e => setDeliveryForm({...deliveryForm, vehicleNo: e.target.value})} /></FormField>

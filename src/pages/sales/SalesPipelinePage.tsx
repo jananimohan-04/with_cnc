@@ -10958,6 +10958,7 @@ export function SalesPipelinePage() {
                     order={viewModalData.order}
                     qtyTracking={viewModalData.qtyTracking}
                     editMode={viewEditMode}
+                    companies={companyAddressRows}
                     saveRef={soSaveRef}
                     onSaved={() => { fetchPipeline(); if (viewModalTarget) void openViewModal(viewModalTarget); }}
                     onInlineEdit={(field: string, value: string) => void handleInlineEdit('Sales Order', viewModalData.order.id, field, value)}

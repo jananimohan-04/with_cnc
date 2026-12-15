@@ -47,3 +47,31 @@ export function AddressPick({ name, value, onPick, className = '' }: { name: str
     </label>
   );
 }
+
+/** A plain company select where a company with more than one office has one line per address.
+ *  `value` is the company name; `address` picks the office line. onChange gives the name and that office's address. */
+export function CompanySelect({ companies, value, address = '', onChange, className, placeholder = 'Select company...' }: {
+  companies: { id?: string; name: string; address?: string; city?: string; state?: string; pincode?: string; billing_address?: string }[];
+  value: string; address?: string; onChange: (name: string, address: string) => void; className?: string; placeholder?: string;
+}) {
+  const offices = useAllCompanyAddresses();
+  const k = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const rows = companies.flatMap((c, ci) => {
+    let l: string[] = [];
+    for (const a of [c.address, c.billing_address, [c.city, c.state, c.pincode].filter(Boolean).join(', '), c.city]) l = addAddress(l, a);
+    for (const a of offices?.get(String(c.name || '').trim().toLowerCase()) || []) l = addAddress(l, a);
+    return l.length > 1 ? l.map((a, i) => ({ key: `${ci}:${i}`, name: c.name, address: a, label: `${c.name} — ${a}` })) : [{ key: `${ci}`, name: c.name, address: '', label: c.name }];
+  });
+  const mine = rows.filter((r) => r.name === value);
+  const now = (mine.find((r) => r.address && address && k(r.address) === k(address)) || mine[0])?.key ?? (value ? '__typed' : '');
+  return (
+    <select className={className} title={address || undefined} value={now} onChange={(e) => {
+      const r = rows.find((x) => x.key === e.target.value);
+      onChange(r ? r.name : '', r ? r.address : '');
+    }}>
+      <option value="">{placeholder}</option>
+      {rows.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
+      {value && !mine.length && <option value="__typed">{value}</option>}
+    </select>
+  );
+}

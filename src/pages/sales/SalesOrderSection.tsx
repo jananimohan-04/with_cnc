@@ -6,6 +6,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { itemFilePaths, openStoredFile, uploadOrderFile } from '@/lib/orderFiles';
 import { attachDateTimeToProduct, orderProductStamp, withOrderStamp } from './SalesPipelinePage';
 import { CameraCaptureButton } from '@/components/ui/CameraModal';
+import { CustomerAutocomplete } from '@/components/ui/CustomerAutocomplete';
+import { AddressPick } from '@/components/AddressPick';
 /** Sales-order line items: parsed `items` array, falling back to the header part name. */
 export function soProductItems(order: any): any[] {
   try {
@@ -35,8 +37,10 @@ export function soProductNames(order: any, qtyTracking?: any): string[] {
  *  per product (name, qty, rej qty, status). Each product carries its own
  *  status; the order status follows the products when they agree. Rej qty
  *  combines live quantity reconciliation (`qtyTracking`) with manual entries. */
-export function SalesOrderSection({ order, qtyTracking, editMode: editing, saveRef, onSaved, onInlineEdit }: {
+export function SalesOrderSection({ order, qtyTracking, editMode: editing, saveRef, onSaved, onInlineEdit, companies = [] }: {
   order: any; qtyTracking?: any; editMode: boolean;
+  /** The company list for the Company dropdown (one row per office). */
+  companies?: any[];
   saveRef?: { current: (() => Promise<boolean>) | null };
   onSaved: () => void; onInlineEdit: (field: string, value: string) => void;
 }) {
@@ -48,6 +52,7 @@ export function SalesOrderSection({ order, qtyTracking, editMode: editing, saveR
   });
   const baseItems = soProductItems(order);
   const [customer, setCustomer] = useState(String(order?.customer || order?.customer_name || ''));
+  const [address, setAddress] = useState(String(order?.billing_address || order?.customer_address || ''));   // the office it is for
   const [orderDate, setOrderDate] = useState(String(order?.order_date || '').slice(0, 10));
   // Each product's date/time is when it was moved to Sales Order; editing the order never changes it.
   const nameOf = (it: any) => String(it?.partName || it?.productName || it?.part_name || it?.description || '');
@@ -127,6 +132,7 @@ export function SalesOrderSection({ order, qtyTracking, editMode: editing, saveR
       }
       const payload: any = {
         customer: customer.trim(),
+        ...(address.trim() ? { billing_address: address.trim() } : {}),
         order_date: orderDate || null,
         status: prodStatuses.length === 1 ? prodStatuses[0] : (order?.status || 'Confirmed'),
         items: saved,
@@ -167,8 +173,22 @@ export function SalesOrderSection({ order, qtyTracking, editMode: editing, saveR
     <fieldset disabled={!editing} className="mb-6 min-w-0 border-0 p-0 m-0 [&_input:disabled]:bg-slate-50 [&_input:disabled]:text-slate-700 [&_input:disabled]:cursor-default [&_select:disabled]:bg-slate-50 [&_select:disabled]:text-slate-700">
       <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 rounded-lg border border-slate-100">
         <div>
-          <span className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Company</span>
-          <input className={inputBox} value={customer} onChange={(e) => setCustomer(e.target.value)} />
+          {editing ? (
+            <CustomerAutocomplete label="Company" value={customer} companies={companies} inputClass={inputBox} placeholder="Type or select company..."
+              onChange={(val) => { if (val.trim().toLowerCase() !== customer.trim().toLowerCase()) setAddress(''); setCustomer(val); }}
+              onSelectCustomer={(c: any) => { setCustomer(c.company); setAddress(String(c.chosenAddress || c.address || '')); }} />
+          ) : (
+            <>
+              <span className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Company</span>
+              <input className={inputBox} value={customer} readOnly />
+            </>
+          )}
+          {(address || (editing && customer.trim())) && (
+            <div className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] text-slate-500">
+              {address && <span title={address} className="truncate">📍 {address}</span>}
+              {editing && <AddressPick name={customer} value={address} onPick={setAddress} />}
+            </div>
+          )}
         </div>
         <div>
           <span className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Order Date</span>
