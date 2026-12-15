@@ -20,6 +20,8 @@ interface Props {
   employee: AttendanceEmployee | null;
   onClose: () => void;
   onSaved: () => void;
+  /** A new employee for someone who already signs in: their name, e-mail and mobile filled in. */
+  prefill?: { name?: string; email?: string; phone?: string };
 }
 
 // 12 Industrial Default Departments & Designations from original application
@@ -120,15 +122,15 @@ interface DocItem {
   fileName: string;
 }
 
-export const EmployeeModal: React.FC<Props> = ({ companyId, employee, onClose, onSaved }) => {
+export const EmployeeModal: React.FC<Props> = ({ companyId, employee, onClose, onSaved, prefill }) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [audioEnabled, setAudioEnabled] = useState(false);
 
   // Section 01: Personal Details
-  const initialName = employee ? `${employee.first_name || ''} ${employee.last_name || ''}`.trim() : '';
+  const initialName = employee ? `${employee.first_name || ''} ${employee.last_name || ''}`.trim() : prefill?.name || '';
   const [employeeName, setEmployeeName] = useState(initialName);
-  const [mobileNumber, setMobileNumber] = useState(employee?.phone || '');
-  const [emailId, setEmailId] = useState(employee?.email || '');
+  const [mobileNumber, setMobileNumber] = useState(employee?.phone || prefill?.phone || '');
+  const [emailId, setEmailId] = useState(employee?.email || prefill?.email || '');
   const [emailRequired, setEmailRequired] = useState(employee ? Boolean(employee.email) : true);
   const [dateOfBirth, setDateOfBirth] = useState<string>((employee?.profile as any)?.date_of_birth || '');
   const [aadharNumber, setAadharNumber] = useState<string>((employee?.profile as any)?.aadhaar_number || '');
