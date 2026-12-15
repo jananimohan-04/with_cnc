@@ -1,7 +1,7 @@
 // E-mail from the Adviser: each person connects their own account once, the AI drafts an e-mail as a card in the chat, and
-// the person checks / edits it and presses Send. Nothing is sent without that click.
+// the person checks / edits it and presses Send, or says "send" (அனுப்பு). Nothing is sent without one of the two.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, ExternalLink, Loader2, Mail, Send, Trash2, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { MAIL_ACCOUNTS_CHANGED } from '@/lib/mailIntegrationService';
@@ -141,6 +141,22 @@ export function MailConnect({ onClose }: { onClose: () => void }) {
   );
 }
 
+// ------------------------------------------------------------------ "send" said in the chat: the newest draft goes out
+interface OpenDraft { at: number; check: () => 'ok' | 'not-connected' | 'missing'; run: () => Promise<string | null>; to: () => string }
+const openDrafts = new Set<OpenDraft>();
+/** An e-mail draft is waiting in the chat (not sent yet). */
+export const hasEmailDraft = () => openDrafts.size > 0;
+/** Sends the newest draft in the chat, as if its Send button was pressed. */
+export async function sendLatestEmail(): Promise<{ status: 'none' | 'sent' | 'not-connected' | 'missing' | 'error'; to?: string; error?: string }> {
+  const d = [...openDrafts].sort((a, b) => b.at - a.at)[0];
+  if (!d) return { status: 'none' };
+  const c = d.check();
+  if (c !== 'ok') return { status: c, to: d.to() };
+  const to = d.to();
+  const error = await d.run();
+  return error ? { status: 'error', to, error } : { status: 'sent', to };
+}
+
 // ------------------------------------------------------------------ the draft card in the chat
 export function EmailCard({ draft, onConnect }: { draft: EmailDraft; onConnect: () => void }) {
   const { state, companyId } = useAdviserMail();
@@ -151,24 +167,40 @@ export function EmailCard({ draft, onConnect }: { draft: EmailDraft; onConnect: 
   const [d, setD] = useState<EmailDraft>({ to: draft.to || '', cc: draft.cc || '', subject: draft.subject || '', body: draft.body || '' });
   const [phase, setPhase] = useState<'edit' | 'sending' | 'sent'>('edit');
   const [err, setErr] = useState('');
-  const send = async () => {
+  const send = async (): Promise<string | null> => {
     setPhase('sending'); setErr('');
     try {
       await serverPost('/api/adviser-mail/send', { to: d.to, cc: d.cc, subject: d.subject, body: d.body, account_id: sender?.id || undefined, company_id: companyId });
       setPhase('sent');
+      return null;
     } catch (e) {
       setPhase('edit');
       const x = e as Error & { needConnect?: boolean };
       setErr(x.message);
       if (x.needConnect) onConnect();
+      return x.message || 'The e-mail could not be sent.';
     }
   };
+  // while it waits, saying "send" in the chat sends it (with what is in the boxes now)
+  const live = useRef({ d, connected: !!state?.connected, send });
+  live.current = { d, connected: !!state?.connected, send };
+  useEffect(() => {
+    if (phase !== 'edit') return;
+    const entry: OpenDraft = {
+      at: Date.now(),
+      check: () => { const { d: x, connected } = live.current; return !connected ? 'not-connected' : !x.to.trim() || !x.subject.trim() || !x.body.trim() ? 'missing' : 'ok'; },
+      run: () => live.current.send(),
+      to: () => live.current.d.to,
+    };
+    openDrafts.add(entry);
+    return () => { openDrafts.delete(entry); };
+  }, [phase]);
   const field = 'w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:border-emerald-500 focus:outline-none disabled:bg-slate-50';
   const locked = phase !== 'edit';
   return (
     <div className="mt-2 overflow-hidden rounded-xl border border-emerald-200 bg-white text-left">
       <div className="flex items-center gap-1.5 border-b border-emerald-100 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800">
-        <Mail size={13} />E-mail draft · check it, then press Send
+        <Mail size={13} />E-mail draft · check it, then press Send or say “send”
       </div>
       <div className="space-y-1.5 p-2.5 whitespace-normal">
         <label className="flex items-center gap-2"><span className="w-12 shrink-0 text-[11px] font-semibold text-slate-500">To</span>
@@ -186,7 +218,7 @@ export function EmailCard({ draft, onConnect }: { draft: EmailDraft; onConnect: 
           </button>
         ) : (
           <div className="flex items-center gap-2">
-            <button type="button" disabled={phase === 'sending' || !d.to.trim() || !d.subject.trim() || !d.body.trim()} onClick={send}
+            <button type="button" disabled={phase === 'sending' || !d.to.trim() || !d.subject.trim() || !d.body.trim()} onClick={() => void send()}
               className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50">
               {phase === 'sending' ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}Send
             </button>
