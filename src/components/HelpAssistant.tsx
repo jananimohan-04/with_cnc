@@ -15,6 +15,7 @@ import { describeStep, parseUiPlans, runUiPlan, type UiPlan } from '@/lib/advise
 import { ChartView, parseBlocks, saveReportPdf, speakablePart, type DbActionBlock, type TeachBlock } from '@/lib/adviser/charts';
 import { EmailCard, MailConnect, hasEmailDraft, sendLatestEmail, sendingFrom, useAdviserMail } from '@/lib/adviser/mail';
 import { MAIL_ACCOUNTS_CHANGED } from '@/lib/mailIntegrationService';
+import { AI_COLORS } from '@/lib/aiColors';
 import { WhatsAppCard } from '@/lib/adviser/whatsapp';
 import { LiveScreenGuide, collectVisibleScreenTargets } from '@/lib/adviser/LiveScreenGuide';
 import { DbActionCard, executeAdviserDbAction, defaultWhereForAction, type DbActionUiState } from '@/lib/adviser/DbActionCard';
@@ -1968,7 +1969,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
               sub: active ? 'On · tap to stop' : 'Answers your questions' },
           ] as const).filter((m) => allowed[m.id]).map((m) => (
             <div key={m.id}>
-              <div className={`group flex items-center gap-1 rounded-xl pr-1.5 transition-colors ${m.on ? 'bg-slate-900/[0.04]' : 'hover:bg-slate-50'}`}>
+              <div className={`group flex items-center gap-1 rounded-xl pr-1.5 transition-colors ${m.on ? AI_COLORS[m.id].soft : AI_COLORS[m.id].hover}`}>
                 <button type="button" role="menuitem" aria-expanded={m.id === 'teaching' && !m.on ? teachPick : undefined}
                   onClick={() => {
                     if (m.id === 'teaching' && !m.on) { setTeachPick((v) => !v); return; }
@@ -1976,22 +1977,22 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                   }}
                   title={`${m.title} · ${m.keys}`}
                   className="flex min-w-0 flex-1 items-center gap-3 px-2.5 py-2 text-left">
-                  <span className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${m.on ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'}`}>
+                  <span className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${AI_COLORS[m.id].icon}`}>
                     <m.icon size={16} />
                     {m.on && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-500" aria-hidden="true" />}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[13px] font-semibold text-slate-900">{m.title}</span>
-                    <span className={`block truncate text-[11px] ${m.on ? 'text-emerald-700' : m.id === 'coworker' && cw === 'error' ? 'text-amber-700' : 'text-slate-500'}`}>{m.sub}</span>
+                    <span className={`block truncate text-[11px] ${m.on ? AI_COLORS[m.id].text + ' font-semibold' : m.id === 'coworker' && cw === 'error' ? 'text-amber-700' : 'text-slate-500'}`}>{m.sub}</span>
                   </span>
                 </button>
                 <VoiceSwitch mode={m.id} label={m.title} />
               </div>
               {m.id === 'teaching' && !m.on && teachPick && (
-                <div className="mb-1 ml-[3.25rem] mr-2 flex gap-1 rounded-lg bg-slate-100 p-0.5">
+                <div className="mb-1 ml-[3.5rem] mr-2 flex gap-1 rounded-lg bg-violet-100 p-0.5">
                   {([['page', 'This page'], ['erp', 'Whole app']] as const).map(([k, t]) => (
                     <button key={k} type="button" role="menuitem" onClick={() => { setMenu(false); setTeachPick(false); toggleMode('teaching', k); }}
-                      className={`h-7 flex-1 rounded-md text-xs font-semibold transition-colors ${lastTeachKind === k ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{t}</button>
+                      className={`h-7 flex-1 rounded-md text-xs font-semibold transition-colors ${lastTeachKind === k ? 'bg-white text-violet-700 shadow-sm' : 'text-violet-600 hover:text-violet-900'}`}>{t}</button>
                   ))}
                 </div>
               )}
@@ -2004,9 +2005,9 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
             data-testid="open-link-ai-apis"
             onClick={() => { setMenu(false); setApiModalOpen(true); }}
             title="Choose the AI that hears you and the one that answers"
-            className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-slate-50"
+            className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors ${AI_COLORS.link.hover}`}
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600"><Plug size={16} /></span>
+            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${AI_COLORS.link.icon}`}><Plug size={16} /></span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[13px] font-semibold text-slate-900">Link AI APIs</span>
               <span data-testid="menu-active-ai-label" className="block truncate text-[11px] text-slate-500">
@@ -2026,10 +2027,10 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
       {/* Minimized Adviser: a small box in the corner. While it is pointing things out on the screen it says so. */}
       {active && mini && createPortal(
         <div role="dialog" aria-label="Adviser (minimized)" data-voice-ignore onMouseDown={(e) => e.stopPropagation()}
-          className="no-glass fixed bottom-4 left-4 z-[70] flex w-[340px] flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200/90 bg-white/95 backdrop-blur-xl px-3 py-2.5 shadow-xl">
+          className="no-glass fixed bottom-4 left-4 z-[70] flex w-[340px] flex-wrap items-center gap-2.5 rounded-2xl border-2 border-orange-200 bg-white/95 backdrop-blur-xl px-3 py-2.5 shadow-xl">
           <button type="button" onClick={() => { autoMini.current = false; setMini(false); }} title="Open the Assistant"
             className="flex min-w-0 flex-1 items-center gap-2 text-left">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white shadow-md"><Lightbulb size={16} /></span>
+            <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${AI_COLORS.adviser.icon}`}><Lightbulb size={16} /></span>
             <span className="min-w-0">
               <span className="block text-[13px] font-bold leading-tight text-slate-800">Assistant</span>
               <span className="block truncate text-[11px] text-slate-500">
@@ -2098,7 +2099,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
             onDoubleClick={() => { setPopH(0); setPopPos((p) => ({ ...p, y: 0 })); store.set(H_KEY, '0'); }} />
           {/* title bar: drag to move the window anywhere (double-click = back to the left side) */}
           <div title="Drag to move · double-click to put it back on the left"
-            className="flex cursor-move touch-none select-none items-center gap-2.5 border-b border-slate-100 bg-white px-3.5 py-2.5 text-slate-900"
+            className={`flex cursor-move touch-none select-none items-center gap-2.5 px-3.5 py-2.5 ${AI_COLORS.adviser.head}`}
             onPointerDown={(e) => {
               if ((e.target as HTMLElement).closest('button, select, input, a, [role="menu"]')) return;
               if (maxed) return;
@@ -2108,10 +2109,10 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
             onPointerMove={(e) => { if (popDrag.current?.kind !== 'move') return; setPopPos({ x: Math.round(e.clientX - popDrag.current.dx), y: Math.round(e.clientY - popDrag.current.dy) }); }}
             onPointerUp={() => { if (!popDrag.current) return; popDrag.current = null; savePop(); }}
             onDoubleClick={(e) => { if ((e.target as HTMLElement).closest('button, select, input, a, [role="menu"]')) return; setPopPos({ x: 0, y: 0 }); setPopH(0); store.set(POS_KEY, JSON.stringify({ x: 0, y: 0 })); store.set(H_KEY, '0'); }}>
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600"><Lightbulb size={16} /></span>
-            <p className="shrink-0 text-[13px] font-semibold leading-tight">Assistant</p>
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/25 text-white"><Lightbulb size={16} /></span>
+            <p className="shrink-0 text-[13px] font-bold leading-tight">Assistant</p>
             <div className="ml-1 flex min-w-0 flex-1 justify-center overflow-hidden">
-              <div className="flex gap-0.5 rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold" role="tablist">
+              <div className="flex gap-0.5 rounded-lg bg-white/20 p-0.5 text-[11px] font-semibold" role="tablist">
                 {([
                   ...(maxed || splitW >= 700 ? [{ id: 'both' as const, label: 'Both', icon: Columns2 }] : []),
                   { id: 'chat' as const, label: 'Manager', icon: MessageCircle },
@@ -2122,13 +2123,13 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                       setView(t.id);
                       if (t.id === 'report') { stopListening(); stopSpeaking('adviser'); }
                     }}
-                    className={`flex h-6 items-center gap-1 whitespace-nowrap rounded-md px-2.5 transition-colors ${view === t.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'}`} title={t.label}><t.icon size={12} />{(maxed || splitW >= 400) && t.label}</button>
+                    className={`flex h-6 items-center gap-1 whitespace-nowrap rounded-md px-2.5 transition-colors ${view === t.id ? 'bg-white text-orange-700 shadow-sm' : 'text-white/90 hover:bg-white/15 hover:text-white'}`} title={t.label}><t.icon size={12} />{(maxed || splitW >= 400) && t.label}</button>
                 ))}
               </div>
             </div>
             <div className="relative" ref={menuRef}>
               <button type="button" aria-label="Settings" aria-expanded={menuOpen} title="Language, voice, sound, auto-save, e-mail" data-testid="adviser-menu"
-                onClick={() => setMenuOpen((v) => !v)} className={`relative flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 hover:text-slate-700 ${menuOpen ? 'bg-slate-100 text-slate-900' : 'text-slate-400'}`}>
+                onClick={() => setMenuOpen((v) => !v)} className={`relative flex h-7 w-7 items-center justify-center rounded-lg hover:bg-white/20 hover:text-white ${menuOpen ? 'bg-white/25 text-white' : 'text-white/85'}`}>
                 <MoreHorizontal size={17} />
               </button>
               {menuOpen && (
@@ -2168,12 +2169,12 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                     <div className="border-t border-slate-100 pt-2" />
                     <button type="button" role="menuitemcheckbox" aria-checked={speakOn} onClick={() => setSpeakOn((v) => !v)} className="flex w-full items-center justify-between gap-2 text-left">
                       <span className="flex items-center gap-2">{speakOn ? <Volume2 size={14} /> : <VolumeX size={14} />}Read answers aloud</span>
-                      <span className={`h-4 w-7 rounded-full p-0.5 transition-colors ${speakOn ? 'bg-slate-900' : 'bg-slate-200'}`}><span className={`block h-3 w-3 rounded-full bg-white transition-transform ${speakOn ? 'translate-x-3' : ''}`} /></span>
+                      <span className={`h-4 w-7 rounded-full p-0.5 transition-colors ${speakOn ? 'bg-orange-500' : 'bg-slate-200'}`}><span className={`block h-3 w-3 rounded-full bg-white transition-transform ${speakOn ? 'translate-x-3' : ''}`} /></span>
                     </button>
                     <button type="button" role="menuitemcheckbox" aria-checked={autoExec} title="On: the Assistant types into the screen and saves by itself. Off: it asks you first."
                       onClick={() => { const next = !autoExec; setAutoExec(next); setAutoExecuteEnabled(next); }} className="flex w-full items-center justify-between gap-2 text-left">
                       <span className="flex items-center gap-2"><Sparkles size={14} />Fill and save by itself</span>
-                      <span className={`h-4 w-7 rounded-full p-0.5 transition-colors ${autoExec ? 'bg-slate-900' : 'bg-slate-200'}`}><span className={`block h-3 w-3 rounded-full bg-white transition-transform ${autoExec ? 'translate-x-3' : ''}`} /></span>
+                      <span className={`h-4 w-7 rounded-full p-0.5 transition-colors ${autoExec ? 'bg-orange-500' : 'bg-slate-200'}`}><span className={`block h-3 w-3 rounded-full bg-white transition-transform ${autoExec ? 'translate-x-3' : ''}`} /></span>
                     </button>
                     <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setMailOpen(true); }} className="flex w-full items-center justify-between gap-2 text-left">
                       <span className="flex items-center gap-2"><Mail size={14} />E-mail</span>
@@ -2183,12 +2184,12 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                 </>
               )}
             </div>
-            <span className="mx-0.5 h-4 w-px bg-slate-200" aria-hidden="true" />
+            <span className="mx-0.5 h-4 w-px bg-white/40" aria-hidden="true" />
             <button type="button" aria-label="Minimize the Adviser" title="Minimize (a small box stays in the corner)" onClick={() => { autoMini.current = false; setMini(true); }}
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"><Minus size={17} /></button>
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-white/85 hover:bg-white/20 hover:text-white"><Minus size={17} /></button>
             <button type="button" aria-label={maxed ? 'Restore the Adviser size' : 'Maximize the Adviser'} title={maxed ? 'Restore the size' : 'Maximize (full screen)'} onClick={() => setMaxed((v) => !v)}
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700">{maxed ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
-            <button type="button" aria-label="Close the Adviser" title="Close" onClick={() => endSession(false)} className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"><X size={17} /></button>
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-white/85 hover:bg-white/20 hover:text-white">{maxed ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
+            <button type="button" aria-label="Close the Adviser" title="Close" onClick={() => endSession(false)} className="flex h-7 w-7 items-center justify-center rounded-lg text-white/85 hover:bg-white/20 hover:text-white"><X size={17} /></button>
           </div>
           {mailOpen && <MailConnect onClose={() => setMailOpen(false)} />}
 
@@ -2240,7 +2241,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
               <div key={m.id} className={m.role === 'user' ? 'flex justify-end' : 'flex'}>
                 <div className={`min-w-0 max-w-[88%] overflow-x-auto whitespace-pre-wrap break-words px-4 py-2.5 text-[13px] leading-relaxed transition-all [overflow-wrap:anywhere] ${
                   m.role === 'user'
-                    ? 'rounded-2xl rounded-tr-xs bg-slate-900 text-white'
+                    ? 'rounded-2xl rounded-tr-xs bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-sm'
                     : m.error
                       ? 'rounded-2xl rounded-tl-xs border border-rose-200 bg-rose-50 text-rose-800 px-4 py-3 shadow-xs'
                       : 'rounded-2xl rounded-tl-xs bg-slate-50 text-slate-800 px-4 py-3'
@@ -2459,7 +2460,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
               ? <button type="button" onClick={stopAnswer} aria-label={lang === 'ta' ? 'நிறுத்து' : 'Stop the answer'} title={lang === 'ta' ? 'நிறுத்து' : 'Stop'} data-testid="adviser-stop"
                   className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-600 text-white transition-colors hover:bg-red-700"><Square size={13} fill="currentColor" /></button>
               : <button type="submit" disabled={!input.trim() && !voiceDraft.trim() && !voiceInterim.trim()} aria-label="Send" title="Send"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white transition-colors hover:bg-slate-800 disabled:opacity-30"><Send size={15} /></button>}
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full shadow-sm transition-colors disabled:opacity-30 ${AI_COLORS.adviser.btn}`}><Send size={15} /></button>}
           </form>
           </>
           </div>

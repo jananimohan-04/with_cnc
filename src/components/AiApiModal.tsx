@@ -205,6 +205,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
       onClose={onClose}
       title="Link AI APIs"
       subtitle="Choose one AI to hear your voice and one to answer"
+      accent={{ panel: 'bg-white border-sky-200', head: 'bg-gradient-to-r from-sky-500 via-blue-500 to-indigo-500 border-b-blue-600', title: 'text-white', note: 'text-sky-50/90' }}
       size="lg"
       footer={
         <div className="flex w-full items-center justify-between gap-2">
@@ -253,14 +254,14 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
             </div>
             {co.editable && !co.needsUpdate && (shared
               ? <button type="button" disabled={saving} onClick={stopSharing} className="h-8 rounded-lg px-2.5 text-xs font-semibold text-slate-500 hover:bg-white hover:text-red-700 disabled:opacity-50">Stop sharing</button>
-              : <button type="button" data-testid="share-company" disabled={saving} onClick={shareMine} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50">{saving && <Loader2 size={13} className="animate-spin" />}Share with everyone</button>)}
+              : <button type="button" data-testid="share-company" disabled={saving} onClick={shareMine} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-gradient-to-r from-sky-500 to-blue-600 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50">{saving && <Loader2 size={13} className="animate-spin" />}Share with everyone</button>)}
           </section>
         )}
 
         {/* The two jobs: hearing and answering */}
         <div className="grid gap-3 sm:grid-cols-2">
           <section data-testid="mic-ai" className="rounded-xl border border-slate-200 bg-white p-3.5">
-            <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-900"><Mic size={14} className="text-slate-500" /> Microphone</h3>
+            <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-900"><Mic size={14} className="text-sky-600" /> Microphone</h3>
             <p className="mt-0.5 text-[11px] text-slate-600">Turns what you say into text.</p>
             <select aria-label="Microphone AI" data-testid="mic-ai-select" value={cfg.micId} className={selectClass} disabled={!canEdit || saving}
               onChange={(e) => chooseMic(e.target.value)}>
@@ -285,7 +286,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
           </section>
 
           <section data-testid="answer-ai" className="rounded-xl border border-slate-200 bg-white p-3.5">
-            <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-900"><MessageSquareText size={14} className="text-slate-500" /> Answers</h3>
+            <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-900"><MessageSquareText size={14} className="text-blue-600" /> Answers</h3>
             <p className="mt-0.5 text-[11px] text-slate-600">Answers after you say "over" or press Send.</p>
             <select aria-label="Answering AI" data-testid="answer-ai-select" value={cfg.defaultId} className={selectClass} disabled={!canEdit || saving}
               onChange={(e) => chooseAnswers(e.target.value)}>
@@ -299,7 +300,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
         {/* Add / Link new API: folded away until asked for (open by itself while nothing is linked) */}
         {canEdit && !(connectOpen || !cfg.providers.length) && (
           <button type="button" data-testid="open-connect" onClick={() => setConnectOpen(true)}
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 py-2.5 text-xs font-semibold text-slate-600 hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900">
+            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-sky-300 bg-sky-50/50 py-2.5 text-xs font-semibold text-sky-700 hover:border-sky-400 hover:bg-sky-100 hover:text-sky-900">
             <Plus size={14} /> Connect a new AI
           </button>
         )}
@@ -397,7 +398,7 @@ export function AiApiModal({ open, onClose }: { open: boolean; onClose: () => vo
                 data-testid="link-api-submit"
                 disabled={linking || testing || saving}
                 onClick={() => void handleLink()}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-gradient-to-r from-sky-500 to-blue-600 px-3.5 text-xs font-semibold text-white hover:from-sky-600 hover:to-blue-700 disabled:opacity-60"
               >
                 {linking ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
                 {linking ? 'Checking…' : shared ? 'Link for everyone' : 'Link API'}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useClickAway } from '@/lib/useClickAway';
+import { AI_COLORS } from '@/lib/aiColors';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { askAnything } from '@/lib/adviser/openAnswer';
 import { serverAiReady } from '@/lib/adviser/serverAi';
@@ -1988,7 +1989,7 @@ export function Copilot({
       className={
         embedded
           ? 'flex min-h-0 flex-1 flex-col overflow-hidden bg-white font-sans'
-          : 'fixed bottom-[4.5rem] left-[5.5rem] z-[75] flex flex-col rounded-2xl border border-slate-200 bg-white font-sans shadow-2xl max-lg:bottom-[8.5rem] max-lg:left-2 overflow-hidden'
+          : 'fixed bottom-[4.5rem] left-[5.5rem] z-[75] flex flex-col rounded-2xl border-2 border-emerald-200 bg-white font-sans shadow-2xl max-lg:bottom-[8.5rem] max-lg:left-2 overflow-hidden'
       }
       style={embedded ? undefined : panelSize.style}
     >
@@ -1997,24 +1998,24 @@ export function Copilot({
       <div className={
         embedded
           ? 'flex items-center gap-2 border-b border-slate-100 bg-slate-50 px-3 py-1.5 text-slate-800 shrink-0'
-          : 'flex items-center gap-2.5 border-b border-slate-100 bg-white px-3.5 py-2.5 text-slate-900 shrink-0'
+          : `flex items-center gap-2.5 px-3.5 py-2.5 shrink-0 ${AI_COLORS.coworker.head}`
       }>
         {!embedded && (
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/25 text-white">
             <Bot size={16} />
           </div>
         )}
         <div className="min-w-0 flex-1">
-          <p className={embedded ? 'text-xs font-semibold leading-tight text-slate-800' : 'text-[13px] font-semibold leading-tight'}>
+          <p className={embedded ? 'text-xs font-semibold leading-tight text-slate-800' : 'text-[13px] font-bold leading-tight'}>
             {embedded ? 'Oral Data Entry (Co-worker)' : 'Co-worker'}
           </p>
           <button
             type="button"
             onClick={toggleMicMute}
             title={`${micMuted ? 'The microphone is off. Click to listen again.' : 'Listening all the time. Click to turn the microphone off.'} · ${hasApiKey ? 'Online AI' : 'Built-in understanding'}`}
-            className="mt-0.5 flex max-w-full items-center gap-1.5 truncate text-[11px] text-slate-500 hover:text-slate-800"
+            className={`mt-0.5 flex max-w-full items-center gap-1.5 truncate text-[11px] ${embedded ? 'text-slate-500 hover:text-slate-800' : 'text-white/85 hover:text-white'}`}
           >
-            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${micMuted ? 'bg-slate-300' : listening ? 'bg-emerald-500 animate-pulse' : 'bg-emerald-500'}`} />
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${micMuted ? 'bg-slate-300' : embedded ? 'bg-emerald-500' : 'bg-white'} ${listening && !micMuted ? 'animate-pulse' : ''}`} />
             <span className="truncate">{micMuted ? L('Microphone off', 'மைக் அணைந்துள்ளது') : /^(Heard|Submitted|Opening|Speech|Microphone|No microphone)/.test(speechStatusText) ? speechStatusText : L('Listening · say "Raaju"', 'கேட்கிறது · "ராஜு" சொல்லுங்கள்')}</span>
           </button>
         </div>
@@ -2032,7 +2033,7 @@ export function Copilot({
         ) : (
           <div className="relative" ref={menuRef}>
             <button type="button" aria-label="Settings" aria-expanded={menuOpen} title={L('Language, voice, cards, microphone test, AI key', 'மொழி, குரல், கார்டுகள், மைக் சோதனை')} data-testid="coworker-menu"
-              onClick={() => setMenuOpen((v) => !v)} className={`flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 hover:text-slate-700 ${menuOpen ? 'bg-slate-100 text-slate-900' : 'text-slate-400'}`}>
+              onClick={() => setMenuOpen((v) => !v)} className={`flex h-7 w-7 items-center justify-center rounded-lg hover:bg-white/20 hover:text-white ${menuOpen ? 'bg-white/25 text-white' : 'text-white/85'}`}>
               <MoreHorizontal size={17} />
             </button>
             {menuOpen && (
@@ -2084,7 +2085,7 @@ export function Copilot({
             type="button"
             aria-label="Close Co-worker"
             onClick={() => setOpen(false)}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-white/85 hover:bg-white/20 hover:text-white"
           >
             <X size={16} />
           </button>
@@ -2277,7 +2278,7 @@ export function Copilot({
               {PIPELINE_8_BOXES.map((box) => (
                 <button key={box.id} type="button" onClick={() => selectStage(box.id)}
                   title={box.isNewOnly ? L('New entry', 'புதிய பதிவு') : L(`Move on from ${box.sourceStageName}`, `${box.sourceStageNameTa}-லிருந்து நகர்த்து`)}
-                  className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50">
+                  className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50/60 px-2.5 py-1 text-[11px] font-medium text-emerald-800 hover:border-emerald-300 hover:bg-emerald-100">
                   <span className="text-[12px]">{box.icon}</span>{ta ? box.nameTa : box.name}
                 </button>
               ))}
@@ -2285,7 +2286,7 @@ export function Copilot({
           </div>
         ) : (
           <div className="space-y-2">
-            <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-2.5 py-1.5">
+            <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-2.5 py-1.5">
               <span className="text-sm">{activeBox.icon}</span>
               <p className="min-w-0 flex-1 truncate text-[12px] font-semibold text-slate-800">
                 {ta ? activeBox.nameTa : activeBox.name}
@@ -2460,7 +2461,7 @@ export function Copilot({
             <div
               className={`max-w-[88%] whitespace-pre-wrap rounded-2xl px-3 py-2 ${
                 m.role === 'user'
-                  ? 'bg-slate-900 text-white shadow-xs'
+                  ? 'bg-gradient-to-br from-emerald-600 to-teal-500 text-white shadow-xs'
                   : m.error
                   ? 'border border-red-200 bg-red-50 text-red-800'
                   : 'border border-slate-100 bg-slate-100 text-slate-800'
@@ -2783,7 +2784,7 @@ export function Copilot({
               ? 'bg-slate-400 hover:bg-slate-500 text-slate-100'
               : listening
               ? 'bg-emerald-600 hover:bg-emerald-700'
-              : 'bg-slate-900 hover:bg-slate-800'
+              : 'bg-gradient-to-br from-emerald-600 to-teal-500 hover:from-emerald-700 hover:to-teal-600'
           }`}
         >
           {micMuted ? <MicOff size={18} /> : <Mic size={18} />}
@@ -2809,7 +2810,7 @@ export function Copilot({
           type="submit"
           aria-label="Send"
           disabled={busy || !input.trim()}
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white shadow-sm transition-all hover:bg-black disabled:opacity-40"
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full shadow-sm transition-all disabled:opacity-40 ${AI_COLORS.coworker.btn}`}
         >
           <Send size={15} />
         </button>
