@@ -25,6 +25,8 @@ import { loadTerms } from '@/lib/termsLibrary';
 import { HeaderSelect } from '../../components/ui/HeaderFilter';
 import { isNonSalesDoc, isSalesInvoiceType, invoiceDocTitle } from '@/lib/invoiceTypes';
 import { HsnDatalist } from '@/components/HsnDatalist';
+import { useAllCompanyAddresses } from '@/components/AddressPick';
+import { addAddress } from '@/lib/companyAddresses';
 import { HSN_LIST_ID } from '@/lib/hsnMaster';
 import { inventoryApi } from '@/lib/inventory';
 import { getInvoiceSeriesState, typeFormatOf, clearInvoiceSeriesManualOverride, formatSeriesPatternLabel, type InvoiceSeriesConfig } from '@/lib/invoiceNumberFormats';
@@ -82,6 +84,14 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
   const [stamps, setStamps] = useState<Record<string, { created_at?: string; updated_at?: string }>>({});
   const [stats, setStats] = useState<InvoiceSummary>(emptySummary);
   const [customers, setCustomers] = useState<any[]>([]);
+  // a company with more than one office is listed once per address, so the invoice is billed to the right one
+  const officeMap = useAllCompanyAddresses();
+  const customerRows = useMemo(() => customers.flatMap((c: any) => {
+    let l: string[] = [];
+    for (const a of [c.address, [c.city, c.state, c.pincode].filter(Boolean).join(', '), c.city]) l = addAddress(l, a);
+    for (const a of officeMap?.get(String(c.name || '').trim().toLowerCase()) || []) l = addAddress(l, a);
+    return l.length > 1 ? l.map((a, i) => ({ c, value: `${c.id}::${i}`, label: `${c.name} — ${a}`, address: a })) : [{ c, value: String(c.id), label: String(c.name || ''), address: '' }];
+  }), [customers, officeMap]);
   const [deliveries, setDeliveries] = useState<any[]>([]);
   const [accounts, setAccounts] = useState<any[]>([]);
   const [selected, setSelected] = useState<InvoiceDetail | null>(null);
@@ -1298,16 +1308,21 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
           </div>
         ))}
         {renderInvField("Company", (
-          <select className={`${invInput} w-[8.5rem]`} value={form.customer_id||''} onChange={e=>{
-            const c = customers.find(x=>x.id===e.target.value);
+          <select className={`${invInput} w-[8.5rem]`} title={form.billing_address || ''} value={(() => {
+            const mine = customerRows.filter(r => String(r.c.id) === String(form.customer_id || ''));
+            const k = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+            return (mine.find(r => r.address && k(r.address) === k(String(form.billing_address || ''))) || mine[0])?.value || '';
+          })()} onChange={e=>{
+            const row = customerRows.find(r => r.value === e.target.value);
+            const c = row?.c;
             const cName = c?.name || '';
             const qTerms = findQuoteTermsForCustomer(cName);
             const days = qTerms ? extractDueDays(qTerms) : '';
             const cGst = c?.gst || c?.gstin || c?.gst_number || '';
-            const cAddr = c?.address || [c?.city, c?.state, c?.pincode].filter(Boolean).join(', ') || c?.city || '';
+            const cAddr = row?.address || c?.address || [c?.city, c?.state, c?.pincode].filter(Boolean).join(', ') || c?.city || '';
             setForm({
               ...form,
-              customer_id: e.target.value,
+              customer_id: c ? String(c.id) : '',
               customer_name: cName,
               customer_gstin: cGst,
               billing_address: cAddr,
@@ -1316,7 +1331,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
             });
           }}>
             <option value="">Select company</option>
-            {customers.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+            {customerRows.map(r=><option key={r.value} value={r.value}>{r.label}</option>)}
           </select>
         ), true)}
         {renderInvField("Date", (

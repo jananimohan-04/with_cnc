@@ -903,8 +903,8 @@ function EnquiryEditForm({ raw, companies, productNames, companyId, editMode, sa
                 {(editMode || ((item.files || []).length + fileEntries(item.filePaths).length) > 0) && <div>
                   {editMode && (
                     <div className="flex items-center gap-1.5">
-                      <label className="inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed border-slate-300 bg-white px-3 text-xs font-semibold text-slate-600 hover:border-brand-400 hover:text-brand-700">
-                        <UploadCloud size={15} />{((item.files || []).length + fileEntries(item.filePaths).length) ? `${(item.files || []).length + fileEntries(item.filePaths).length} file(s) selected` : 'Upload image / file / PDF'}
+                      <label title="Upload image / file / PDF" className="inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-dashed border-slate-300 bg-white px-2 text-xs font-semibold text-slate-600 hover:border-brand-400 hover:text-brand-700">
+                        <UploadCloud size={15} className="shrink-0" />{((item.files || []).length + fileEntries(item.filePaths).length) ? `${(item.files || []).length + fileEntries(item.filePaths).length} file(s)` : 'Upload'}
                         <input type="file" multiple accept="*/*" className="hidden" onChange={(e) => {
                           const selectedFiles = Array.from(e.currentTarget.files || []);
                           e.currentTarget.value = '';
@@ -3832,8 +3832,8 @@ export function SalesPipelinePage() {
               })}
               {viewEditMode && (
                 <div className="flex items-center gap-1.5">
-                  <label className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-md border border-dashed border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:border-brand-400 hover:text-brand-700">
-                    <UploadCloud size={13} /> Upload image / file / PDF
+                  <label title="Upload image / file / PDF" className="inline-flex cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md border border-dashed border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:border-brand-400 hover:text-brand-700">
+                    <UploadCloud size={13} /> Upload
                     <input type="file" multiple accept="*/*" className="hidden" onChange={e => { if (e.currentTarget.files?.length) void handleItemFileUpload(title, raw, 0, e.currentTarget.files); e.currentTarget.value = ''; }} />
                   </label>
                   <CameraCaptureButton

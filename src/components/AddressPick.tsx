@@ -1,7 +1,19 @@
 import { useEffect, useState } from 'react';
 import { MapPin } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { addAddress, companyAddresses } from '@/lib/companyAddresses';
+import { addAddress, allCompanyAddresses, companyAddresses } from '@/lib/companyAddresses';
+
+/** Every company's addresses (name in small letters -> addresses), for lists that show one row per office. */
+export function useAllCompanyAddresses(): Map<string, string[]> | null {
+  const { company } = useAuth();
+  const [map, setMap] = useState<Map<string, string[]> | null>(null);
+  useEffect(() => {
+    let off = false;
+    void allCompanyAddresses(company?.id).then((m) => { if (!off) setMap(m); }).catch(() => undefined);
+    return () => { off = true; };
+  }, [company?.id]);
+  return map;
+}
 
 /** Every address of a company, for choosing which office a document is for. */
 export function useCompanyAddresses(name: string, current = ''): string[] {
