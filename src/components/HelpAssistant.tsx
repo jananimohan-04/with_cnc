@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AiAccess } from '@/lib/aiAccess';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { BarChart3, Bot, Columns2, Crosshair, Download, Mail, Check, CheckCircle2, GraduationCap, Lightbulb, Loader2, MessageCircle, Mic, Plug, Send, Sparkles, Undo2, Volume2, VolumeX, X, History, Plus, Trash2, Minus, Maximize2, Minimize2 } from 'lucide-react';
+import { BarChart3, Bot, Columns2, Crosshair, Download, Mail, Check, CheckCircle2, GraduationCap, Lightbulb, Loader2, MessageCircle, Mic, Plug, Send, Sparkles, Square, Undo2, Volume2, VolumeX, X, History, Plus, Trash2, Minus, Maximize2, Minimize2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { AdviserReportPanel } from '@/components/AdviserReport';
 import { serverChat, serverSpeech, ServerAiError } from '@/lib/adviser/serverAi';
@@ -51,7 +51,7 @@ const ENDPOINT = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/help-assista
 // "Guide me": starts the on-screen walkthrough of the current screen (GuideCoach) instead of answering by voice.
 const GUIDE_WORDS = /\b(guide me|walk me through|walkthrough|show me how|step by step|guide pannu|guide pannunga|vazhi ?kaattu)\b|வழிகாட்டு|வழி காட்டு|வழிகாட்டுங்கள்/i;
 /** The word that ends a turn when "over" mode is on (English, Tamil script and common speech-to-text spellings — excludes Tamil word "ஓர்"). */
-const OVER_RE = /(?:^|[\s,.!?])(over|ஓவர்|ஓவர|ஓவரு|ovar|ओवर)\s*[.!?]*\s*$/i;
+const OVER_RE = /(?:^|[\s,.!?।])(over|ஓவர்|ஓவர|ஓவரு|ஓவர்ர்|ஓவா|ovar|ओवर)\s*[.!?।"']*\s*$/i;
 /** Voice-editing commands while recording in "over" mode (matched only when spoken as a standalone phrase so normal questions are never deleted). */
 // Erase everything said so far and start again: "delete", "azhi", "no", "thappa sollitten", "first la irundhu", "start again"...
 // (one or more of these words, optionally with "Raaju" / "sir" / "over")
@@ -912,6 +912,8 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
   const speakRef = useRef(speakOn); speakRef.current = speakOn;
   const handsFreeRef = useRef(handsFree); handsFreeRef.current = handsFree;
   const busyRef = useRef(false);
+  const stoppedRef = useRef(0);       // the answer that was stopped with the Stop button (its message id)
+  const answerRef = useRef(0);        // the answer being written now
   const recRef = useRef<any>(null);
   const history = useRef<{ role: 'user' | 'assistant'; text: string }[]>([]);
   const misses = useRef(0);                  // times in a row nothing was heard
@@ -1171,6 +1173,8 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     setLiveGuide(null);
     const visibleControls = collectVisibleScreenTargets();
     const aid = ++chatSeq;
+    answerRef.current = aid;
+    const stopped = () => stoppedRef.current === aid;
     liveIds.current.add(aid);
     setMsgs((m) => [...m, { id: ++chatSeq, role: 'user', text: q }, { id: aid, role: 'assistant', text: '', pending: true }]);
     setPhase('thinking');
@@ -1182,12 +1186,12 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     let failed = false;
     const show = (t: string, error = false) => setMsgs((ms) => ms.map((x) => (x.id === aid ? { ...x, text: t, error } : x)));
     const finish = () => {
-      if (!activeRef.current || !streamDone || pending > 0) return;
+      if (stopped() || !activeRef.current || !streamDone || pending > 0) return;
       busyRef.current = false;
       if (!failed && handsFreeRef.current && SR) listenRef.current(); else setPhase('ready');
     };
     const speakPart = (chunk: string) => {
-      if (!chunk.trim() || !activeRef.current || !speakRef.current) return;
+      if (stopped() || !chunk.trim() || !activeRef.current || !speakRef.current) return;
       pending += 1;
       setPhase('speaking');
       lastSpoken.current = `${lastSpoken.current} ${chunk}`.slice(-1500);
@@ -1199,7 +1203,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
       const chunk = final ? rest : done;
       if (chunk.trim()) { speakPart(chunk); spokenUpTo += chunk.length; }
     };
-    const push = (piece: string) => { full += piece; show(full); speakReady(false); };
+    const push = (piece: string) => { if (stopped()) return; full += piece; show(full); speakReady(false); };
     const unreachable = (msg: string) => /failed to fetch|networkerror|load failed|not deployed|HTTP 404|HTTP 5\d\d|Please sign in/i.test(msg);
     let customWhy = '';
     try {
@@ -1216,7 +1220,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
       if (customProvider) {
         try {
           for await (const piece of streamProviderChat(customProvider, sysPrompt, chatHist, { ...chatOpts, onStatus: (m: string) => setNote(m) })) {
-            if (!activeRef.current) break;
+            if (!activeRef.current || stopped()) break;
             servedFirst = true; push(piece);
           }
         } catch (eC) {
@@ -1233,7 +1237,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
       //    do we try the Supabase help function (an old deployment of it refuses machining questions).
       if (!servedFirst && (!customProvider || customFailed)) try {
         for await (const piece of serverChat(sysPrompt, chatHist, chatOpts)) {
-          if (!activeRef.current) break;
+          if (!activeRef.current || stopped()) break;
           servedFirst = true; push(piece);
         }
       } catch (e0) {
@@ -1257,7 +1261,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
         let buf = '';
         for (;;) {
           const { value, done } = await reader.read();
-          if (done || !activeRef.current) break;
+          if (done || !activeRef.current || stopped()) break;
           buf += dec.decode(value, { stream: true });
           let i: number;
           while ((i = buf.indexOf('\n')) >= 0) {
@@ -1288,6 +1292,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
           show(full);
         }
       }
+      if (stopped()) return;   // the Stop button: what came is kept on screen, nothing is spoken, saved or done
       speakReady(true);
       if (full.trim()) {
         history.current.push({ role: 'user', text: q }, { role: 'assistant', text: full });
@@ -1312,6 +1317,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
         }
       } else { failed = true; show('No answer came back. Please try again.', true); }
     } catch (e) {
+      if (stopped()) return;
       failed = true;
       const why = e instanceof Error ? e.message : String(e);
       // both the linked AI and the built-in one refused: say both, not only the built-in one's reason
@@ -1488,6 +1494,18 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     window.setTimeout(() => { if (activeRef.current && recRef.current === r) { try { r.start(); } catch { recRef.current = null; setPhase('ready'); } } }, 500);
   }, [SR, ask, clearVoiceDraft, endSession, flashVoiceHint, stopListening, syncVoiceDraft, undoVoiceDraft]);
   listenRef.current = listen;
+
+  /** The Stop button while an answer is being written or read out: it ends at once, and the microphone opens again. */
+  const stopAnswer = useCallback(() => {
+    const aid = answerRef.current;
+    if (!aid || !busyRef.current) { stopSpeaking('adviser'); if (phase === 'speaking') setPhase('ready'); return; }
+    stoppedRef.current = aid;
+    busyRef.current = false;
+    stopSpeaking('adviser');
+    const word = langRef.current === 'ta' ? 'நிறுத்தப்பட்டது' : 'Stopped';
+    setMsgs((ms) => ms.map((x) => (x.id === aid ? { ...x, pending: false, text: x.text.trim() ? `${x.text.trim()}\n\n(${word})` : `(${word})` } : x)));
+    if (handsFreeRef.current && SR && activeRef.current) listenRef.current(); else setPhase('ready');
+  }, [SR, phase]);
   // The language changed while the microphone is open: the open microphone still hears the old language (Tamil words
   // typed while English is chosen), so open it again in the new language. What was already typed stays.
   useEffect(() => {
@@ -2419,8 +2437,11 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
               className={`h-8 shrink-0 rounded-full px-2.5 text-[11px] font-semibold transition-colors ${overMode ? 'bg-slate-100 text-slate-900' : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'}`}>{overMode ? 'Over ✓' : 'Over'}</button>
             <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={lang === 'ta' ? 'உங்கள் கேள்வியை எழுதுங்கள்…' : 'Type your question…'} aria-label="Your question"
               className="h-10 min-w-0 flex-1 rounded-full border border-slate-200 bg-slate-50 px-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-200" />
-            <button type="submit" disabled={(!input.trim() && !voiceDraft.trim()) || phase === 'thinking'} aria-label="Send" title="Send"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white transition-colors hover:bg-slate-800 disabled:opacity-30"><Send size={15} /></button>
+            {phase === 'thinking' || phase === 'speaking'
+              ? <button type="button" onClick={stopAnswer} aria-label={lang === 'ta' ? 'நிறுத்து' : 'Stop the answer'} title={lang === 'ta' ? 'நிறுத்து' : 'Stop'} data-testid="adviser-stop"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-600 text-white transition-colors hover:bg-red-700"><Square size={13} fill="currentColor" /></button>
+              : <button type="submit" disabled={!input.trim() && !voiceDraft.trim()} aria-label="Send" title="Send"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white transition-colors hover:bg-slate-800 disabled:opacity-30"><Send size={15} /></button>}
           </form>
           </>
           </div>

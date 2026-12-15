@@ -137,8 +137,10 @@ async function hear(p: LinkedAiProvider, sound: Blob, lang: string, hint = ''): 
 
 /* ---------- the microphone ---------- */
 
-const PAUSE_MS = 1000;        // this much silence ends a phrase
-const LONGEST_MS = 25000;     // a phrase without any pause is cut here
+const PAUSE_MS = 900;         // this much silence ends a phrase
+const LONGEST_MS = 15000;     // a phrase without any pause is cut here
+const SOON_MS = 6000;         // after this long, a short breath already ends the phrase, so the words appear while talking
+const BREATH_MS = 350;
 const VOICE_MS = 220;         // less voice than this is a click or a knock
 
 const tell = (state: '' | 'hearing' | 'writing') => window.dispatchEvent(new CustomEvent(VOICE_STATE_EVENT, { detail: state }));
@@ -234,13 +236,13 @@ export class ApiSpeechRecognition {
     const blockMs = (4096 / ctx.sampleRate) * 1000;
 
     let phrase: Float32Array[] = [];     // while nobody speaks: only the last 400 ms, so a phrase keeps its first sound
-    let talking = false, loud = 0, voiceMs = 0, quietMs = 0, idleMs = 0;
+    let talking = false, loud = 0, voiceMs = 0, quietMs = 0, idleMs = 0, peak = 0;
     const levels: number[] = [];         // the last 3 seconds: the quietest moment in it is the noise of the room
     const lang = this.lang.toLowerCase().startsWith('ta') ? 'ta' : 'en';
 
     const finish = () => {
       const parts = phrase, spoke = voiceMs;
-      phrase = []; talking = false; loud = 0; voiceMs = 0; quietMs = 0; idleMs = 0;
+      phrase = []; talking = false; loud = 0; voiceMs = 0; quietMs = 0; idleMs = 0; peak = 0;
       if (spoke < VOICE_MS) { if (!this.waiting) tell(''); return; }
       this.waiting += 1;
       tell('writing');
@@ -288,8 +290,13 @@ export class ApiSpeechRecognition {
         else if (idleMs > (this.continuous ? 20000 : 8000) && !this.waiting) this.fail('no-speech', 'Nothing was heard.');
         return;
       }
-      if (isVoice) { voiceMs += blockMs; quietMs = 0; } else quietMs += blockMs;
-      if (quietMs >= PAUSE_MS || phrase.length * blockMs >= LONGEST_MS) finish();
+      // inside a phrase, a sound far below the voice's own loudness is the room (a fan, a TV, people far away), not
+      // more words: otherwise steady noise keeps the phrase open and nothing is written down
+      peak = Math.max(peak * 0.995, level);
+      const still = level > Math.max(0.01, room * 2.5, peak * 0.18);
+      if (still) { voiceMs += blockMs; quietMs = 0; } else quietMs += blockMs;
+      const long = phrase.length * blockMs;
+      if (quietMs >= PAUSE_MS || long >= LONGEST_MS || (long >= SOON_MS && quietMs >= BREATH_MS)) finish();
     };
     this.onstart?.({});
   }
