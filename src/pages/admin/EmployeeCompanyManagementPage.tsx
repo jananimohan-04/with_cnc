@@ -1,42 +1,49 @@
 import { useNavigate } from 'react-router-dom';
-import { Building2, Users } from 'lucide-react';
+import { Building2, IdCard, UserCog } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { UserAdminPage } from './UserAdminPage';
-import { CompaniesPage } from './AdminPages';
+import { CompaniesPage, UsersPage } from './AdminPages';
+
+type Tab = 'employees' | 'users' | 'companies';
 
 /**
- * Employee and Company Management: the former "User Admin" (employee directory, biometrics, salary, exports) and
- * "Company Management" (companies, branches, menus) menus in one place, as two tabs. Each tab is the original page,
- * unchanged, at its own address (/admin/user-admin and /admin/companies), so links, access rights and every function stay.
- * The Companies tab is for Super Admins only, as before.
+ * Employee and User Management: the former "Employee and Company Management" and "User Management" menus in one place.
+ * - Employees: the employee directory, biometrics, salary and exports (/admin/user-admin).
+ * - Users: who signs in to Argus BI, their roles and access (/admin/users).
+ * - Companies (Super Admins): each company, and inside it its own users, details and partners (/admin/companies).
+ * Each tab is the original page, unchanged, at its own address, so links, access rights and every function stay.
  */
-export function EmployeeCompanyManagementPage({ tab }: { tab: 'employees' | 'companies' }) {
+export function EmployeeCompanyManagementPage({ tab }: { tab: Tab }) {
   const navigate = useNavigate();
-  const { isSuperAdmin } = useAuth();
-  const showCompanies = !!isSuperAdmin;
-  const current = tab === 'companies' && showCompanies ? 'companies' : 'employees';
-
-  const tabBtn = (key: 'employees' | 'companies', label: string, Icon: typeof Users, path: string) => (
-    <button
-      type="button"
-      onClick={() => { if (current !== key) navigate(path); }}
-      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-        current === key ? 'bg-brand-600 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-      }`}
-    >
-      <Icon size={14} /> {label}
-    </button>
-  );
+  const { isSuperAdmin, canView } = useAuth();
+  const tabs = ([
+    { key: 'employees', label: 'Employees', Icon: IdCard, path: '/admin/user-admin', show: isSuperAdmin || canView('admin-user-admin') },
+    { key: 'users', label: 'Users', Icon: UserCog, path: '/admin/users', show: isSuperAdmin || canView('admin-users') },
+    { key: 'companies', label: 'Companies', Icon: Building2, path: '/admin/companies', show: !!isSuperAdmin },
+  ] as const).filter((t) => t.show);
+  const current: Tab = tabs.some((t) => t.key === tab) ? tab : (tabs[0]?.key ?? tab);
 
   return (
     <div>
-      {showCompanies && (
-        <div className="flex items-center gap-2 px-3 sm:px-4 pt-2">
-          {tabBtn('employees', 'Employees', Users, '/admin/user-admin')}
-          {tabBtn('companies', 'Companies', Building2, '/admin/companies')}
+      {tabs.length > 1 && (
+        <div className="flex items-center gap-2 px-3 sm:px-4 pt-2" role="tablist" aria-label="Employee and User Management">
+          {tabs.map(({ key, label, Icon, path }) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={current === key}
+              onClick={() => { if (current !== key) navigate(path); }}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                current === key ? 'bg-brand-600 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <Icon size={14} /> {label}
+            </button>
+          ))}
         </div>
       )}
-      {current === 'companies' ? <CompaniesPage /> : <UserAdminPage />}
+      {current === 'companies' ? <CompaniesPage /> : current === 'users' ? <UsersPage /> : <UserAdminPage />}
     </div>
   );
 }

@@ -14,16 +14,17 @@ export function useVisibleNavSections(): NavSection[] {
     // One permission system: role gates (legacy) AND module view access.
     if (permissions === null) return [];
     return navSections
-      .map((s) => ({
-        ...s,
-        items: s.items.filter(
+      .map((s) => {
+        const items = s.items.filter(
           (i) =>
             (!i.roles || (profile && i.roles.includes(profile.role))) &&
             (!i.module || canView(i.module)) &&
             (retailEnabled || i.page !== 'store/home') &&
             (attendanceEnabled || !i.page.startsWith('attendance')),
-        ),
-      }))
+        );
+        // two permission rows behind one menu: show the merged entry only when the main one is not shown
+        return { ...s, items: items.filter((i) => !i.mergedInto || !items.some((o) => o.page === i.mergedInto)) };
+      })
       .filter((s) => s.items.length > 0);
   }, [permissions, profile, canView, retailEnabled, attendanceEnabled]);
 }
@@ -38,6 +39,7 @@ export function isNavItemActive(currentPage: string, itemPage: string): boolean 
   if (currentPage.startsWith(itemPage + '/')) return true;
   if (itemPage === 'sales/in-house' && (currentPage === 'sales/pipeline' || currentPage === 'sales/in-house' || currentPage === 'sales/customers')) return true;
   if (itemPage === 'sales/pipeline' && (currentPage.startsWith('sales/') || currentPage === 'sales')) return true;
+  if ((itemPage === 'admin/user-admin' || itemPage === 'admin/users') && ['admin/user-admin', 'admin/users', 'admin/companies'].includes(currentPage)) return true;
   if (itemPage === 'support/raise' && (currentPage === 'support/raise' || currentPage === 'support/technical' || currentPage === 'support/center')) return true;
   if (itemPage === 'support/receive' && (currentPage === 'support/receive' || currentPage === 'support/onsite')) return true;
   return false;

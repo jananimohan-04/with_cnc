@@ -102,8 +102,8 @@ export const MODULE_CATALOG: ModuleDef[] = [
   { key: 'quality', label: 'Quality', category: 'Inventory & Purchasing', actions: [...VCED], pages: ['quality/inspection-plans', 'quality/incoming', 'quality/in-process', 'quality/final', 'quality/ncr', 'quality/corrective-actions'] },
   { key: 'maintenance', label: 'Maintenance', category: 'Inventory & Purchasing', actions: [...VCED], pages: ['maintenance/machines', 'maintenance/preventive', 'maintenance/breakdown', 'maintenance/history', 'maintenance/downtime'] },
 
-  { key: 'admin-users', label: 'User Management', category: 'Administration', actions: [...V], pages: ['admin/users'] },
-  { key: 'admin-user-admin', label: 'Employee and Company Management (Employee Directory & Biometrics)', category: 'Administration', actions: ['view', 'create', 'edit', 'delete', 'export'], pages: ['admin/user-admin'] },
+  { key: 'admin-users', label: 'Employee and User Management · Users', category: 'Administration', actions: [...V], pages: ['admin/users'] },
+  { key: 'admin-user-admin', label: 'Employee and User Management · Employees (Directory & Biometrics)', category: 'Administration', actions: ['view', 'create', 'edit', 'delete', 'export'], pages: ['admin/user-admin'] },
   { key: 'jd-build', label: 'JD Build', category: 'Administration', actions: [...VCEDX], pages: ['admin/jd-build'] },
   { key: 'admin-access', label: 'Access Management', category: 'Administration', actions: [...V], pages: ['admin/access', 'admin/roles', 'admin/permissions'] },
   { key: 'admin-companies', label: 'Company Management', category: 'Administration', actions: [...V], pages: ['admin/companies'] },

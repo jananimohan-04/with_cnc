@@ -573,7 +573,7 @@ export function UsersPage({ embeddedCompanyId }: { embeddedCompanyId?: string } 
 
   useEffect(() => {
     if (embeddedCompanyId) return;   // inside a company's hub the toolbar is part of the page, not the top bar
-    setHeader({ title: 'User Management' });
+    setHeader({ title: 'Employee and User Management' });
     setHeaderCenter(
       <div className="flex items-center gap-1.5">
         <div className="flex items-center gap-1 px-2 py-0.5 bg-slate-100 border border-slate-200 rounded-md text-xs">
@@ -660,7 +660,7 @@ export function UsersPage({ embeddedCompanyId }: { embeddedCompanyId?: string } 
       )}
       <div className={embeddedCompanyId ? 'hidden' : 'lg:hidden'}>
         <PageHeader
-          title="User Management"
+          title="Employee and User Management"
           description={isSuperAdmin ? 'All Argus BI users across companies. Users sign in with their Google account — no passwords.' : `Users of ${ownCompanyName}. Users sign in with their Google account — no passwords.`}
           actions={isSuperAdmin ? (
             <select value={companyFilter} onChange={(e) => setCompanyFilter(e.target.value)} className={`${inputClass} w-56`}>
@@ -1663,7 +1663,7 @@ export function CompaniesPage() {
   const { setHeader, setTabActions, setHeaderCenter } = useHeaderKpis();
 
   useEffect(() => {
-    setHeader({ title: 'Company Management' });
+    setHeader({ title: 'Employee and User Management' });
     setHeaderCenter(
       <div className="flex items-center gap-1.5">
         <div className="flex items-center gap-1 px-2 py-0.5 bg-slate-100 border border-slate-200 rounded-md text-xs">

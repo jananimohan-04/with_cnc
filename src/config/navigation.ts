@@ -55,6 +55,8 @@ export interface NavItem {
   roles?: ErpRole[];
   /** Permission module owning this entry (the menu hides it without view access). Required: every menu entry must have its row in Access Management. */
   module: string;
+  /** Hidden when the entry for this page is shown too: two permission rows, one menu. */
+  mergedInto?: string;
 }
 
 export interface NavSection {
@@ -141,8 +143,9 @@ export const navSections: NavSection[] = [
   {
     label: 'Administration',
     items: [
-      { label: 'Employee and Company Management', icon: Users, page: 'admin/user-admin', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN'], iconClass: 'text-sky-400', module: 'admin-user-admin' },
-      { label: 'User Management', icon: Users, page: 'admin/users', roles: ['COMPANY_ADMIN'], iconClass: 'text-cyan-400', module: 'admin-users' },
+      { label: 'Employee and User Management', icon: Users, page: 'admin/user-admin', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN'], iconClass: 'text-sky-400', module: 'admin-user-admin' },
+      // the same menu for someone who may see only the Users tab (it hides itself when the one above shows)
+      { label: 'Employee and User Management', icon: Users, page: 'admin/users', roles: ['COMPANY_ADMIN'], iconClass: 'text-sky-400', module: 'admin-users', mergedInto: 'admin/user-admin' },
       { label: 'JD Build', icon: Briefcase, page: 'admin/jd-build', iconClass: 'text-purple-400', module: 'jd-build' },
       { label: 'Access Management', icon: Users, page: 'admin/access', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN'], iconClass: 'text-emerald-400', module: 'admin-access' },
       { label: 'Settings', icon: Settings, page: 'admin/settings', iconClass: 'text-gray-400', module: 'settings' },
@@ -259,9 +262,9 @@ export const pageTitles: Record<string, string> = {
   'finance/petty-cash': 'Petty Cash Entry',
   'finance/ledger-dashboard': 'Ledger Dashboard',
   'accounts/opening-balances': 'Opening Balances',
-  'admin/user-admin': 'Employee and Company Management',
-  'admin/users': 'User Management',
-  'admin/companies': 'Employee and Company Management',
+  'admin/user-admin': 'Employee and User Management',
+  'admin/users': 'Employee and User Management',
+  'admin/companies': 'Employee and User Management',
   'admin/roles': 'Roles',
   'admin/permissions': 'Permissions',
   'admin/settings': 'Company Settings',

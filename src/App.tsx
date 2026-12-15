@@ -105,7 +105,7 @@ import { QuantityTrackingPage } from './pages/reports/QuantityTrackingPage';
 import { PipelineReportPage } from './pages/reports/PipelineReportPage';
 
 import {
-  UsersPage, SettingsPage, AuditLogsPage, AccessPage, EmailIntegrationPage
+  SettingsPage, AuditLogsPage, AccessPage, EmailIntegrationPage
 } from './pages/admin/AdminPages';
 import { EmployeeCompanyManagementPage } from './pages/admin/EmployeeCompanyManagementPage';
 import { JdBuildPage } from '@/pages/admin/JdBuildPage';
@@ -398,7 +398,7 @@ function MainLayout() {
 
             {/* Administration */}
             <Route path="/admin/user-admin" element={<RequireRole roles={['SUPER_ADMIN', 'COMPANY_ADMIN']}><EmployeeCompanyManagementPage tab="employees" /></RequireRole>} />
-            <Route path="/admin/users" element={<RequireRole roles={['SUPER_ADMIN', 'COMPANY_ADMIN']}><UsersPage /></RequireRole>} />
+            <Route path="/admin/users" element={<RequireRole roles={['SUPER_ADMIN', 'COMPANY_ADMIN']}><EmployeeCompanyManagementPage tab="users" /></RequireRole>} />
             <Route path="/admin/jd-build" element={<JdBuildPage />} />
             <Route path="/admin/companies" element={<RequireRole roles={['SUPER_ADMIN']}><EmployeeCompanyManagementPage tab="companies" /></RequireRole>} />
             <Route path="/admin/access" element={<RequireRole roles={['SUPER_ADMIN', 'COMPANY_ADMIN']}><AccessPage /></RequireRole>} />
