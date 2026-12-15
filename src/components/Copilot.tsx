@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useClickAway } from '@/lib/useClickAway';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { askAnything } from '@/lib/adviser/openAnswer';
 import { serverAiReady } from '@/lib/adviser/serverAi';
@@ -602,6 +603,7 @@ export function Copilot({
   const [loadingPipeline, setLoadingPipeline] = useState(false);
   const [showCardsDrawer, setShowCardsDrawer] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);   // the ⋯ menu: languages, voice, pipeline cards, mic test, AI key
+  const menuRef = useClickAway<HTMLDivElement>(menuOpen, () => setMenuOpen(false));
   const [cardFilter, setCardFilter] = useState<string>('all');
   const [cardSearch, setCardSearch] = useState('');
 
@@ -2028,14 +2030,13 @@ export function Copilot({
             <Key size={14} />
           </button>
         ) : (
-          <div className="relative">
+          <div className="relative" ref={menuRef}>
             <button type="button" aria-label="Settings" aria-expanded={menuOpen} title={L('Language, voice, cards, microphone test, AI key', 'மொழி, குரல், கார்டுகள், மைக் சோதனை')} data-testid="coworker-menu"
               onClick={() => setMenuOpen((v) => !v)} className={`flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 hover:text-slate-700 ${menuOpen ? 'bg-slate-100 text-slate-900' : 'text-slate-400'}`}>
               <MoreHorizontal size={17} />
             </button>
             {menuOpen && (
               <>
-                <div className="fixed inset-0 z-30" onClick={() => setMenuOpen(false)} />
                 <div role="menu" className="absolute right-0 top-8 z-40 w-64 space-y-2.5 rounded-xl border border-slate-200 bg-white p-3 text-[12px] text-slate-700 shadow-xl">
                   <div className="flex items-center justify-between gap-2">{L('Replies in', 'பதில் மொழி')}
                     <div className="flex rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold">

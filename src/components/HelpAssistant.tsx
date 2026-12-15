@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useClickAway } from '@/lib/useClickAway';
 import type { AiAccess } from '@/lib/aiAccess';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -882,9 +883,10 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
   const [uiReply, setUiReply] = useState('');
   const canDoRef = useRef(canDo); canDoRef.current = canDo;
   const [mailOpen, setMailOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);   // the ⋯ menu: language, voice, sound, auto-save, e-mail
+  const menuRef = useClickAway<HTMLDivElement>(menuOpen, () => setMenuOpen(false));
   // "Both" needs room: in a narrow window it shows Ask instead
-  useEffect(() => { if (view === 'both' && !maxed && splitW < 700) setView('chat'); }, [view, maxed, splitW]);   // the ⋯ menu: language, voice, sound, auto-save, e-mail
+  useEffect(() => { if (view === 'both' && !maxed && splitW < 700) setView('chat'); }, [view, maxed, splitW]);
   // chat history (kept per person and company)
   const owner = `${profile?.id ?? profile?.email ?? ''}.${company?.id ?? 'all'}`;
   const ownerRef = useRef(owner); ownerRef.current = owner;
@@ -1893,6 +1895,8 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     window.dispatchEvent(new CustomEvent('argus:ai-menu-state', { detail: { open: menu, anyOn, cw } }));
     document.documentElement.setAttribute('data-dock', menu ? 'open' : 'collapsed');
   }, [menu, anyOn, cw]);
+  // while the microphone is on (or spoken words wait to be sent) the question box holds what was said
+  const voiceOn = phase === 'listening' || !!voiceDraft;
   const status = phase === 'greeting' ? '…' : phase === 'listening' ? (overMode ? 'Listening… பேசுங்கள். முடிந்ததும் "over" சொல்லுங்கள் / say "over" when you finish' : 'Listening… பேசுங்கள் / speak now') : phase === 'thinking' ? 'Thinking…' : phase === 'speaking' ? 'Speaking… tap the mic to stop it and talk' : '';
   const rightSide = document.documentElement.getAttribute('data-dock-side') === 'right';
   const kind: 'ta' | 'en' = lang === 'ta' ? 'ta' : 'en';
@@ -2067,14 +2071,14 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
           <div title="Drag to move · double-click to put it back on the left"
             className="flex cursor-move touch-none select-none items-center gap-2.5 border-b border-slate-100 bg-white px-3.5 py-2.5 text-slate-900"
             onPointerDown={(e) => {
-              if ((e.target as HTMLElement).closest('button, select, input, a')) return;
+              if ((e.target as HTMLElement).closest('button, select, input, a, [role="menu"]')) return;
               if (maxed) return;
               popDrag.current = { kind: 'move', dx: e.clientX - popX, dy: e.clientY - popY };
               try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
             }}
             onPointerMove={(e) => { if (popDrag.current?.kind !== 'move') return; setPopPos({ x: Math.round(e.clientX - popDrag.current.dx), y: Math.round(e.clientY - popDrag.current.dy) }); }}
             onPointerUp={() => { if (!popDrag.current) return; popDrag.current = null; savePop(); }}
-            onDoubleClick={(e) => { if ((e.target as HTMLElement).closest('button, select, input, a')) return; setPopPos({ x: 0, y: 0 }); setPopH(0); store.set(POS_KEY, JSON.stringify({ x: 0, y: 0 })); store.set(H_KEY, '0'); }}>
+            onDoubleClick={(e) => { if ((e.target as HTMLElement).closest('button, select, input, a, [role="menu"]')) return; setPopPos({ x: 0, y: 0 }); setPopH(0); store.set(POS_KEY, JSON.stringify({ x: 0, y: 0 })); store.set(H_KEY, '0'); }}>
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600"><Lightbulb size={16} /></span>
             <p className="shrink-0 text-[13px] font-semibold leading-tight">Adviser</p>
             <div className="ml-1 flex min-w-0 flex-1 justify-center overflow-hidden">
@@ -2093,14 +2097,13 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                 ))}
               </div>
             </div>
-            <div className="relative">
+            <div className="relative" ref={menuRef}>
               <button type="button" aria-label="Settings" aria-expanded={menuOpen} title="Language, voice, sound, auto-save, e-mail" data-testid="adviser-menu"
                 onClick={() => setMenuOpen((v) => !v)} className={`relative flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-100 hover:text-slate-700 ${menuOpen ? 'bg-slate-100 text-slate-900' : 'text-slate-400'}`}>
                 <MoreHorizontal size={17} />
               </button>
               {menuOpen && (
                 <>
-                  <div className="fixed inset-0 z-30" onClick={() => setMenuOpen(false)} />
                   <div role="menu" className="absolute right-0 top-8 z-40 w-60 cursor-default space-y-2 rounded-xl border border-slate-200 bg-white p-3 text-[12px] text-slate-700 shadow-xl">
                     <label className="flex items-center justify-between gap-2">Language
                       <select aria-label="Language" value={lang} onChange={(e) => setLang(e.target.value as Lang)}
@@ -2379,26 +2382,8 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                     className="inline-flex h-6 items-center gap-1 rounded-md border border-red-200 bg-red-50 px-1.5 text-[10px] font-bold text-red-600 hover:bg-red-100 disabled:opacity-35">
                     <Trash2 size={12} />
                   </button>
-                  <button type="button" onClick={sendVoiceDraft} disabled={(!voiceDraft && !voiceInterim) || phase === 'thinking'}
-                    title={lang === 'ta' ? 'இப்போது அனுப்பு (அல்லது "over" / "ஓவர்" சொல்லுங்கள்)' : 'Send now (or say "over")'}
-                    className="inline-flex h-6 items-center gap-1 rounded-md bg-slate-900 px-2 text-[10px] font-bold text-white hover:bg-slate-800 disabled:opacity-35">
-                    <Send size={10} />{lang === 'ta' ? 'அனுப்பு' : 'Send'}
-                  </button>
                 </div>
               </div>
-              {<textarea
-                rows={2}
-                value={voiceDraft}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  voiceSegmentsRef.current = val.trim() ? [val] : [];
-                  accRef.current = val;
-                  setVoiceDraft(val);
-                  setHeard(val);
-                }}
-                placeholder={lang === 'ta' ? 'பேசுங்கள்… இங்கே நேரடியாகப் பதிவாகும் (கைமுறையாகவும் அல்லது குரலாலும் திருத்தலாம்)' : 'Speak now… your words appear here (edit by typing or by voice)'}
-                className="mt-1.5 w-full resize-none rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[12px] leading-snug text-slate-800 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none"
-              />}
               {voiceInterim && (
                 <p className="mt-1 break-words text-[11px] italic text-slate-700">… {voiceInterim}</p>
               )}
@@ -2418,19 +2403,33 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
               {note && !status && <span className="text-slate-500">{note}</span>}
             </div>
           )}
-          <form className="flex items-center gap-1.5 border-t border-slate-100 bg-white p-2.5" onSubmit={(e) => { e.preventDefault(); send(); }}>
+          <form className="flex items-end gap-1.5 border-t border-slate-100 bg-white p-2.5" onSubmit={(e) => { e.preventDefault(); if (voiceOn) sendVoiceDraft(); else send(); }}>
             <button type="button" onClick={toggleMic} aria-pressed={handsFree} aria-label={handsFree ? 'Turn the microphone off' : 'Talk using the microphone'}
               title={handsFree ? 'Voice recording is active (click to pause)' : 'Talk using the microphone'}
               className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors ${handsFree ? 'bg-red-600 text-white' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'}`}>
               {phase === 'listening' && <span className="absolute inset-0 animate-ping rounded-full bg-red-500/20" />}
               <Mic size={16} className="relative" />
             </button>
-            <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={lang === 'ta' ? 'உங்கள் கேள்வியை எழுதுங்கள்…' : 'Type your question…'} aria-label="Your question"
-              className="h-10 min-w-0 flex-1 rounded-full border border-slate-200 bg-slate-50 px-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-200" />
+            {/* One box: typing goes here, and while the microphone is on what you say is written here too (and can be edited) */}
+            <textarea value={voiceOn ? voiceDraft : input} aria-label="Your question" data-testid="adviser-input"
+              rows={Math.min(4, Math.max(1, Math.ceil(((voiceOn ? voiceDraft : input).length || 1) / 48), (voiceOn ? voiceDraft : input).split('\n').length))}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (!voiceOn) { setInput(val); return; }
+                voiceSegmentsRef.current = val.trim() ? [val] : [];
+                accRef.current = val;
+                setVoiceDraft(val);
+                setHeard(val);
+              }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
+              placeholder={voiceOn
+                ? (lang === 'ta' ? 'பேசுங்கள்… சொன்னது இங்கே வரும் (திருத்தலாம்)' : 'Speak… your words appear here (you can edit them)')
+                : (lang === 'ta' ? 'உங்கள் கேள்வியை எழுதுங்கள்…' : 'Type your question…')}
+              className="min-h-[2.5rem] min-w-0 flex-1 resize-none rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2 text-sm leading-snug text-slate-900 placeholder:text-slate-400 focus:border-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-200" />
             {phase === 'thinking' || phase === 'speaking'
               ? <button type="button" onClick={stopAnswer} aria-label={lang === 'ta' ? 'நிறுத்து' : 'Stop the answer'} title={lang === 'ta' ? 'நிறுத்து' : 'Stop'} data-testid="adviser-stop"
                   className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-600 text-white transition-colors hover:bg-red-700"><Square size={13} fill="currentColor" /></button>
-              : <button type="submit" disabled={!input.trim() && !voiceDraft.trim()} aria-label="Send" title="Send"
+              : <button type="submit" disabled={!input.trim() && !voiceDraft.trim() && !voiceInterim.trim()} aria-label="Send" title="Send"
                   className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white transition-colors hover:bg-slate-800 disabled:opacity-30"><Send size={15} /></button>}
           </form>
           </>
