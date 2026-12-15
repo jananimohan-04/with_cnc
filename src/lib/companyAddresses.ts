@@ -7,7 +7,7 @@ import { supabase } from './supabase';
 const str = (v: unknown) => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim());
 const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 /** A city on its own ("Coimbatore") is not an address. */
-const looksLikeAddress = (s: string) => s.length >= 12 && (/\d/.test(s) || s.includes(','));
+export const looksLikeAddress = (s: string) => s.length >= 12 && (/\d/.test(s) || s.includes(','));
 
 /** Where each table keeps the company name and its address. */
 const SOURCES: { table: string; name: string[]; addr: string[] }[] = [

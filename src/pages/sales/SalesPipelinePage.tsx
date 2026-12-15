@@ -63,6 +63,7 @@ import { downloadBrandedDocument, viewBrandedDocument, downloadDeliveryChallan, 
 import { buildQuotePdf, downloadQuotePdf, type PdfThemeId, type QuoteDoc } from '@/lib/quotationDocument';
 import { quoteFromDb, loadQuotes } from '@/lib/quotationStore';
 import { AddressPick } from '@/components/AddressPick';
+import { addAddress, looksLikeAddress } from '@/lib/companyAddresses';
 import { fillClientDetails } from '@/lib/quoteClients';
 import { resolveSeller, syncProfileStore } from '@/lib/companyProfile';
 import { generateUniqueProjectNo } from '@/lib/projectNumber';
@@ -4410,7 +4411,7 @@ export function SalesPipelinePage() {
   const resetEnquiryForm = (leads = rawLeadsList) => ({
     leadNo: generateUniqueProjectNo([...leads, ...usedProjectNos]),
     company: '', partName: '', partNumber: '', quantity: '', expectedDate: '', source: 'Direct',
-    estimatedValue: '', receivedDate: new Date().toISOString().split('T')[0],
+    estimatedValue: '', address: '', receivedDate: new Date().toISOString().split('T')[0],
     contacts: [{ person: '', phone: '', email: '' }],
     remarks: '',
     items: [{ productName: '', partName: '', quantity: '', remarks: '', filePaths: [] as string[], files: [] as File[] }],
@@ -4591,6 +4592,29 @@ export function SalesPipelinePage() {
 
     return Array.from(map.values()).sort((a, b) => a.company.localeCompare(b.company));
   }, [customerList, knownCompanies, supplierDirectory, deliveriesList, invoicesList, cards, canView]);
+
+  // A company with more than one office is listed once per address, so the office is chosen with the company.
+  const companyAddressRows = useMemo(() => {
+    const map = new Map<string, string[]>();
+    const add = (name: unknown, ...vals: unknown[]) => {
+      const k = String(name || '').trim().toLowerCase();
+      if (!k) return;
+      let l = map.get(k) || [];
+      for (const v of vals) l = addAddress(l, v);
+      map.set(k, l);
+    };
+    (customerList || []).forEach((c: any) => add(c.name, c.address, c.billing_address, c.city));
+    (knownCompanies || []).forEach((c: any) => add(c.company, c.address, c.city));
+    (rawLeadsList || []).forEach((l: any) => add(l.customer, l.city, l.address, l.customer_address));
+    (salesOrdersList || []).forEach((o: any) => add(o.customer || o.customer_name, o.customer_address, o.billing_address));
+    (deliveriesList || []).forEach((d: any) => add(d.party_name || d.customer_name, d.billing_address, d.party_address));
+    (invoicesList || []).forEach((i: any) => add(i.customer_name, i.billing_address, i.customer_address));
+    (cards || []).forEach((c: any) => { const r = c.raw || {}; add(c.customer, r.billing_address, r.party_address, r.customer_address, r.address, r.city); });
+    return allKnownCompanies.flatMap((c) => {
+      const l = map.get(c.company.trim().toLowerCase()) || [];
+      return l.length > 1 ? l.map((a) => ({ ...c, city: a, address: a, chosenAddress: a })) : [c];
+    });
+  }, [allKnownCompanies, customerList, knownCompanies, rawLeadsList, salesOrdersList, deliveriesList, invoicesList, cards]);
 
   const lookupCompanyDetails = useCallback((name: string) => {
     const rawName = String(name || '').trim();
@@ -5408,9 +5432,12 @@ export function SalesPipelinePage() {
     return hasData ? parsed : [{ person: '', phone: '', email: '' }];
   };
 
-  const handleCompanyChange = (val: string) => {
+  const handleCompanyChange = (val: string, address?: string) => {
     setEnquiryForm((prev: any) => {
       const form = { ...prev, company: val };
+      // the office picked in the list; typing another name forgets the old one
+      if (address) form.address = address;
+      else if (String(prev.company || '').trim().toLowerCase() !== val.trim().toLowerCase()) form.address = '';
       const matched = allKnownCompanies.find(c => c.company.toLowerCase() === val.toLowerCase());
       if (matched) {
         form.contacts = parseContacts(matched);
@@ -6981,6 +7008,7 @@ export function SalesPipelinePage() {
         source: enquiryForm.source, status: 'New', pipeline_stage: 'Enquiry'
       };
       if (company?.id) payload.company_id = company.id;
+      if (String(enquiryForm.address || '').trim()) payload.city = String(enquiryForm.address).trim();   // the office this enquiry is from
 
       const { error } = await supabase.from('cnc_enquiries').insert([payload]);
       if (!error) { 
@@ -7147,7 +7175,8 @@ export function SalesPipelinePage() {
     return {
       client: target.id === 'dummy' || !quoteForm.customer ? undefined : {
         name: String(quoteForm.customer), email: contact?.email || '', phone: contact?.phone || master?.phone || '',
-        gstin: String(target.raw?.gst || master?.gstin || ''), address: String(master?.address || target.raw?.city || ''),
+        // the office chosen on the enquiry first; otherwise the company card's address
+        gstin: String(target.raw?.gst || master?.gstin || ''), address: String((looksLikeAddress(String(target.raw?.city || '').trim()) ? String(target.raw.city).trim() : '') || master?.address || target.raw?.city || ''),
       },
       lines: items.filter(i => String(i.partName || '').trim()).map(i => ({ description: String(i.partName), qty: String(i.quantity || '1') })),
       onClose: closeQuotationPopup,
@@ -8410,11 +8439,17 @@ export function SalesPipelinePage() {
             inlineLabel
             value={enquiryForm.company}
             onChange={val => handleCompanyChange(val)}
-            onSelectCustomer={c => handleCompanyChange(c.company)}
-            companies={allKnownCompanies}
+            onSelectCustomer={c => handleCompanyChange(c.company, c.chosenAddress || c.address || '')}
+            companies={companyAddressRows}
             inputClass={`${compactInput} w-[9rem]`}
             placeholder="Type or select company..."
           />
+          {enquiryForm.company && (
+            <span className="inline-flex min-w-0 items-center gap-1">
+              {enquiryForm.address && <span data-testid="enquiry-address" title={enquiryForm.address} className="max-w-[14rem] truncate text-[11px] text-slate-500">📍 {enquiryForm.address}</span>}
+              <AddressPick name={String(enquiryForm.company)} value={String(enquiryForm.address || '')} onPick={(a) => setEnquiryForm((f: any) => ({ ...f, address: a }))} />
+            </span>
+          )}
           <button type="button" onClick={openNewLeadModal} className="h-7 whitespace-nowrap rounded-md border border-brand-200 bg-brand-50/50 px-2 text-[11px] font-bold text-brand-600 transition-colors hover:border-brand-400 hover:text-brand-800">+ Add New Company</button>
           <button type="button" className="h-7 whitespace-nowrap rounded-md border border-brand-200 bg-brand-50/50 px-2 text-[11px] font-bold text-brand-600 transition-colors hover:border-brand-400 hover:text-brand-800" onClick={() => {
             setEnquiryForm({...enquiryForm, items: [...(enquiryForm.items || []), { productName: '', partName: '', quantity: '', remarks: '', filePaths: [] as string[], files: [] as File[] }]});
