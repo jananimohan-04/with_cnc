@@ -363,7 +363,7 @@ export function MindMapWorkspacePage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3">
-              {MIND_MAP_TEMPLATES.map((tpl) => {
+              {MIND_MAP_TEMPLATES.map((tpl, tplIndex) => {
                 const isBlank = tpl.id === 'blank';
                 return (
                   <button
@@ -377,7 +377,7 @@ export function MindMapWorkspacePage() {
                     }`}
                   >
                     <div>
-                      <MindMapPreview map={templatePreview(tpl)} className="mb-3 h-28" />
+                      <MindMapPreview map={templatePreview(tpl)} theme={tplIndex} className="mb-3 h-28" />
                       <div className="mb-2.5 flex items-center justify-between gap-2">
                         <span
                           className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-white shadow-xs"
@@ -527,7 +527,7 @@ export function MindMapWorkspacePage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {filteredMaps.map((m) => {
+              {filteredMaps.map((m, mapIndex) => {
                 const isOwner = m.my_role === 'owner';
                 const canEditMap = m.my_role === 'owner' || m.my_role === 'editor';
                 return (
@@ -550,6 +550,7 @@ export function MindMapWorkspacePage() {
                     <div>
                       <MindMapPreview
                         map={m}
+                        theme={mapIndex}
                         onOpen={() => (selecting && isOwner ? togglePick(m.id) : navigate(`/mind-map/editor/${m.id}`))}
                       />
                       <div className="flex items-start justify-between gap-2">
