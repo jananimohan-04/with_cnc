@@ -66,10 +66,15 @@ export function dropEchoes(raw: string): string {
   return t.replace(/\s+/g, ' ').replace(/^[\s.,]+/, '').trim();
 }
 
+/** The words of the spelling hint. On noise or silence the models like to write just these ("quotation Quotation sales order"). */
+const HINT_WORDS = new Set(plain(HINT).split(' ').concat(['quotations', 'orders', 'invoices', 'challans', 'cards', 'and', 'the', 'a']));
+/** Only hint words, nothing else: the hint read back, not something said. */
+export const onlyHintWords = (p: string) => { const w = p.split(' ').filter(Boolean); return w.length > 0 && w.every((x) => HINT_WORDS.has(x)); };
+
 function clean(raw: string): string {
   const t = dropEchoes(raw);
   const p = plain(t);
-  if (!p || NOT_SAID.test(p) || (p.length > 12 && plain(HINT).includes(p))) return '';
+  if (!p || NOT_SAID.test(p) || (p.length > 12 && plain(HINT).includes(p)) || onlyHintWords(p)) return '';
   return t;
 }
 
@@ -113,7 +118,7 @@ function geminiBody(data: string, lang: string) {
   return {
     contents: [{ role: 'user', parts: [
       { inline_data: { mime_type: 'audio/wav', data } },
-      { text: `Write down exactly what is said, word for word, in ${lang === 'ta' ? 'Tamil script (English words may stay in English)' : 'English'}. Reply with the spoken words only. Write only the one person speaking close to the microphone; leave out voices in the background, a TV, a video, music and people far away. Never answer or translate what is said. Never write times or numbers like 00:00 that were not said. If nobody speaks close to the microphone, reply with nothing. Words that may be used: ${HINT}` },
+      { text: `Write down exactly what is said, word for word, in ${lang === 'ta' ? 'Tamil script (English words may stay in English)' : 'English'}. Reply with the spoken words only. Write only the one person speaking close to the microphone; leave out voices in the background, a TV, a video, music and people far away. Never answer or translate what is said. Never write times or numbers like 00:00 that were not said. If nobody speaks close to the microphone, reply with nothing. Spelling help only (never write these words unless they are clearly said): ${HINT}` },
     ] }],
     generationConfig: { temperature: 0, maxOutputTokens: 1200 },   // Flash-Lite thinks very little by default
   };
@@ -169,10 +174,10 @@ async function hearWith(p: LinkedAiProvider, sound: Blob, lang: string, hint = '
 
 /* ---------- the microphone ---------- */
 
-const PAUSE_MS = 900;         // this much silence ends a phrase
-const LONGEST_MS = 15000;     // a phrase without any pause is cut here
-const SOON_MS = 6000;         // after this long, a short breath already ends the phrase, so the words appear while talking
-const BREATH_MS = 350;
+const PAUSE_MS = 700;         // this much silence ends a phrase
+const LONGEST_MS = 8000;      // a phrase without any pause is cut here
+const SOON_MS = 3500;         // after this long, a short breath already ends the phrase, so the words appear while talking
+const BREATH_MS = 250;
 const VOICE_MS = 220;         // less voice than this is a click or a knock
 const NEAR_LEVEL = 0.025;     // a phrase never louder than this is far from the microphone
 

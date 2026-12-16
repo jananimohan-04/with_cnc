@@ -2453,7 +2453,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
             </button>
             {/* One box: typing goes here, and while the microphone is on what you say is written here too (and can be edited) */}
             <textarea value={voiceOn ? voiceDraft : input} aria-label="Your question" data-testid="adviser-input"
-              rows={Math.min(4, Math.max(1, Math.ceil(((voiceOn ? voiceDraft : input).length || 1) / 48), (voiceOn ? voiceDraft : input).split('\n').length))}
+              rows={Math.min(6, Math.max(2, Math.ceil(((voiceOn ? voiceDraft : input).length || 1) / 48), (voiceOn ? voiceDraft : input).split('\n').length))}
               onChange={(e) => {
                 const val = e.target.value;
                 if (!voiceOn) { setInput(val); return; }
@@ -2466,7 +2466,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
               placeholder={voiceOn
                 ? (lang === 'ta' ? 'பேசுங்கள்… சொன்னது இங்கே வரும் (திருத்தலாம்)' : 'Speak… your words appear here (you can edit them)')
                 : (lang === 'ta' ? 'உங்கள் கேள்வியை எழுதுங்கள்…' : 'Type your question…')}
-              className="min-h-[2.5rem] min-w-0 flex-1 resize-none rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2 text-sm leading-snug text-slate-900 placeholder:text-slate-400 focus:border-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-200" />
+              className="min-h-[3.75rem] min-w-0 flex-1 resize-none rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm leading-snug text-slate-900 placeholder:text-slate-400 focus:border-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-200" />
             {phase === 'thinking' || phase === 'speaking'
               ? <button type="button" onClick={stopAnswer} aria-label={lang === 'ta' ? 'நிறுத்து' : 'Stop the answer'} title={lang === 'ta' ? 'நிறுத்து' : 'Stop'} data-testid="adviser-stop"
                   className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-600 text-white transition-colors hover:bg-red-700"><Square size={13} fill="currentColor" /></button>

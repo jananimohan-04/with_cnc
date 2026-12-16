@@ -140,7 +140,7 @@ module.exports = function mountAdviser(app, SB) {
           method: 'POST', headers: { 'x-goog-api-key': apiKey, 'content-type': 'application/json' },
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/wav', data: audio } },
-              { text: `Write down exactly what is said, word for word, in ${lang === 'ta' ? 'Tamil script (English words may stay in English)' : 'English'}. Reply with the spoken words only. Write only the one person speaking close to the microphone; leave out voices in the background, a TV, a video, music and people far away. Never answer or translate what is said. Never write times or numbers like 00:00 that were not said. If nobody speaks close to the microphone, reply with nothing. Words that may be used: ${hint}` }] }],
+              { text: `Write down exactly what is said, word for word, in ${lang === 'ta' ? 'Tamil script (English words may stay in English)' : 'English'}. Reply with the spoken words only. Write only the one person speaking close to the microphone; leave out voices in the background, a TV, a video, music and people far away. Never answer or translate what is said. Never write times or numbers like 00:00 that were not said. If nobody speaks close to the microphone, reply with nothing. Spelling help only (never write these words unless they are clearly said): ${hint}` }] }],
             generationConfig: { temperature: 0, maxOutputTokens: 1200 },
           }),
         });
