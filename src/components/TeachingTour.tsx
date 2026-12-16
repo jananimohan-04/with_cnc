@@ -378,7 +378,7 @@ export function TeachingTour() {
                   <div className="flex gap-0.5 rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold">
                     {(['en', 'ta'] as const).map((l) => (
                       <button key={l} type="button" role="menuitemradio" aria-checked={lang === l} onClick={() => { if (lang !== l) toggleLang(); }}
-                        className={`rounded-md px-2 py-0.5 ${lang === l ? 'bg-white text-violet-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>{l === 'en' ? 'English' : 'தமிழ்'}</button>
+                        className={`rounded-md px-2 py-0.5 ${lang === l ? 'bg-gradient-to-r from-violet-500 to-fuchsia-500 text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>{l === 'en' ? 'English' : 'தமிழ்'}</button>
                     ))}
                   </div>
                 </div>
@@ -399,11 +399,11 @@ export function TeachingTour() {
         {view.itemCount > 0 && (
           <div className="px-3.5"><div className="h-1.5 w-full overflow-hidden rounded-full bg-violet-100"><div className={`h-full transition-all duration-300 ${AI_COLORS.teaching.bar}`} style={{ width: `${(view.itemNo / view.itemCount) * 100}%` }} /></div></div>
         )}
-        <div className="flex items-center justify-center gap-1 px-3 py-2.5">
-          <button type="button" onClick={back} aria-label={ta ? 'முந்தையது' : 'Previous'} title={ta ? 'முந்தையது' : 'Previous'} className="inline-flex h-8 w-8 items-center justify-center rounded-full text-violet-600 hover:bg-violet-50 hover:text-violet-800"><SkipBack size={15} /></button>
-          <button type="button" onClick={togglePause} aria-label={paused ? (ta ? 'தொடர்' : 'Resume') : (ta ? 'இடைநிறுத்து' : 'Pause')} title={paused ? (ta ? 'தொடர்' : 'Resume') : (ta ? 'இடைநிறுத்து' : 'Pause')} className={`mx-1 inline-flex h-9 w-9 items-center justify-center rounded-full shadow-sm ${AI_COLORS.teaching.btn}`}>{paused ? <Play size={15} /> : <Pause size={15} />}</button>
-          <button type="button" onClick={next} aria-label={ta ? 'அடுத்தது' : 'Next'} title={ta ? 'அடுத்தது' : 'Next'} className="inline-flex h-8 w-8 items-center justify-center rounded-full text-violet-600 hover:bg-violet-50 hover:text-violet-800"><SkipForward size={15} /></button>
-          {view.kind === 'erp' && <button type="button" onClick={skipPage} aria-label={ta ? 'இந்தப் பக்கத்தைத் தவிர்' : 'Skip this page'} title={ta ? 'இந்தப் பக்கத்தைத் தவிர்' : 'Skip this page'} className="inline-flex h-8 w-8 items-center justify-center rounded-full text-violet-600 hover:bg-violet-50 hover:text-violet-800"><FastForward size={15} /></button>}
+        <div className="flex items-center justify-center gap-2 px-3 py-3">
+          <button type="button" onClick={back} aria-label={ta ? 'முந்தையது' : 'Previous'} title={ta ? 'முந்தையது' : 'Previous'} className="inline-flex h-9 w-9 items-center justify-center rounded-full text-white shadow-md transition-transform hover:scale-105 active:scale-95 bg-gradient-to-br from-sky-400 to-blue-600 shadow-sky-500/30"><SkipBack size={15} /></button>
+          <button type="button" onClick={togglePause} aria-label={paused ? (ta ? 'தொடர்' : 'Resume') : (ta ? 'இடைநிறுத்து' : 'Pause')} title={paused ? (ta ? 'தொடர்' : 'Resume') : (ta ? 'இடைநிறுத்து' : 'Pause')} className={`mx-1 inline-flex h-11 w-11 items-center justify-center rounded-full text-white shadow-lg transition-transform hover:scale-105 active:scale-95 ${paused ? 'bg-gradient-to-br from-emerald-400 to-green-600 shadow-emerald-500/40' : 'bg-gradient-to-br from-amber-400 to-orange-500 shadow-orange-500/40'}`}>{paused ? <Play size={15} /> : <Pause size={15} />}</button>
+          <button type="button" onClick={next} aria-label={ta ? 'அடுத்தது' : 'Next'} title={ta ? 'அடுத்தது' : 'Next'} className="inline-flex h-9 w-9 items-center justify-center rounded-full text-white shadow-md transition-transform hover:scale-105 active:scale-95 bg-gradient-to-br from-violet-500 to-fuchsia-500 shadow-violet-500/30"><SkipForward size={15} /></button>
+          {view.kind === 'erp' && <button type="button" onClick={skipPage} aria-label={ta ? 'இந்தப் பக்கத்தைத் தவிர்' : 'Skip this page'} title={ta ? 'இந்தப் பக்கத்தைத் தவிர்' : 'Skip this page'} className="inline-flex h-9 w-9 items-center justify-center rounded-full text-white shadow-md transition-transform hover:scale-105 active:scale-95 bg-gradient-to-br from-pink-500 to-rose-500 shadow-rose-500/30"><FastForward size={15} /></button>}
         </div>
       </div>
     </div>,
