@@ -39,6 +39,18 @@ function formatDateTime(iso: string): string {
   }
 }
 
+/** Bright colours for the template cards, one each (blue, green, violet, orange, cyan, amber, rose). */
+const CARD_COLORS: [string, string][] = [
+  ['#2563eb', '#60a5fa'],
+  ['#059669', '#34d399'],
+  ['#7c3aed', '#c084fc'],
+  ['#ea580c', '#fb923c'],
+  ['#0891b2', '#22d3ee'],
+  ['#d97706', '#fbbf24'],
+  ['#e11d48', '#fb7185'],
+  ['#c026d3', '#e879f9'],
+];
+
 export function MindMapWorkspacePage() {
   const navigate = useNavigate();
   const { company, profile, isSuperAdmin, isCompanyAdmin, canDo } = useAuth();
@@ -365,38 +377,29 @@ export function MindMapWorkspacePage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3">
               {MIND_MAP_TEMPLATES.map((tpl, tplIndex) => {
                 const isBlank = tpl.id === 'blank';
+                const [from, to] = CARD_COLORS[tplIndex % CARD_COLORS.length];
                 return (
                   <button
                     key={tpl.id}
                     type="button"
                     onClick={() => openTemplateDialog(tpl)}
-                    className={`group flex flex-col justify-between rounded-2xl border p-4 text-left transition-all cursor-pointer ${
-                      isBlank
-                        ? 'border-blue-300 bg-gradient-to-br from-blue-50 to-white hover:border-blue-500 hover:shadow-md'
-                        : 'border-slate-200 bg-white hover:border-blue-300 hover:shadow-md'
-                    }`}
+                    className="group flex flex-col justify-between rounded-2xl p-3 text-left text-white shadow-md transition-all cursor-pointer hover:-translate-y-0.5 hover:shadow-xl"
+                    style={{ background: `linear-gradient(135deg, ${from}, ${to})` }}
                   >
                     <div>
-                      <MindMapPreview map={templatePreview(tpl)} theme={tplIndex} className="mb-3 h-28" />
+                      <MindMapPreview map={templatePreview(tpl)} className="mb-3 h-28" />
                       <div className="mb-2.5 flex items-center justify-between gap-2">
-                        <span
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-white shadow-xs"
-                          style={{ backgroundColor: tpl.accent }}
-                        >
+                        <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-white/25 text-white ring-1 ring-white/40">
                           {isBlank ? <Plus className="h-4 w-4" /> : <Network className="h-4 w-4" />}
                         </span>
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                        <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-bold text-white ring-1 ring-white/30">
                           {tpl.category}
                         </span>
                       </div>
-                      <h3 className="text-xs font-black text-slate-900 group-hover:text-blue-700 transition-colors">
-                        {tpl.name}
-                      </h3>
-                      <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-                        {tpl.description}
-                      </p>
+                      <h3 className="text-xs font-black text-white">{tpl.name}</h3>
+                      <p className="mt-1 text-[11px] leading-relaxed text-white/85">{tpl.description}</p>
                     </div>
-                    <div className="mt-3 flex items-center justify-between text-[10.5px] font-bold text-blue-600">
+                    <div className="mt-3 flex items-center justify-between text-[10.5px] font-bold text-white">
                       <span>{isBlank ? 'Start blank canvas' : `${tpl.nodes.length} starter nodes`}</span>
                       <span className="group-hover:translate-x-0.5 transition-transform">→</span>
                     </div>
@@ -527,7 +530,7 @@ export function MindMapWorkspacePage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {filteredMaps.map((m, mapIndex) => {
+              {filteredMaps.map((m) => {
                 const isOwner = m.my_role === 'owner';
                 const canEditMap = m.my_role === 'owner' || m.my_role === 'editor';
                 return (
@@ -550,7 +553,6 @@ export function MindMapWorkspacePage() {
                     <div>
                       <MindMapPreview
                         map={m}
-                        theme={mapIndex}
                         onOpen={() => (selecting && isOwner ? togglePick(m.id) : navigate(`/mind-map/editor/${m.id}`))}
                       />
                       <div className="flex items-start justify-between gap-2">
