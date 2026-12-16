@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   Archive,
   Calendar,
+  CheckSquare,
   Clock,
   Copy,
   Edit3,
@@ -13,6 +14,7 @@ import {
   Search,
   Share2,
   Sparkles,
+  Square,
   Trash2,
   X,
 } from 'lucide-react';
@@ -62,6 +64,12 @@ export function MindMapWorkspacePage() {
   // Delete confirm modal state
   const [deleteTarget, setDeleteTarget] = useState<MindMapRecord | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+
+  // Select several maps and delete them together
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [bulkConfirm, setBulkConfirm] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   // Share modal state
   const [shareTarget, setShareTarget] = useState<MindMapRecord | null>(null);
@@ -218,6 +226,42 @@ export function MindMapWorkspacePage() {
     } finally {
       setDeleteBusy(false);
     }
+  };
+
+  const togglePick = (id: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const stopSelecting = () => {
+    setSelecting(false);
+    setPicked(new Set());
+  };
+
+  const handleBulkDelete = async () => {
+    if (bulkBusy || picked.size === 0) return;
+    setBulkBusy(true);
+    setError('');
+    const ids = Array.from(picked);
+    const gone: string[] = [];
+    let failed = 0;
+    for (const id of ids) {
+      try {
+        await mindMapApi.softDeleteMindMap(id);
+        gone.push(id);
+      } catch {
+        failed += 1;
+      }
+    }
+    setMaps((prev) => prev.filter((x) => !gone.includes(x.id)));
+    setPicked(new Set(ids.filter((id) => !gone.includes(id))));
+    setBulkBusy(false);
+    setBulkConfirm(false);
+    if (failed) setError(`${failed} mind map${failed === 1 ? '' : 's'} could not be deleted.`);
+    else stopSelecting();
   };
 
   const openShareFor = async (m: MindMapRecord) => {
@@ -403,6 +447,51 @@ export function MindMapWorkspacePage() {
                   </button>
                 ))}
               </div>
+
+              {selecting ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const mine = filteredMaps.filter((m) => m.my_role === 'owner').map((m) => m.id);
+                      const all = mine.length > 0 && mine.every((id) => picked.has(id));
+                      setPicked(all ? new Set() : new Set(mine));
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[11px] font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <CheckSquare className="h-3.5 w-3.5" />
+                    {filteredMaps.filter((m) => m.my_role === 'owner').every((m) => picked.has(m.id)) && picked.size > 0 ? 'Clear all' : 'Select all'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={picked.size === 0}
+                    onClick={() => setBulkConfirm(true)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-rose-600 px-3 text-[11px] font-bold text-white hover:bg-rose-700 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete selected ({picked.size})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={stopSelecting}
+                    title="Stop selecting"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </>
+              ) : (
+                filteredMaps.some((m) => m.my_role === 'owner') && (
+                  <button
+                    type="button"
+                    onClick={() => setSelecting(true)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[11px] font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <CheckSquare className="h-3.5 w-3.5" />
+                    Select
+                  </button>
+                )
+              )}
             </div>
           </div>
 
@@ -443,10 +532,25 @@ export function MindMapWorkspacePage() {
                 return (
                   <div
                     key={m.id}
-                    className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition-all hover:border-blue-300 hover:shadow-md"
+                    className={`group relative flex flex-col justify-between rounded-2xl border bg-white p-4 shadow-2xs transition-all hover:shadow-md ${
+                      selecting && picked.has(m.id) ? 'border-rose-400 ring-2 ring-rose-200' : 'border-slate-200 hover:border-blue-300'
+                    }`}
                   >
+                    {selecting && isOwner && (
+                      <button
+                        type="button"
+                        onClick={() => togglePick(m.id)}
+                        title={picked.has(m.id) ? 'Unselect' : 'Select'}
+                        className="absolute left-6 top-6 z-10 rounded-md bg-white/95 p-0.5 shadow cursor-pointer"
+                      >
+                        {picked.has(m.id) ? <CheckSquare className="h-5 w-5 text-rose-600" /> : <Square className="h-5 w-5 text-slate-400" />}
+                      </button>
+                    )}
                     <div>
-                      <MindMapPreview map={m} onOpen={() => navigate(`/mind-map/editor/${m.id}`)} />
+                      <MindMapPreview
+                        map={m}
+                        onOpen={() => (selecting && isOwner ? togglePick(m.id) : navigate(`/mind-map/editor/${m.id}`))}
+                      />
                       <div className="flex items-start justify-between gap-2">
                         <button
                           type="button"
@@ -748,6 +852,49 @@ export function MindMapWorkspacePage() {
               >
                 {deleteBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete several maps */}
+      {bulkConfirm && (
+        <div
+          className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !bulkBusy) setBulkConfirm(false);
+          }}
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
+            <h3 className="text-sm font-black text-slate-900">
+              Delete {picked.size} mind map{picked.size === 1 ? '' : 's'}?
+            </h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+              These will be removed from your workspace:
+            </p>
+            <ul className="mt-2 max-h-40 overflow-y-auto rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-[11px] font-semibold text-slate-700">
+              {maps.filter((m) => picked.has(m.id)).map((m) => (
+                <li key={m.id} className="truncate py-0.5">• {m.title}</li>
+              ))}
+            </ul>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => setBulkConfirm(false)}
+                className="rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => void handleBulkDelete()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+              >
+                {bulkBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Delete {picked.size}
               </button>
             </div>
           </div>
