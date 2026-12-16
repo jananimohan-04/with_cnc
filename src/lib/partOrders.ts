@@ -3,8 +3,8 @@ import { attachDateTimeToProduct, baseUniqueNo, getProductBaseName } from '@/pag
 import { productWithCompany } from '@/lib/productLabel';
 
 // A product is made of parts. Production and Scheduling plan each PART:
-//  * products come from the sales orders (their items) and from the inwards;
-//  * the parts of a product are the part lines received on its inwards;
+//  * products come from the sales orders (their items, planned with the ordered quantity) and from the inwards;
+//  * a product with no sales order is planned by the part lines received on its inwards;
 //  * "ordered" is the quantity of that part received, "remaining" is what no production order has taken yet.
 // A product with no part lines can still be produced as a whole (the classic product-level order).
 
@@ -106,15 +106,15 @@ export function buildPartChoices(products: ProductChoice[], inwards: any[], work
   const orderNos = new Set(orders.map((o) => norm(o.order_no)));
   const orderOf = new Map(live.map((w) => [w, inwardOrderKey(w, orders)]));
   for (const p of products) {
-    // Part lines received for this product (grouped by part name + number). A product of a sales order takes only the inwards
-    // of that order; a product known only from inwards takes the inwards that belong to no listed order. Inwards of other
-    // orders with the same product name are not added in (they made the quantities too big: 250 instead of 100).
+    // A product of a sales order is planned as the order says: the product with the ordered quantity (M10 WOOD CLAMP SET 100,
+    // M10 STUD 50), never the part lines typed on its inward (clamp pads, nuts...). Only a product known from inwards alone,
+    // with no sales order, is planned by the part lines received (inwards that belong to a listed order are left out).
     const mine = p.so ? norm(p.so.order_no) : '';
     const groups = new Map<string, { part: string; partNumber: string; qty: number }>();
     for (const w of live) {
       if (baseKey(w.product_name) !== baseKey(p.name)) continue;
       const of = orderOf.get(w) ?? '';
-      if (p.so ? of !== mine : orderNos.has(of)) continue;
+      if (p.so || orderNos.has(of)) continue;
       const k = `${norm(w.part_name)}|${norm(w.part_number)}`;
       const g = groups.get(k) ?? { part: String(w.part_name).trim(), partNumber: String(w.part_number ?? '').trim(), qty: 0 };
       g.qty += num(w.quantity);
