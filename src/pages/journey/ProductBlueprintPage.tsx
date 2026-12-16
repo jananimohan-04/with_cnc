@@ -42,6 +42,128 @@ function F({ label, children, className = '' }: { label: string; children: React
   );
 }
 
+// ------------------------------------------------------------------ the stage map
+const KIND_HEX: Record<PlanKind, string> = { purchase: '#f97316', process: '#0d9488', outsource: '#8b5cf6', inspection: '#0ea5e9', delivery: '#d946ef', other: '#64748b' };
+const LANE_BG: Record<PlanKind, string> = { purchase: 'bg-orange-50/70', process: 'bg-teal-50/70', outsource: 'bg-violet-50/70', inspection: 'bg-sky-50/70', delivery: 'bg-fuchsia-50/70', other: 'bg-slate-50' };
+const LANE_H = 92, COL_W = 196, NODE_W = 164, NODE_H = 66, ROOT_W = 150;
+
+/**
+ * The routing as a map that reads left to right: the product, then each step in order on the lane of its kind
+ * (Purchase, Machining, Outside work, Inspection, Delivery, Other), joined by arrows.
+ */
+export function RouteMap({ plan, selected, writable, onSelect, onInsert }: {
+  plan: ProductPlan; selected: string | null; writable: boolean;
+  onSelect: (id: string) => void; onInsert: (kind: PlanKind, after: number) => void;
+}) {
+  const [menuAt, setMenuAt] = useState<number | null>(null);   // the "+" on an arrow that is open (the step it comes after)
+  const steps = plan.steps;
+  const height = KINDS.length * LANE_H;
+  const rootX = 16, rootY = height / 2 - 32;
+  const at = (i: number) => ({ x: ROOT_W + 56 + i * COL_W, y: KINDS.indexOf(steps[i].kind) * LANE_H + (LANE_H - NODE_H) / 2 });
+  const endX = ROOT_W + 56 + steps.length * COL_W;
+  const width = endX + 60;
+  // arrows: product → step 1 → step 2 …
+  const points = [{ x: rootX + ROOT_W, y: rootY + 32 }, ...steps.map((_, i) => ({ x: at(i).x, y: at(i).y + NODE_H / 2 }))];
+  const exits = [{ x: rootX + ROOT_W, y: rootY + 32 }, ...steps.map((_, i) => ({ x: at(i).x + NODE_W, y: at(i).y + NODE_H / 2 }))];
+  return (
+    <div className="flex rounded-xl border border-slate-200 bg-white overflow-hidden">
+      {/* lane names */}
+      <div className="w-36 shrink-0 border-r border-slate-200">
+        {KINDS.map((k) => (
+          <div key={k} style={{ height: LANE_H }} className={`flex items-center gap-1.5 px-2 border-b border-white ${LANE_BG[k]}`}>
+            <span className={`w-6 h-6 shrink-0 rounded-full bg-gradient-to-br ${KIND_STYLE[k].grad} text-white flex items-center justify-center [&_svg]:w-3.5 [&_svg]:h-3.5`}>{KIND_STYLE[k].icon}</span>
+            <span className={`min-w-0 flex-1 text-[11px] font-bold leading-tight ${KIND_STYLE[k].text}`}>{KIND_LABEL[k]}</span>
+            {writable && (
+              <button type="button" onClick={() => onInsert(k, steps.length - 1)} title={`Add a ${KIND_LABEL[k]} step at the end`}
+                className="shrink-0 w-6 h-6 rounded-full border-2 border-dashed flex items-center justify-center bg-white/80 hover:bg-white hover:scale-110 transition"
+                style={{ borderColor: KIND_HEX[k], color: KIND_HEX[k] }}><Plus size={13} /></button>
+            )}
+          </div>
+        ))}
+      </div>
+      <div className="flex-1 overflow-x-auto">
+        <div className="relative" style={{ width, height }}>
+          {KINDS.map((k, li) => <div key={k} className={`absolute inset-x-0 border-b border-white ${LANE_BG[k]}`} style={{ top: li * LANE_H, height: LANE_H }} />)}
+          <svg className="absolute inset-0 pointer-events-none" width={width} height={height}>
+            <defs>
+              {KINDS.map((k) => (
+                <marker key={k} id={`rm-arrow-${k}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+                  <path d="M0,0 L10,5 L0,10 z" fill={KIND_HEX[k]} />
+                </marker>
+              ))}
+            </defs>
+            {steps.map((s, i) => {
+              const a = exits[i], b = points[i + 1];
+              const dx = Math.max(40, (b.x - a.x) / 2);
+              return <path key={s.id} d={`M${a.x},${a.y} C${a.x + dx},${a.y} ${b.x - dx},${b.y} ${b.x - 2},${b.y}`} fill="none" stroke={KIND_HEX[s.kind]} strokeWidth={2.5} strokeLinecap="round" markerEnd={`url(#rm-arrow-${s.kind})`} opacity={0.85} />;
+            })}
+          </svg>
+
+          {/* the product */}
+          <div className="absolute flex items-center gap-2 rounded-2xl bg-gradient-to-br from-teal-500 to-indigo-600 px-3 text-white shadow-lg" style={{ left: rootX, top: rootY, width: ROOT_W, height: 64 }}>
+            <Package size={18} className="shrink-0" />
+            <span className="min-w-0">
+              <span className="block truncate text-xs font-extrabold" title={plan.product_name}>{plan.product_name}</span>
+              <span className="block text-[10px] text-white/85">{steps.length} step{steps.length === 1 ? '' : 's'}</span>
+            </span>
+          </div>
+
+          {/* the steps */}
+          {steps.map((s, i) => {
+            const p = at(i), st = KIND_STYLE[s.kind], on = selected === s.id;
+            const end = (Number(s.day) || 0) + (Number(s.days) || 0);
+            return (
+              <motion.button key={s.id} type="button" onClick={() => onSelect(s.id)} initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1, left: p.x, top: p.y }}
+                transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+                className={`absolute text-left rounded-xl bg-white border-2 shadow-md hover:shadow-lg transition-shadow ${on ? 'ring-[3px] ring-slate-800 ring-offset-1' : ''}`}
+                style={{ width: NODE_W, height: NODE_H, borderColor: KIND_HEX[s.kind] }} title={`${KIND_LABEL[s.kind]} · day ${s.day} to ${end}`}>
+                <span className={`absolute -left-2.5 -top-2.5 w-6 h-6 rounded-full bg-gradient-to-br ${st.grad} text-white text-[11px] font-extrabold flex items-center justify-center shadow`}>{i + 1}</span>
+                <span className="block px-2.5 pt-1.5">
+                  <span className="flex items-center gap-1">
+                    <span className={`shrink-0 ${st.text} [&_svg]:w-3.5 [&_svg]:h-3.5`}>{st.icon}</span>
+                    <span className="truncate text-[12px] font-bold text-slate-800">{s.title || s.item || <i className="font-normal text-slate-400">No name yet</i>}</span>
+                  </span>
+                  <span className={`mt-0.5 block truncate text-[10.5px] font-semibold ${st.text}`}>Day {s.day} → {end}{planHours(s) ? ` · ${+planHours(s).toFixed(2)} h` : ''}</span>
+                  <span className="block truncate text-[10.5px] text-slate-500">{[s.machine || s.supplier, s.cost ? inr(Number(s.cost)) : ''].filter(Boolean).join(' · ') || ' '}</span>
+                </span>
+              </motion.button>
+            );
+          })}
+
+          {/* "+" on each arrow: a step in between (the last one: after the last step) */}
+          {writable && Array.from({ length: steps.length + 1 }, (_, n) => {
+            // n = the arrow into step n (n = steps.length: a new last step)
+            const a = exits[n] ?? exits[exits.length - 1];
+            const b = n < steps.length ? points[n + 1] : { x: endX, y: a.y };
+            const mx = n < steps.length ? (a.x + b.x) / 2 : endX + 8, my = n < steps.length ? (a.y + b.y) / 2 : a.y;
+            const open = menuAt === n;
+            return (
+              <div key={`plus-${n}`} className="absolute z-10" style={{ left: mx - 11, top: my - 11 }}>
+                <button type="button" title={n < steps.length ? 'Add a step here' : 'Add a step at the end'} onClick={() => setMenuAt(open ? null : n)}
+                  className={`w-[22px] h-[22px] rounded-full border-2 border-white flex items-center justify-center shadow transition ${open ? 'bg-slate-800 text-white' : 'bg-white text-slate-600 hover:bg-slate-800 hover:text-white'} ${n === steps.length ? 'ring-2 ring-teal-400' : ''}`}><Plus size={13} /></button>
+                {open && (
+                  <>
+                    <div className="fixed inset-0 z-10" onClick={() => setMenuAt(null)} />
+                    <div className="absolute left-1/2 top-7 z-20 -translate-x-1/2 w-44 rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
+                      {KINDS.map((k) => (
+                        <button key={k} type="button" onClick={() => { setMenuAt(null); onInsert(k, n - 1); }}
+                          className={`flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs font-semibold hover:bg-slate-50 ${KIND_STYLE[k].text}`}>
+                          <span className={`w-5 h-5 rounded-full bg-gradient-to-br ${KIND_STYLE[k].grad} text-white flex items-center justify-center [&_svg]:w-3 [&_svg]:h-3`}>{KIND_STYLE[k].icon}</span>{KIND_LABEL[k]}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })}
+
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ProductBlueprintPage() {
   const { company, profile, canDo } = useAuth();
   const canCreate = canDo('product-blueprint', 'create');
@@ -57,6 +179,10 @@ export function ProductBlueprintPage() {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // Map: the steps as a stage map (product on the left, one lane per kind of step, arrows in order). List: the step forms.
+  const [view, setView] = useState<'map' | 'list'>(() => (localStorage.getItem('routing.view') === 'list' ? 'list' : 'map'));
+  useEffect(() => { localStorage.setItem('routing.view', view); }, [view]);
+  const [sel, setSel] = useState<string | null>(null);   // the step being edited under the map
   const [lists, setLists] = useState<{ processes: string[]; machines: string[]; suppliers: string[]; materials: string[] }>({ processes: [], machines: [], suppliers: [], materials: [] });
 
   const reload = async () => {
@@ -93,16 +219,23 @@ export function ProductBlueprintPage() {
     if (dirty && !window.confirm('The routing has changes that are not saved. Leave them?')) return;
     const existing = planByKey.get(p.key);
     setPlan(existing ? JSON.parse(JSON.stringify({ ...existing, steps: Array.isArray(existing.steps) ? existing.steps : [] })) : { product_key: p.key, product_name: p.name, target_days: null, notes: '', steps: [] });
-    setDirty(false); setMsg(null);
+    setDirty(false); setMsg(null); setSel(null);
   };
 
   const writable = plan?.id ? canEdit : canCreate;
   const change = (fn: (p: ProductPlan) => ProductPlan) => { setPlan((p) => (p ? fn(p) : p)); setDirty(true); setMsg(null); };
   const setStep = (id: string, patch: Partial<PlanStep>) => change((p) => ({ ...p, steps: p.steps.map((s) => (s.id === id ? { ...s, ...patch } : s)) }));
   const addStep = (kind: PlanKind) => change((p) => ({ ...p, steps: [...p.steps, newStep(kind, p.steps[p.steps.length - 1])] }));
+  /** A new step of this kind after position `after` (-1 = first); it opens for editing under the map. */
+  const insertStep = (kind: PlanKind, after: number) => {
+    if (!plan) return;
+    const st = newStep(kind, plan.steps[after]);
+    change((p) => { const l = [...p.steps]; l.splice(after + 1, 0, st); return { ...p, steps: l }; });
+    setSel(st.id);
+  };
   const move = (i: number, d: -1 | 1) => change((p) => { const s = [...p.steps]; const j = i + d; if (j < 0 || j >= s.length) return p; [s[i], s[j]] = [s[j], s[i]]; return { ...p, steps: s }; });
   const dup = (i: number) => change((p) => { const s = [...p.steps]; s.splice(i + 1, 0, { ...s[i], id: crypto.randomUUID() }); return { ...p, steps: s }; });
-  const remove = (i: number) => change((p) => ({ ...p, steps: p.steps.filter((_, j) => j !== i) }));
+  const remove = (i: number) => { if (plan?.steps[i]?.id === sel) setSel(null); change((p) => ({ ...p, steps: p.steps.filter((_, j) => j !== i) })); };
 
   const totals = useMemo(() => {
     const st = plan?.steps ?? [];
@@ -113,6 +246,77 @@ export function ProductBlueprintPage() {
       days: st.reduce((n, s) => Math.max(n, (Number(s.day) || 0) + (Number(s.days) || 0)), 0),
     };
   }, [plan]);
+
+  const renderStep = (s: PlanStep, i: number) => {
+                const st = KIND_STYLE[s.kind];
+                const isBuy = s.kind === 'purchase';
+                const isRun = s.kind === 'process' || s.kind === 'inspection';
+                const isOut = s.kind === 'outsource';
+                return (
+                  <motion.div key={s.id} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -20 }}
+                    className={`rounded-xl border border-slate-200 border-l-4 ${st.border} bg-white shadow-sm`}>
+                    <div className={`flex items-center gap-2 px-2.5 py-1.5 rounded-tr-xl ${st.bg}`}>
+                      <span className={`w-6 h-6 rounded-full bg-gradient-to-br ${st.grad} text-white flex items-center justify-center [&_svg]:w-3.5 [&_svg]:h-3.5`}>{st.icon}</span>
+                      <span className="text-xs font-extrabold text-slate-700">Step {i + 1}</span>
+                      <select className="h-7 px-1.5 text-xs font-semibold border border-slate-300 rounded-md bg-white" disabled={!writable} value={s.kind} onChange={(e) => setStep(s.id, { kind: e.target.value as PlanKind })}>
+                        {KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+                      </select>
+                      <span className={`text-[11px] font-semibold ${st.text}`}>Day {s.day} → {(Number(s.day) || 0) + (Number(s.days) || 0)}{planHours(s) ? ` · ${+planHours(s).toFixed(2)} h` : ''}{s.cost ? ` · ${inr(Number(s.cost))}` : ''}</span>
+                      {writable && (
+                        <div className="ml-auto flex items-center gap-0.5 text-slate-500">
+                          <button type="button" title="Move up" disabled={i === 0} onClick={() => move(i, -1)} className="p-1 rounded hover:bg-white disabled:opacity-30"><ChevronUp size={14} /></button>
+                          <button type="button" title="Move down" disabled={i === (plan?.steps.length ?? 0) - 1} onClick={() => move(i, 1)} className="p-1 rounded hover:bg-white disabled:opacity-30"><ChevronDown size={14} /></button>
+                          <button type="button" title="Duplicate" onClick={() => dup(i)} className="p-1 rounded hover:bg-white"><Copy size={13} /></button>
+                          <button type="button" title="Remove" onClick={() => remove(i)} className="p-1 rounded hover:bg-white hover:text-rose-600"><X size={14} /></button>
+                        </div>
+                      )}
+                    </div>
+                    <div className="grid gap-2 p-2.5 grid-cols-2 md:grid-cols-4 xl:grid-cols-6">
+                      <F label="Step name" className="col-span-2">
+                        <input className={inputCls} disabled={!writable} value={s.title} onChange={(e) => setStep(s.id, { title: e.target.value })}
+                          placeholder={isBuy ? 'e.g. Buy EN8 round bar' : isRun ? 'e.g. CNC turning op 10' : isOut ? 'e.g. Hardening' : s.kind === 'delivery' ? 'e.g. Dispatch to customer' : 'What happens'} />
+                      </F>
+                      {(isBuy || isOut) && (
+                        <F label={isBuy ? 'Material / part to buy' : 'Process'} className="col-span-2">
+                          <input className={inputCls} disabled={!writable} list={isBuy ? 'bp-materials' : 'bp-processes'} value={s.item ?? ''} onChange={(e) => setStep(s.id, { item: e.target.value })} />
+                        </F>
+                      )}
+                      {isRun && (
+                        <F label="Process" className="col-span-2">
+                          <input className={inputCls} disabled={!writable} list="bp-processes" value={s.item ?? ''} onChange={(e) => setStep(s.id, { item: e.target.value })} />
+                        </F>
+                      )}
+                      {(isBuy || isOut) && (
+                        <F label={isBuy ? 'Supplier' : 'Vendor'} className="col-span-2">
+                          <input className={inputCls} disabled={!writable} list="bp-suppliers" value={s.supplier ?? ''} onChange={(e) => setStep(s.id, { supplier: e.target.value })} />
+                        </F>
+                      )}
+                      {isRun && (
+                        <F label="Machine" className="col-span-2">
+                          <input className={inputCls} disabled={!writable} list="bp-machines" value={s.machine ?? ''} onChange={(e) => setStep(s.id, { machine: e.target.value })} />
+                        </F>
+                      )}
+                      {(isBuy || isOut) && (
+                        <>
+                          <F label="Quantity"><input className={inputCls} inputMode="decimal" disabled={!writable} value={s.qty ?? ''} onChange={(e) => setStep(s.id, { qty: numOrNull(e.target.value) })} /></F>
+                          <F label="Unit"><input className={inputCls} disabled={!writable} value={s.unit ?? ''} onChange={(e) => setStep(s.id, { unit: e.target.value })} placeholder="Nos / kg / m" /></F>
+                        </>
+                      )}
+                      {isRun && (
+                        <>
+                          <F label="Setup hours"><input className={inputCls} inputMode="decimal" disabled={!writable} value={s.setup_hrs ?? ''} onChange={(e) => setStep(s.id, { setup_hrs: numOrNull(e.target.value) })} /></F>
+                          <F label="Run hours (batch)"><input className={inputCls} inputMode="decimal" disabled={!writable} value={s.run_hrs ?? ''} onChange={(e) => setStep(s.id, { run_hrs: numOrNull(e.target.value) })} /></F>
+                        </>
+                      )}
+                      <F label="Starts on day"><input className={inputCls} inputMode="numeric" disabled={!writable} value={s.day} onChange={(e) => setStep(s.id, { day: Math.max(0, Number(e.target.value) || 0) })} /></F>
+                      <F label="Takes (days)"><input className={inputCls} inputMode="decimal" disabled={!writable} value={s.days} onChange={(e) => setStep(s.id, { days: Math.max(0, Number(e.target.value) || 0) })} /></F>
+                      <F label="Planned cost (₹)"><input className={inputCls} inputMode="decimal" disabled={!writable} value={s.cost ?? ''} onChange={(e) => setStep(s.id, { cost: numOrNull(e.target.value) })} /></F>
+                      <F label="Responsible"><input className={inputCls} disabled={!writable} value={s.owner ?? ''} onChange={(e) => setStep(s.id, { owner: e.target.value })} /></F>
+                      <F label="Notes" className="col-span-2 md:col-span-4 xl:col-span-6"><input className={inputCls} disabled={!writable} value={s.notes ?? ''} onChange={(e) => setStep(s.id, { notes: e.target.value })} placeholder="Tooling, drawing, tolerance, packing…" /></F>
+                    </div>
+                  </motion.div>
+                );
+  };
 
   const save = async () => {
     if (!plan) return;
@@ -226,8 +430,30 @@ export function ProductBlueprintPage() {
                   <F label="Notes for the team"><input className={inputCls} disabled={!writable} value={plan.notes ?? ''} onChange={(e) => change((p) => ({ ...p, notes: e.target.value }))} placeholder="Drawing revision, special care, packing…" /></F>
                 </div>
 
+                <div className="flex items-center gap-2">
+                  <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px] font-bold" role="tablist" aria-label="Routing view">
+                    {([['map', 'Stage map'], ['list', 'List']] as const).map(([k, l]) => (
+                      <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}
+                        className={`rounded-md px-3 py-1 ${view === k ? 'bg-gradient-to-r from-teal-500 to-indigo-500 text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>{l}</button>
+                    ))}
+                  </div>
+                  {view === 'map' && <span className="text-[11px] text-slate-500">Click a step to edit it · <b>+</b> on a lane adds a step there · <b>+</b> on an arrow puts one in between</span>}
+                </div>
+
+                {view === 'map' && (
+                  <>
+                    <RouteMap plan={plan} selected={sel} writable={writable} onSelect={(id) => setSel((v) => (v === id ? null : id))} onInsert={insertStep} />
+                    {(() => {
+                      const i = plan.steps.findIndex((x) => x.id === sel);
+                      return i >= 0
+                        ? <AnimatePresence initial={false}>{renderStep(plan.steps[i], i)}</AnimatePresence>
+                        : plan.steps.length > 0 && <p className="text-center text-xs text-slate-400">Click a step in the map to see and change its details.</p>;
+                    })()}
+                  </>
+                )}
+
                 {/* the plan at a glance: one bar per step on a day scale */}
-                {plan.steps.length > 0 && (
+                {view === 'list' && plan.steps.length > 0 && (
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-2">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Plan at a glance (day 0 = sales order)</p>
                     <div className="space-y-1">
@@ -253,80 +479,13 @@ export function ProductBlueprintPage() {
                 )}
 
                 {/* the steps */}
+                {view === 'list' && (
                 <AnimatePresence initial={false}>
-                  {plan.steps.map((s, i) => {
-                    const st = KIND_STYLE[s.kind];
-                    const isBuy = s.kind === 'purchase';
-                    const isRun = s.kind === 'process' || s.kind === 'inspection';
-                    const isOut = s.kind === 'outsource';
-                    return (
-                      <motion.div key={s.id} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -20 }}
-                        className={`rounded-xl border border-slate-200 border-l-4 ${st.border} bg-white shadow-sm`}>
-                        <div className={`flex items-center gap-2 px-2.5 py-1.5 rounded-tr-xl ${st.bg}`}>
-                          <span className={`w-6 h-6 rounded-full bg-gradient-to-br ${st.grad} text-white flex items-center justify-center [&_svg]:w-3.5 [&_svg]:h-3.5`}>{st.icon}</span>
-                          <span className="text-xs font-extrabold text-slate-700">Step {i + 1}</span>
-                          <select className="h-7 px-1.5 text-xs font-semibold border border-slate-300 rounded-md bg-white" disabled={!writable} value={s.kind} onChange={(e) => setStep(s.id, { kind: e.target.value as PlanKind })}>
-                            {KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-                          </select>
-                          <span className={`text-[11px] font-semibold ${st.text}`}>Day {s.day} → {(Number(s.day) || 0) + (Number(s.days) || 0)}{planHours(s) ? ` · ${+planHours(s).toFixed(2)} h` : ''}{s.cost ? ` · ${inr(Number(s.cost))}` : ''}</span>
-                          {writable && (
-                            <div className="ml-auto flex items-center gap-0.5 text-slate-500">
-                              <button type="button" title="Move up" disabled={i === 0} onClick={() => move(i, -1)} className="p-1 rounded hover:bg-white disabled:opacity-30"><ChevronUp size={14} /></button>
-                              <button type="button" title="Move down" disabled={i === plan.steps.length - 1} onClick={() => move(i, 1)} className="p-1 rounded hover:bg-white disabled:opacity-30"><ChevronDown size={14} /></button>
-                              <button type="button" title="Duplicate" onClick={() => dup(i)} className="p-1 rounded hover:bg-white"><Copy size={13} /></button>
-                              <button type="button" title="Remove" onClick={() => remove(i)} className="p-1 rounded hover:bg-white hover:text-rose-600"><X size={14} /></button>
-                            </div>
-                          )}
-                        </div>
-                        <div className="grid gap-2 p-2.5 grid-cols-2 md:grid-cols-4 xl:grid-cols-6">
-                          <F label="Step name" className="col-span-2">
-                            <input className={inputCls} disabled={!writable} value={s.title} onChange={(e) => setStep(s.id, { title: e.target.value })}
-                              placeholder={isBuy ? 'e.g. Buy EN8 round bar' : isRun ? 'e.g. CNC turning op 10' : isOut ? 'e.g. Hardening' : s.kind === 'delivery' ? 'e.g. Dispatch to customer' : 'What happens'} />
-                          </F>
-                          {(isBuy || isOut) && (
-                            <F label={isBuy ? 'Material / part to buy' : 'Process'} className="col-span-2">
-                              <input className={inputCls} disabled={!writable} list={isBuy ? 'bp-materials' : 'bp-processes'} value={s.item ?? ''} onChange={(e) => setStep(s.id, { item: e.target.value })} />
-                            </F>
-                          )}
-                          {isRun && (
-                            <F label="Process" className="col-span-2">
-                              <input className={inputCls} disabled={!writable} list="bp-processes" value={s.item ?? ''} onChange={(e) => setStep(s.id, { item: e.target.value })} />
-                            </F>
-                          )}
-                          {(isBuy || isOut) && (
-                            <F label={isBuy ? 'Supplier' : 'Vendor'} className="col-span-2">
-                              <input className={inputCls} disabled={!writable} list="bp-suppliers" value={s.supplier ?? ''} onChange={(e) => setStep(s.id, { supplier: e.target.value })} />
-                            </F>
-                          )}
-                          {isRun && (
-                            <F label="Machine" className="col-span-2">
-                              <input className={inputCls} disabled={!writable} list="bp-machines" value={s.machine ?? ''} onChange={(e) => setStep(s.id, { machine: e.target.value })} />
-                            </F>
-                          )}
-                          {(isBuy || isOut) && (
-                            <>
-                              <F label="Quantity"><input className={inputCls} inputMode="decimal" disabled={!writable} value={s.qty ?? ''} onChange={(e) => setStep(s.id, { qty: numOrNull(e.target.value) })} /></F>
-                              <F label="Unit"><input className={inputCls} disabled={!writable} value={s.unit ?? ''} onChange={(e) => setStep(s.id, { unit: e.target.value })} placeholder="Nos / kg / m" /></F>
-                            </>
-                          )}
-                          {isRun && (
-                            <>
-                              <F label="Setup hours"><input className={inputCls} inputMode="decimal" disabled={!writable} value={s.setup_hrs ?? ''} onChange={(e) => setStep(s.id, { setup_hrs: numOrNull(e.target.value) })} /></F>
-                              <F label="Run hours (batch)"><input className={inputCls} inputMode="decimal" disabled={!writable} value={s.run_hrs ?? ''} onChange={(e) => setStep(s.id, { run_hrs: numOrNull(e.target.value) })} /></F>
-                            </>
-                          )}
-                          <F label="Starts on day"><input className={inputCls} inputMode="numeric" disabled={!writable} value={s.day} onChange={(e) => setStep(s.id, { day: Math.max(0, Number(e.target.value) || 0) })} /></F>
-                          <F label="Takes (days)"><input className={inputCls} inputMode="decimal" disabled={!writable} value={s.days} onChange={(e) => setStep(s.id, { days: Math.max(0, Number(e.target.value) || 0) })} /></F>
-                          <F label="Planned cost (₹)"><input className={inputCls} inputMode="decimal" disabled={!writable} value={s.cost ?? ''} onChange={(e) => setStep(s.id, { cost: numOrNull(e.target.value) })} /></F>
-                          <F label="Responsible"><input className={inputCls} disabled={!writable} value={s.owner ?? ''} onChange={(e) => setStep(s.id, { owner: e.target.value })} /></F>
-                          <F label="Notes" className="col-span-2 md:col-span-4 xl:col-span-6"><input className={inputCls} disabled={!writable} value={s.notes ?? ''} onChange={(e) => setStep(s.id, { notes: e.target.value })} placeholder="Tooling, drawing, tolerance, packing…" /></F>
-                        </div>
-                      </motion.div>
-                    );
-                  })}
+                  {plan.steps.map((s, i) => renderStep(s, i))}
                 </AnimatePresence>
+                )}
 
-                {writable && (
+                {view === 'list' && writable && (
                   <div className="rounded-xl border-2 border-dashed border-slate-200 p-2.5">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Add a step</p>
                     <div className="flex flex-wrap gap-1.5">
