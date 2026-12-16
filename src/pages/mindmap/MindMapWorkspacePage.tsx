@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { mindMapApi } from '@/lib/mindmap/api';
+import { freshMaps, mindMapApi } from '@/lib/mindmap/api';
 import { MIND_MAP_TEMPLATES } from '@/lib/mindmap/templates';
 import type { MindMapMember, MindMapRecord, MindMapTemplate } from '@/lib/mindmap/types';
 import { ShareMindMapModal } from './ShareMindMapModal';
@@ -78,7 +78,13 @@ export function MindMapWorkspacePage() {
     setError('');
     try {
       const list = await mindMapApi.listMindMaps(activeCompanyId, profile?.id ?? null, isAdmin);
-      setMaps(list);
+      // maps opened from a template (or blank) and left with no change are not kept
+      const fresh = freshMaps.all();
+      for (const [fid, at] of Object.entries(fresh)) {
+        // the editor removes it as it closes; one left over (tab closed) is removed here after a while
+        if (Date.now() - at > 2 * 60 * 1000) void freshMaps.drop(fid);
+      }
+      setMaps(list.filter((m) => !(m.id in fresh)));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load mind maps');
     } finally {
@@ -102,6 +108,7 @@ export function MindMapWorkspacePage() {
         description: null,
         nodes: blank.nodes,
       });
+      freshMaps.mark(res.map.id);
       navigate(`/mind-map/editor/${res.map.id}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create mind map');
@@ -130,6 +137,7 @@ export function MindMapWorkspacePage() {
         edges: creatingTemplate.edges,
       });
       setCreatingTemplate(null);
+      freshMaps.mark(res.map.id);
       navigate(`/mind-map/editor/${res.map.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create mind map');

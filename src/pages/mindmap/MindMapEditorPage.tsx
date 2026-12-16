@@ -28,7 +28,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { mindMapApi, VersionConflictError } from '@/lib/mindmap/api';
+import { freshMaps, mindMapApi, VersionConflictError } from '@/lib/mindmap/api';
 import {
   buildConnectorPath,
   exportMindMapPdf,
@@ -345,6 +345,24 @@ export function MindMapEditorPage() {
     },
     [canEdit, zoom, pan.x, pan.y, saveMetaNow],
   );
+
+  // A map just made from a template (or blank) and left without any change is removed again
+  useEffect(() => {
+    if (!id) return;
+    freshMaps.setEditing(id);
+    return () => {
+      freshMaps.setEditing(null);
+      // wait a moment: the same map may open again at once (React remounts in development)
+      window.setTimeout(() => {
+        if (freshMaps.editing() !== id && freshMaps.has(id)) void freshMaps.drop(id);
+      }, 300);
+    };
+  }, [id]);
+
+  // a change still waiting to be saved also keeps the map
+  useEffect(() => {
+    if (id && (saveState === 'unsaved' || saveState === 'saving')) freshMaps.keep(id);
+  }, [id, saveState]);
 
   // Cleanup pending timers on unmount
   useEffect(() => {
@@ -1141,7 +1159,7 @@ export function MindMapEditorPage() {
                 onChange={(e) => setDescDraft(e.target.value)}
                 onBlur={() => {
                   setEditingDesc(false);
-                  void saveMetaNow({ description: descDraft });
+                  if (descDraft !== (map.description ?? '')) void saveMetaNow({ description: descDraft });
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {

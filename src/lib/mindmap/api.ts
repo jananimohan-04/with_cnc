@@ -588,3 +588,44 @@ export const mindMapApi = {
     if (error) throw new Error(error.message);
   },
 };
+
+// ------------------------------------------------------------------ New maps nobody has touched yet
+// Opening a template (or a blank map) saves a new map at once. If it is left without any change,
+// it is removed again, so just opening and closing a template never leaves copies behind.
+
+const FRESH_KEY = 'mm.fresh';
+let editingMapId: string | null = null;
+
+const readFresh = (): Record<string, number> => {
+  try { return JSON.parse(localStorage.getItem(FRESH_KEY) || '{}') || {}; } catch { return {}; }
+};
+const writeFresh = (v: Record<string, number>) => {
+  try { localStorage.setItem(FRESH_KEY, JSON.stringify(v)); } catch { /* not saved */ }
+};
+
+export const freshMaps = {
+  /** Remember that this map was just made and has no changes yet. */
+  mark(id: string) { writeFresh({ ...readFresh(), [id]: Date.now() }); },
+  /** The map got a change: it stays. */
+  keep(id: string) { const v = readFresh(); if (id in v) { delete v[id]; writeFresh(v); } },
+  has(id: string) { return id in readFresh(); },
+  /** id -> when it was made */
+  all() { return readFresh(); },
+  /** The map open in the editor: any change made there keeps it. */
+  setEditing(id: string | null) { editingMapId = id; },
+  editing() { return editingMapId; },
+  /** Remove an untouched map. */
+  async drop(id: string) {
+    try { await mindMapApi.softDeleteMindMap(id); } catch { /* already gone or no right */ }
+    freshMaps.keep(id);
+  },
+};
+
+// every change made in the editor keeps the map it was made in
+for (const k of ['updateMindMapMeta', 'createNode', 'updateNode', 'insertParentNode', 'deleteNodeSubtree', 'pasteSubtree', 'createEdge', 'updateEdge', 'deleteEdge'] as const) {
+  const original = mindMapApi[k] as (...a: any[]) => Promise<any>;
+  (mindMapApi as any)[k] = (...a: any[]) => {
+    if (editingMapId) freshMaps.keep(editingMapId);
+    return original.apply(mindMapApi, a);
+  };
+}
