@@ -3,9 +3,9 @@
 //                                money received in the bank (green)
 //   RIGHT (money going from us)  payments from the bank (orange), salary paid (purple)
 //                                salary not paid yet: a dashed "scheduled" message on the month's last day
-// Each message carries its amount as rupee notes (₹1,500 = three ₹500 notes); tap it for the details.
+// Each message carries its amount as bars (1 bar = ₹1,000; green coming in, red going out); tap it for the details.
 // Read only: it uses the existing invoice, bank and AI Attendance data and changes nothing. The page refreshes quietly
-// every minute; an invoice that gets paid in between turns green once, with notes flying in.
+// every minute; an invoice that gets paid in between turns green once, with bars flying in.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -19,85 +19,82 @@ import type { AttendanceEmployee } from '@/modules/ai-attendance/types/employee.
 import type { PaymentRecord } from '@/modules/ai-attendance/types/payment.types';
 import { formatINR } from '@/lib/format';
 
-// ================================================================== rupee notes
-const NOTES = [500, 200, 100, 50, 20, 10] as const;
-const COINS = [5, 2, 1] as const;
-const NOTE_STYLE: Record<number, string> = {
-  500: 'from-stone-200 via-stone-300 to-stone-400 text-stone-800 border-stone-400',
-  200: 'from-amber-200 via-amber-300 to-orange-400 text-orange-950 border-orange-400',
-  100: 'from-violet-200 via-violet-300 to-purple-400 text-purple-950 border-purple-400',
-  50: 'from-cyan-100 via-cyan-200 to-teal-400 text-teal-950 border-teal-400',
-  20: 'from-lime-100 via-lime-200 to-green-400 text-green-950 border-green-500',
-  10: 'from-amber-500 via-amber-600 to-yellow-800 text-amber-50 border-amber-800',
+// ================================================================== money bars
+// Every amount is drawn as bars, like gold bars: one bar = ₹1,000 (₹5,000 = 5 bars, ₹500 = half a bar).
+// Money coming in is green, money going out is red.
+const BAR = 1000;
+type Flow = 'in' | 'out';
+const BAR_FILL: Record<Flow, string> = {
+  in: 'from-emerald-200 via-emerald-400 to-green-600',
+  out: 'from-rose-200 via-red-400 to-red-600',
 };
-type Stack = { value: number; count: number; coin: boolean };
-/** ₹1,700 -> 3 × ₹500 + 1 × ₹200 (whole rupees: the notes only picture the amount) */
-function breakdown(amount: number): Stack[] {
-  let left = Math.round(Math.max(0, amount));
-  const out: Stack[] = [];
-  for (const d of [...NOTES, ...COINS]) {
-    const n = Math.floor(left / d);
-    if (n > 0) out.push({ value: d, count: n, coin: (COINS as readonly number[]).includes(d) });
-    left -= n * d;
-  }
-  return out;
+const BAR_EDGE: Record<Flow, string> = { in: 'bg-green-800/25', out: 'bg-red-900/25' };
+/** ₹38,940 -> 38 whole bars and one bar 94% full */
+function barsOf(amount: number): { whole: number; part: number } {
+  const a = Math.max(0, amount);
+  const whole = Math.floor(a / BAR);
+  return { whole, part: Math.round(((a - whole * BAR) / BAR) * 100) / 100 };
 }
-function NoteFace({ value, small }: { value: number; small?: boolean }) {
+const barsText = (amount: number) => {
+  const n = Math.round((Math.max(0, amount) / BAR) * 10) / 10;
+  return `${n.toLocaleString('en-IN')} bar${n === 1 ? '' : 's'} (1 bar = ₹1,000)`;
+};
+/** One bar: a gold-bar shape (narrower on top) with a shine; fill < 1 draws a part bar. */
+function MoneyBar({ flow, fill = 1, small, i = 0 }: { flow: Flow; fill?: number; small?: boolean; i?: number }) {
+  const shape = { clipPath: 'polygon(14% 0, 86% 0, 100% 100%, 0 100%)' };
   return (
-    <div className={`relative flex items-center justify-between overflow-hidden rounded-[3px] border bg-gradient-to-br px-1 shadow-sm ${NOTE_STYLE[value]} ${small ? 'h-5 w-10' : 'h-7 w-14'}`}>
-      <span className={`${small ? 'text-[8px]' : 'text-[10px]'} font-black leading-none`}>₹{value}</span>
-      <span className={`rounded-full border border-current/30 bg-white/45 ${small ? 'size-2.5' : 'size-4'}`} />
-      <span className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-white/40" />
+    <motion.div initial={{ opacity: 0, y: -10, scale: 0.7 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ delay: 0.1 + Math.min(i, 20) * 0.03, type: 'spring', stiffness: 320, damping: 20 }}
+      className={`relative shrink-0 ${small ? 'h-3.5 w-6' : 'h-5 w-9'}`}>
+      {fill < 1 ? <div className={`absolute inset-0 ${BAR_EDGE[flow]}`} style={shape} /> : null}
+      <div className="absolute inset-y-0 left-0 overflow-hidden" style={{ width: `${Math.max(12, fill * 100)}%` }}>
+        <div className={`relative h-full bg-gradient-to-br ${BAR_FILL[flow]} ${small ? 'w-6' : 'w-9'}`} style={shape}>
+          <span className="absolute inset-x-[22%] top-[18%] h-[22%] rounded-full bg-white/55" />
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+/** In a line: up to 10 bars, then how many more. */
+function MiniMoney({ amount, flow }: { amount: number; flow: Flow }) {
+  const { whole, part } = barsOf(amount);
+  const shownWhole = Math.min(whole, 10);
+  const showPart = part > 0 && whole < 10;
+  const more = Math.max(0, Math.round((amount / BAR - shownWhole - (showPart ? part : 0)) * 10) / 10);
+  return (
+    <div className="flex items-center gap-[3px]" title={barsText(amount)}>
+      {Array.from({ length: shownWhole }).map((_, k) => <MoneyBar key={k} flow={flow} small i={k} />)}
+      {showPart ? <MoneyBar flow={flow} fill={part} small i={shownWhole} /> : null}
+      {more > 0 ? (
+        <span className={`ml-0.5 rounded-full px-1 text-[9px] font-black text-white ${flow === 'in' ? 'bg-green-600' : 'bg-red-600'}`}>
+          +{Math.ceil(more).toLocaleString('en-IN')}
+        </span>
+      ) : null}
     </div>
   );
 }
+/** In the details: every bar (up to 100), in rows. */
+function FullMoney({ amount, flow }: { amount: number; flow: Flow }) {
+  const { whole, part } = barsOf(amount);
+  const shownWhole = Math.min(whole, 100);
+  const more = whole - shownWhole;
+  return (
+    <div className="rounded-lg bg-white/80 px-1.5 py-1 ring-1 ring-black/5">
+      <div className="flex flex-wrap gap-1">
+        {Array.from({ length: shownWhole }).map((_, k) => <MoneyBar key={k} flow={flow} i={k} />)}
+        {part > 0 && !more ? <MoneyBar flow={flow} fill={part} i={shownWhole} /> : null}
+        {more > 0 ? <span className="self-center text-[10px] font-black text-slate-500">+{more.toLocaleString('en-IN')} more</span> : null}
+      </div>
+      <div className="mt-0.5 text-[10px] font-semibold text-slate-500">{barsText(amount)}</div>
+    </div>
+  );
+}
+/** The small coin that spins while the road is drawn. */
 function CoinFace({ value, small }: { value: number; small?: boolean }) {
   return (
     <div className={`grid place-items-center rounded-full border-2 border-yellow-600 bg-gradient-to-br from-yellow-100 to-yellow-500 font-black text-yellow-900 shadow-sm ${small ? 'size-5 text-[8px]' : 'size-7 text-[10px]'}`}>₹{value}</div>
   );
 }
-/** One denomination as a neat stack (up to 3 notes peeking out) with its count. */
-function NoteStack({ s, i, small }: { s: Stack; i: number; small?: boolean }) {
-  const layers = Math.min(3, s.count);
-  const face = s.coin ? <CoinFace value={s.value} small={small} /> : <NoteFace value={s.value} small={small} />;
-  return (
-    <motion.div initial={{ opacity: 0, y: -18, rotate: -10, scale: 0.8 }} animate={{ opacity: 1, y: 0, rotate: 0, scale: 1 }}
-      transition={{ delay: 0.15 + 0.06 * i, type: 'spring', stiffness: 280, damping: 20 }} className="flex items-center"
-      title={`${s.count} × ₹${s.value} = ₹${(s.count * s.value).toLocaleString('en-IN')}`}>
-      <div className="relative" style={{ paddingTop: (layers - 1) * 2, paddingRight: (layers - 1) * 2 }}>
-        {Array.from({ length: layers - 1 }).map((_, j) => (
-          <div key={j} className="absolute opacity-80" style={{ top: (layers - 2 - j) * 2, left: (j + 1) * 2 }}>{face}</div>
-        )).reverse()}
-        <div className="relative">{face}</div>
-      </div>
-      {s.count > 1 ? <span className={`ml-0.5 rounded-full bg-slate-800 px-1 font-black text-white ${small ? 'text-[8px]' : 'text-[10px]'}`}>×{s.count.toLocaleString('en-IN')}</span> : null}
-    </motion.div>
-  );
-}
-function MiniMoney({ amount }: { amount: number }) {
-  const stacks = useMemo(() => breakdown(amount), [amount]);
-  const shown = stacks.slice(0, 4);
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      {shown.map((s, i) => <NoteStack key={s.value} s={s} i={i} small />)}
-      {stacks.length > shown.length ? <span className="text-[10px] font-bold text-slate-400">+{stacks.length - shown.length}</span> : null}
-    </div>
-  );
-}
-function FullMoney({ amount }: { amount: number }) {
-  const stacks = useMemo(() => breakdown(amount), [amount]);
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {stacks.map((s, i) => (
-        <div key={s.value} className="flex items-center gap-1 rounded-lg bg-white/80 px-1.5 py-1 ring-1 ring-black/5">
-          <NoteStack s={s} i={i} />
-          <span className="text-[10px] font-bold text-slate-600">₹{(s.value * s.count).toLocaleString('en-IN')}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 function CountUp({ value }: { value: number }) {
   const [shown, setShown] = useState(value);
   const from = useRef(0);
@@ -172,7 +169,7 @@ function Bubble({ m, i, changed }: { m: Msg; i: number; changed: boolean }) {
             {[0, 1, 2].map((k) => (
               <motion.span key={k} className="absolute right-24 top-0" initial={{ y: -24, x: k * -20, opacity: 0, rotate: -15 }}
                 animate={{ y: 10, opacity: [0, 1, 0], rotate: 10 }} transition={{ delay: k * 0.15, duration: 1 }}>
-                <NoteFace value={500} small />
+                <MoneyBar flow="in" small />
               </motion.span>
             ))}
           </span>
@@ -182,7 +179,7 @@ function Bubble({ m, i, changed }: { m: Msg; i: number; changed: boolean }) {
             <b className="font-extrabold text-slate-800">{m.who}</b>
             <span className="text-slate-500"> · {m.text}</span>
           </div>
-          <div className="hidden shrink-0 md:block"><MiniMoney amount={m.amount} /></div>
+          <div className="hidden shrink-0 md:block"><MiniMoney amount={m.amount} flow={m.side} /></div>
           <div className={`w-[5.5rem] shrink-0 text-right text-[13px] font-black tabular-nums ${t.amount}`}>{formatINR(m.amount)}</div>
           <span className="flex w-[5.5rem] shrink-0 items-center justify-end gap-0.5">
             <span className={`truncate rounded-full px-1.5 py-px text-[9px] font-bold uppercase ${t.tag}`}>{m.scheduled ? <Clock size={9} className="mr-0.5 inline" /> : null}{m.tag}</span>
@@ -207,7 +204,7 @@ function Bubble({ m, i, changed }: { m: Msg; i: number; changed: boolean }) {
                     </div>
                   ))}
                 </dl>
-                <FullMoney amount={m.amount} />
+                <FullMoney amount={m.amount} flow={m.side} />
                 {m.link ? (
                   <Link to={m.link} onClick={(e) => e.stopPropagation()} className={`inline-flex items-center gap-1 text-[11px] font-bold ${t.amount} hover:underline`}>
                     Open invoice <ExternalLink size={11} />
@@ -255,7 +252,7 @@ function DayPill({ kind, amount, count, roomy, i }: { kind: keyof typeof PILL; a
         </span>
       </div>
       <div className={`font-black tabular-nums leading-tight ${roomy ? 'text-[15px]' : 'text-[11px]'}`}>{formatINR(amount)}</div>
-      {roomy ? <div className="mt-0.5"><MiniMoney amount={amount} /></div> : null}
+      {roomy ? <div className="mt-0.5"><MiniMoney amount={amount} flow={kind === 'out' || kind === 'due' ? 'out' : 'in'} /></div> : null}
     </motion.div>
   );
 }
