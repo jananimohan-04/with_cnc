@@ -217,6 +217,7 @@ export function RetailSyncModal({
       open={open}
       onClose={onClose}
       size="xl"
+      windowControls
       title="Retail Store Integration & Synchronization"
       subtitle="Server-to-server product catalog synchronization and stock consistency"
       footer={
@@ -386,7 +387,7 @@ export function RetailSyncModal({
         </div>
 
         {/* 4. Synchronized Products Table */}
-        <div className="border border-slate-200 rounded-xl overflow-hidden bg-white max-h-[380px] overflow-y-auto">
+        <div className="border border-slate-200 rounded-xl overflow-hidden bg-white max-h-[max(380px,calc(100vh-26rem))] overflow-y-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 sticky top-0 z-10">
               <tr className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
