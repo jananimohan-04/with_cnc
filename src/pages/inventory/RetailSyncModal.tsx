@@ -241,29 +241,29 @@ export function RetailSyncModal({
         )}
 
         {/* 1. Header Cards & Warehouse Designation */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="flex flex-wrap lg:flex-nowrap gap-2 items-stretch">
           {/* Connection status card */}
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Retail Connection</span>
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 w-full lg:w-52 shrink-0 min-w-0">
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Retail Connection</span>
               <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${isConnected ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>
                 <span className={`w-1.5 h-1.5 rounded-full ${isConnected ? 'bg-emerald-600' : 'bg-red-600'}`} />
                 {isConnected ? 'Connected' : 'Disconnected'}
               </span>
             </div>
-            <p className="text-sm font-semibold text-slate-800">{syncState?.store?.name || 'Retail Store'}</p>
-            <p className="text-xs text-slate-500">Company: <b className="text-slate-700">{companyId}</b></p>
+            <p className="text-sm font-semibold text-slate-800 truncate">{syncState?.store?.name || 'Retail Store'}</p>
+            <p className="text-[10px] text-slate-500 truncate" title={companyId}>Company: <b className="text-slate-700">{companyId}</b></p>
           </div>
 
           {/* Designated Retail Warehouse selector */}
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 md:col-span-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5 mb-1.5">
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 w-full lg:w-auto lg:flex-[1.2] min-w-0">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5 mb-1.5">
               <Warehouse size={14} className="text-blue-600" />
               Designated Retail Store Warehouse
             </span>
             <div className="flex items-center gap-2">
               <select
-                className="flex-1 h-9 px-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                className="flex-1 min-w-0 h-9 px-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                 value={selectedWhId}
                 onChange={e => setSelectedWhId(e.target.value)}
               >
@@ -279,67 +279,67 @@ export function RetailSyncModal({
                 onClick={handleSaveDesignation}
                 className="h-9 px-3 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg disabled:opacity-50 transition-colors shrink-0"
               >
-                {savingWh ? <Loader2 size={13} className="animate-spin" /> : 'Save Designation'}
+                {savingWh ? <Loader2 size={13} className="animate-spin" /> : 'Save'}
               </button>
             </div>
           </div>
-        </div>
 
-        {/* 2. KPI Summary Counters */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          {/* 2. KPI Summary Counters */}
+          <div className="grid grid-cols-5 gap-2 w-full lg:w-auto lg:flex-[2] min-w-0">
           <div
             onClick={() => setStatusFilter('synced')}
-            className={`p-2.5 rounded-xl border cursor-pointer transition-all ${statusFilter === 'synced' ? 'bg-emerald-50 border-emerald-300 shadow-sm' : 'bg-white border-slate-200 hover:bg-slate-50'}`}
+            className={`px-2.5 py-2 min-w-0 rounded-xl border cursor-pointer transition-all ${statusFilter === 'synced' ? 'bg-emerald-50 border-emerald-300 shadow-sm' : 'bg-white border-slate-200 hover:bg-slate-50'}`}
           >
-            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1 whitespace-nowrap overflow-hidden">
               <CheckCircle2 size={12} className="text-emerald-600" /> Synced
             </p>
-            <p className="text-xl font-bold text-emerald-700 mt-1">{summary.synced}</p>
-            <p className="text-[10px] text-slate-400">Available in store</p>
+            <p className="text-xl font-bold text-emerald-700 mt-0.5 leading-tight">{summary.synced}</p>
+            <p className="text-[10px] text-slate-400 truncate">Available in store</p>
           </div>
 
           <div
             onClick={() => setStatusFilter('updated')}
-            className={`p-2.5 rounded-xl border cursor-pointer transition-all ${statusFilter === 'updated' ? 'bg-blue-50 border-blue-300 shadow-sm' : 'bg-white border-slate-200 hover:bg-slate-50'}`}
+            className={`px-2.5 py-2 min-w-0 rounded-xl border cursor-pointer transition-all ${statusFilter === 'updated' ? 'bg-blue-50 border-blue-300 shadow-sm' : 'bg-white border-slate-200 hover:bg-slate-50'}`}
           >
-            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1 whitespace-nowrap overflow-hidden">
               <RefreshCw size={12} className="text-blue-600" /> Updated
             </p>
-            <p className="text-xl font-bold text-blue-700 mt-1">{summary.updated}</p>
-            <p className="text-[10px] text-slate-400">Stock updated</p>
+            <p className="text-xl font-bold text-blue-700 mt-0.5 leading-tight">{summary.updated}</p>
+            <p className="text-[10px] text-slate-400 truncate">Stock updated</p>
           </div>
 
           <div
             onClick={() => setStatusFilter('pending')}
-            className={`p-2.5 rounded-xl border cursor-pointer transition-all ${statusFilter === 'pending' ? 'bg-amber-50 border-amber-300 shadow-sm' : 'bg-white border-slate-200 hover:bg-slate-50'}`}
+            className={`px-2.5 py-2 min-w-0 rounded-xl border cursor-pointer transition-all ${statusFilter === 'pending' ? 'bg-amber-50 border-amber-300 shadow-sm' : 'bg-white border-slate-200 hover:bg-slate-50'}`}
           >
-            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1 whitespace-nowrap overflow-hidden">
               <Clock size={12} className="text-amber-600" /> Pending
             </p>
-            <p className="text-xl font-bold text-amber-700 mt-1">{summary.pending}</p>
-            <p className="text-[10px] text-slate-400">Content review</p>
+            <p className="text-xl font-bold text-amber-700 mt-0.5 leading-tight">{summary.pending}</p>
+            <p className="text-[10px] text-slate-400 truncate">Content review</p>
           </div>
 
           <div
             onClick={() => setStatusFilter('failed')}
-            className={`p-2.5 rounded-xl border cursor-pointer transition-all ${statusFilter === 'failed' ? 'bg-red-50 border-red-300 shadow-sm' : 'bg-white border-slate-200 hover:bg-slate-50'}`}
+            className={`px-2.5 py-2 min-w-0 rounded-xl border cursor-pointer transition-all ${statusFilter === 'failed' ? 'bg-red-50 border-red-300 shadow-sm' : 'bg-white border-slate-200 hover:bg-slate-50'}`}
           >
-            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1 whitespace-nowrap overflow-hidden">
               <XCircle size={12} className="text-red-600" /> Failed
             </p>
-            <p className="text-xl font-bold text-red-700 mt-1">{summary.failed}</p>
-            <p className="text-[10px] text-slate-400">Requires retry</p>
+            <p className="text-xl font-bold text-red-700 mt-0.5 leading-tight">{summary.failed}</p>
+            <p className="text-[10px] text-slate-400 truncate">Requires retry</p>
           </div>
 
           <div
             onClick={() => setStatusFilter('removed')}
-            className={`p-2.5 rounded-xl border cursor-pointer transition-all ${statusFilter === 'removed' ? 'bg-slate-100 border-slate-400 shadow-sm' : 'bg-white border-slate-200 hover:bg-slate-50'}`}
+            className={`px-2.5 py-2 min-w-0 rounded-xl border cursor-pointer transition-all ${statusFilter === 'removed' ? 'bg-slate-100 border-slate-400 shadow-sm' : 'bg-white border-slate-200 hover:bg-slate-50'}`}
           >
-            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1 whitespace-nowrap overflow-hidden">
               <AlertTriangle size={12} className="text-slate-500" /> Excluded
             </p>
-            <p className="text-xl font-bold text-slate-700 mt-1">{summary.removed}</p>
-            <p className="text-[10px] text-slate-400">Moved / inactive</p>
+            <p className="text-xl font-bold text-slate-700 mt-0.5 leading-tight">{summary.removed}</p>
+            <p className="text-[10px] text-slate-400 truncate">Moved / inactive</p>
+          </div>
           </div>
         </div>
 

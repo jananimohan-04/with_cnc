@@ -1281,7 +1281,7 @@ export async function moveStageRecord(
     const qty = Number(extraFields.quantity) || Number(extraFields.received_qty) || Number(sourceCard.qty) || 0;
     const price = Number(extraFields.price) || 0;
     if (!(qty > 0)) return { ok: false, message: 'Enter a quantity greater than zero.' };
-    if (!(price > 0)) return { ok: false, message: 'Enter the purchase price. A price is never assumed to be zero.' };
+    if (!(price > 0) && !['CUSTOMER DC', 'NO DC', 'NODC', 'NEW PART', 'NEWPART', 'NEW PROJECT', 'NEWPROJECT'].includes(category)) return { ok: false, message: 'Enter the purchase price. A price is never assumed to be zero.' };
     const discount = pct(extraFields.discount, 0);
     const gst = pct(extraFields.gst, 18);
     const inwardDate = isoDateLoose(String(extraFields.inward_date ?? '')) || orderDate;

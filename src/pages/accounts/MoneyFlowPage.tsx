@@ -64,18 +64,32 @@ function MoneyBar({ flow, fill = 1, small, tiny, i = 0 }: { flow: Flow; fill?: n
     </span>
   );
 }
-/** All the bundles of an amount, wrapping onto more rows when there are many. */
+/** Bundles pile up on each other: one pile holds up to 10 bundles (₹10,000). */
+const PILE = 10;
+const pileCount = (amount: number) => Math.ceil(bundleCount(amount) / PILE);
+/** All the bundles of an amount, piled up cumulatively: ₹48,970 = four full piles of 10 and a pile of 9. */
 function MiniMoney({ amount, flow, big, tiny }: { amount: number; flow: Flow; big?: boolean; tiny?: boolean }) {
   const { whole, part } = barsOf(amount);
+  const fills: number[] = [...Array.from({ length: whole }, () => 1), ...(part > 0 ? [part] : [])];
+  const piles: number[][] = [];
+  for (let k = 0; k < fills.length; k += PILE) piles.push(fills.slice(k, k + PILE));
+  const w = tiny ? 17 : big ? 40 : 30, h = tiny ? 10 : big ? 24 : 18, step = tiny ? 2 : big ? 4 : 3;
   return (
-    <div className="flex flex-wrap items-center gap-x-0.5 gap-y-0.5" title={barsText(amount)}>
-      {Array.from({ length: whole }).map((_, k) => <MoneyBar key={k} flow={flow} small={!big && !tiny} tiny={tiny} i={k} />)}
-      {part > 0 ? <MoneyBar flow={flow} fill={part} small={!big && !tiny} tiny={tiny} i={whole} /> : null}
+    <div className="flex flex-wrap items-end gap-x-1 gap-y-0.5" title={barsText(amount)}>
+      {piles.map((pile, p) => (
+        <span key={p} className="relative inline-block shrink-0" style={{ width: w, height: h + (pile.length - 1) * step }}>
+          {pile.map((f, k) => (
+            <span key={k} className="absolute left-0" style={{ bottom: k * step, zIndex: k }}>
+              <MoneyBar flow={flow} fill={f} small={!big && !tiny} tiny={tiny} i={p * PILE + k} />
+            </span>
+          ))}
+        </span>
+      ))}
     </div>
   );
 }
-/** Up to this many bundles sit in the line itself; more go on rows under it. */
-const INLINE_BUNDLES = 8;
+/** Up to this many piles sit in the line itself; more go on rows under it. */
+const INLINE_PILES = 8;
 /** The small coin that spins while the road is drawn. */
 function CoinFace({ value, small }: { value: number; small?: boolean }) {
   return (
@@ -171,14 +185,14 @@ function Bubble({ m, i, changed, nearRoad }: { m: Msg; i: number; changed: boole
             <b className="font-extrabold text-white">{m.who}</b>
             <span className="text-white/85"> · {m.text}</span>
           </div>
-          {bundleCount(m.amount) <= INLINE_BUNDLES ? <div className="hidden shrink-0 rounded-lg bg-white/95 px-1 py-0.5 shadow-inner md:block"><MiniMoney amount={m.amount} flow={m.side} /></div> : null}
+          {pileCount(m.amount) <= INLINE_PILES ? <div className="hidden shrink-0 rounded-lg bg-white/95 px-1 py-0.5 shadow-inner md:block"><MiniMoney amount={m.amount} flow={m.side} /></div> : null}
           <div className="w-[5.5rem] shrink-0 text-right text-[13px] font-black tabular-nums text-white drop-shadow-sm">{formatINR(m.amount)}</div>
-          <span className="flex w-[5.5rem] shrink-0 items-center justify-end gap-0.5">
+          <span className="flex w-[7rem] shrink-0 items-center justify-end gap-0.5">
             <span className={`truncate rounded-full px-1.5 py-px text-[9px] font-bold uppercase ${t.tag}`}>{m.scheduled ? <Clock size={9} className="mr-0.5 inline" /> : null}{m.tag}</span>
             {m.ticks ? (m.ticks === 2 ? <CheckCheck size={13} className="shrink-0 text-white" /> : <Check size={13} className="shrink-0 text-white/70" />) : null}
           </span>
         </div>
-        {bundleCount(m.amount) > INLINE_BUNDLES ? <div className="mb-1 mt-0.5 hidden rounded-lg bg-white/95 px-1 py-0.5 shadow-inner md:block"><MiniMoney amount={m.amount} flow={m.side} /></div> : null}
+        {pileCount(m.amount) > INLINE_PILES ? <div className="mb-1 mt-0.5 hidden rounded-lg bg-white/95 px-1 py-0.5 shadow-inner md:block"><MiniMoney amount={m.amount} flow={m.side} /></div> : null}
         {m.progress && m.progress.of > 0 && m.progress.done > 0 && m.progress.done < m.progress.of ? (
           <div className="mb-0.5 h-0.5 overflow-hidden rounded-full bg-white/30">
             <motion.div className="h-full rounded-full bg-white" initial={{ width: 0 }}
@@ -614,7 +628,7 @@ export function MoneyFlowPage() {
           : state === 'part' ? `Invoice ${r.invoice_no} · paid ${inr(received)} of ${inr(total)}, ${inr(balance)} to come`
           : `Invoice ${r.invoice_no} raised · waiting for payment`,
         amount: state === 'paid' ? total : balance,
-        tag: state === 'paid' ? 'Paid' : state === 'part' ? 'Part paid' : 'Not paid',
+        tag: state === 'paid' ? 'Paid' : state === 'part' ? 'Part paid' : 'Yet to be paid',
         ticks: state === 'unpaid' ? 1 : 2,
         ticksColor: state === 'paid' ? 'text-emerald-500' : 'text-amber-500',
         progress: { done: received, of: total },
@@ -743,7 +757,7 @@ export function MoneyFlowPage() {
 
   const shown = useMemo(() => data.msgs.filter((m) =>
     filter === 'all' ? true : filter === 'in' ? m.side === 'in' : filter === 'out' ? m.side === 'out'
-      : (m.tag === 'Not paid' || m.tag === 'Part paid' || m.scheduled)), [data.msgs, filter]);
+      : (m.tag === 'Yet to be paid' || m.tag === 'Part paid' || m.scheduled)), [data.msgs, filter]);
 
   // like a chat: open at the latest message
   useEffect(() => {
@@ -762,7 +776,7 @@ export function MoneyFlowPage() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="flex h-full min-h-0 flex-col p-1.5">
-        <div className="flex h-[calc(100dvh-132px)] min-h-[440px] w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg">
+        <div className="flex min-h-[440px] flex-1 w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg">
           {/* ---------------- one slim bar: period · filter · view (more room for the money below) */}
           <div className="flex flex-wrap items-center gap-1.5 bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 px-2 py-1.5 text-white">
             <span className="px-1 text-[13px] font-black">Money Flow</span>

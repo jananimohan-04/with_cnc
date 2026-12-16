@@ -143,6 +143,8 @@ export const baseUniqueNo = (s: any): string =>
 // Only Inward records belonging to customer dc, new project / new part, and no dc are shown on the Kanban board.
 // Other categories (e.g. GOODS PURCHASE, SERVICE PURCHASE, EXPENSES) remain fully functional in the backend
 // and continue to be listed on the Inward Page.
+/** Customer's own goods (no purchase): the price is optional for these inward categories. */
+export const PRICE_OPTIONAL_INWARD = ['CUSTOMER DC', 'NO DC', 'NODC', 'NEW PART', 'NEWPART', 'NEW PROJECT', 'NEWPROJECT'];
 const KANBAN_INWARD_CATEGORIES = ['CUSTOMER DC', 'DC', 'NO DC', 'NODC', 'NEW PART', 'NEW PROJECT', 'NEWPART', 'NEWPROJECT'];
 const isKanbanInwardCategory = (cat: any): boolean => {
   const raw = String(cat || '').trim().toUpperCase();
@@ -7312,8 +7314,8 @@ export function SalesPipelinePage() {
       if (cat !== 'EXPENSES' && !it.productKey) { alert(`Select "${it.productName || 'the product'}" from the product catalogue or enquiry list — arbitrary names are not allowed.`); return; }
       if (!it.productName && !it.partName && cat !== 'EXPENSES') { alert('Select a product for each line.'); return; }
       if ((Number(it.quantity) || 0) <= 0) { alert('Enter a quantity greater than zero for each part.'); return; }
-      // A purchase price is never assumed: zero/blank blocks the save.
-      if ((Number(it.price) || 0) <= 0) { alert(`Enter the purchase price for "${label}". A price is never assumed to be zero.`); return; }
+      // A purchase price is never assumed: zero/blank blocks the save (customer's own goods excepted).
+      if (!PRICE_OPTIONAL_INWARD.includes(cat) && (Number(it.price) || 0) <= 0) { alert(`Enter the purchase price for "${label}". A price is never assumed to be zero.`); return; }
       const d = Number(it.discount) || 0, gg = Number(it.gst) || 0;
       if (d < 0 || d > 100) { alert(`Discount for "${label}" must be between 0 and 100%.`); return; }
       if (gg < 0 || gg > 100) { alert(`GST for "${label}" must be between 0 and 100%.`); return; }
@@ -9617,6 +9619,7 @@ export function SalesPipelinePage() {
                 </div>
                 {(group.items || []).map((item: any, ii: number) => {
                   const isExp = (group.category || inwardForm.category || 'GOODS PURCHASE') === 'EXPENSES';
+                  const priceMark = PRICE_OPTIONAL_INWARD.includes(String(group.category || inwardForm.category || 'GOODS PURCHASE').trim().toUpperCase()) ? '' : ' *';
                   const fullRef = String(item.productRef || item.productDisplay || item.productName || '');
                   return (
                   <Fragment key={ii}>
@@ -9659,11 +9662,11 @@ export function SalesPipelinePage() {
                     )}
                     {opts?.popup ? (
                       <div className="flex min-w-0 items-center gap-1">
-                        <span className={inlineLbl}>Price *</span>
+                        <span className={inlineLbl}>Price{priceMark}</span>
                         <input type="number" min="0" className={`${compactInput} w-full min-w-0`} placeholder="Price" value={item.price || ''} onChange={e=>setItem(ii, { price: e.target.value })} />
                       </div>
                     ) : (
-                      <input type="number" min="0" className={`${compactInput} w-[4rem] shrink-0`} placeholder="Price *" title="Price *" value={item.price || ''} onChange={e=>setItem(ii, { price: e.target.value })} />
+                      <input type="number" min="0" className={`${compactInput} w-[4rem] shrink-0`} placeholder={`Price${priceMark}`} title={`Price${priceMark}`} value={item.price || ''} onChange={e=>setItem(ii, { price: e.target.value })} />
                     )}
                     {opts?.popup ? (
                       <div className="flex min-w-0 items-center gap-1">
