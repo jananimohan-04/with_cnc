@@ -47,6 +47,8 @@ export interface MindMapRecord {
   node_count?: number;
   my_role?: MindMapRole;
   creator_name?: string;
+  /** For the card: the main topic and its first branches (with how many nodes hang under each). */
+  preview?: { root: string; branches: { title: string; kids: number }[] };
 }
 
 export interface MindMapNode {

@@ -121,7 +121,17 @@ export const mindMapApi = {
     const creatorIds = Array.from(new Set(maps.map((m) => m.created_by)));
 
     const [nodesRes, membersRes, creatorsRes] = await Promise.all([
-      supabase.from('mind_map_nodes').select('mind_map_id').in('mind_map_id', mapIds),
+      // every node (a few columns), page by page: the count and the small map shown on each card
+      (async () => {
+        const rows: any[] = [];
+        for (let from = 0; from < 20000; from += 1000) {
+          const r = await supabase.from('mind_map_nodes').select('mind_map_id, id, parent_node_id, title, sort_order').in('mind_map_id', mapIds).range(from, from + 999);
+          if (r.error) return from ? { data: rows } : await supabase.from('mind_map_nodes').select('mind_map_id').in('mind_map_id', mapIds);
+          rows.push(...(r.data ?? []));
+          if ((r.data ?? []).length < 1000) break;
+        }
+        return { data: rows };
+      })(),
       currentUserId
         ? supabase
             .from('mind_map_members')
@@ -135,8 +145,27 @@ export const mindMapApi = {
     ]);
 
     const counts = new Map<string, number>();
+    const byMap = new Map<string, any[]>();
     for (const n of (nodesRes.data ?? []) as any[]) {
       counts.set(n.mind_map_id, (counts.get(n.mind_map_id) ?? 0) + 1);
+      if (n.id) (byMap.get(n.mind_map_id) ?? byMap.set(n.mind_map_id, []).get(n.mind_map_id)!).push(n);
+    }
+    // the main topic and its first branches, for the small animated map on the card
+    const previews = new Map<string, NonNullable<MindMapRecord['preview']>>();
+    const order = (a: any, b: any) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0);
+    for (const [id, list] of byMap) {
+      const root = list.filter((n) => !n.parent_node_id).sort(order)[0];
+      if (!root) continue;
+      const under = new Map<string, any[]>();
+      for (const n of list) if (n.parent_node_id) (under.get(n.parent_node_id) ?? under.set(n.parent_node_id, []).get(n.parent_node_id)!).push(n);
+      const below = (nid: string, seen = new Set<string>()): number => {
+        if (seen.has(nid)) return 0;
+        seen.add(nid);
+        return (under.get(nid) ?? []).reduce((t, n) => t + 1 + below(n.id, seen), 0);
+      };
+      const branches = (under.get(root.id) ?? []).sort(order).slice(0, 8)
+        .map((n) => ({ title: String(n.title || ''), kids: below(n.id) }));
+      previews.set(id, { root: String(root.title || ''), branches });
     }
 
     const roleMap = new Map<string, MindMapRole>();
@@ -152,6 +181,7 @@ export const mindMapApi = {
     return maps.map((m) => ({
       ...m,
       node_count: counts.get(m.id) ?? 0,
+      preview: previews.get(m.id),
       my_role:
         isAdmin || (currentUserId && m.created_by === currentUserId)
           ? 'owner'

@@ -21,6 +21,7 @@ import { mindMapApi } from '@/lib/mindmap/api';
 import { MIND_MAP_TEMPLATES } from '@/lib/mindmap/templates';
 import type { MindMapMember, MindMapRecord, MindMapTemplate } from '@/lib/mindmap/types';
 import { ShareMindMapModal } from './ShareMindMapModal';
+import { MindMapPreview } from './MindMapPreview';
 
 function formatDateTime(iso: string): string {
   try {
@@ -144,7 +145,7 @@ export function MindMapWorkspacePage() {
     try {
       const copy = await mindMapApi.duplicateMindMap(m.id, `${m.title} (Copy)`);
       setMaps((prev) => [
-        { ...copy, node_count: m.node_count, my_role: 'owner', creator_name: profile?.full_name || 'You' },
+        { ...copy, node_count: m.node_count, preview: m.preview, my_role: 'owner', creator_name: profile?.full_name || 'You' },
         ...prev,
       ]);
     } catch (e) {
@@ -437,6 +438,7 @@ export function MindMapWorkspacePage() {
                     className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition-all hover:border-blue-300 hover:shadow-md"
                   >
                     <div>
+                      <MindMapPreview map={m} onOpen={() => navigate(`/mind-map/editor/${m.id}`)} />
                       <div className="flex items-start justify-between gap-2">
                         <button
                           type="button"
