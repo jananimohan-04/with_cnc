@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase';
-import { attachDateTimeToProduct, getProductBaseName } from '@/pages/sales/SalesPipelinePage';
+import { attachDateTimeToProduct, baseUniqueNo, getProductBaseName } from '@/pages/sales/SalesPipelinePage';
 import { productWithCompany } from '@/lib/productLabel';
 
 // A product is made of parts. Production and Scheduling plan each PART:
@@ -87,15 +87,34 @@ export function buildProductChoices(salesOrders: any[], inwards: any[]): Product
   return out.sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));
 }
 
+/** The sales order an inward belongs to: the one it names, else the one with the same unique number (as on the kanban). */
+function inwardOrderKey(w: any, orders: any[]): string {
+  const ref = norm(w?.sales_order_ref);
+  if (ref) return ref;
+  const base = norm(baseUniqueNo(w?.project_name || ''));
+  if (!base) return '';
+  const o = orders.find((x) => norm(baseUniqueNo(x?.lead_no || '')) === base || norm(baseUniqueNo(x?.order_no || '')) === base);
+  return o ? norm(o.order_no) : '';
+}
+
 export function buildPartChoices(products: ProductChoice[], inwards: any[], workOrders: any[]): PartChoice[] {
   const live = (inwards ?? []).filter((w) => w?.status !== 'Deleted' && isPartInward(w) && String(w?.part_name ?? '').trim());
   const wos = workOrders ?? [];
   const out: PartChoice[] = [];
+  // the sales orders behind the products, so each inward is counted only for its own order
+  const orders = [...new Map(products.filter((p) => p.so).map((p) => [norm(p.so.order_no), p.so])).values()];
+  const orderNos = new Set(orders.map((o) => norm(o.order_no)));
+  const orderOf = new Map(live.map((w) => [w, inwardOrderKey(w, orders)]));
   for (const p of products) {
-    // Part lines received for this product (grouped by part name + number).
+    // Part lines received for this product (grouped by part name + number). A product of a sales order takes only the inwards
+    // of that order; a product known only from inwards takes the inwards that belong to no listed order. Inwards of other
+    // orders with the same product name are not added in (they made the quantities too big: 250 instead of 100).
+    const mine = p.so ? norm(p.so.order_no) : '';
     const groups = new Map<string, { part: string; partNumber: string; qty: number }>();
     for (const w of live) {
       if (baseKey(w.product_name) !== baseKey(p.name)) continue;
+      const of = orderOf.get(w) ?? '';
+      if (p.so ? of !== mine : orderNos.has(of)) continue;
       const k = `${norm(w.part_name)}|${norm(w.part_number)}`;
       const g = groups.get(k) ?? { part: String(w.part_name).trim(), partNumber: String(w.part_number ?? '').trim(), qty: 0 };
       g.qty += num(w.quantity);
@@ -105,7 +124,7 @@ export function buildPartChoices(products: ProductChoice[], inwards: any[], work
       const isSameAsProduct = baseKey(g.part) === baseKey(p.name);
       const used = wos.filter((w) => isSameAsProduct
         ? (!isPartOrder(w) && (!p.so || norm(w.sales_order) === norm(p.so.order_no)) && (baseKey(w.part_name) === baseKey(p.name) || baseKey(w.product_name) === baseKey(p.name)))
-        : (isPartOrder(w) && baseKey(w.product_name) === baseKey(p.name) && norm(w.part_name) === norm(g.part))
+        : (isPartOrder(w) && baseKey(w.product_name) === baseKey(p.name) && norm(w.part_name) === norm(g.part) && (!p.so || !norm(w.sales_order) || norm(w.sales_order) === mine))
       ).reduce((s, w) => s + num(w.quantity), 0);
       const remaining = Math.max(0, g.qty - used);
       const labelPrefix = isSameAsProduct ? '' : `${g.part} – `;
@@ -174,7 +193,8 @@ export function workOrdersForPart(choice: PartChoice, workOrders: any[]): any[] 
       const matchName = baseKey(w.part_name) === baseKey(choice.productName) || baseKey(w.product_name) === baseKey(choice.productName);
       return matchSo && matchName;
     }
-    return isPartOrder(w) && baseKey(w.product_name) === baseKey(choice.productName) && norm(w.part_name) === norm(choice.part);
+    return isPartOrder(w) && baseKey(w.product_name) === baseKey(choice.productName) && norm(w.part_name) === norm(choice.part)
+      && (!choice.so || !norm(w.sales_order) || norm(w.sales_order) === norm(choice.so.order_no));
   });
 }
 
