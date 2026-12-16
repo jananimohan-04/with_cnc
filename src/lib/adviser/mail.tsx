@@ -2,12 +2,13 @@
 // the person checks / edits it and presses Send, or says "send" (அனுப்பு). Nothing is sent without one of the two.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, ExternalLink, Loader2, Mail, Send, Trash2, X } from 'lucide-react';
+import { CheckCircle2, ExternalLink, FileText, Loader2, Mail, Send, Trash2, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { MAIL_ACCOUNTS_CHANGED } from '@/lib/mailIntegrationService';
 import { serverPost } from './serverAi';
+import { attachLabel, type MailAttach } from './attachTypes';
 
-export interface EmailDraft { to: string; cc?: string; subject: string; body: string }
+export interface EmailDraft { to: string; cc?: string; subject: string; body: string; /** invoices / quotations sent as PDF files */ attach?: MailAttach[] }
 export interface MailInfo { provider: string | null; smtp_host: string; smtp_port: number; smtp_user: string; from_name: string | null; verified_at: string | null; last_error: string | null }
 /** A mail ID connected on the Email Integration page that this person may send from. */
 export interface Mailbox { id: string; email: string; name: string }
@@ -160,6 +161,9 @@ export async function sendLatestEmail(): Promise<{ status: 'none' | 'sent' | 'no
 // ------------------------------------------------------------------ the draft card in the chat
 export function EmailCard({ draft, onConnect }: { draft: EmailDraft; onConnect: () => void }) {
   const { state, companyId } = useAdviserMail();
+  const { company, email: authEmail } = useAuth();
+  const [files, setFiles] = useState<MailAttach[]>(() => draft.attach ?? []);
+  const [making, setMaking] = useState(false);   // building the PDFs before sending
   const [from, setFrom] = useState<string | null>(null);   // a mailbox id; '' = the person's own mail
   const choices = [...(state?.mail ? [{ id: '', email: state.mail.smtp_user }] : []), ...(state?.mailboxes ?? [])]
     .filter((x, i, l) => l.findIndex((y) => y.email.toLowerCase() === x.email.toLowerCase()) === i);
@@ -170,7 +174,16 @@ export function EmailCard({ draft, onConnect }: { draft: EmailDraft; onConnect: 
   const send = async (): Promise<string | null> => {
     setPhase('sending'); setErr('');
     try {
-      await serverPost('/api/adviser-mail/send', { to: d.to, cc: d.cc, subject: d.subject, body: d.body, account_id: sender?.id || undefined, company_id: companyId });
+      // the invoice / quotation PDFs, made exactly like the Invoices and Quotations pages make them
+      let attachments: { name: string; type: string; data: string }[] = [];
+      if (live.current.files.length) {
+        setMaking(true);
+        try {
+          const { buildMailFile } = await import('./attachments');
+          attachments = await Promise.all(live.current.files.map((a) => buildMailFile(a, { company, email: authEmail })));
+        } finally { setMaking(false); }
+      }
+      await serverPost('/api/adviser-mail/send', { to: d.to, cc: d.cc, subject: d.subject, body: d.body, attachments, account_id: sender?.id || undefined, company_id: companyId });
       setPhase('sent');
       return null;
     } catch (e) {
@@ -182,8 +195,8 @@ export function EmailCard({ draft, onConnect }: { draft: EmailDraft; onConnect: 
     }
   };
   // while it waits, saying "send" in the chat sends it (with what is in the boxes now)
-  const live = useRef({ d, connected: !!state?.connected, send });
-  live.current = { d, connected: !!state?.connected, send };
+  const live = useRef({ d, connected: !!state?.connected, send, files });
+  live.current = { d, connected: !!state?.connected, send, files };
   useEffect(() => {
     if (phase !== 'edit') return;
     const entry: OpenDraft = {
@@ -210,8 +223,22 @@ export function EmailCard({ draft, onConnect }: { draft: EmailDraft; onConnect: 
         <label className="flex items-center gap-2"><span className="w-12 shrink-0 text-[11px] font-semibold text-slate-500">Subject</span>
           <input className={`${field} font-semibold`} disabled={locked} value={d.subject} onChange={(e) => setD({ ...d, subject: e.target.value })} /></label>
         <textarea className={`${field} min-h-[9rem] leading-relaxed`} disabled={locked} value={d.body} onChange={(e) => setD({ ...d, body: e.target.value })} />
+        {files.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold text-slate-500">Attached</span>
+            {files.map((a, i) => (
+              <span key={`${a.kind}${a.no}`} className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
+                <FileText size={12} />{attachLabel(a)}
+                {!locked && (
+                  <button type="button" title="Do not attach" onClick={() => setFiles(files.filter((_, k) => k !== i))} className="rounded-full p-0.5 hover:bg-rose-100"><X size={10} /></button>
+                )}
+              </span>
+            ))}
+            {making && <span className="inline-flex items-center gap-1 text-[11px] text-slate-500"><Loader2 size={11} className="animate-spin" />Making the PDF…</span>}
+          </div>
+        )}
         {phase === 'sent' ? (
-          <p className="flex items-center gap-1.5 rounded-md bg-emerald-100 px-2 py-1.5 text-xs font-bold text-emerald-800"><CheckCircle2 size={14} />Sent to {d.to}{d.cc ? ` (cc ${d.cc})` : ''}</p>
+          <p className="flex items-center gap-1.5 rounded-md bg-emerald-100 px-2 py-1.5 text-xs font-bold text-emerald-800"><CheckCircle2 size={14} />Sent to {d.to}{d.cc ? ` (cc ${d.cc})` : ''}{files.length ? ` with ${files.length} PDF${files.length === 1 ? '' : 's'}` : ''}</p>
         ) : !state?.connected ? (
           <button type="button" onClick={onConnect} className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-50">
             <Mail size={13} />Connect your e-mail to send this

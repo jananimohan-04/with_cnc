@@ -1,4 +1,3 @@
-import { defaultTermsText } from '@/lib/termsLibrary';
 import { useEffect, useState, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Download, Upload, Eye, FileText, Plus, Printer, CreditCard, ChevronLeft, ChevronRight, Trash2, ChevronDown, Search, Check, X, Pencil } from 'lucide-react';
@@ -16,14 +15,15 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useHeaderKpis } from '@/contexts/HeaderKpiContext';
 import { DocumentProfileButton } from '@/components/DocumentProfileButton';
 import { useSort, SortLabel } from '@/components/ui/SortHeader';
-import { buildSalesInvoiceDocument, downloadSalesInvoice, fetchCompanyPrintDetails, salesInvoicePreviewUrl } from '@/lib/brandedDocument';
+import { buildSalesInvoiceDocument, downloadSalesInvoice, salesInvoicePreviewUrl } from '@/lib/brandedDocument';
 import { printBuilt } from '@/lib/printCopies';
+import { invoicePdfInput } from '@/lib/invoicePdfInput';
 import { InvoiceTemplateButton } from '@/components/InvoiceTemplateButton';
 import { WhatsAppSendButton } from '@/components/WhatsAppSendButton';
 import { splitProductAndRef, combineProductAndRef, formatFullReference } from '@/lib/productLabel';
 import { loadTerms } from '@/lib/termsLibrary';
 import { HeaderSelect } from '../../components/ui/HeaderFilter';
-import { isNonSalesDoc, isSalesInvoiceType, invoiceDocTitle } from '@/lib/invoiceTypes';
+import { isNonSalesDoc, isSalesInvoiceType } from '@/lib/invoiceTypes';
 import { HsnDatalist } from '@/components/HsnDatalist';
 import { useAllCompanyAddresses } from '@/components/AddressPick';
 import { addAddress } from '@/lib/companyAddresses';
@@ -961,61 +961,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
     finally { setBusy(false); }
   };
   // The invoice as the PDF layout (same document as Download), built from a saved invoice record.
-  const buildInvoicePdfInput = async (inv: any) => {
-    const comp = await fetchCompanyPrintDetails((company as any)?.id);
-    const basic = Number(inv.basic_value ?? inv.taxable_value ?? 0) || 0;
-    const disc = Number(inv.discount_amount ?? inv.discount ?? 0) || 0;
-    const sub = Number(inv.subtotal) || (basic + disc);
-    const cg = Number(inv.cgst) || 0;
-    const sg = Number(inv.sgst) || 0;
-    const ig = Number(inv.igst) || 0;
-    const rateOf = (a: number) => (basic > 0 && a > 0 ? Math.round((a / basic) * 10000) / 100 : null);
-    let dcDate: string | null = null;
-    if (inv.dc_no) {
-      try {
-        const firstDc = String(inv.dc_no).split(/[,;/]+/)[0]?.trim();
-        const dr = await supabase.from('cnc_deliveries').select('delivery_date').eq('delivery_no', firstDc || inv.dc_no).order('created_at').limit(1).maybeSingle();
-        if (!dr.error && dr.data) dcDate = (dr.data as any).delivery_date || null;
-      } catch { /* date stays empty */ }
-    }
-    const custMatch: any = (customers || []).find((x: any) =>
-      String(x.name || '').trim().toLowerCase() === String(inv.customer_name || '').trim().toLowerCase() ||
-      String(x.id || '') === String(inv.customer_id || '')
-    ) || {};
-    const partyAddress = inv.billing_address || custMatch.address || [custMatch.city, custMatch.state, custMatch.pincode].filter(Boolean).join(', ') || custMatch.city || '';
-    const partyGstin = inv.customer_gstin || custMatch.gst || custMatch.gstin || custMatch.gst_number || '';
-    const partyCode = String(custMatch.id || inv.customer_id || '');
-    return {
-      companyName: company?.company_name || 'ARGUS CNC',
-      companyGstin: comp.gstin,
-      title: invoiceDocTitle(inv.invoice_type),
-      docType: inv.invoice_type || 'Sales Invoice',
-      docNo: inv.invoice_no,
-      invDate: inv.invoice_date,
-      partyName: inv.customer_name || '',
-      partyAddress,
-      partyCode,
-      partyGstin,
-      dcNo: inv.dc_no || '',
-      dcDate,
-      poNo: inv.po_no || '',
-      items: (inv.items || []).map((item: any) => {
-        const q = Number(item.quantity) || 0;
-        const r = Number(item.rate) || 0;
-        return { description: item.description || '', hsn: item.hsn || '', qty: q, unit: item.unit || '', price: r, amount: Number(item.amount ?? q * r) || 0 };
-      }),
-      subtotal: sub,
-      discountAmount: disc,
-      basicValue: basic,
-      cgstRate: rateOf(cg), cgstAmt: cg,
-      sgstRate: rateOf(sg), sgstAmt: sg,
-      igstRate: rateOf(ig), igstAmt: ig,
-      roundOff: Number(inv.round_off) || 0,
-      grandTotal: Number(inv.total ?? inv.grand_total ?? inv.total_amount ?? inv.amount ?? 0) || Math.round((basic + cg + sg + ig + (Number(inv.round_off) || 0)) * 100) / 100,
-      bankLines: comp.bankLines,
-      terms: defaultTermsText((company as any)?.id),
-    };
-  };
+  const buildInvoicePdfInput = (inv: any) => invoicePdfInput(inv, { company, customers });
   // Print opens the browser's print box on the real invoice PDF (not a plain table).
   const printInvoice = async (invToPrint?: any) => {
     let inv = invToPrint || selected;

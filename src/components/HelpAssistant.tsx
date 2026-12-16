@@ -54,7 +54,16 @@ const ENDPOINT = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/help-assista
 const GUIDE_WORDS = /\b(guide me|walk me through|walkthrough|show me how|step by step|guide pannu|guide pannunga|vazhi ?kaattu)\b|வழிகாட்டு|வழி காட்டு|வழிகாட்டுங்கள்/i;
 /** The word that ends a turn when "over" mode is on (English, Tamil script and common speech-to-text spellings — excludes Tamil word "ஓர்"). */
 /** "Send" / "send it" / "அனுப்பு" said on its own: the e-mail draft waiting in the chat goes out. */
-const SEND_MAIL_RE = /^(?:(?:ok(?:ay)?|yes|yeah|sari|seri|சரி|ஆமா|ஆமாம்|ஓகே)[\s,.!]*)?(?:send(?:\s+(?:it|this|that|now|the\s+(?:e-?mail|mail)|e-?mail|mail|pannu(?:nga)?|panni\s*vidu|pannidu))*|அனுப்பு(?:ங்க|ங்கள்|ம்|ங்களேன்)?|அனுப்பிடு(?:ங்க)?|அனுப்பவும்|அனுப்பி\s*விடு(?:ங்க)?|(?:மெயில்|மெயிலை|இமெயில்)\s*அனுப்பு(?:ங்க)?|(?:send|சென்ட்)\s*(?:பண்ணு(?:ங்க)?|பண்ணிடு(?:ங்க)?)?)[\s.!।]*$/i;
+/** "send" said for the waiting draft, also when the voice text holds it several times ("Ok send pannidu. Okay send பண்ணிடு. Hi"):
+ *  one part of it is a bare send command, and no part asks for a new or different e-mail. */
+function wantsToSendMail(q: string): boolean {
+  const parts = q.split(/[.!?।,\n]+/).map((p) => p.trim()).filter(Boolean);
+  if (!parts.length || q.length > 160) return false;
+  if (/@|write|draft|compose|எழுது|டிராஃப்ட்|\bto\s+\w|\bnew\b|another|change|மாற்று|instead/i.test(q)) return false;
+  return parts.some((p) => SEND_MAIL_RE.test(p));
+}
+
+const SEND_MAIL_RE = /^(?:(?:ok(?:ay)?|yes|yeah|sari|seri|சரி|ஆமா|ஆமாம்|ஓகே)[\s,.!]*)?(?:send(?:\s+(?:it|this|that|now|the\s+(?:e-?mail|mail)|e-?mail|mail|pannu(?:nga|da)?|panni\s*(?:vidu|du|ten|tten|ttu)|pannidu(?:nga)?|pannu|panniten|pannitten|பண்ணு(?:ங்க)?|பண்ணிடு(?:ங்க)?|பண்ணிட்டேன்))*|அனுப்பு(?:ங்க|ங்கள்|ம்|ங்களேன்)?|அனுப்பிடு(?:ங்க)?|அனுப்பவும்|அனுப்பி\s*விடு(?:ங்க)?|(?:மெயில்|மெயிலை|இமெயில்)\s*அனுப்பு(?:ங்க)?|(?:send|சென்ட்)\s*(?:பண்ணு(?:ங்க)?|பண்ணிடு(?:ங்க)?)?)[\s.!।]*$/i;
 const OVER_RE = /(?:^|[\s,.!?।])(over|ஓவர்|ஓவர|ஓவரு|ஓவர்ர்|ஓவா|ovar|ओवर)\s*[.!?।"']*\s*$/i;
 /** Voice-editing commands while recording in "over" mode (matched only when spoken as a standalone phrase so normal questions are never deleted). */
 // Erase everything said so far and start again: "delete", "azhi", "no", "thappa sollitten", "first la irundhu", "start again"...
@@ -671,6 +680,8 @@ type is "bar" (compare), "line" (trend over time), "area" (trend with the area f
 E-MAILS: when the person asks you to write, draft or send an e-mail (payment reminder, quotation follow-up, delivery update, thank-you, anything), write one short line saying the draft is below: they check it, then say "send" (Tamil: "அனுப்பு") or press Send, and it goes from their connected mail. Then at the VERY END add exactly one block per e-mail, on its own line (valid JSON; use \n for new lines in the body):
 [[EMAIL {"to":"customer@example.com","cc":"","subject":"...","body":"Dear ...,\n\n...\n\nRegards,\n<sender name>\n<company>"}]]
 Write a polite, clear, professional e-mail in the language they ask for (English by default), with the real figures, invoice / order numbers and dates from COMPANY DATA. Take the receiver's address from CUSTOMER CONTACTS; if it is not there, leave "to" empty and say they must type it. Sign it with the SENDER's name and company. Never say the e-mail was sent: the person checks it, then says "send" or presses Send.
+ATTACH THE PDF: when the e-mail is about one or more particular invoices or quotations (sending an invoice / quotation, a payment reminder for an invoice, a quotation follow-up...), add "attach" to the block with each document's exact number from COMPANY DATA, e.g. [[EMAIL {"to":"...","cc":"","subject":"...","body":"...","attach":[{"kind":"invoice","no":"S/77/26/27"},{"kind":"quotation","no":"QT-20261215-004"}]}]]. kind is "invoice" or "quotation". The app makes the real PDF and attaches it, so the body says "Please find attached ..." and does NOT copy the item table or the full figures into the text (one short line with the number, date and amount is enough). Never write "attached" when there is no attach entry. Sales orders, DCs and other documents cannot be attached yet: put their details in the text.
+SAYING "SEND": you cannot send e-mails yourself. If the person says "send" / "அனுப்பு" about a draft, NEVER reply that it was sent; the app sends it and tells them. If that message reaches you, say: "Press the green Send button on the draft, or say just 'send'." (Tamil: "டிராஃப்ட்டில் உள்ள பச்சை Send பட்டனை அழுத்துங்கள், அல்லது 'அனுப்பு' என்று மட்டும் சொல்லுங்கள்.")
 DO IT ON THE SCREEN, LIKE A PERSON (FIRST CHOICE for adding / editing / moving records): when the person asks you to add, enter, create, edit or move something that has a screen in Argus BI (enquiry, quotation, sales order, moving a card to the next stage, a task, a job, an invoice, a supplier...), do it through the real screen: write ONE short line asking "Shall I do it on the screen? Say yes or no." (Tamil: "திரையில் செய்யவா? சரி / இல்லை சொல்லுங்கள்."), then at the VERY END add ONE block:
 [[UI {"title":"Add enquiry for Shakthi Motors","steps":[{"go":"/sales/in-house"},{"click":"+ Add Enquiry"},{"fill":{"Company Name":"Shakthi Motors Ltd","Product name":"Figure","Quantity":"30"}},{"ask":true},{"click":"Save"}]}]]
 Steps: {"go":"/route"} opens a page; {"click":"<exact visible text of a button / tab>"}; {"tick":"<text on a card or row, e.g. its number 1014>"} ticks that card's checkbox; {"fill":{"<field label as shown>":"<value>"}} types into the form (dropdowns pick the matching option); {"ask":true} asks the person for every required box still empty; a click on Save / Create / Submit / Move also asks for missing required boxes first. The screen asks the person by itself, so you do NOT need every detail before starting: fill what they said and let the form ask for the rest.
@@ -1120,7 +1131,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     }
 
     // "Send" after an e-mail draft: it goes out from the connected mail, like pressing its Send button
-    if (hasEmailDraft() && SEND_MAIL_RE.test(q.replace(/[.!?।]+$/, '').trim())) {
+    if (hasEmailDraft() && wantsToSendMail(q)) {
       const ta = langRef.current === 'ta';
       setMsgs((m) => [...m, { id: ++chatSeq, role: 'user', text: q }]);
       setPhase('thinking');

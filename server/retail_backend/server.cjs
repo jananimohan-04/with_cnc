@@ -1246,6 +1246,13 @@ app.post('/api/adviser-mail/send', async (req, res) => {
     const subject = String(b.subject || '').trim().slice(0, 200);
     const body = String(b.body || '').trim().slice(0, 20000);
     if (!subject || !body) return res.status(400).json({ ok: false, error: 'The e-mail needs a subject and a message.' });
+    // invoice / quotation PDFs made in the browser (base64), at most 5 files and about 8 MB together
+    const attachments = (Array.isArray(b.attachments) ? b.attachments : []).slice(0, 5).map((f) => ({
+      filename: String((f && f.name) || 'file.pdf').replace(/[\\/\r\n"]/g, '_').slice(0, 150),
+      content: Buffer.from(String((f && f.data) || ''), 'base64'),
+      contentType: /^[\w.+-]+\/[\w.+-]+$/.test(String((f && f.type) || '')) ? f.type : undefined,
+    })).filter((f) => f.content.length > 0);
+    if (attachments.reduce((t, f) => t + f.content.length, 0) > 8 * 1024 * 1024) return res.status(400).json({ ok: false, error: 'The attached files are too big to send (more than 8 MB together).' });
     const now = Date.now();
     const hits = (adviserMailHits.get(a.user.id) || []).filter((t) => now - t < 3600000);
     if (hits.length >= 60) return res.status(429).json({ ok: false, error: 'You have sent many e-mails in the last hour. Please wait a little.' });
@@ -1257,7 +1264,7 @@ app.post('/api/adviser-mail/send', async (req, res) => {
     const mailbox = chosen || (cfg ? null : boxes[0]);
     if (mailbox) {
       try {
-        const sent = await mailHub.sendFrom(mailbox, a.mailUser, { to, cc, subject, body, ai: true });
+        const sent = await mailHub.sendFrom(mailbox, a.mailUser, { to, cc, subject, body, attachments: attachments.length ? attachments : undefined, ai: true });
         hits.push(now); adviserMailHits.set(a.user.id, hits);
         return res.json({ ok: true, to, cc, from: mailbox.email, messageId: sent.message_id });
       } catch (e) { return res.status(502).json({ ok: false, error: mailProblem(e) }); }
@@ -1265,7 +1272,7 @@ app.post('/api/adviser-mail/send', async (req, res) => {
     if (!cfg) return res.status(400).json({ ok: false, error: 'Connect your e-mail first.', needConnect: true });
     const html = '<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.55;color:#1e293b">' + escHtml(body).replace(/\n/g, '<br>') + '</div>';
     try {
-      const info = await mailTransport(cfg).sendMail({ from: cfg.fromName ? `"${cfg.fromName.replace(/"/g, '')}" <${cfg.user}>` : cfg.user, to: to.join(', '), cc: cc.length ? cc.join(', ') : undefined, subject, text: body, html });
+      const info = await mailTransport(cfg).sendMail({ from: cfg.fromName ? `"${cfg.fromName.replace(/"/g, '')}" <${cfg.user}>` : cfg.user, to: to.join(', '), cc: cc.length ? cc.join(', ') : undefined, subject, text: body, html, attachments: attachments.length ? attachments : undefined });
       hits.push(now); adviserMailHits.set(a.user.id, hits);
       res.json({ ok: true, to, cc, messageId: info && info.messageId });
     } catch (e) {

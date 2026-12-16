@@ -4,6 +4,7 @@
 // The chat shows the text before the first "[[" (and reads only that aloud), draws the charts, and can save everything as a PDF.
 
 import { jsPDF } from 'jspdf';
+import { attachKindOf, type AttachKind, type MailAttach } from './attachTypes';
 
 export interface ChartSpec {
   title: string;
@@ -12,7 +13,7 @@ export interface ChartSpec {
   series: { name: string; values: number[] }[];
   unit?: string;
 }
-export interface EmailBlock { to: string; cc: string; subject: string; body: string }
+export interface EmailBlock { to: string; cc: string; subject: string; body: string; attach?: MailAttach[] }
 export interface WaBlock { to: string; name: string; text: string }
 export interface TeachStep { title: string; detail: string; target?: string; action?: string; route?: string }
 export interface TeachBlock { title: string; subtitle?: string; route?: string; steps: TeachStep[] }
@@ -83,7 +84,15 @@ export function parseBlocks(text: string): Blocks {
       const j = JSON.parse(m[2]);
       if (m[1] === 'PDF') { pdf = { title: String(j.title || 'Report') }; continue; }
       if (m[1] === 'WHATSAPP') { whatsapps.push({ to: String(j.to ?? ''), name: String(j.name ?? ''), text: String(j.text ?? '') }); continue; }
-      if (m[1] === 'EMAIL') { emails.push({ to: String(j.to ?? ''), cc: String(j.cc ?? ''), subject: String(j.subject ?? ''), body: String(j.body ?? '') }); continue; }
+      if (m[1] === 'EMAIL') {
+        // the invoices / quotations to attach as PDFs
+        const attach = (Array.isArray(j.attach) ? j.attach : [])
+          .map((a: any) => ({ kind: attachKindOf(a?.kind ?? a?.type), no: String(a?.no ?? a?.number ?? '').trim() }))
+          .filter((a: { kind: AttachKind | null; no: string }): a is MailAttach => !!a.kind && !!a.no)
+          .slice(0, 5);
+        emails.push({ to: String(j.to ?? ''), cc: String(j.cc ?? ''), subject: String(j.subject ?? ''), body: String(j.body ?? ''), attach });
+        continue;
+      }
       if (m[1] === 'DB_ACTION') {
         const act = String(j.action || '').trim() as DbActionType;
         if (act) {
