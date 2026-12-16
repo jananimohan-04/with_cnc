@@ -25,8 +25,8 @@ import { formatINR } from '@/lib/format';
 const BAR = 1000;
 type Flow = 'in' | 'out';
 const BUNDLE: Record<Flow, { back: string; top: string; side: string; line: string; ink: string }> = {
-  in: { back: '#d9f99d', top: '#bef264', side: '#84a83a', line: '#5b7a22', ink: '#3f6212' },
-  out: { back: '#fecaca', top: '#fca5a5', side: '#dc6b6b', line: '#a83232', ink: '#991b1b' },
+  in: { back: '#bbf7d0', top: '#4ade80', side: '#16a34a', line: '#14532d', ink: '#166534' },
+  out: { back: '#fecaca', top: '#f87171', side: '#dc2626', line: '#7f1d1d', ink: '#991b1b' },
 };
 /** ₹38,940 -> 38 whole bundles and one bundle 94% full */
 function barsOf(amount: number): { whole: number; part: number } {
@@ -40,9 +40,9 @@ const barsText = (amount: number) => {
   return `${n.toLocaleString('en-IN')} bundle${n === 1 ? '' : 's'} (1 bundle = ₹1,000)`;
 };
 /** One bundle of notes: a stack bent in the middle by a paper band; fill < 1 draws a part bundle. */
-function MoneyBar({ flow, fill = 1, small, i = 0 }: { flow: Flow; fill?: number; small?: boolean; i?: number }) {
+function MoneyBar({ flow, fill = 1, small, tiny, i = 0 }: { flow: Flow; fill?: number; small?: boolean; tiny?: boolean; i?: number }) {
   const c = BUNDLE[flow];
-  const w = small ? 30 : 40, h = small ? 18 : 24;
+  const w = tiny ? 17 : small ? 30 : 40, h = tiny ? 10 : small ? 18 : 24;
   return (
     <span className="relative inline-block shrink-0 animate-[bundleIn_.35s_ease-out_both]" style={{ width: w, height: h, animationDelay: `${Math.min(i, 30) * 25}ms` }}>
       <svg viewBox="0 0 40 24" width={w} height={h} className="absolute inset-0" style={fill < 1 ? { clipPath: `inset(0 ${Math.round((1 - Math.max(0.15, fill)) * 100)}% 0 0)` } : undefined}>
@@ -65,12 +65,12 @@ function MoneyBar({ flow, fill = 1, small, i = 0 }: { flow: Flow; fill?: number;
   );
 }
 /** All the bundles of an amount, wrapping onto more rows when there are many. */
-function MiniMoney({ amount, flow, big }: { amount: number; flow: Flow; big?: boolean }) {
+function MiniMoney({ amount, flow, big, tiny }: { amount: number; flow: Flow; big?: boolean; tiny?: boolean }) {
   const { whole, part } = barsOf(amount);
   return (
     <div className="flex flex-wrap items-center gap-x-0.5 gap-y-0.5" title={barsText(amount)}>
-      {Array.from({ length: whole }).map((_, k) => <MoneyBar key={k} flow={flow} small={!big} i={k} />)}
-      {part > 0 ? <MoneyBar flow={flow} fill={part} small={!big} i={whole} /> : null}
+      {Array.from({ length: whole }).map((_, k) => <MoneyBar key={k} flow={flow} small={!big && !tiny} tiny={tiny} i={k} />)}
+      {part > 0 ? <MoneyBar flow={flow} fill={part} small={!big && !tiny} tiny={tiny} i={whole} /> : null}
     </div>
   );
 }
@@ -109,6 +109,11 @@ const BUBBLE: Record<Tone, { bubble: string; amount: string; tag: string }> = {
   green:  { bubble: 'bg-emerald-50 border-emerald-200',              amount: 'text-emerald-600', tag: 'bg-emerald-100 text-emerald-700' },
   amber:  { bubble: 'bg-orange-50 border-orange-200',                amount: 'text-orange-600',  tag: 'bg-orange-100 text-orange-700' },
   purple: { bubble: 'bg-violet-50 border-violet-200',                amount: 'text-violet-600',  tag: 'bg-violet-100 text-violet-700' },
+};
+/** The box of a line: bright green for money coming in, bright red for money going out. */
+const SIDE_BOX: Record<'in' | 'out', string> = {
+  in: 'bg-gradient-to-r from-emerald-500 to-green-500 border-emerald-600',
+  out: 'bg-gradient-to-r from-rose-500 to-red-500 border-red-600',
 };
 const AVATAR = ['from-rose-400 to-pink-600', 'from-orange-400 to-amber-600', 'from-lime-400 to-green-600', 'from-emerald-400 to-teal-600',
   'from-cyan-400 to-sky-600', 'from-blue-400 to-indigo-600', 'from-violet-400 to-purple-600', 'from-fuchsia-400 to-pink-600'];
@@ -149,8 +154,8 @@ function Bubble({ m, i, changed }: { m: Msg; i: number; changed: boolean }) {
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }}
         animate={changed ? { scale: [1, 1.03, 1], boxShadow: ['0 0 0 0 rgba(16,185,129,0)', '0 0 0 5px rgba(16,185,129,.35)', '0 0 0 0 rgba(16,185,129,0)'] } : undefined}
         transition={changed ? { duration: 1.4 } : undefined}
-        className={`relative w-full max-w-[min(44rem,78%)] cursor-pointer rounded-xl border px-2.5 py-1 shadow-sm transition-shadow hover:shadow-md ${t.bubble}
-          ${mine ? 'rounded-br-sm' : 'rounded-bl-sm'} ${m.scheduled ? 'border-dashed bg-white/70' : ''}`}>
+        className={`relative w-full max-w-[min(44rem,78%)] cursor-pointer rounded-xl border px-2.5 py-1 text-white shadow-md transition-shadow hover:shadow-lg ${SIDE_BOX[m.side]}
+          ${mine ? 'rounded-br-sm' : 'rounded-bl-sm'} ${m.scheduled ? 'border-2 border-dashed border-white/80 opacity-90' : ''}`}>
         {changed ? (
           <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl">
             {[0, 1, 2].map((k) => (
@@ -163,38 +168,38 @@ function Bubble({ m, i, changed }: { m: Msg; i: number; changed: boolean }) {
         ) : null}
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1 truncate text-[11.5px] leading-5">
-            <b className="font-extrabold text-slate-800">{m.who}</b>
-            <span className="text-slate-500"> · {m.text}</span>
+            <b className="font-extrabold text-white">{m.who}</b>
+            <span className="text-white/85"> · {m.text}</span>
           </div>
-          {bundleCount(m.amount) <= INLINE_BUNDLES ? <div className="hidden shrink-0 md:block"><MiniMoney amount={m.amount} flow={m.side} /></div> : null}
-          <div className={`w-[5.5rem] shrink-0 text-right text-[13px] font-black tabular-nums ${t.amount}`}>{formatINR(m.amount)}</div>
+          {bundleCount(m.amount) <= INLINE_BUNDLES ? <div className="hidden shrink-0 rounded-lg bg-white/95 px-1 py-0.5 shadow-inner md:block"><MiniMoney amount={m.amount} flow={m.side} /></div> : null}
+          <div className="w-[5.5rem] shrink-0 text-right text-[13px] font-black tabular-nums text-white drop-shadow-sm">{formatINR(m.amount)}</div>
           <span className="flex w-[5.5rem] shrink-0 items-center justify-end gap-0.5">
             <span className={`truncate rounded-full px-1.5 py-px text-[9px] font-bold uppercase ${t.tag}`}>{m.scheduled ? <Clock size={9} className="mr-0.5 inline" /> : null}{m.tag}</span>
-            {m.ticks ? (m.ticks === 2 ? <CheckCheck size={13} className={`shrink-0 ${m.ticksColor}`} /> : <Check size={13} className="shrink-0 text-slate-400" />) : null}
+            {m.ticks ? (m.ticks === 2 ? <CheckCheck size={13} className="shrink-0 text-white" /> : <Check size={13} className="shrink-0 text-white/70" />) : null}
           </span>
         </div>
-        {bundleCount(m.amount) > INLINE_BUNDLES ? <div className="hidden pb-1 pt-0.5 md:block"><MiniMoney amount={m.amount} flow={m.side} /></div> : null}
+        {bundleCount(m.amount) > INLINE_BUNDLES ? <div className="mb-1 mt-0.5 hidden rounded-lg bg-white/95 px-1 py-0.5 shadow-inner md:block"><MiniMoney amount={m.amount} flow={m.side} /></div> : null}
         {m.progress && m.progress.of > 0 && m.progress.done > 0 && m.progress.done < m.progress.of ? (
-          <div className="mb-0.5 h-0.5 overflow-hidden rounded-full bg-black/5">
-            <motion.div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-green-600" initial={{ width: 0 }}
+          <div className="mb-0.5 h-0.5 overflow-hidden rounded-full bg-white/30">
+            <motion.div className="h-full rounded-full bg-white" initial={{ width: 0 }}
               animate={{ width: `${(m.progress.done / m.progress.of) * 100}%` }} transition={{ duration: 0.8 }} />
           </div>
         ) : null}
         <AnimatePresence initial={false}>
           {open ? (
             <motion.div key="d" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.22 }} className="overflow-hidden">
-              <div className="mb-1 mt-1 space-y-1.5 border-t border-black/5 pt-1.5">
+              <div className="mb-1 mt-1 space-y-1.5 border-t border-white/30 pt-1.5">
                 <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-0.5 text-[11px]">
                   {m.details.map((d) => (
                     <div key={d.label} className="contents">
-                      <dt className="font-semibold text-slate-500">{d.label}</dt>
-                      <dd className="min-w-0 break-words text-slate-800">{d.value}</dd>
+                      <dt className="font-semibold text-white/75">{d.label}</dt>
+                      <dd className="min-w-0 break-words text-white">{d.value}</dd>
                     </div>
                   ))}
                 </dl>
-                <div className="text-[10px] font-semibold text-slate-500">{barsText(m.amount)}</div>
+                <div className="text-[10px] font-semibold text-white/85">{barsText(m.amount)}</div>
                 {m.link ? (
-                  <Link to={m.link} onClick={(e) => e.stopPropagation()} className={`inline-flex items-center gap-1 text-[11px] font-bold ${t.amount} hover:underline`}>
+                  <Link to={m.link} onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1 text-[11px] font-bold text-white underline-offset-2 hover:underline">
                     Open invoice <ExternalLink size={11} />
                   </Link>
                 ) : null}
@@ -222,10 +227,13 @@ function DayPill({ kind, amount, count, roomy, i }: { kind: keyof typeof PILL; a
     return (
       <motion.div initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.1 + i * 0.05 }}
         title={`${k.label}: ${count} ${k.unit[count === 1 ? 0 : 1]} · ${formatINR(amount)}`}
-        className={`flex min-w-0 max-w-full items-center gap-0.5 rounded-md border-l-[3px] px-1 py-0 leading-4 ${k.cls}`}>
-        <span className="shrink-0 [&>svg]:size-[11px]">{k.icon}</span>
-        <span className={`shrink-0 rounded-full px-1 text-[9px] font-black leading-[13px] text-white ${k.chip}`}>{count}</span>
-        <span className="min-w-0 truncate text-[10.5px] font-black tabular-nums">{formatINR(amount)}</span>
+        className={`w-full min-w-0 rounded-md border-l-[3px] px-1 py-0 leading-4 ${k.cls}`}>
+        <div className="flex min-w-0 items-center gap-0.5">
+          <span className="shrink-0 [&>svg]:size-[11px]">{k.icon}</span>
+          <span className={`shrink-0 rounded-full px-1 text-[9px] font-black leading-[13px] text-white ${k.chip}`}>{count}</span>
+          <span className="min-w-0 truncate text-[10.5px] font-black tabular-nums">{formatINR(amount)}</span>
+        </div>
+        <div className="pb-0.5"><MiniMoney amount={amount} flow={kind === 'out' || kind === 'due' ? 'out' : 'in'} tiny /></div>
       </motion.div>
     );
   }
@@ -448,7 +456,9 @@ function CalendarView({ msgs, from, to, picked, onPick }: { msgs: Msg[]; from: s
       <div className="grid grid-cols-7 gap-1 pb-1 text-center text-[10px] font-bold uppercase tracking-wide text-slate-500">
         {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d}>{d}</div>)}
       </div>
-      <div className="grid min-h-0 flex-1 grid-cols-7 gap-1" style={{ gridTemplateRows: `repeat(${weeks}, minmax(0, 1fr))` }}>
+      {/* month: each week grows to fit its money bundles, and the calendar scrolls */}
+      <div className={`grid min-h-0 flex-1 grid-cols-7 gap-1 ${roomy ? '' : 'overflow-y-auto pr-0.5'}`}
+        style={{ gridTemplateRows: roomy ? `repeat(${weeks}, minmax(0, 1fr))` : `repeat(${weeks}, minmax(5.5rem, auto))` }}>
         {days.map((d, i) => {
           const v = byDay.get(d);
           const inside = d >= from && d <= to;
@@ -463,7 +473,7 @@ function CalendarView({ msgs, from, to, picked, onPick }: { msgs: Msg[]; from: s
                 {v && inside ? <span className="text-[9px] font-bold text-slate-400">{v.n}</span> : null}
               </div>
               {v && inside ? (
-                <div className={`min-h-0 flex-1 overflow-hidden ${roomy ? 'mt-1 space-y-1' : 'mt-0.5 flex flex-wrap content-start gap-0.5'}`}>
+                <div className={`min-h-0 flex-1 ${roomy ? 'mt-1 space-y-1 overflow-hidden' : 'mt-0.5 space-y-0.5'}`}>
                   {v.inAmt ? <DayPill kind="in" amount={v.inAmt} count={v.inN} roomy={roomy} i={0} /> : null}
                   {v.outAmt ? <DayPill kind="out" amount={v.outAmt} count={v.outN} roomy={roomy} i={1} /> : null}
                   {v.inv ? <DayPill kind="inv" amount={v.invAmt} count={v.inv} roomy={roomy} i={2} /> : null}
