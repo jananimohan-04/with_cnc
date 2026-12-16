@@ -39,7 +39,7 @@ function formatDateTime(iso: string): string {
   }
 }
 
-/** Bright colours for the template cards, one each (blue, green, violet, orange, cyan, amber, rose). */
+/** Bright card colours (templates and saved maps), one each (blue, green, violet, orange, cyan, amber, rose). */
 const CARD_COLORS: [string, string][] = [
   ['#2563eb', '#60a5fa'],
   ['#059669', '#34d399'],
@@ -530,22 +530,24 @@ export function MindMapWorkspacePage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {filteredMaps.map((m) => {
+              {filteredMaps.map((m, mapIndex) => {
                 const isOwner = m.my_role === 'owner';
                 const canEditMap = m.my_role === 'owner' || m.my_role === 'editor';
+                const [from, to] = CARD_COLORS[mapIndex % CARD_COLORS.length];
                 return (
                   <div
                     key={m.id}
-                    className={`group relative flex flex-col justify-between rounded-2xl border bg-white p-4 shadow-2xs transition-all hover:shadow-md ${
-                      selecting && picked.has(m.id) ? 'border-rose-400 ring-2 ring-rose-200' : 'border-slate-200 hover:border-blue-300'
+                    className={`group relative flex flex-col justify-between rounded-2xl p-3 text-white shadow-md transition-all hover:-translate-y-0.5 hover:shadow-xl ${
+                      selecting && picked.has(m.id) ? 'ring-4 ring-slate-900 ring-offset-2' : ''
                     }`}
+                    style={{ background: `linear-gradient(135deg, ${from}, ${to})` }}
                   >
                     {selecting && isOwner && (
                       <button
                         type="button"
                         onClick={() => togglePick(m.id)}
                         title={picked.has(m.id) ? 'Unselect' : 'Select'}
-                        className="absolute left-6 top-6 z-10 rounded-md bg-white/95 p-0.5 shadow cursor-pointer"
+                        className="absolute left-5 top-5 z-10 rounded-md bg-white/95 p-0.5 shadow cursor-pointer"
                       >
                         {picked.has(m.id) ? <CheckSquare className="h-5 w-5 text-rose-600" /> : <Square className="h-5 w-5 text-slate-400" />}
                       </button>
@@ -561,32 +563,26 @@ export function MindMapWorkspacePage() {
                           onClick={() => navigate(`/mind-map/editor/${m.id}`)}
                           className="min-w-0 flex-1 text-left cursor-pointer"
                         >
-                          <h3 className="truncate text-sm font-black text-slate-900 group-hover:text-blue-700 transition-colors">
+                          <h3 className="truncate text-sm font-black text-white">
                             {m.title}
                           </h3>
-                          <p className="mt-1 line-clamp-2 text-xs text-slate-500 min-h-[2rem]">
+                          <p className="mt-1 line-clamp-2 text-xs text-white/85 min-h-[2rem]">
                             {m.description || 'No description added.'}
                           </p>
                         </button>
                         <span
-                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold capitalize ${
-                            m.my_role === 'owner'
-                              ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                              : m.my_role === 'editor'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : 'bg-amber-50 text-amber-700 border border-amber-200'
-                          }`}
+                          className="shrink-0 rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-bold capitalize text-white ring-1 ring-white/35"
                         >
                           {m.my_role === 'viewer' ? 'View Only' : m.my_role || 'Owner'}
                         </span>
                       </div>
 
-                      <div className="mt-3 flex flex-wrap items-center gap-2 text-[10.5px] font-semibold text-slate-500">
-                        <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-slate-700">
+                      <div className="mt-3 flex flex-wrap items-center gap-2 text-[10.5px] font-semibold text-white/90">
+                        <span className="rounded-lg bg-white/20 px-2 py-0.5 text-white">
                           {m.node_count ?? 1} node{(m.node_count ?? 1) === 1 ? '' : 's'}
                         </span>
                         {m.status === 'archived' && (
-                          <span className="rounded-lg bg-amber-100 px-2 py-0.5 text-amber-800">
+                          <span className="rounded-lg bg-slate-900/70 px-2 py-0.5 text-amber-200">
                             Archived
                           </span>
                         )}
@@ -595,7 +591,7 @@ export function MindMapWorkspacePage() {
                         )}
                       </div>
 
-                      <div className="mt-3 space-y-1 border-t border-slate-100 pt-2.5 text-[10.5px] text-slate-400">
+                      <div className="mt-3 space-y-1 border-t border-white/25 pt-2.5 text-[10.5px] text-white/80">
                         <div className="flex items-center gap-1.5">
                           <Calendar className="h-3 w-3 shrink-0" />
                           <span>Created: {formatDateTime(m.created_at)}</span>
@@ -608,11 +604,11 @@ export function MindMapWorkspacePage() {
                     </div>
 
                     {/* Card Footer Actions */}
-                    <div className="mt-4 flex items-center justify-between gap-1.5 border-t border-slate-100 pt-3">
+                    <div className="mt-4 flex items-center justify-between gap-1.5 border-t border-white/25 pt-3">
                       <button
                         type="button"
                         onClick={() => navigate(`/mind-map/editor/${m.id}`)}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-blue-600 transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-[11px] font-bold text-slate-900 shadow-sm hover:bg-slate-900 hover:text-white transition-colors cursor-pointer"
                       >
                         Open Editor
                       </button>
@@ -627,7 +623,7 @@ export function MindMapWorkspacePage() {
                               setRenameTitle(m.title);
                               setRenameDesc(m.description ?? '');
                             }}
-                            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                            className="rounded-lg p-1.5 text-white/90 hover:bg-white/25 hover:text-white cursor-pointer"
                           >
                             <Edit3 className="h-3.5 w-3.5" />
                           </button>
@@ -638,7 +634,7 @@ export function MindMapWorkspacePage() {
                             disabled={busyId === m.id}
                             title="Duplicate Mind Map"
                             onClick={() => void handleDuplicate(m)}
-                            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40 cursor-pointer"
+                            className="rounded-lg p-1.5 text-white/90 hover:bg-white/25 hover:text-white disabled:opacity-40 cursor-pointer"
                           >
                             {busyId === m.id ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -651,7 +647,7 @@ export function MindMapWorkspacePage() {
                           type="button"
                           title="Share & Permissions"
                           onClick={() => void openShareFor(m)}
-                          className="rounded-lg p-1.5 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700 cursor-pointer"
+                          className="rounded-lg p-1.5 text-white/90 hover:bg-white/25 hover:text-white cursor-pointer"
                         >
                           <Share2 className="h-3.5 w-3.5" />
                         </button>
@@ -661,7 +657,7 @@ export function MindMapWorkspacePage() {
                             disabled={busyId === m.id}
                             title={m.status === 'archived' ? 'Restore to Active' : 'Archive Mind Map'}
                             onClick={() => void handleToggleArchive(m)}
-                            className="rounded-lg p-1.5 text-slate-500 hover:bg-amber-50 hover:text-amber-700 cursor-pointer"
+                            className="rounded-lg p-1.5 text-white/90 hover:bg-white/25 hover:text-white cursor-pointer"
                           >
                             <Archive className="h-3.5 w-3.5" />
                           </button>
@@ -671,7 +667,7 @@ export function MindMapWorkspacePage() {
                             type="button"
                             title="Delete Mind Map"
                             onClick={() => setDeleteTarget(m)}
-                            className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                            className="rounded-lg p-1.5 text-white/90 hover:bg-white/25 hover:text-white cursor-pointer"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
