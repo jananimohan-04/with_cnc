@@ -3,9 +3,9 @@
 //                                money received in the bank (green)
 //   RIGHT (money going from us)  payments from the bank (orange), salary paid (purple)
 //                                salary not paid yet: a dashed "scheduled" message on the month's last day
-// Each message carries its amount as bars (1 bar = ₹1,000; green coming in, red going out); tap it for the details.
+// Each message carries its amount as bundles of notes (1 bundle = ₹1,000; green coming in, red going out); tap it for the details.
 // Read only: it uses the existing invoice, bank and AI Attendance data and changes nothing. The page refreshes quietly
-// every minute; an invoice that gets paid in between turns green once, with bars flying in.
+// every minute; an invoice that gets paid in between turns green once, with bundles flying in.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -19,76 +19,63 @@ import type { AttendanceEmployee } from '@/modules/ai-attendance/types/employee.
 import type { PaymentRecord } from '@/modules/ai-attendance/types/payment.types';
 import { formatINR } from '@/lib/format';
 
-// ================================================================== money bars
-// Every amount is drawn as bars, like gold bars: one bar = ₹1,000 (₹5,000 = 5 bars, ₹500 = half a bar).
-// Money coming in is green, money going out is red.
+// ================================================================== money bundles
+// Every amount is drawn as bundles of notes with a paper band: one bundle = ₹1,000 (₹5,000 = 5 bundles,
+// ₹500 = half a bundle). Money coming in is green, money going out is red. All bundles are shown.
 const BAR = 1000;
 type Flow = 'in' | 'out';
-const BAR_FILL: Record<Flow, string> = {
-  in: 'from-emerald-200 via-emerald-400 to-green-600',
-  out: 'from-rose-200 via-red-400 to-red-600',
+const BUNDLE: Record<Flow, { back: string; top: string; side: string; line: string; ink: string }> = {
+  in: { back: '#d9f99d', top: '#bef264', side: '#84a83a', line: '#5b7a22', ink: '#3f6212' },
+  out: { back: '#fecaca', top: '#fca5a5', side: '#dc6b6b', line: '#a83232', ink: '#991b1b' },
 };
-const BAR_EDGE: Record<Flow, string> = { in: 'bg-green-800/25', out: 'bg-red-900/25' };
-/** ₹38,940 -> 38 whole bars and one bar 94% full */
+/** ₹38,940 -> 38 whole bundles and one bundle 94% full */
 function barsOf(amount: number): { whole: number; part: number } {
   const a = Math.max(0, amount);
   const whole = Math.floor(a / BAR);
   return { whole, part: Math.round(((a - whole * BAR) / BAR) * 100) / 100 };
 }
+const bundleCount = (amount: number) => { const b = barsOf(amount); return b.whole + (b.part > 0 ? 1 : 0); };
 const barsText = (amount: number) => {
   const n = Math.round((Math.max(0, amount) / BAR) * 10) / 10;
-  return `${n.toLocaleString('en-IN')} bar${n === 1 ? '' : 's'} (1 bar = ₹1,000)`;
+  return `${n.toLocaleString('en-IN')} bundle${n === 1 ? '' : 's'} (1 bundle = ₹1,000)`;
 };
-/** One bar: a gold-bar shape (narrower on top) with a shine; fill < 1 draws a part bar. */
+/** One bundle of notes: a stack bent in the middle by a paper band; fill < 1 draws a part bundle. */
 function MoneyBar({ flow, fill = 1, small, i = 0 }: { flow: Flow; fill?: number; small?: boolean; i?: number }) {
-  const shape = { clipPath: 'polygon(14% 0, 86% 0, 100% 100%, 0 100%)' };
+  const c = BUNDLE[flow];
+  const w = small ? 30 : 40, h = small ? 18 : 24;
   return (
-    <motion.div initial={{ opacity: 0, y: -10, scale: 0.7 }} animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ delay: 0.1 + Math.min(i, 20) * 0.03, type: 'spring', stiffness: 320, damping: 20 }}
-      className={`relative shrink-0 ${small ? 'h-3.5 w-6' : 'h-5 w-9'}`}>
-      {fill < 1 ? <div className={`absolute inset-0 ${BAR_EDGE[flow]}`} style={shape} /> : null}
-      <div className="absolute inset-y-0 left-0 overflow-hidden" style={{ width: `${Math.max(12, fill * 100)}%` }}>
-        <div className={`relative h-full bg-gradient-to-br ${BAR_FILL[flow]} ${small ? 'w-6' : 'w-9'}`} style={shape}>
-          <span className="absolute inset-x-[22%] top-[18%] h-[22%] rounded-full bg-white/55" />
-        </div>
-      </div>
-    </motion.div>
+    <span className="relative inline-block shrink-0 animate-[bundleIn_.35s_ease-out_both]" style={{ width: w, height: h, animationDelay: `${Math.min(i, 30) * 25}ms` }}>
+      <svg viewBox="0 0 40 24" width={w} height={h} className="absolute inset-0" style={fill < 1 ? { clipPath: `inset(0 ${Math.round((1 - Math.max(0.15, fill)) * 100)}% 0 0)` } : undefined}>
+        {/* notes fanned out behind */}
+        <path d="M2 4 Q20 8 38 3 L38 12 Q20 16 2 12 Z" fill={c.back} stroke={c.line} strokeWidth="0.6" transform="rotate(-5 20 12)" />
+        <path d="M2 6 Q20 10 38 6 L38 14 Q20 18 2 14 Z" fill={c.back} stroke={c.line} strokeWidth="0.6" transform="rotate(4 20 12)" />
+        {/* the thick side of the stack */}
+        <path d="M1 12 Q20 16.5 39 12 L39 18.5 Q20 23 1 18.5 Z" fill={c.side} stroke={c.line} strokeWidth="0.6" />
+        <path d="M2 14.2 Q20 18.7 38 14.2 M2 16.4 Q20 20.9 38 16.4" fill="none" stroke={c.back} strokeWidth="0.55" opacity="0.8" />
+        {/* the top note */}
+        <path d="M1 5 Q20 9.5 39 5 L39 12 Q20 16.5 1 12 Z" fill={c.top} stroke={c.line} strokeWidth="0.7" />
+        <path d="M3 6.4 Q20 10.7 37 6.4 L37 10.8 Q20 15.1 3 10.8 Z" fill="none" stroke={c.ink} strokeWidth="0.45" />
+        <ellipse cx="9" cy="8.9" rx="2.6" ry="1.3" fill={c.ink} />
+        <ellipse cx="31" cy="8.9" rx="2.6" ry="1.3" fill={c.ink} />
+        {/* the paper band */}
+        <path d="M16 8.6 Q20 9.6 24 8.6 L24 21 Q20 22 16 21 Z" fill="#fde7c3" stroke="#e8c48f" strokeWidth="0.4" />
+        <path d="M17.6 9 L17.6 21.4 M22.4 9 L22.4 21.4" stroke="#f59e0b" strokeWidth="0.9" />
+      </svg>
+    </span>
   );
 }
-/** In a line: up to 10 bars, then how many more. */
-function MiniMoney({ amount, flow }: { amount: number; flow: Flow }) {
+/** All the bundles of an amount, wrapping onto more rows when there are many. */
+function MiniMoney({ amount, flow, big }: { amount: number; flow: Flow; big?: boolean }) {
   const { whole, part } = barsOf(amount);
-  const shownWhole = Math.min(whole, 10);
-  const showPart = part > 0 && whole < 10;
-  const more = Math.max(0, Math.round((amount / BAR - shownWhole - (showPart ? part : 0)) * 10) / 10);
   return (
-    <div className="flex items-center gap-[3px]" title={barsText(amount)}>
-      {Array.from({ length: shownWhole }).map((_, k) => <MoneyBar key={k} flow={flow} small i={k} />)}
-      {showPart ? <MoneyBar flow={flow} fill={part} small i={shownWhole} /> : null}
-      {more > 0 ? (
-        <span className={`ml-0.5 rounded-full px-1 text-[9px] font-black text-white ${flow === 'in' ? 'bg-green-600' : 'bg-red-600'}`}>
-          +{Math.ceil(more).toLocaleString('en-IN')}
-        </span>
-      ) : null}
+    <div className="flex flex-wrap items-center gap-x-0.5 gap-y-0.5" title={barsText(amount)}>
+      {Array.from({ length: whole }).map((_, k) => <MoneyBar key={k} flow={flow} small={!big} i={k} />)}
+      {part > 0 ? <MoneyBar flow={flow} fill={part} small={!big} i={whole} /> : null}
     </div>
   );
 }
-/** In the details: every bar (up to 100), in rows. */
-function FullMoney({ amount, flow }: { amount: number; flow: Flow }) {
-  const { whole, part } = barsOf(amount);
-  const shownWhole = Math.min(whole, 100);
-  const more = whole - shownWhole;
-  return (
-    <div className="rounded-lg bg-white/80 px-1.5 py-1 ring-1 ring-black/5">
-      <div className="flex flex-wrap gap-1">
-        {Array.from({ length: shownWhole }).map((_, k) => <MoneyBar key={k} flow={flow} i={k} />)}
-        {part > 0 && !more ? <MoneyBar flow={flow} fill={part} i={shownWhole} /> : null}
-        {more > 0 ? <span className="self-center text-[10px] font-black text-slate-500">+{more.toLocaleString('en-IN')} more</span> : null}
-      </div>
-      <div className="mt-0.5 text-[10px] font-semibold text-slate-500">{barsText(amount)}</div>
-    </div>
-  );
-}
+/** Up to this many bundles sit in the line itself; more go on rows under it. */
+const INLINE_BUNDLES = 8;
 /** The small coin that spins while the road is drawn. */
 function CoinFace({ value, small }: { value: number; small?: boolean }) {
   return (
@@ -179,13 +166,14 @@ function Bubble({ m, i, changed }: { m: Msg; i: number; changed: boolean }) {
             <b className="font-extrabold text-slate-800">{m.who}</b>
             <span className="text-slate-500"> · {m.text}</span>
           </div>
-          <div className="hidden shrink-0 md:block"><MiniMoney amount={m.amount} flow={m.side} /></div>
+          {bundleCount(m.amount) <= INLINE_BUNDLES ? <div className="hidden shrink-0 md:block"><MiniMoney amount={m.amount} flow={m.side} /></div> : null}
           <div className={`w-[5.5rem] shrink-0 text-right text-[13px] font-black tabular-nums ${t.amount}`}>{formatINR(m.amount)}</div>
           <span className="flex w-[5.5rem] shrink-0 items-center justify-end gap-0.5">
             <span className={`truncate rounded-full px-1.5 py-px text-[9px] font-bold uppercase ${t.tag}`}>{m.scheduled ? <Clock size={9} className="mr-0.5 inline" /> : null}{m.tag}</span>
             {m.ticks ? (m.ticks === 2 ? <CheckCheck size={13} className={`shrink-0 ${m.ticksColor}`} /> : <Check size={13} className="shrink-0 text-slate-400" />) : null}
           </span>
         </div>
+        {bundleCount(m.amount) > INLINE_BUNDLES ? <div className="hidden pb-1 pt-0.5 md:block"><MiniMoney amount={m.amount} flow={m.side} /></div> : null}
         {m.progress && m.progress.of > 0 && m.progress.done > 0 && m.progress.done < m.progress.of ? (
           <div className="mb-0.5 h-0.5 overflow-hidden rounded-full bg-black/5">
             <motion.div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-green-600" initial={{ width: 0 }}
@@ -204,7 +192,7 @@ function Bubble({ m, i, changed }: { m: Msg; i: number; changed: boolean }) {
                     </div>
                   ))}
                 </dl>
-                <FullMoney amount={m.amount} flow={m.side} />
+                <div className="text-[10px] font-semibold text-slate-500">{barsText(m.amount)}</div>
                 {m.link ? (
                   <Link to={m.link} onClick={(e) => e.stopPropagation()} className={`inline-flex items-center gap-1 text-[11px] font-bold ${t.amount} hover:underline`}>
                     Open invoice <ExternalLink size={11} />
