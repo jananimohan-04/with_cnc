@@ -139,7 +139,7 @@ interface Msg {
 }
 
 /** One transaction as a slim chat line: avatar · who · what · notes · amount · status. Tap to open the details. */
-function Bubble({ m, i, changed }: { m: Msg; i: number; changed: boolean }) {
+function Bubble({ m, i, changed, nearRoad }: { m: Msg; i: number; changed: boolean; /** Road view: the line sits next to the road, not at the page edge */ nearRoad?: boolean }) {
   const [open, setOpen] = useState(false);
   const t = BUBBLE[m.tone];
   const mine = m.side === 'out';
@@ -148,7 +148,7 @@ function Bubble({ m, i, changed }: { m: Msg; i: number; changed: boolean }) {
     <motion.div layout="position"
       initial={{ opacity: 0, x: mine ? 30 : -30 }} animate={{ opacity: 1, x: 0 }}
       transition={{ delay: Math.min(i, 16) * 0.025, type: 'spring', stiffness: 320, damping: 28 }}
-      className={`flex items-center gap-1.5 ${mine ? 'flex-row-reverse' : ''}`}>
+      className={`flex items-center gap-1.5 ${mine ? 'flex-row-reverse' : ''} ${nearRoad ? 'justify-end' : ''}`}>
       <div className={`grid size-6 shrink-0 place-items-center rounded-full bg-gradient-to-br ${avatarOf(m.who)} text-[9px] font-black text-white shadow-sm`} title={m.who}>{initials(m.who)}</div>
       <motion.div role="button" tabIndex={0} aria-expanded={open} onClick={toggle}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }}
@@ -398,7 +398,7 @@ function RoadView({ days, changed, replaying }: { days: RoadDay[]; changed: Set<
             <motion.div key={d} data-road-day={i} initial={{ opacity: 0, y: 14 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-30px' }}
               transition={{ duration: 0.35, delay: replaying ? 0 : Math.min(i, 6) * 0.03 }}
               className="grid grid-cols-[1fr_10rem_1fr] items-start gap-2">
-              <div className="space-y-1 pt-1">{ins.map((m, k) => <Bubble key={m.key} m={m} i={k} changed={changed.has(m.key)} />)}</div>
+              <div className="space-y-1 pt-1">{ins.map((m, k) => <Bubble key={m.key} m={m} i={k} changed={changed.has(m.key)} nearRoad />)}</div>
               {/* milestone: the day and the cash balance so far */}
               <div className="z-10 flex flex-col items-center gap-1">
                 <motion.div initial={{ scale: 0 }} whileInView={{ scale: 1 }} viewport={{ once: true }} transition={{ type: 'spring', stiffness: 300, damping: 18 }}
@@ -415,7 +415,7 @@ function RoadView({ days, changed, replaying }: { days: RoadDay[]; changed: Set<
                   </div>
                 ) : null}
               </div>
-              <div className="space-y-1 pt-1">{outs.map((m, k) => <Bubble key={m.key} m={m} i={k} changed={changed.has(m.key)} />)}</div>
+              <div className="space-y-1 pt-1">{outs.map((m, k) => <Bubble key={m.key} m={m} i={k} changed={changed.has(m.key)} nearRoad />)}</div>
             </motion.div>
           );
         })}
