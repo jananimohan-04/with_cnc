@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import type { MindMapRecord } from '@/lib/mindmap/types';
+import type { MindMapRecord, MindMapTemplate } from '@/lib/mindmap/types';
 
 /** Bright branch colours on the black panel. */
 const COLORS = ['#38bdf8', '#a78bfa', '#34d399', '#fb923c', '#f472b6', '#facc15', '#22d3ee', '#f87171'];
@@ -12,12 +12,37 @@ const CY = H / 2;
 const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t || 'Untitled');
 const pillW = (t: string, max: number) => Math.min(max, 14 + t.length * 5.4);
 
+/** The same picture data for a template: its main topic and first branches. */
+export function templatePreview(tpl: MindMapTemplate): Pick<MindMapRecord, 'id' | 'title' | 'preview'> {
+  const root = tpl.nodes.find((n) => !n.parent_temp_id);
+  const under = (pid: string): number =>
+    tpl.nodes.filter((n) => n.parent_temp_id === pid).reduce((t, n) => t + 1 + under(n.temp_id), 0);
+  const branches = root
+    ? tpl.nodes
+        .filter((n) => n.parent_temp_id === root.temp_id)
+        .sort((a, b) => a.sort_order - b.sort_order)
+        .slice(0, 8)
+        .map((n) => ({ title: n.title, kids: under(n.temp_id) }))
+    : [];
+  return { id: `tpl-${tpl.id}`, title: tpl.defaultTitle, preview: { root: root?.title || tpl.defaultTitle, branches } };
+}
+
 /**
  * A small animated picture of what is inside a mind map, on a black panel:
  * the main topic in the middle, its branches to the left and right, lines that draw in,
  * nodes that pop up and dots that keep running along the lines.
  */
-export function MindMapPreview({ map, onOpen }: { map: MindMapRecord; onOpen?: () => void }) {
+export function MindMapPreview({
+  map,
+  onOpen,
+  className = 'mb-3 h-36',
+}: {
+  map: Pick<MindMapRecord, 'id' | 'title' | 'preview'>;
+  onOpen?: () => void;
+  /** Without onOpen it is a plain box (for use inside another button). */
+  className?: string;
+}) {
+  const Box = onOpen ? 'button' : 'div';
   const root = cut(map.preview?.root || map.title, 16);
   const branches = (map.preview?.branches ?? []).slice(0, 8);
   const rootW = pillW(root, 100);
@@ -33,11 +58,9 @@ export function MindMapPreview({ map, onOpen }: { map: MindMapRecord; onOpen?: (
   const nodes = [...place(right, 1), ...place(left, -1)].map((n, i) => ({ ...n, color: COLORS[i % COLORS.length], i }));
 
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      title="Open the mind map"
-      className="relative mb-3 block h-36 w-full cursor-pointer overflow-hidden rounded-xl bg-slate-950 ring-1 ring-slate-800 transition-shadow hover:shadow-[0_0_24px_rgba(56,189,248,0.35)]"
+    <Box
+      {...(onOpen ? { type: 'button' as const, onClick: onOpen, title: 'Open the mind map' } : {})}
+      className={`relative ${className} block w-full cursor-pointer overflow-hidden rounded-xl bg-slate-950 ring-1 ring-slate-800 transition-shadow hover:shadow-[0_0_24px_rgba(56,189,248,0.35)]`}
     >
       {/* faint dotted grid */}
       <div
@@ -147,6 +170,6 @@ export function MindMapPreview({ map, onOpen }: { map: MindMapRecord; onOpen?: (
           </motion.text>
         )}
       </svg>
-    </button>
+    </Box>
   );
 }

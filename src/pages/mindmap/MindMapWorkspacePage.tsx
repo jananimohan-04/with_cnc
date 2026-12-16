@@ -23,7 +23,7 @@ import { freshMaps, mindMapApi } from '@/lib/mindmap/api';
 import { MIND_MAP_TEMPLATES } from '@/lib/mindmap/templates';
 import type { MindMapMember, MindMapRecord, MindMapTemplate } from '@/lib/mindmap/types';
 import { ShareMindMapModal } from './ShareMindMapModal';
-import { MindMapPreview } from './MindMapPreview';
+import { MindMapPreview, templatePreview } from './MindMapPreview';
 
 function formatDateTime(iso: string): string {
   try {
@@ -377,6 +377,7 @@ export function MindMapWorkspacePage() {
                     }`}
                   >
                     <div>
+                      <MindMapPreview map={templatePreview(tpl)} className="mb-3 h-28" />
                       <div className="mb-2.5 flex items-center justify-between gap-2">
                         <span
                           className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-white shadow-xs"
