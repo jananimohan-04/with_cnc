@@ -340,6 +340,11 @@ body { font-size: 15px; }
 /* ── Menu Position transitions ──────────────────────────────────────────────
    Subtle slide-in when the main menu docks to a new edge (Left / Right /
    Top / Bottom). Short and small so switching positions feels instant. */
+/* a chat message slides in softly (assistant) */
+@keyframes msgIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 /* Money Flow: a bundle of notes dropping into place */
 @keyframes bundleIn {
   from { opacity: 0; transform: translateY(-8px) scale(0.7); }

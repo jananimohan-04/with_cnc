@@ -179,7 +179,7 @@ const LONGEST_MS = 8000;      // a phrase without any pause is cut here
 const SOON_MS = 3500;         // after this long, a short breath already ends the phrase, so the words appear while talking
 const BREATH_MS = 250;
 const VOICE_MS = 350;         // less voice than this is a click, a knock or a breath
-const NEAR_LEVEL = 0.025;     // a phrase never louder than this is far from the microphone
+const NEAR_LEVEL = 0.02;      // a phrase never louder than this is far from the microphone
 
 const tell = (state: '' | 'hearing' | 'writing') => window.dispatchEvent(new CustomEvent(VOICE_STATE_EVENT, { detail: state }));
 
@@ -257,7 +257,8 @@ export class ApiSpeechRecognition {
     if (!provider) { this.fail('service-not-allowed', 'No microphone API is chosen.'); return; }
     let stream: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+      // no automatic volume boost: it makes a silent room and voices far away as loud as the person at the microphone
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1 } });
     } catch (e) {
       const name = (e as DOMException)?.name;
       this.fail(name === 'NotAllowedError' || name === 'SecurityError' ? 'not-allowed' : 'audio-capture', 'The microphone could not be opened.');
@@ -351,6 +352,45 @@ export class ApiSpeechRecognition {
     };
     this.onstart?.({});
   }
+}
+
+/* ---------- a loudness meter for the browser's own microphone ---------- */
+
+/**
+ * The browser's own speech recogniser writes down every voice it hears, also people in the next room or a video.
+ * This meter listens alongside it (without volume boost) and tells whether someone spoke close to the microphone
+ * lately; words that came while nobody was close are not typed. If the meter cannot open, everything is let through.
+ */
+export function nearVoiceMeter(): { stop: () => void; nearWithin: (ms: number) => boolean } {
+  let lastNear = 0, open = false, stopped = false;
+  let stream: MediaStream | null = null, ctx: AudioContext | null = null, timer = 0;
+  const levels: number[] = [];
+  void (async () => {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false, channelCount: 1 } });
+      if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
+      ctx = new AudioContext();
+      const an = ctx.createAnalyser();
+      an.fftSize = 2048;
+      ctx.createMediaStreamSource(stream).connect(an);
+      const buf = new Float32Array(an.fftSize);
+      open = true;
+      timer = window.setInterval(() => {
+        an.getFloatTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+        const level = Math.sqrt(sum / buf.length);
+        levels.push(level);
+        if (levels.length > 60) levels.shift();          // the last 3 seconds (every 50 ms)
+        const room = levels.length > 10 ? Math.min(...levels) : 0;
+        if (level > Math.max(NEAR_LEVEL, room * 5)) lastNear = Date.now();
+      }, 50);
+    } catch { open = false; }
+  })();
+  return {
+    stop: () => { stopped = true; window.clearInterval(timer); stream?.getTracks().forEach((t) => t.stop()); void ctx?.close().catch(() => undefined); },
+    nearWithin: (ms) => !open || Date.now() - lastNear <= ms,
+  };
 }
 
 /* ---------- which microphone to use now ---------- */

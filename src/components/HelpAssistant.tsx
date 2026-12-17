@@ -31,10 +31,12 @@ import { getOpenAIApiKey } from '@/lib/copilot/openai';
 import { AiApiModal } from '@/components/AiApiModal';
 import { loadCompanyAi, AI_PROVIDERS_EVENT, OPEN_AI_APIS_EVENT, getActiveProvider, getActiveProviderLabel, getMicLabel, streamProviderChat } from '@/lib/ai/providers';
 import { setArgusCompany } from '@/lib/ai/argusAi';
-import { MIC_HOLD_EVENT, MIC_FALLBACK_EVENT, VOICE_STATE_EVENT, micIsBack, micRecognizer, type MicTrouble } from '@/lib/ai/speechToText';
+import { MIC_HOLD_EVENT, MIC_FALLBACK_EVENT, VOICE_STATE_EVENT, micIsBack, micRecognizer, nearVoiceMeter, ApiSpeechRecognition, type MicTrouble } from '@/lib/ai/speechToText';
 const CONFIRM_DB_RE = /^(yes|yeah|yep|yup|ok|okay|confirm|confirmed|correct|crt|right|save|save it|add|add it|insert|do it|go ahead|proceed|sure|fine|yes confirm|yes save|yes correct|ok save|ok confirm|ஆம்|ஆமாம்|சரி|சரியா இருக்கு|சரி சேமி|சேமி|சேமிக்கவும்|போடு|போடுங்க|சேர்|சேர்த்துவிடு|கன்ஃபார்ம்|ஓகே|ஓகே சரி|ok sari|sari|aam|aama|correct dhaan|save pannu|add pannu|podu|podunga|confirm pannu|எஸ்|யெஸ்|எஸ் ஓகே|யெஸ் ஓகே|சரிங்க|கரெக்ட்|கன்பார்ம்|கன்ஃபார்ம் பண்ணு|சேவ் பண்ணு|ஓகே சேவ்)(?:\s+(?:sir|sar|madam|please|சார்|ஆர்|மேடம்|over|ஓவர்|ஓர்))*\s*[.!?]*$/i;
 const CANCEL_DB_RE = /^(no|nope|cancel|don't|dont|stop|abort|nevermind|never mind|wrong|இல்லை|வேண்டாம்|வேணாம்|ரத்து|கேன்சல்|தவறு|vendam|venam|illa|illai|cancel pannu|நோ)(?:\s+(?:sir|sar|madam|சார்|ஆர்|மேடம்|over|ஓவர்|ஓர்))*\s*[.!?]*$/i;
 import { rankNotes } from '../../supabase/functions/help-assistant/knowledge';
+import { AssistantBuddy, MOUTH_EVENT, type BuddyState } from '@/components/AssistantBuddy';
+import { MiniMarkdown } from '@/lib/adviser/miniMarkdown';
 
 // "உதவி / Help": a VOICE assistant, no chat window. Press Help and it says "yes, tell me", listens, answers out loud, then
 // listens again, until you say "stop" (or press the stop button, or stay quiet). It answers from the written BI notes
@@ -544,6 +546,7 @@ function browserSay(t: string, onEnd: () => void, notify?: (m: string) => void) 
     u.volume = 1;
 
     u.onend = finish;
+    u.onboundary = () => window.dispatchEvent(new Event(MOUTH_EVENT));   // the character's mouth follows the words
     u.onerror = (e) => {
       console.warn('SpeechSynthesis utterance error:', e);
       finish();
@@ -618,6 +621,16 @@ export const stopSpeaking = (from?: AiMode) => {
 // Answers come from ChatGPT through the help-assistant function (streamed, and spoken sentence by sentence); if that is not
 // reachable the key saved in this browser is used, and as a last resort the built-in BI notes.
 // ------------------------------------------------------------------------------------------------
+/** The friendly line shown while an answer is being prepared. */
+function ThinkingLine({ lang }: { lang: Lang }) {
+  return (
+    <span className="inline-flex items-center gap-2 text-slate-500">
+      <span className="flex gap-1">{[0, 1, 2].map((k) => <span key={k} className="h-1.5 w-1.5 animate-bounce rounded-full bg-orange-400" style={{ animationDelay: `${k * 0.15}s` }} />)}</span>
+      {lang === 'ta' ? 'சரி, பார்த்துச் சொல்கிறேன்…' : 'Sure, let me check that for you…'}
+    </span>
+  );
+}
+
 interface ChatMsg { id: number; role: 'user' | 'assistant'; text: string; pending?: boolean; error?: boolean }
 let chatSeq = 0;
 
@@ -831,6 +844,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
   const [modes, setModes] = useState({ teaching: false, coworker: false });
   const [msgs, setMsgs] = useState<ChatMsg[]>([]);
   const [input, setInput] = useState('');
+  const [typingFocus, setTypingFocus] = useState(false);   // the text box has the cursor (the character looks at its laptop)
   const [speakOn, setSpeakOn] = useAiVoice('adviser');        // read the answers aloud (off until switched on)
   const [handsFree, setHandsFree] = useState(() => store.get('help.handsfree', '1') === '1'); // listen again after each answer
   // Always: what is said is typed into the draft box (it can be edited there), and it is sent only when "over" is said or Send is pressed
@@ -1384,6 +1398,9 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     stopListening();
     const Rec = micRecognizer();   // asked each time: the browser's microphone takes over while the linked API is down
     const r = new Rec();
+    // the browser's own recogniser types every voice it hears: only words said close to the microphone are kept
+    const meter = Rec === ApiSpeechRecognition ? null : nearVoiceMeter();
+    const near = () => !meter || meter.nearWithin(2500);
     r.lang = langRef.current === 'ta' ? 'ta-IN' : 'en-IN';
     r.interimResults = true;
     r.continuous = overRef.current;   // "over" mode: keep listening through pauses until user says "over"
@@ -1392,7 +1409,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
 
     const applyFinalChunk = (rawChunk: string) => {
       const chunk = rawChunk.replace(/\s+/g, ' ').trim();
-      if (!chunk) return;
+      if (!chunk || !near()) return;
 
       // Ignore Adviser's own echo
       const normEcho = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
@@ -1476,7 +1493,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
           interim += tr;
         }
       }
-      lastInterim = interim.replace(/\s+/g, ' ').trim();
+      lastInterim = near() ? interim.replace(/\s+/g, ' ').trim() : '';
       setVoiceInterim(lastInterim);
       const preview = [accRef.current, lastInterim].filter(Boolean).join(' ').trim();
       setHeard(preview);
@@ -1490,6 +1507,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     };
 
     r.onend = () => {
+      meter?.stop();
       if (!activeRef.current || recRef.current !== r) return;
       recRef.current = null;
       setVoiceInterim('');
@@ -1938,6 +1956,14 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
   }, [menu, anyOn, cw]);
   // while the microphone is on (or spoken words wait to be sent) the question box holds what was said
   const voiceOn = phase === 'listening' || !!voiceDraft;
+  // the character's state, taken only from what is really happening
+  const lastMsg = msgs[msgs.length - 1];
+  const buddyState: BuddyState = phase === 'listening' ? 'listening'
+    : phase === 'speaking' || phase === 'greeting' ? 'speaking'
+    : phase === 'thinking' || msgs.some((m) => m.pending) ? 'thinking'
+    : lastMsg?.role === 'assistant' && lastMsg.error ? 'error'
+    : typingFocus && !voiceOn && input.trim() ? 'typing'
+    : 'idle';
   const status = phase === 'greeting' ? '…' : phase === 'listening' ? (overMode ? 'Listening… பேசுங்கள். முடிந்ததும் "over" சொல்லுங்கள் / say "over" when you finish' : 'Listening… பேசுங்கள் / speak now') : phase === 'thinking' ? 'Thinking…' : phase === 'speaking' ? 'Speaking… tap the mic to stop it and talk' : '';
   const rightSide = document.documentElement.getAttribute('data-dock-side') === 'right';
   const kind: 'ta' | 'en' = lang === 'ta' ? 'ta' : 'en';
@@ -2247,25 +2273,25 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
             ))}
           </div>
           ) : (
-          <div className="flex-1 space-y-3 overflow-y-auto overflow-x-hidden bg-white px-3.5 py-3.5" aria-live="polite">
+          <div className="flex-1 space-y-5 overflow-y-auto overflow-x-hidden bg-white px-4 py-5" aria-live="polite">
             {msgs.map((m) => (
-              <div key={m.id} className={m.role === 'user' ? 'flex justify-end' : 'flex'}>
-                <div className={`min-w-0 max-w-[88%] overflow-x-auto whitespace-pre-wrap break-words px-4 py-2.5 text-[13px] leading-relaxed transition-all [overflow-wrap:anywhere] ${
+              <div key={m.id} className={`animate-[msgIn_.28s_ease-out_both] ${m.role === 'user' ? 'flex justify-end' : 'flex'}`}>
+                <div className={`min-w-0 overflow-x-auto break-words text-[13.5px] leading-[1.65] [overflow-wrap:anywhere] ${
                   m.role === 'user'
-                    ? 'rounded-2xl rounded-tr-xs bg-gradient-to-br from-orange-500 to-amber-500 text-white shadow-sm'
+                    ? 'max-w-[82%] whitespace-pre-wrap rounded-3xl rounded-br-lg bg-orange-50 px-4 py-2.5 text-slate-900 ring-1 ring-orange-100'
                     : m.error
-                      ? 'rounded-2xl rounded-tl-xs border border-rose-200 bg-rose-50 text-rose-800 px-4 py-3 shadow-xs'
-                      : 'rounded-2xl rounded-tl-xs bg-slate-50 text-slate-800 px-4 py-3'
+                      ? 'max-w-[92%] whitespace-pre-wrap rounded-2xl bg-rose-50 px-4 py-3 text-rose-800'
+                      : 'w-full max-w-[96%] px-1 text-slate-800'
                 }`}>
                   {m.role === 'assistant' && !m.error ? (() => {
                     const b = parseBlocks(m.text);
                     const vis = parseVisuals(m.text);
                     const made = parseFiles(m.text);
                     const anyVis = vis.mindmaps.length + vis.diagrams.length + vis.tables.length + made.files.length + made.images.length > 0;
-                    if (!b.visible && !b.charts.length && !b.teaches.length && !b.dbActions.length && !anyVis) return m.pending ? <span className="inline-flex items-center gap-1 text-slate-400"><Loader2 size={13} className="animate-spin" />Thinking…</span> : '';
+                    if (!b.visible && !b.charts.length && !b.teaches.length && !b.dbActions.length && !anyVis) return m.pending ? <ThinkingLine lang={lang} /> : '';
                     return (
                       <>
-                        {b.visible}
+                        {b.visible && <MiniMarkdown text={b.visible} />}
                         {m.pending && /\[\[\s*(CHART|PDF)/.test(m.text) && <span className="mt-1 flex items-center gap-1 text-[11px] text-slate-400"><Loader2 size={12} className="animate-spin" />Drawing the graphs…</span>}
                         {b.charts.map((c, i) => <ChartView key={i} chart={c} />)}
                         {m.pending && /\[\[\s*(MINDMAP|DIAGRAM|TABLE|FILE|IMAGE)/.test(m.text) && <span className="mt-1 flex items-center gap-1 text-[11px] text-slate-400"><Loader2 size={12} className="animate-spin" />{lang === 'ta' ? 'வரைகிறது…' : 'Drawing it…'}</span>}
@@ -2366,7 +2392,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                         )}
                       </>
                     );
-                  })() : (m.text || (m.pending ? <span className="inline-flex items-center gap-1 text-slate-400"><Loader2 size={13} className="animate-spin" />Thinking…</span> : ''))}
+                  })() : (m.text || (m.pending ? <ThinkingLine lang={lang} /> : ''))}
                 </div>
               </div>
             ))}
@@ -2444,13 +2470,10 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
               {note && !status && <span className="text-slate-500">{note}</span>}
             </div>
           )}
-          <form className="flex items-end gap-1.5 border-t border-slate-100 bg-white p-2.5" onSubmit={(e) => { e.preventDefault(); if (voiceOn) sendVoiceDraft(); else send(); }}>
-            <button type="button" onClick={toggleMic} aria-pressed={handsFree} aria-label={handsFree ? 'Turn the microphone off' : 'Talk using the microphone'}
-              title={handsFree ? 'Voice recording is active (click to pause)' : 'Talk using the microphone'}
-              className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors ${handsFree ? 'bg-red-600 text-white' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'}`}>
-              {phase === 'listening' && <span className="absolute inset-0 animate-ping rounded-full bg-red-500/20" />}
-              <Mic size={16} className="relative" />
-            </button>
+          <form className="flex items-end gap-2 bg-white px-3 pb-3 pt-2" onSubmit={(e) => { e.preventDefault(); if (voiceOn) sendVoiceDraft(); else send(); }}>
+            {/* the friendly character beside the microphone: it shows only what is really happening */}
+            <AssistantBuddy state={buddyState} hearing={voiceState === 'hearing'} lang={lang === 'ta' ? 'ta' : 'en'} />
+            <div className="min-w-0 flex-1 rounded-[1.6rem] border border-slate-200 bg-white shadow-[0_2px_12px_rgba(15,23,42,0.06)] transition focus-within:border-orange-300 focus-within:shadow-[0_0_0_4px_rgba(251,146,60,0.12)]">
             {/* One box: typing goes here, and while the microphone is on what you say is written here too (and can be edited) */}
             <textarea value={voiceOn ? voiceDraft : input} aria-label="Your question" data-testid="adviser-input"
               rows={Math.min(10, Math.max(3, Math.ceil(((voiceOn ? voiceDraft : input).length || 1) / 48), (voiceOn ? voiceDraft : input).split('\n').length))}
@@ -2463,15 +2486,26 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                 setHeard(val);
               }}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
+              onFocus={() => setTypingFocus(true)} onBlur={() => setTypingFocus(false)}
               placeholder={voiceOn
-                ? (lang === 'ta' ? 'பேசுங்கள்… சொன்னது இங்கே வரும் (திருத்தலாம்)' : 'Speak… your words appear here (you can edit them)')
-                : (lang === 'ta' ? 'உங்கள் கேள்வியை எழுதுங்கள்…' : 'Type your question…')}
-              className="min-h-[5.5rem] max-h-[16rem] min-w-0 flex-1 resize-y rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm leading-snug text-slate-900 placeholder:text-slate-400 focus:border-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-200" />
-            {phase === 'thinking' || phase === 'speaking'
-              ? <button type="button" onClick={stopAnswer} aria-label={lang === 'ta' ? 'நிறுத்து' : 'Stop the answer'} title={lang === 'ta' ? 'நிறுத்து' : 'Stop'} data-testid="adviser-stop"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-600 text-white transition-colors hover:bg-red-700"><Square size={13} fill="currentColor" /></button>
-              : <button type="submit" disabled={!input.trim() && !voiceDraft.trim() && !voiceInterim.trim()} aria-label="Send" title="Send"
-                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full shadow-sm transition-colors disabled:opacity-30 ${AI_COLORS.adviser.btn}`}><Send size={15} /></button>}
+                ? (lang === 'ta' ? 'பேசுங்கள்… சொன்னது இங்கே வரும் (திருத்தலாம்)' : 'Go ahead, I\'m listening… your words appear here')
+                : (lang === 'ta' ? 'வணக்கம்! என்ன தெரிந்துகொள்ள வேண்டும்?' : 'Hi! What would you like to know?')}
+              className="block max-h-[16rem] min-h-[3.5rem] w-full resize-y bg-transparent px-4 pb-1 pt-3 text-[14px] leading-relaxed text-slate-900 placeholder:text-slate-400 focus:outline-none" />
+            <div className="flex items-center justify-between gap-2 px-2 pb-2">
+              <button type="button" onClick={toggleMic} aria-pressed={handsFree} aria-label={handsFree ? 'Turn the microphone off' : 'Talk using the microphone'}
+                title={handsFree ? 'Voice recording is active (click to pause)' : 'Talk using the microphone'}
+                className={`relative flex h-9 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold transition-colors ${handsFree ? 'bg-red-600 text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}>
+                {phase === 'listening' && <span className="absolute inset-0 animate-ping rounded-full bg-red-500/20" />}
+                <Mic size={16} className="relative" />
+                <span className="relative hidden sm:inline">{handsFree ? (lang === 'ta' ? 'கேட்கிறது' : 'Listening') : (lang === 'ta' ? 'பேசு' : 'Talk')}</span>
+              </button>
+              {phase === 'thinking' || phase === 'speaking'
+                ? <button type="button" onClick={stopAnswer} aria-label={lang === 'ta' ? 'நிறுத்து' : 'Stop the answer'} title={lang === 'ta' ? 'நிறுத்து' : 'Stop'} data-testid="adviser-stop"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white transition-colors hover:bg-slate-700"><Square size={12} fill="currentColor" /></button>
+                : <button type="submit" disabled={!input.trim() && !voiceDraft.trim() && !voiceInterim.trim()} aria-label="Send" title="Send"
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full shadow-sm transition-colors disabled:opacity-30 ${AI_COLORS.adviser.btn}`}><Send size={15} /></button>}
+            </div>
+            </div>
           </form>
           </>
           </div>
