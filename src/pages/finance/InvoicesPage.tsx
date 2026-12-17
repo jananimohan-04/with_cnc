@@ -1093,8 +1093,9 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
   const invInput = 'h-6 px-1.5 py-0 text-[11px] font-medium rounded border border-[color:var(--entry-border)] bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-brand-500 shadow-none';
   const invLbl = 'whitespace-nowrap text-[9px] font-bold text-slate-600 uppercase tracking-tight';
 
-  const renderInvField = (label: string, children: React.ReactNode, required?: boolean) => (
-    <div className="inline-flex items-center gap-1 shrink-0">
+  // grow: the box shares the line's free space (so the whole header row fits on one line)
+  const renderInvField = (label: string, children: React.ReactNode, required?: boolean, grow?: boolean) => (
+    <div className={`inline-flex items-center gap-1 ${grow ? 'flex-1 min-w-[7rem]' : 'shrink-0'}`}>
       <span className={invLbl}>
         {label}{required && <span className="text-red-500 ml-0.5">*</span>}
       </span>
@@ -1105,8 +1106,8 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
   // The invoice fields live in exactly one place: rendered by the always-visible
   // New Invoice card above the table, and by the popup used when editing a record.
   const invoiceFormBody = (<>
-      {/* Row 1: Header Fields */}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      {/* Row 1: Header Fields (one line on a wide screen) */}
+      <div className="flex flex-wrap lg:flex-nowrap items-center gap-x-2 gap-y-1">
         {renderInvField("Type", (
           <select className={`${invInput} w-[6.5rem]`} value={form.invoice_type} onChange={e=>setForm({...form,invoice_type:e.target.value})}>
             <option>Sales Invoice</option>
@@ -1125,11 +1126,11 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
             <ListOrdered size={12} /> Renumber
           </button>
         )}
-        {renderInvField("Delivery Challan", (
-          <div className="relative inline-flex items-center" ref={dcDropdownRef}>
+        {renderInvField("DC", (
+          <div className="relative inline-flex w-full min-w-0 items-center" ref={dcDropdownRef}>
             <div
               onClick={() => setDcDropdownOpen(!dcDropdownOpen)}
-              className={`${invInput} w-[9.5rem] sm:w-[11.5rem] flex items-center justify-between gap-1 cursor-pointer select-none bg-white hover:bg-slate-50`}
+              className={`${invInput} w-full min-w-0 flex items-center justify-between gap-1 cursor-pointer select-none bg-white hover:bg-slate-50`}
               title={form.dc_no ? `Selected: ${form.dc_no}` : "Click to select Delivery Challan(s)"}
             >
               <span className="truncate text-[11px] font-medium text-slate-800">
@@ -1252,9 +1253,9 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
               </div>
             )}
           </div>
-        ))}
+        ), false, true)}
         {renderInvField("Company", (
-          <select className={`${invInput} w-[8.5rem]`} title={form.billing_address || ''} value={(() => {
+          <select className={`${invInput} w-full min-w-0`} title={form.billing_address || ''} value={(() => {
             const mine = customerRows.filter(r => String(r.c.id) === String(form.customer_id || ''));
             const k = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
             return (mine.find(r => r.address && k(r.address) === k(String(form.billing_address || ''))) || mine[0])?.value || '';
@@ -1279,7 +1280,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
             <option value="">Select company</option>
             {customerRows.map(r=><option key={r.value} value={r.value}>{r.label}</option>)}
           </select>
-        ), true)}
+        ), true, true)}
         {renderInvField("Date", (
           <input type="date" className={`${invInput} w-[6.5rem]`} value={form.invoice_date} onChange={e=>setForm({...form,invoice_date:e.target.value})}/>
         ))}
@@ -1294,7 +1295,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
         ))}
         {renderInvField("Payment Terms", (
           <select
-            className={`${invInput} w-[9.5rem] sm:w-[11.5rem]`}
+            className={`${invInput} w-full min-w-0`}
             value={form.payment_terms || ''}
             onChange={e => {
               const val = e.target.value;
@@ -1331,7 +1332,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
             </optgroup>
             <option value="__custom__">+ Enter Custom Terms…</option>
           </select>
-        ))}
+        ), false, true)}
       </div>
 
       {/* Row 2: Product Line(s) */}
