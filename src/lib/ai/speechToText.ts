@@ -174,11 +174,11 @@ async function hearWith(p: LinkedAiProvider, sound: Blob, lang: string, hint = '
 
 /* ---------- the microphone ---------- */
 
-const PAUSE_MS = 700;         // this much silence ends a phrase
+const PAUSE_MS = 550;         // this much silence ends a phrase
 const LONGEST_MS = 8000;      // a phrase without any pause is cut here
-const SOON_MS = 3500;         // after this long, a short breath already ends the phrase, so the words appear while talking
-const BREATH_MS = 250;
-const VOICE_MS = 350;         // less voice than this is a click, a knock or a breath
+const SOON_MS = 2500;         // after this long, a short breath already ends the phrase, so the words appear while talking
+const BREATH_MS = 200;
+const VOICE_MS = 300;         // less voice than this is a click, a knock or a breath
 const NEAR_LEVEL = 0.012;     // a phrase never louder than this is far from the microphone (no volume boost: a normal voice is quieter)
 const NEAR_RATIO = 4;         // ... or never this many times louder than the room's own noise
 
@@ -282,12 +282,14 @@ export class ApiSpeechRecognition {
     const lang = this.lang.toLowerCase().startsWith('ta') ? 'ta' : 'en';
 
     const finish = () => {
-      const parts = phrase, spoke = voiceMs;
+      const parts = phrase, spoke = voiceMs, tail = quietMs;
       const loudest = top, room = levels.length ? Math.min(...levels) : 0;
       phrase = []; talking = false; loud = 0; voiceMs = 0; quietMs = 0; idleMs = 0; peak = 0; top = 0;
       // too little voice, or too quiet to be the person at the microphone (a TV, a video, people across the room)
       // and a phrase that is mostly quiet (a few clicks in a silent room that the microphone's volume boost made loud)
-      const share = parts.length ? spoke / (parts.length * blockMs) : 0;
+      // (the pause that ended it and the bit kept from before it do not count: a short word would never pass)
+      const span = Math.max(blockMs, parts.length * blockMs - tail - 400);
+      const share = parts.length ? spoke / span : 0;
       if (spoke < VOICE_MS || share < 0.3 || loudest < Math.max(NEAR_LEVEL, room * NEAR_RATIO)) { if (!this.waiting) tell(''); return; }
       this.waiting += 1;
       tell('writing');
@@ -304,7 +306,7 @@ export class ApiSpeechRecognition {
           if (!text) return;
           // more words than anyone can say in the time the voice was heard: the model made them up from noise
           const words = text.split(/\s+/).filter(Boolean).length;
-          if (words > Math.ceil((spoke / 1000) * 4) + 3) return;
+          if (words > Math.ceil((spoke / 1000) * 6) + 5) return;
           // the same words again as one of the last phrases: an echo of the model, not something said again
           const said = plain(text);
           if (said.length > 8 && this.recent.includes(said)) return;

@@ -1031,7 +1031,11 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     flashVoiceHint(langRef.current === 'ta' ? 'கடைசி பகுதி நீக்கப்பட்டது — தொடரலாம்' : 'Removed last part — keep speaking…');
   }, [syncVoiceDraft, flashVoiceHint]);
 
+  // a live preview from the browser's own recogniser while the linked API mic writes the real words (see listen)
+  const previewRef = useRef<any>(null);
+  const stopPreview = () => { const p = previewRef.current; previewRef.current = null; if (p) { try { p.abort(); } catch { /* ended */ } } };
   const stopListening = useCallback(() => {
+    stopPreview();
     try { recRef.current?.abort?.(); } catch { /* ignore */ }
     recRef.current = null;
     setVoiceInterim('');
@@ -1408,6 +1412,27 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     let processedIdx = 0;
     let lastInterim = '';
 
+    // The linked API mic writes a phrase only after a pause (it sends the sound to the AI). So that the words still appear
+    // while talking, the browser's own recogniser shows them live meanwhile; the API's words replace them when they come.
+    stopPreview();
+    const BrowserRec: any = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const startPreview = () => {
+      if (Rec !== ApiSpeechRecognition || !BrowserRec || recRef.current !== r || !activeRef.current) return;
+      const p = new BrowserRec();
+      p.lang = r.lang; p.continuous = true; p.interimResults = true;
+      p.onresult = (e: any) => {
+        let t = '';
+        for (let i = 0; i < e.results.length; i++) t += e.results[i][0]?.transcript ?? '';
+        setVoiceInterim(t.replace(/\s+/g, ' ').trim());
+      };
+      p.onerror = () => { /* no speech / aborted: onend starts it again */ };
+      p.onend = () => { if (previewRef.current === p) { previewRef.current = null; window.setTimeout(startPreview, 100); } };
+      previewRef.current = p;
+      try { p.start(); } catch { previewRef.current = null; }
+    };
+    // the API wrote a phrase: the live preview of it is cleared and starts over for the next words
+    const resetPreview = () => { setVoiceInterim(''); const p = previewRef.current; previewRef.current = null; if (p) { try { p.abort(); } catch { /* ended */ } } startPreview(); };
+
     const applyFinalChunk = (rawChunk: string) => {
       const chunk = rawChunk.replace(/\s+/g, ' ').trim();
       if (!chunk || !near()) return;
@@ -1490,13 +1515,14 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
         if (e.results[i].isFinal) {
           processedIdx = i + 1;
           applyFinalChunk(tr);
+          if (Rec === ApiSpeechRecognition) resetPreview();
         } else {
           interim += tr;
         }
       }
       // the words appear live while talking; only the finished phrase is checked for a voice close to the microphone
       lastInterim = interim.replace(/\s+/g, ' ').trim();
-      setVoiceInterim(lastInterim);
+      if (Rec !== ApiSpeechRecognition) setVoiceInterim(lastInterim);
       const preview = [accRef.current, lastInterim].filter(Boolean).join(' ').trim();
       setHeard(preview);
     };
@@ -1510,6 +1536,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
 
     r.onend = () => {
       meter?.stop();
+      stopPreview();
       if (!activeRef.current || recRef.current !== r) return;
       recRef.current = null;
       setVoiceInterim('');
@@ -1558,7 +1585,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     recRef.current = r;
     setPhase('listening');
     // A short pause first, so the end of the Adviser's own voice has died away before the microphone opens.
-    window.setTimeout(() => { if (activeRef.current && recRef.current === r) { try { r.start(); } catch { recRef.current = null; setPhase('ready'); } } }, 500);
+    window.setTimeout(() => { if (activeRef.current && recRef.current === r) { try { r.start(); startPreview(); } catch { recRef.current = null; setPhase('ready'); } } }, 500);
   }, [SR, ask, clearVoiceDraft, endSession, flashVoiceHint, stopListening, syncVoiceDraft, undoVoiceDraft]);
   listenRef.current = listen;
 
@@ -2454,9 +2481,6 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                   </button>
                 </div>
               </div>
-              {voiceInterim && (
-                <p className="mt-1 break-words text-[11px] italic text-slate-700">… {voiceInterim}</p>
-              )}
               {!voiceInterim && voiceState && phase === 'listening' && (
                 <p role="status" className="mt-1 flex items-center gap-1.5 text-[11px] italic text-slate-700">
                   <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-slate-900" />
@@ -2494,6 +2518,10 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                 ? (lang === 'ta' ? 'பேசுங்கள்… சொன்னது இங்கே வரும் (திருத்தலாம்)' : 'Go ahead, I\'m listening… your words appear here')
                 : (lang === 'ta' ? 'வணக்கம்! என்ன தெரிந்துகொள்ள வேண்டும்?' : 'Hi! What would you like to know?')}
               className="block max-h-[16rem] min-h-[3.5rem] w-full resize-y bg-transparent px-4 pb-1 pt-3 text-[14px] leading-relaxed text-slate-900 placeholder:text-slate-400 focus:outline-none" />
+            {/* the words being said right now, live (they become normal text once written down) */}
+            {voiceOn && voiceInterim && (
+              <p aria-live="polite" className="break-words px-4 pb-1 text-[14px] italic leading-relaxed text-slate-400">{voiceInterim}</p>
+            )}
             <div className="flex items-center justify-between gap-2 px-2 pb-2">
               {(() => {
                 // the mic is paused while the answer is thought out and read; it opens again by itself afterwards
