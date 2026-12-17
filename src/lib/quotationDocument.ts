@@ -477,7 +477,31 @@ export function getQuotePdfFilename(
   return `${filePrefix}_${cleanClientName}_${quoteNum}.pdf`;
 }
 
+/**
+ * Every quotation (and any document built here) pads its item table to 10 numbered rows, like the invoice. When the
+ * blank rows would add a page, they are dropped one at a time until the page count is what it is without them.
+ */
 export async function buildQuotePdf(
+  doc: QuoteDoc,
+  withWorkings: boolean,
+  themeId: PdfThemeId | string = 'orange',
+  seller?: QuoteSeller,
+  templateId: string = 'template-1',
+  targetClient?: QuoteClient
+): Promise<any> {
+  const once = (minRows: number, appendTo?: any) => buildQuotePdfOnce({ ...doc, minRows, appendTo }, withWorkings, themeId, seller, templateId, targetClient);
+  if (doc.minRows != null) return once(doc.minRows, doc.appendTo);
+  const items = doc.lines.filter(l => calcLine(l).active || l.printAmount != null).length;
+  if (items >= 10) return once(0, doc.appendTo);
+  // tried on a fresh page, so a document appended to another one is measured on its own
+  const pages = async (rows: number) => (await once(rows)).getNumberOfPages();
+  const plain = await pages(0);
+  let rows = 10;
+  while (rows > items && (await pages(rows)) > plain) rows--;
+  return once(rows > items ? rows : 0, doc.appendTo);
+}
+
+async function buildQuotePdfOnce(
   doc: QuoteDoc,
   withWorkings: boolean,
   themeId: PdfThemeId | string = 'orange',
