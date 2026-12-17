@@ -1623,8 +1623,8 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
 
   return <div className="p-3 sm:p-4 lg:px-4 lg:pt-2 lg:pb-4 space-y-2.5 bg-slate-50 min-h-full">
     {/* Line 1: Back, Title, the type filter, and Export/Print buttons */}
-    <div className="head-bar flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2">
-      <div className="flex items-center gap-3 min-w-0">
+    <div className="head-bar flex flex-wrap xl:flex-nowrap items-center justify-between gap-2 rounded-xl px-3 py-2">
+      <div className="flex items-center gap-3 min-w-0 shrink-0">
         {onBack && <Button variant="secondary" size="sm" icon={<ArrowLeft size={14}/>} onClick={onBack}>Back</Button>}
         <h1 className="text-lg font-bold text-slate-800 whitespace-nowrap">Invoices</h1>
         <div className="h-4 w-px bg-slate-300 hidden sm:block" />
@@ -1648,6 +1648,14 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
           </select>
         </label>
       </div>
+      {/* the five totals sit on the same line (below it on a narrow screen) */}
+      <div className="order-last xl:order-none grid w-full grid-cols-2 gap-1.5 sm:grid-cols-5 xl:w-auto xl:flex-1 min-w-0">
+        <Metric compact title="Total Invoices" value={String(stats.total_invoices)} color="emerald"/>
+        <Metric compact title="Total Invoice Value" value={cash(stats.total_value)} color="blue"/>
+        <Metric compact title="Total Received" value={cash(stats.total_received)} color="amber"/>
+        <Metric compact title="Outstanding Amount" value={cash(stats.outstanding)} color="rose"/>
+        <Metric compact title="Overdue Invoices" value={String(stats.overdue_count)} color="violet"/>
+      </div>
       <div className="flex items-center gap-1.5 shrink-0 ml-auto">
         <DocumentProfileButton kind="invoice" />
         <Button variant="secondary" size="sm" icon={<Upload size={13}/>} onClick={() => void exportRows()} disabled={busy || !canExportInv} title={!canExportInv ? 'Invoice export permission is required' : undefined} className="h-7 py-1 text-xs px-2.5 shadow-xs">
@@ -1670,14 +1678,6 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
     </div>
     {error && <div className="rounded border border-rose-200 bg-rose-50 p-2 text-sm text-rose-700">{error}</div>}
 
-    {/* Line 2: Small compact metric boxes on a single line */}
-    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2">
-      <Metric title="Total Invoices" value={String(stats.total_invoices)} color="emerald"/>
-      <Metric title="Total Invoice Value" value={cash(stats.total_value)} color="blue"/>
-      <Metric title="Total Received" value={cash(stats.total_received)} color="amber"/>
-      <Metric title="Outstanding Amount" value={cash(stats.outstanding)} color="rose"/>
-      <Metric title="Overdue Invoices" value={String(stats.overdue_count)} color="violet"/>
-    </div>
     {/* New Invoice entry form. Refactored out of the popup so it is visible as soon as
         the page opens, directly above the invoice table. Fields, validation, the item
         rows and save() are the same code as before - only the modal chrome is gone. */}
@@ -1965,7 +1965,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
   </div>;
 }
 
-function Metric({title,value,color}:{title:string;value:string;color:string}) {
+function Metric({title,value,color,compact}:{title:string;value:string;color:string;compact?:boolean}) {
   const styles:Record<string, { bg: string; text: string; label: string; border: string }> = {
     emerald: { bg: 'bg-emerald-50/70', text: 'text-emerald-950', label: 'text-emerald-700', border: 'border-emerald-200' },
     blue: { bg: 'bg-blue-50/70', text: 'text-blue-950', label: 'text-blue-700', border: 'border-blue-200' },
@@ -1974,6 +1974,13 @@ function Metric({title,value,color}:{title:string;value:string;color:string}) {
     violet: { bg: 'bg-violet-50/70', text: 'text-violet-950', label: 'text-violet-700', border: 'border-violet-200' },
   };
   const s = styles[color] || styles.blue;
+  // in the title bar: the name above the figure, so five fit beside the buttons
+  if (compact) return (
+    <div title={`${title}: ${value}`} className={`flex min-w-0 flex-col justify-center rounded-lg border px-2.5 py-1 shadow-xs ${s.bg} ${s.border}`}>
+      <span className={`truncate text-[9px] font-bold uppercase leading-tight tracking-wider ${s.label}`}>{title}</span>
+      <span className={`truncate text-sm font-black leading-tight tabular-nums ${s.text}`}>{value}</span>
+    </div>
+  );
   return (
     <div className={`flex items-center justify-between px-3 py-1.5 rounded-lg border shadow-xs ${s.bg} ${s.border}`}>
       <span className={`text-[10px] font-bold uppercase tracking-wider ${s.label}`}>{title}</span>
