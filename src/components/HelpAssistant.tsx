@@ -1400,7 +1400,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     const r = new Rec();
     // the browser's own recogniser types every voice it hears: only words said close to the microphone are kept
     const meter = Rec === ApiSpeechRecognition ? null : nearVoiceMeter();
-    const near = () => !meter || meter.nearWithin(2500);
+    const near = () => !meter || meter.nearWithin(4000);
     r.lang = langRef.current === 'ta' ? 'ta-IN' : 'en-IN';
     r.interimResults = true;
     r.continuous = overRef.current;   // "over" mode: keep listening through pauses until user says "over"
@@ -1493,7 +1493,8 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
           interim += tr;
         }
       }
-      lastInterim = near() ? interim.replace(/\s+/g, ' ').trim() : '';
+      // the words appear live while talking; only the finished phrase is checked for a voice close to the microphone
+      lastInterim = interim.replace(/\s+/g, ' ').trim();
       setVoiceInterim(lastInterim);
       const preview = [accRef.current, lastInterim].filter(Boolean).join(' ').trim();
       setHeard(preview);

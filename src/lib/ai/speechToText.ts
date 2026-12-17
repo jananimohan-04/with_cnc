@@ -179,7 +179,8 @@ const LONGEST_MS = 8000;      // a phrase without any pause is cut here
 const SOON_MS = 3500;         // after this long, a short breath already ends the phrase, so the words appear while talking
 const BREATH_MS = 250;
 const VOICE_MS = 350;         // less voice than this is a click, a knock or a breath
-const NEAR_LEVEL = 0.02;      // a phrase never louder than this is far from the microphone
+const NEAR_LEVEL = 0.012;     // a phrase never louder than this is far from the microphone (no volume boost: a normal voice is quieter)
+const NEAR_RATIO = 4;         // ... or never this many times louder than the room's own noise
 
 const tell = (state: '' | 'hearing' | 'writing') => window.dispatchEvent(new CustomEvent(VOICE_STATE_EVENT, { detail: state }));
 
@@ -287,7 +288,7 @@ export class ApiSpeechRecognition {
       // too little voice, or too quiet to be the person at the microphone (a TV, a video, people across the room)
       // and a phrase that is mostly quiet (a few clicks in a silent room that the microphone's volume boost made loud)
       const share = parts.length ? spoke / (parts.length * blockMs) : 0;
-      if (spoke < VOICE_MS || share < 0.3 || loudest < Math.max(NEAR_LEVEL, room * 5)) { if (!this.waiting) tell(''); return; }
+      if (spoke < VOICE_MS || share < 0.3 || loudest < Math.max(NEAR_LEVEL, room * NEAR_RATIO)) { if (!this.waiting) tell(''); return; }
       this.waiting += 1;
       tell('writing');
       const sound = wav(parts, ctx.sampleRate);
@@ -331,7 +332,7 @@ export class ApiSpeechRecognition {
       while (levels.length * blockMs > 3000) levels.shift();
       // at least half a second is needed to know the room; a fan or a machine raises the bar, also in the middle of a phrase
       const room = levels.length * blockMs > 500 ? Math.min(...levels) : 0;
-      const isVoice = level > Math.max(0.01, room * 2.5);
+      const isVoice = level > Math.max(0.006, room * 2.5);
       phrase.push(block);
       if (!talking) {
         loud = isVoice ? loud + 1 : 0;
@@ -345,7 +346,7 @@ export class ApiSpeechRecognition {
       // more words: otherwise steady noise keeps the phrase open and nothing is written down
       peak = Math.max(peak * 0.995, level);
       top = Math.max(top, level);
-      const still = level > Math.max(0.01, room * 2.5, peak * 0.18);
+      const still = level > Math.max(0.006, room * 2.5, peak * 0.18);
       if (still) { voiceMs += blockMs; quietMs = 0; } else quietMs += blockMs;
       const long = phrase.length * blockMs;
       if (quietMs >= PAUSE_MS || long >= LONGEST_MS || (long >= SOON_MS && quietMs >= BREATH_MS)) finish();
@@ -383,7 +384,7 @@ export function nearVoiceMeter(): { stop: () => void; nearWithin: (ms: number) =
         levels.push(level);
         if (levels.length > 60) levels.shift();          // the last 3 seconds (every 50 ms)
         const room = levels.length > 10 ? Math.min(...levels) : 0;
-        if (level > Math.max(NEAR_LEVEL, room * 5)) lastNear = Date.now();
+        if (level > Math.max(NEAR_LEVEL, room * NEAR_RATIO)) lastNear = Date.now();
       }, 50);
     } catch { open = false; }
   })();
