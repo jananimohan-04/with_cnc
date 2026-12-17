@@ -178,7 +178,7 @@ const PAUSE_MS = 700;         // this much silence ends a phrase
 const LONGEST_MS = 8000;      // a phrase without any pause is cut here
 const SOON_MS = 3500;         // after this long, a short breath already ends the phrase, so the words appear while talking
 const BREATH_MS = 250;
-const VOICE_MS = 220;         // less voice than this is a click or a knock
+const VOICE_MS = 350;         // less voice than this is a click, a knock or a breath
 const NEAR_LEVEL = 0.025;     // a phrase never louder than this is far from the microphone
 
 const tell = (state: '' | 'hearing' | 'writing') => window.dispatchEvent(new CustomEvent(VOICE_STATE_EVENT, { detail: state }));
@@ -205,6 +205,7 @@ export class ApiSpeechRecognition {
   private results: any[] = [];
   private work: Promise<void> = Promise.resolve();
   private waiting = 0;
+  private recent: string[] = [];   // the last phrases written, to catch the model repeating itself
   private flush: () => void = () => {};
   /** The last phrase as a sound file (used by the training screen). */
   lastSound: Blob | null = null;
@@ -283,7 +284,9 @@ export class ApiSpeechRecognition {
       const loudest = top, room = levels.length ? Math.min(...levels) : 0;
       phrase = []; talking = false; loud = 0; voiceMs = 0; quietMs = 0; idleMs = 0; peak = 0; top = 0;
       // too little voice, or too quiet to be the person at the microphone (a TV, a video, people across the room)
-      if (spoke < VOICE_MS || loudest < Math.max(NEAR_LEVEL, room * 4)) { if (!this.waiting) tell(''); return; }
+      // and a phrase that is mostly quiet (a few clicks in a silent room that the microphone's volume boost made loud)
+      const share = parts.length ? spoke / (parts.length * blockMs) : 0;
+      if (spoke < VOICE_MS || share < 0.3 || loudest < Math.max(NEAR_LEVEL, room * 5)) { if (!this.waiting) tell(''); return; }
       this.waiting += 1;
       tell('writing');
       const sound = wav(parts, ctx.sampleRate);
@@ -297,6 +300,13 @@ export class ApiSpeechRecognition {
           if (this.state as string === 'over') return;
           if (!this.waiting && !talking) tell('');
           if (!text) return;
+          // more words than anyone can say in the time the voice was heard: the model made them up from noise
+          const words = text.split(/\s+/).filter(Boolean).length;
+          if (words > Math.ceil((spoke / 1000) * 4) + 3) return;
+          // the same words again as one of the last phrases: an echo of the model, not something said again
+          const said = plain(text);
+          if (said.length > 8 && this.recent.includes(said)) return;
+          this.recent = [...this.recent.slice(-2), said];
           this.results.push(Object.assign([{ transcript: this.results.length ? ` ${text}` : text, confidence: 1 }], { isFinal: true }));
           this.onresult?.({ resultIndex: this.results.length - 1, results: this.results });
           if (!this.continuous) this.end();
