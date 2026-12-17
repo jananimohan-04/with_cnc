@@ -425,7 +425,12 @@ export function EmailQuoteModal({
         return;
       }
 
-      setErrorMsg(data.error || 'Failed to dispatch email. Please check your recipient addresses and try again.');
+      setErrorMsg(
+        data.error
+        || (res.status === 413 ? 'The quotation PDF is too large to send by e-mail. Try "Without Workings", or use Gmail / Outlook below.'
+          : res.status === 401 ? 'Your sign-in has ended. Sign in again, then send.'
+          : `The e-mail could not be sent (server answered ${res.status}). Use Gmail / Outlook below, or try again.`),
+      );
     } catch (err: any) {
       console.error('Email send error:', err);
       setErrorMsg(err?.message || 'Server connection error. Use the webmail buttons below to send directly.');
