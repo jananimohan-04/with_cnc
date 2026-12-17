@@ -3,7 +3,7 @@ import { useClickAway } from '@/lib/useClickAway';
 import type { AiAccess } from '@/lib/aiAccess';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { BarChart3, Bot, Columns2, Crosshair, Download, Mail, Check, CheckCircle2, GraduationCap, Lightbulb, Loader2, MessageCircle, Mic, Plug, Send, Sparkles, Square, Undo2, Volume2, VolumeX, X, History, Plus, Trash2, Minus, Maximize2, Minimize2, MoreHorizontal } from 'lucide-react';
+import { BarChart3, Bot, Columns2, Crosshair, Download, Mail, Check, CheckCircle2, GraduationCap, Lightbulb, Loader2, MessageCircle, Mic, MicOff, Plug, Send, Sparkles, Square, Undo2, Volume2, VolumeX, X, History, Plus, Trash2, Minus, Maximize2, Minimize2, MoreHorizontal } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { AdviserReportPanel } from '@/components/AdviserReport';
 import { serverChat, serverSpeech, ServerAiError } from '@/lib/adviser/serverAi';
@@ -1249,7 +1249,8 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     const finish = () => {
       if (stopped() || !activeRef.current || !streamDone || pending > 0) return;
       busyRef.current = false;
-      if (!failed && handsFreeRef.current && SR) listenRef.current(); else setPhase('ready');
+      // the answer is over: the mic that was paused while thinking and talking opens again by itself
+      if (handsFreeRef.current && SR) listenRef.current(); else setPhase('ready');
     };
     const speakPart = (chunk: string) => {
       if (stopped() || !chunk.trim() || !activeRef.current || !speakRef.current) return;
@@ -1605,7 +1606,8 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     return () => window.removeEventListener(MIC_HOLD_EVENT, on);
   }, []);
   useEffect(() => {
-    if (!BrowserSR || micHeld || phase === 'idle' || phase === 'listening') return;
+    // while a question is being answered (thinking and reading it out) the microphone is fully off; it opens again after
+    if (!BrowserSR || micHeld || phase === 'idle' || phase === 'listening' || phase === 'thinking' || phase === 'speaking') return;
     const r = new BrowserSR();
     r.lang = lang === 'ta' ? 'ta-IN' : 'en-IN';
     r.continuous = true;
@@ -2493,13 +2495,19 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
                 : (lang === 'ta' ? 'வணக்கம்! என்ன தெரிந்துகொள்ள வேண்டும்?' : 'Hi! What would you like to know?')}
               className="block max-h-[16rem] min-h-[3.5rem] w-full resize-y bg-transparent px-4 pb-1 pt-3 text-[14px] leading-relaxed text-slate-900 placeholder:text-slate-400 focus:outline-none" />
             <div className="flex items-center justify-between gap-2 px-2 pb-2">
-              <button type="button" onClick={toggleMic} aria-pressed={handsFree} aria-label={handsFree ? 'Turn the microphone off' : 'Talk using the microphone'}
-                title={handsFree ? 'Voice recording is active (click to pause)' : 'Talk using the microphone'}
-                className={`relative flex h-9 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold transition-colors ${handsFree ? 'bg-red-600 text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}>
-                {phase === 'listening' && <span className="absolute inset-0 animate-ping rounded-full bg-red-500/20" />}
-                <Mic size={16} className="relative" />
-                <span className="relative hidden sm:inline">{handsFree ? (lang === 'ta' ? 'கேட்கிறது' : 'Listening') : (lang === 'ta' ? 'பேசு' : 'Talk')}</span>
-              </button>
+              {(() => {
+                // the mic is paused while the answer is thought out and read; it opens again by itself afterwards
+                const paused = handsFree && (phase === 'thinking' || phase === 'speaking');
+                return (
+                  <button type="button" onClick={toggleMic} aria-pressed={handsFree} aria-label={paused ? 'Microphone paused until the answer ends' : handsFree ? 'Turn the microphone off' : 'Talk using the microphone'}
+                    title={paused ? (lang === 'ta' ? 'பதில் முடிந்ததும் மைக் தானாக ஆன் ஆகும்' : 'The mic turns on again by itself after the answer') : handsFree ? 'Voice recording is active (click to pause)' : 'Talk using the microphone'}
+                    className={`relative flex h-9 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold transition-colors ${paused ? 'bg-slate-100 text-slate-500 ring-1 ring-slate-200' : handsFree ? 'bg-red-600 text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}>
+                    {phase === 'listening' && <span className="absolute inset-0 animate-ping rounded-full bg-red-500/20" />}
+                    {paused ? <MicOff size={16} className="relative" /> : <Mic size={16} className="relative" />}
+                    <span className="relative hidden sm:inline">{paused ? (lang === 'ta' ? 'மைக் நிறுத்தம்' : 'Mic paused') : handsFree ? (lang === 'ta' ? 'கேட்கிறது' : 'Listening') : (lang === 'ta' ? 'பேசு' : 'Talk')}</span>
+                  </button>
+                );
+              })()}
               {phase === 'thinking' || phase === 'speaking'
                 ? <button type="button" onClick={stopAnswer} aria-label={lang === 'ta' ? 'நிறுத்து' : 'Stop the answer'} title={lang === 'ta' ? 'நிறுத்து' : 'Stop'} data-testid="adviser-stop"
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white transition-colors hover:bg-slate-700"><Square size={12} fill="currentColor" /></button>
