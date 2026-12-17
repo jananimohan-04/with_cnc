@@ -97,7 +97,8 @@ export function useFitPage(main: RefObject<HTMLElement | null>, page: RefObject<
 
 /** On-screen height of the headings and the first MIN_ROWS rows (never more than the visible area itself). */
 function leastHeight(box: HTMLElement, screen: number) {
-  if (box.closest('.pipeline-fit')) return 0;                    // Pipeline Report: one screen, only its tables scroll
+  // Pipeline Report, and lists marked .fit-strict (Invoices): one screen, only the rows scroll under fixed headings
+  if (box.closest('.pipeline-fit, .fit-strict')) return 0;
   const table = box.querySelector<HTMLTableElement>(':scope > table');
   const rows = table?.tBodies[0]?.rows;
   if (!table || !rows?.length) return 0;

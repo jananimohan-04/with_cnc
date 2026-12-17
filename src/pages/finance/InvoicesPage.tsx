@@ -97,7 +97,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
   const [selected, setSelected] = useState<InvoiceDetail | null>(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(25);   // 25 invoices a page unless another size is picked
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -1701,7 +1701,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
       <Card className="overflow-hidden">
         {/* The page fits the screen: the entry form above stays put and only the rows scroll, inside this box, under
             column headings that stay visible (the page-fit script gives the box the height left on screen). */}
-        <div className="overflow-auto">
+        <div className="fit-strict overflow-auto">
           <table className="inv-list-fit w-full min-w-[1000px] text-left">
             <thead>
               <tr className="bg-slate-50 border-b text-[10px] uppercase text-slate-500">
