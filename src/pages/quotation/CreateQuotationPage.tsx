@@ -15,7 +15,7 @@ import { HsnDatalist } from '@/components/HsnDatalist';
 import { HSN_LIST_ID } from '@/lib/hsnMaster';
 import { ProductWorkingsPage } from './ProductWorkingsPage';
 import { hasWorkings, type Workings } from '@/lib/quotationWorkings';
-import { PDF_THEMES, PDF_TEMPLATES, downloadQuotePdf, exportQuoteCsv, quoteSummaryText, type PdfThemeId, type QuoteClient, type QuoteDoc } from '@/lib/quotationDocument';
+import { PDF_THEMES, PDF_TEMPLATES, downloadQuotePdf, exportQuoteCsv, type PdfThemeId, type QuoteClient, type QuoteDoc } from '@/lib/quotationDocument';
 import { PdfTemplateSelectorModal } from './PdfTemplateSelectorModal';
 import { WhatsappQuoteModal } from './WhatsappQuoteModal';
 import { EmailQuoteModal } from './EmailQuoteModal';
@@ -112,7 +112,8 @@ export function CreateQuotationPage({ embed }: { embed?: QuotationEmbed } = {}) 
   });
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [whatsappOpen, setWhatsappOpen] = useState(false);
-  const [emailOpen, setEmailOpen] = useState(false);
+  // the quotation as it was when the e-mail box opened (a fresh copy on each render would reset what is typed in the box)
+  const [emailDoc, setEmailDoc] = useState<QuoteDoc | null>(null);
   const [separatePdfOpen, setSeparatePdfOpen] = useState(false);
   const [separatePdfWorkings, setSeparatePdfWorkings] = useState(false);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -329,6 +330,8 @@ export function CreateQuotationPage({ embed }: { embed?: QuotationEmbed } = {}) 
     if (issues.length) { setShowIssues(true); setMsg({ kind: 'err', text: issues[0].message }); return false; }
     setShowIssues(false); return true;
   };
+  // the library number, or the quotation number for one opened from the pipeline (it has no library number)
+  const libNo = () => (ident.current && ident.current.seq > 0 ? `#${ident.current.seq}` : ident.current?.quoteNo || '');
   const run = async (label: string, fn: () => void | Promise<void>, closeAfterSave = false) => {
     if (!guard()) return;
     setBusy(true);
@@ -341,7 +344,7 @@ export function CreateQuotationPage({ embed }: { embed?: QuotationEmbed } = {}) 
         desktopToast('success', `Quotation ${ident.current.quoteNo} saved`, undefined, 2000);
         embed.onClose();
       } else {
-        setMsg(saved ? { kind: 'ok', text: `${label} · saved to Quotation Library as #${ident.current.seq}` } : { kind: 'ok', text: `${label} (could not save to the library: browser storage unavailable)` });
+        setMsg(saved ? { kind: 'ok', text: `${label} · saved to Quotation Library as ${libNo()}` } : { kind: 'ok', text: `${label} (could not save to the library: browser storage unavailable)` });
       }
     }
     catch (e) { console.error(e); setMsg({ kind: 'err', text: `Could not complete: ${(e as Error).message}` }); }
@@ -605,7 +608,12 @@ export function CreateQuotationPage({ embed }: { embed?: QuotationEmbed } = {}) 
                 setWhatsappOpen(true);
               }}>Send to Whatsapp</ActionBtn>
             <ActionBtn cls="bg-blue-600 hover:bg-blue-700 text-white" icon={<Mail size={14} />} disabled={busy}
-              onClick={() => run('Opened your mail app', () => { const d = buildDoc(); window.location.href = `mailto:${clients.map(c => c.email).filter(Boolean).join(',')}?subject=${encodeURIComponent(`Quotation ${d.quoteNo} from ${sellerName}`)}&body=${encodeURIComponent(quoteSummaryText(d))}`; })}>Send to Client</ActionBtn>
+              onClick={() => {
+                // the e-mail box: the PDF goes attached from your connected mail ID (Gmail / Outlook / mail app are in it too)
+                if (!guard()) return;
+                if (!ident.current) ident.current = newIdent(company?.id, date);
+                setEmailDoc(buildDoc());
+              }}>Send to Client</ActionBtn>
             <ActionBtn cls="bg-orange-500 hover:bg-orange-600 text-white" icon={<FileDown size={14} />} disabled={busy}
               onClick={() => {
                 if (!guard()) return;
@@ -848,10 +856,30 @@ export function CreateQuotationPage({ embed }: { embed?: QuotationEmbed } = {}) 
           const saved = upsertQuote(company?.id, d, ident.current);
           if (embed?.onRecord) await embed.onRecord(d, totals.total, ident.current.quoteNo);
           setMsg(saved
-            ? { kind: 'ok', text: `Opened WhatsApp & downloaded quotation PDF · saved to Quotation Library as #${ident.current.seq}` }
-            : { kind: 'ok', text: 'Opened WhatsApp & downloaded quotation PDF.' });
+            ? { kind: 'ok', text: `Quotation shared on WhatsApp · saved to Quotation Library as ${libNo()}` }
+            : { kind: 'ok', text: 'Quotation shared on WhatsApp.' });
         }}
       />
+
+      {/* Send to Client: e-mail with the quotation PDF attached, from the person's connected mail ID */}
+      {emailDoc && <EmailQuoteModal
+        open={!!emailDoc}
+        onClose={() => setEmailDoc(null)}
+        doc={emailDoc}
+        seller={seller}
+        theme={theme}
+        templateId={templateId}
+        onOpenThemeModal={() => setTemplateModalOpen(true)}
+        onConfirmSend={async () => {
+          if (!ident.current) ident.current = newIdent(company?.id, date);
+          const d = buildDoc();
+          const saved = upsertQuote(company?.id, d, ident.current);
+          if (embed?.onRecord) await embed.onRecord(d, totals.total, ident.current.quoteNo);
+          setMsg(saved
+            ? { kind: 'ok', text: `Quotation e-mailed to the client · saved to Quotation Library as ${libNo()}` }
+            : { kind: 'ok', text: 'Quotation e-mailed to the client.' });
+        }}
+      />}
     
       {/* Separate PDF Export Modal */}
       <SeparatePdfExportModal

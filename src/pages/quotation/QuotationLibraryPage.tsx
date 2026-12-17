@@ -161,6 +161,21 @@ export function QuotationLibraryPage({ onChanged }: { onChanged?: () => void } =
     }
   };
 
+  const openEmail = async (q: SavedQuote) => {
+    try {
+      const [enrichedClients, store] = await Promise.all([
+        fillClientDetails(q.clients, cid),
+        syncProfileStore(cid, { orgName: company?.company_name ?? '', email: authEmail ?? '' }),
+      ]);
+      const seller = resolveSeller(store, q.sellerRef);
+      setViewingQuote(null);
+      setEmailState({ doc: { ...q, clients: enrichedClients }, seller });
+    } catch (e) {
+      console.error(e);
+      setNotice({ kind: 'err', text: `Could not prepare the quotation e-mail: ${(e as Error).message}` });
+    }
+  };
+
   const pdf = async (q: SavedQuote, workings: boolean) => {
     try {
       const { theme, templateId } = getSavedPdfPrefs();
@@ -357,6 +372,9 @@ export function QuotationLibraryPage({ onChanged }: { onChanged?: () => void } =
                         <button type="button" aria-label={`Send #${q.seq} on WhatsApp`} title="Send to WhatsApp" onClick={() => void openWhatsapp(q)} className={`${iconBtn} hover:text-[#25D366]`}>
                           <MessageCircle size={15} />
                         </button>
+                        <button type="button" aria-label={`E-mail #${q.seq} to the client`} title="Send to Client (e-mail with PDF)" onClick={() => void openEmail(q)} className={`${iconBtn} hover:text-blue-600`}>
+                          <Mail size={15} />
+                        </button>
                         <button type="button" aria-label={`Download PDF #${q.seq}`} title="Download PDF" onClick={() => void pdf(q, false)} className={`${iconBtn} hover:text-emerald-600`}>
                           <FileDown size={15} />
                         </button>
@@ -433,6 +451,13 @@ export function QuotationLibraryPage({ onChanged }: { onChanged?: () => void } =
                 </button>
                 <button
                   type="button"
+                  onClick={() => void openEmail(viewingQuote)}
+                  className="flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs cursor-pointer"
+                >
+                  <Mail size={14} /> Send to Client
+                </button>
+                <button
+                  type="button"
                   onClick={() => openEdit(viewingQuote)}
                   className="flex items-center gap-1.5 h-9 px-4 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-xs cursor-pointer"
                 >
@@ -493,6 +518,17 @@ export function QuotationLibraryPage({ onChanged }: { onChanged?: () => void } =
           onClose={() => setWaState(null)}
           doc={waState.doc}
           seller={waState.seller}
+          theme={getSavedPdfPrefs().theme}
+          templateId={getSavedPdfPrefs().templateId}
+        />
+      )}
+
+      {emailState && (
+        <EmailQuoteModal
+          open={!!emailState}
+          onClose={() => setEmailState(null)}
+          doc={emailState.doc}
+          seller={emailState.seller}
           theme={getSavedPdfPrefs().theme}
           templateId={getSavedPdfPrefs().templateId}
         />
