@@ -24,6 +24,7 @@ import { desktopToast } from '@/lib/desktop/toast';
 import { formatINR } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
 import { API_BASE } from '@/retail/api';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface EmailQuoteModalProps {
   open: boolean;
@@ -155,6 +156,11 @@ export function EmailQuoteModal({
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [pdfErr, setPdfErr] = useState<string | null>(null);
+  const { company } = useAuth();
+  // the mail IDs this person may send from (their company's on the Email Integration page, or the one linked in the Assistant)
+  const [senders, setSenders] = useState<{ id: string; email: string }[] | null>(null);
+  const [fromId, setFromId] = useState('');
+  const [ownMail, setOwnMail] = useState('');
 
   const pdfDocRef = useRef<Awaited<ReturnType<typeof buildQuotePdf>> | null>(null);
   const pdfBlobRef = useRef<Blob | null>(null);
@@ -215,6 +221,31 @@ export function EmailQuoteModal({
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
   }, [open, doc, withWorkings, theme, templateId, seller]);
+
+  // Which mail ID it goes from: asked once each time the box opens
+  useEffect(() => {
+    if (!open) return;
+    let gone = false;
+    setSenders(null); setFromId(''); setOwnMail('');
+    void (async () => {
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const token = sessionData?.session?.access_token || '';
+        const r = await fetch(`${API_BASE}/api/adviser-mail/status`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+          body: JSON.stringify({ company_id: company?.id }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (gone) return;
+        const boxes: { id: string; email: string }[] = Array.isArray(j.mailboxes) ? j.mailboxes : [];
+        setSenders(boxes);
+        setFromId(boxes[0]?.id || '');
+        setOwnMail(j.mail?.smtp_user || '');
+      } catch { if (!gone) setSenders([]); }
+    })();
+    return () => { gone = true; };
+  }, [open, company?.id]);
 
   // Keyboard shortcut: Escape to close
   useEffect(() => {
@@ -371,13 +402,15 @@ export function EmailQuoteModal({
           message,
           pdfBase64,
           pdfFilename: filename,
+          company_id: company?.id,
+          account_id: fromId || undefined,
         }),
       });
 
       const data = await res.json().catch(() => ({}));
 
       if (res.ok && data.ok) {
-        desktopToast('success', 'Quotation Emailed', `Sent successfully to ${toList.length} recipient${toList.length > 1 ? 's' : ''}!`);
+        desktopToast('success', 'Quotation Emailed', `Sent from ${data.from || 'your mail'} to ${toList.length} recipient${toList.length > 1 ? 's' : ''}, with the PDF attached.`);
         if (onConfirmSend) await onConfirmSend();
         onClose();
         return;
@@ -534,6 +567,27 @@ export function EmailQuoteModal({
                     Add
                   </button>
                 </div>
+              </div>
+
+              {/* FROM: the mail ID it is sent from */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">From (your mail ID)</label>
+                {senders === null ? (
+                  <div className="flex items-center gap-1.5 text-[11px] text-slate-400"><Loader2 size={12} className="animate-spin" /> Checking your connected mail…</div>
+                ) : senders.length > 1 ? (
+                  <select value={fromId} onChange={e => setFromId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white py-2 px-3 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-xs">
+                    {senders.map(m => <option key={m.id} value={m.id}>{m.email}</option>)}
+                  </select>
+                ) : senders.length === 1 || ownMail ? (
+                  <div className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+                    <Check size={13} /> {senders[0]?.email || ownMail}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                    No mail ID is connected for you yet. Add it on the <strong>Email Integration</strong> page to send with the PDF attached, or use Gmail / Outlook below.
+                  </div>
+                )}
               </div>
 
               {/* CC Field */}

@@ -6,6 +6,8 @@ import { buildQuotePdf, type PdfThemeId, type QuoteDoc } from '@/lib/quotationDo
 import type { QuoteSeller } from '@/lib/companyProfile';
 import { desktopToast } from '@/lib/desktop/toast';
 import { formatINR } from '@/lib/format';
+import { useAuth } from '@/contexts/AuthContext';
+import { sendWhatsAppDocument, waApi } from '@/lib/whatsapp';
 
 interface WhatsappQuoteModalProps {
   open: boolean;
@@ -94,6 +96,20 @@ export function WhatsappQuoteModal({
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [pdfErr, setPdfErr] = useState<string | null>(null);
   const [phoneError, setPhoneError] = useState<string | null>(null);
+
+  // the company's own WhatsApp number (WhatsApp menu): when it is linked, the PDF itself is sent to the client's chat
+  const { company, canDo } = useAuth();
+  const mayDirect = canDo('whatsapp', 'create');
+  const [wa, setWa] = useState<{ ready: boolean; phone: string; linked: boolean } | null>(null);
+  const [directSending, setDirectSending] = useState(false);
+  useEffect(() => {
+    if (!open || !mayDirect || !company?.id) { setWa(null); return; }
+    let gone = false;
+    waApi<{ configured?: boolean; session?: { status: string; phone: string } | null }>(company.id, 'status')
+      .then(j => { if (!gone) setWa({ ready: j.session?.status === 'ready', phone: j.session?.phone || '', linked: !!(j.configured && j.session) }); })
+      .catch(() => { if (!gone) setWa({ ready: false, phone: '', linked: false }); });
+    return () => { gone = true; };
+  }, [open, mayDirect, company?.id]);
 
   const pdfDocRef = useRef<Awaited<ReturnType<typeof buildQuotePdf>> | null>(null);
   const pdfBlobRef = useRef<Blob | null>(null);
@@ -209,6 +225,32 @@ export function WhatsappQuoteModal({
       if ((err as Error)?.name !== 'AbortError') {
         console.error('Native PDF share failed:', err);
       }
+    }
+  };
+
+  /** Sends the quotation PDF (and the message) straight to the client's chat from the company's WhatsApp number. */
+  const handleSendDirect = async () => {
+    const digits = phone.replace(/\D/g, '');
+    if (digits.length < 10) {
+      setPhoneError('Please enter the client\'s WhatsApp number (10 digits, or with country code).');
+      phoneInputRef.current?.focus();
+      return;
+    }
+    if (!pdfBlobRef.current) { desktopToast('error', 'The quotation PDF is still being made. Try again in a moment.', undefined, 2500); return; }
+    setPhoneError(null);
+    setDirectSending(true);
+    try {
+      const text = message.trim();
+      // a WhatsApp file caption holds about 1000 characters: a longer message goes first as its own text
+      if (text.length > 1000) await waApi(company?.id, 'send', { method: 'POST', body: { to: phone, text } });
+      await sendWhatsAppDocument(company?.id, phone, pdfBlobRef.current, pdfFilename, text.length > 1000 ? `Quotation #${doc.quoteNo || ''}`.trim() : text);
+      if (onConfirmSend) await onConfirmSend();
+      desktopToast('success', `Quotation PDF sent on WhatsApp to ${phone.trim()}.`, undefined, 3500);
+      onClose();
+    } catch (err) {
+      setPhoneError((err as Error)?.message || 'Could not send on WhatsApp.');
+    } finally {
+      setDirectSending(false);
     }
   };
 
@@ -368,16 +410,34 @@ export function WhatsappQuoteModal({
                 />
               </div>
 
-              {/* Tip Card */}
-              <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200/70 text-xs text-emerald-900 flex items-start gap-2.5">
-                <Paperclip size={16} className="text-emerald-600 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-bold">Attach Quotation PDF in WhatsApp</p>
-                  <p className="text-[11px] text-emerald-700 mt-0.5">
-                    Clicking <strong>&ldquo;Open in WhatsApp&rdquo;</strong> automatically downloads the PDF so you can attach it straight into the opened WhatsApp chat, or click <strong>&ldquo;Download PDF&rdquo;</strong> first.
-                  </p>
+              {/* How it is sent */}
+              {wa?.ready ? (
+                <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200/70 text-xs text-emerald-900 flex items-start gap-2.5">
+                  <Check size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold">Sent from your company WhatsApp{wa.phone ? ` (+${wa.phone.replace(/\D/g, '')})` : ''}</p>
+                    <p className="text-[11px] text-emerald-700 mt-0.5">
+                      <strong>&ldquo;Send PDF on WhatsApp&rdquo;</strong> sends the quotation PDF with this message straight into the client&rsquo;s chat. Nothing to attach.
+                    </p>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200/70 text-xs text-emerald-900 flex items-start gap-2.5">
+                  <Paperclip size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold">Attach Quotation PDF in WhatsApp</p>
+                    <p className="text-[11px] text-emerald-700 mt-0.5">
+                      Clicking <strong>&ldquo;Open in WhatsApp&rdquo;</strong> automatically downloads the PDF so you can attach it straight into the opened WhatsApp chat, or click <strong>&ldquo;Download PDF&rdquo;</strong> first.
+                    </p>
+                    {mayDirect && wa && (
+                      <p className="text-[11px] text-emerald-700 mt-1">
+                        {wa.linked ? 'Your company WhatsApp number is not connected right now. ' : 'No company WhatsApp number is linked yet. '}
+                        Connect it in the <strong>WhatsApp</strong> menu to send the PDF directly from here.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -465,10 +525,22 @@ export function WhatsappQuoteModal({
               type="button"
               disabled={sending || pdfLoading}
               onClick={() => void handleOpenInWhatsapp()}
-              className="px-5 py-2.5 text-xs font-bold text-white bg-[#25D366] hover:bg-[#20ba59] rounded-xl transition-all shadow-md shadow-emerald-500/20 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              className={wa?.ready
+                ? 'px-4 py-2.5 text-xs font-bold text-emerald-700 bg-white hover:bg-emerald-50 border border-emerald-300 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50'
+                : 'px-5 py-2.5 text-xs font-bold text-white bg-[#25D366] hover:bg-[#20ba59] rounded-xl transition-all shadow-md shadow-emerald-500/20 flex items-center gap-2 cursor-pointer disabled:opacity-50'}
             >
               <Send size={15} /> {sending ? 'Opening…' : 'Open in WhatsApp'}
             </button>
+            {wa?.ready && (
+              <button
+                type="button"
+                disabled={directSending || pdfLoading || !pdfUrl}
+                onClick={() => void handleSendDirect()}
+                className="px-5 py-2.5 text-xs font-bold text-white bg-[#25D366] hover:bg-[#20ba59] rounded-xl transition-all shadow-md shadow-emerald-500/20 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                <MessageCircle size={15} /> {directSending ? 'Sending…' : 'Send PDF on WhatsApp'}
+              </button>
+            )}
           </div>
         </div>
       </div>
