@@ -1412,26 +1412,43 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     let processedIdx = 0;
     let lastInterim = '';
 
-    // The linked API mic writes a phrase only after a pause (it sends the sound to the AI). So that the words still appear
-    // while talking, the browser's own recogniser shows them live meanwhile; the API's words replace them when they come.
+    // The linked API mic writes a phrase only after a pause (it sends the sound to the AI), and for Tamil names it often
+    // writes them wrong. So the browser's own recogniser listens alongside: its words appear live and are the ones typed.
+    // The API's words are used only when the browser hears nothing (it is missing, blocked or offline).
     stopPreview();
     const BrowserRec: any = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    let browserHeard = false;      // the browser's recogniser gave words in this listening: it does the writing
+    let previewInterim = '';       // its words not yet final (typed if the listening ends before they become final)
     const startPreview = () => {
       if (Rec !== ApiSpeechRecognition || !BrowserRec || recRef.current !== r || !activeRef.current) return;
       const p = new BrowserRec();
       p.lang = r.lang; p.continuous = true; p.interimResults = true;
+      let doneIdx = 0;
       p.onresult = (e: any) => {
-        let t = '';
-        for (let i = 0; i < e.results.length; i++) t += e.results[i][0]?.transcript ?? '';
-        setVoiceInterim(t.replace(/\s+/g, ' ').trim());
+        if (previewRef.current !== p) return;
+        let interim = '';
+        for (let i = Math.max(doneIdx, e.resultIndex); i < e.results.length; i++) {
+          const tr = e.results[i][0]?.transcript ?? '';
+          if (!tr.trim()) continue;
+          browserHeard = true;
+          if (e.results[i].isFinal) { doneIdx = i + 1; applyFinalChunk(tr); }
+          else interim += tr;
+        }
+        previewInterim = interim.replace(/\s+/g, ' ').trim();
+        setVoiceInterim(previewInterim);
       };
       p.onerror = () => { /* no speech / aborted: onend starts it again */ };
       p.onend = () => { if (previewRef.current === p) { previewRef.current = null; window.setTimeout(startPreview, 100); } };
       previewRef.current = p;
       try { p.start(); } catch { previewRef.current = null; }
     };
-    // the API wrote a phrase: the live preview of it is cleared and starts over for the next words
-    const resetPreview = () => { setVoiceInterim(''); const p = previewRef.current; previewRef.current = null; if (p) { try { p.abort(); } catch { /* ended */ } } startPreview(); };
+    // a phrase from the API: kept only when the browser's recogniser has heard nothing (it may still be a moment behind)
+    const apiPhrase = (tr: string) => {
+      if (browserHeard) return;
+      // without "over" the listening ends with this phrase, so there is no time to wait
+      if (!previewRef.current || !r.continuous) { applyFinalChunk(tr); return; }
+      window.setTimeout(() => { if (!browserHeard && activeRef.current && recRef.current === r) applyFinalChunk(tr); }, 1500);
+    };
 
     const applyFinalChunk = (rawChunk: string) => {
       const chunk = rawChunk.replace(/\s+/g, ' ').trim();
@@ -1514,8 +1531,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
         const tr = e.results[i][0]?.transcript ?? '';
         if (e.results[i].isFinal) {
           processedIdx = i + 1;
-          applyFinalChunk(tr);
-          if (Rec === ApiSpeechRecognition) resetPreview();
+          if (Rec === ApiSpeechRecognition) apiPhrase(tr); else applyFinalChunk(tr);
         } else {
           interim += tr;
         }
@@ -1537,6 +1553,8 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
     r.onend = () => {
       meter?.stop();
       stopPreview();
+      // the browser's last words were still on their way: they count as said
+      if (previewInterim) { applyFinalChunk(previewInterim); previewInterim = ''; }
       if (!activeRef.current || recRef.current !== r) return;
       recRef.current = null;
       setVoiceInterim('');
