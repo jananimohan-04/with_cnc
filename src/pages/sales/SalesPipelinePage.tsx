@@ -18,7 +18,7 @@ import { Modal, FormField, inputClass } from '@/components/ui/Modal';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { CustomerAutocomplete } from '@/components/ui/CustomerAutocomplete';
 import { CompanyFilterInput } from '@/components/ui/CompanyFilterInput';
-import { Plus, Trash2, Eye, UploadCloud, Edit2, Download, FileText, RefreshCcw, Copy, Calculator, Package as PackageIcon, ScrollText, FolderOpen, Building2, ArrowLeft, ChevronDown, Printer, Archive, TrendingDown } from 'lucide-react';
+import { Plus, Trash2, Eye, UploadCloud, Edit2, Download, FileText, RefreshCcw, Copy, Calculator, Package as PackageIcon, ScrollText, FolderOpen, Building2, ArrowLeft, ChevronDown, Printer, Archive, TrendingDown, MessageCircle, Mail, FileDown, Upload } from 'lucide-react';
 import { archiveRecord } from '@/lib/pipelineArchive';
 import { uploadOrderFile } from '@/lib/orderFiles';
 import { CameraCaptureButton } from '@/components/ui/CameraModal';
@@ -60,7 +60,10 @@ import { WhatsAppSendButton } from '@/components/WhatsAppSendButton';
 import { copyLabels, printBuilt, printPdfSource } from '@/lib/printCopies';
 import { buildDeliveryChallanDocument, buildSalesInvoiceDocument, fillMissingHsn } from '@/lib/brandedDocument';
 import { downloadBrandedDocument, viewBrandedDocument, downloadDeliveryChallan, viewDeliveryChallan, downloadSalesInvoice, fetchCompanyPrintDetails, viewSalesInvoice, deliveryChallanPreviewUrl, salesInvoicePreviewUrl, combinedInvoiceAndDcPreviewUrl, downloadCombinedInvoiceAndDc, viewCombinedInvoiceAndDc } from '@/lib/brandedDocument';
-import { buildQuotePdf, downloadQuotePdf, type PdfThemeId, type QuoteDoc } from '@/lib/quotationDocument';
+import { buildQuotePdf, downloadQuotePdf, exportQuoteCsv, type PdfThemeId, type QuoteDoc } from '@/lib/quotationDocument';
+import { WhatsappQuoteModal } from '../quotation/WhatsappQuoteModal';
+import { EmailQuoteModal } from '../quotation/EmailQuoteModal';
+import type { QuoteSeller } from '@/lib/companyProfile';
 import { quoteFromDb, loadQuotes } from '@/lib/quotationStore';
 import { AddressPick } from '@/components/AddressPick';
 import { addAddress, looksLikeAddress } from '@/lib/companyAddresses';
@@ -4287,31 +4290,45 @@ export function SalesPipelinePage() {
     return doc;
   }, [viewModalData?.quotation, viewModalData?.enquiry, viewModalTarget, company?.id]);
 
-  const downloadQuotationPdfFromModal = async () => {
+  // The same five actions as on the Create Quotation page: WhatsApp, e-mail to the client, the two PDFs and the CSV
+  const [quoteShare, setQuoteShare] = useState<{ kind: 'wa' | 'email'; doc: QuoteDoc; seller?: QuoteSeller; theme: PdfThemeId; templateId: string } | null>(null);
+  const quotationForActions = async () => {
+    const doc = await getQuotationDocForModal();
+    if (!doc) return null;
+    const [enrichedClients, store] = await Promise.all([
+      fillClientDetails(doc.clients, company?.id),
+      syncProfileStore(company?.id, { orgName: company?.company_name ?? '', email: authEmail ?? '' }),
+    ]);
+    let theme: PdfThemeId = 'orange';
+    let templateId = 'template-1';
     try {
-      const doc = await getQuotationDocForModal();
-      if (!doc) return;
-      const [enrichedClients, store] = await Promise.all([
-        fillClientDetails(doc.clients, company?.id),
-        syncProfileStore(company?.id, { orgName: company?.company_name ?? '', email: authEmail ?? '' }),
-      ]);
-      const seller = resolveSeller(store, doc.sellerRef);
-      let theme: PdfThemeId = 'orange';
-      let templateId = 'template-1';
-      try {
-        theme = (localStorage.getItem('metal-pdf-color') as PdfThemeId) || 'orange';
-        templateId = localStorage.getItem('metal-pdf-template') || 'template-1';
-      } catch {}
-      await downloadQuotePdf(
-        { ...doc, clients: enrichedClients },
-        quotationDocTab === 'with_workings',
-        theme,
-        seller,
-        templateId
-      );
+      theme = (localStorage.getItem('metal-pdf-color') as PdfThemeId) || 'orange';
+      templateId = localStorage.getItem('metal-pdf-template') || 'template-1';
+    } catch { /* defaults */ }
+    return { doc: { ...doc, clients: enrichedClients }, seller: resolveSeller(store, doc.sellerRef), theme, templateId };
+  };
+  const quotationAction = async (what: 'wa' | 'email' | 'pdf' | 'pdf_workings' | 'csv') => {
+    try {
+      const q = await quotationForActions();
+      if (!q) return;
+      if (what === 'wa' || what === 'email') { setQuoteShare({ kind: what, ...q }); return; }
+      if (what === 'csv') { exportQuoteCsv(q.doc); return; }
+      await downloadQuotePdf(q.doc, what === 'pdf_workings', q.theme, q.seller, q.templateId);
     } catch (err: any) {
-      alert(`Could not download quotation PDF: ${err?.message || err}`);
+      alert(`Could not complete: ${err?.message || err}`);
     }
+  };
+  const quotationActionButtons = () => {
+    const btn = 'inline-flex items-center gap-1.5 h-9 px-3 text-xs font-bold rounded-lg shadow-xs transition-all whitespace-nowrap cursor-pointer';
+    return (
+      <>
+        <button type="button" onClick={() => void quotationAction('wa')} className={`${btn} bg-[#25D366] hover:bg-[#20ba59] text-white`}><MessageCircle size={14} /> Send to Whatsapp</button>
+        <button type="button" onClick={() => void quotationAction('email')} className={`${btn} bg-blue-600 hover:bg-blue-700 text-white`}><Mail size={14} /> Send to Client</button>
+        <button type="button" onClick={() => void quotationAction('pdf')} className={`${btn} bg-orange-500 hover:bg-orange-600 text-white`}><FileDown size={14} /> PDF without Workings</button>
+        <button type="button" onClick={() => void quotationAction('pdf_workings')} className={`${btn} bg-slate-700 hover:bg-slate-800 text-white`}><FileDown size={14} /> PDF with Workings</button>
+        <button type="button" onClick={() => void quotationAction('csv')} className={`${btn} bg-emerald-700 hover:bg-emerald-800 text-white`}><Upload size={14} /> Export CSV</button>
+      </>
+    );
   };
 
   const openQuotationPdfInNewTab = async () => {
@@ -10870,7 +10887,9 @@ export function SalesPipelinePage() {
       {/* Shared View / Edit modal: opened from every stage list's View / Edit actions.
           The entry forms are inline now, so this popup is only for inspecting or
           revising a record that already exists. */}
-<Modal open={!!viewModalTarget} onClose={closeViewModal} accent={viewModalTarget ? tint(viewModalTarget.stage) : undefined} title={`${stageDetailsTitle(viewModalTarget?.stage)} — Company ID: ${viewModalData?.order?.lead_no || viewModalData?.enquiry?.lead_no || viewModalData?.enquiry?.enquiry_no || viewModalTarget?.refNo}`} size="xl" width={docKind ? 1500 : 1040} maxWidth={docKind ? 1700 : 1280} tall={!!docKind} footer={<>{viewModalTarget?.stage === 'Invoice' && viewModalData?.dc && <><Button variant="secondary" onClick={() => void viewPipelineDocument('combined')}>View Invoice + DC</Button><Button variant="secondary" icon={<Download size={14}/>} onClick={() => void downloadPipelineDocument('combined')}>Download Invoice + DC</Button></>}{viewModalData?.dc && <><Button variant="secondary" onClick={() => void viewPipelineDocument('dc')}>View DC PDF</Button><Button variant="secondary" icon={<Download size={14}/>} onClick={() => void downloadPipelineDocument('dc')}>Download DC</Button></>}{viewModalData?.invoice && <><Button variant="secondary" onClick={() => void viewPipelineDocument('invoice')}>View Invoice PDF</Button><Button variant="secondary" icon={<Download size={14}/>} onClick={() => void downloadPipelineDocument('invoice')}>Download Invoice</Button></>}{viewModalTarget?.stage === 'Quotation' && viewModalData?.quotation && (<><Button variant="secondary" icon={<Eye size={14}/>} onClick={() => void openQuotationPdfInNewTab()}>View PDF</Button><Button variant="secondary" icon={<Download size={14}/>} onClick={() => void downloadQuotationPdfFromModal()}>Download PDF</Button></>)}<Button variant={viewEditMode ? 'primary' : 'secondary'} onClick={() => { void (async () => {
+{quoteShare?.kind === 'wa' && <WhatsappQuoteModal open onClose={() => setQuoteShare(null)} doc={quoteShare.doc} seller={quoteShare.seller} theme={quoteShare.theme} templateId={quoteShare.templateId} />}
+{quoteShare?.kind === 'email' && <EmailQuoteModal open onClose={() => setQuoteShare(null)} doc={quoteShare.doc} seller={quoteShare.seller} theme={quoteShare.theme} templateId={quoteShare.templateId} />}
+<Modal open={!!viewModalTarget} onClose={closeViewModal} accent={viewModalTarget ? tint(viewModalTarget.stage) : undefined} title={`${stageDetailsTitle(viewModalTarget?.stage)} — Company ID: ${viewModalData?.order?.lead_no || viewModalData?.enquiry?.lead_no || viewModalData?.enquiry?.enquiry_no || viewModalTarget?.refNo}`} size="xl" width={docKind ? 1500 : 1040} maxWidth={docKind ? 1700 : 1280} tall={!!docKind} footer={<>{viewModalTarget?.stage === 'Invoice' && viewModalData?.dc && <><Button variant="secondary" onClick={() => void viewPipelineDocument('combined')}>View Invoice + DC</Button><Button variant="secondary" icon={<Download size={14}/>} onClick={() => void downloadPipelineDocument('combined')}>Download Invoice + DC</Button></>}{viewModalData?.dc && <><Button variant="secondary" onClick={() => void viewPipelineDocument('dc')}>View DC PDF</Button><Button variant="secondary" icon={<Download size={14}/>} onClick={() => void downloadPipelineDocument('dc')}>Download DC</Button></>}{viewModalData?.invoice && <><Button variant="secondary" onClick={() => void viewPipelineDocument('invoice')}>View Invoice PDF</Button><Button variant="secondary" icon={<Download size={14}/>} onClick={() => void downloadPipelineDocument('invoice')}>Download Invoice</Button></>}{viewModalTarget?.stage === 'Quotation' && viewModalData?.quotation && (<>{quotationActionButtons()}<Button variant="secondary" icon={<Eye size={14}/>} onClick={() => void openQuotationPdfInNewTab()}>View PDF</Button></>)}<Button variant={viewEditMode ? 'primary' : 'secondary'} onClick={() => { void (async () => {
                       if (viewEditMode && viewModalTarget?.stage === 'Sales Order' && soSaveRef.current) {
                         const ok = await soSaveRef.current();
                         if (!ok) return;
