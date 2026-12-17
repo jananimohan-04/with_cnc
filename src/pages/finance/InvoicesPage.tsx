@@ -1622,28 +1622,31 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
   }
 
   return <div className="p-3 sm:p-4 lg:px-4 lg:pt-2 lg:pb-4 space-y-2.5 bg-slate-50 min-h-full">
-    {/* Line 1: Back, Title, Tabs, and Export/Print buttons */}
+    {/* Line 1: Back, Title, the type filter, and Export/Print buttons */}
     <div className="head-bar flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2">
       <div className="flex items-center gap-3 min-w-0">
         {onBack && <Button variant="secondary" size="sm" icon={<ArrowLeft size={14}/>} onClick={onBack}>Back</Button>}
         <h1 className="text-lg font-bold text-slate-800 whitespace-nowrap">Invoices</h1>
         <div className="h-4 w-px bg-slate-300 hidden sm:block" />
-        <div className="flex items-center gap-1 overflow-x-auto">
-          {[['','All Invoices'],['Sales Invoice','Sales Invoice'],['Estimated','Estimated'],['Proforma Invoice','Proforma Invoice'],['Quotation','Quotation'],['Credit Note','Credit Note'],['Cancelled','Cancelled']].map(([v,l]) => (
-            <button
-              key={v}
-              type="button"
-              onClick={() => {
-                setTab(v); setPage(1);
-                // a new document follows the tab (Sales Invoice / Estimated / Proforma / Quotation); an invoice being edited keeps its type
-                if (!editId && tabDocType(v) === v) setForm((f: any) => ({ ...f, invoice_type: v }));
-              }}
-              className={`px-2.5 py-1 text-xs font-semibold rounded-md whitespace-nowrap transition-colors ${tab === v ? 'bg-brand-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-200/60'}`}
-            >
-              {l}
-            </button>
-          ))}
-        </div>
+        {/* one filter for the document type (it was a row of tabs) */}
+        <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+          <span className="hidden sm:inline">Show</span>
+          <select
+            value={tab}
+            aria-label="Filter invoices by type"
+            onChange={(e) => {
+              const v = e.target.value;
+              setTab(v); setPage(1);
+              // a new document follows the filter (Sales Invoice / Estimated / Proforma / Quotation); an invoice being edited keeps its type
+              if (!editId && tabDocType(v) === v) setForm((f: any) => ({ ...f, invoice_type: v }));
+            }}
+            className="h-7 rounded-md border border-slate-300 bg-white px-2 pr-7 text-xs font-semibold text-slate-800 shadow-xs focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+          >
+            {[['','All Invoices'],['Sales Invoice','Sales Invoice'],['Estimated','Estimated'],['Proforma Invoice','Proforma Invoice'],['Quotation','Quotation'],['Credit Note','Credit Note'],['Cancelled','Cancelled']].map(([v,l]) => (
+              <option key={v} value={v}>{l}</option>
+            ))}
+          </select>
+        </label>
       </div>
       <div className="flex items-center gap-1.5 shrink-0 ml-auto">
         <DocumentProfileButton kind="invoice" />
