@@ -860,7 +860,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
   const overHit = useRef(false);      // the person explicitly said "over"
   const [tips, setTips] = useState(false);
   // The Adviser opens on its automatic report; "Ask" is the chat for questions.
-  const [view, setView] = useState<'both' | 'report' | 'chat'>('both');
+  const [view, setView] = useState<'both' | 'report' | 'chat'>('chat');   // opens on Manager; Both / Advices are a tap away
   const [liveGuide, setLiveGuide] = useState<TeachBlock | null>(null);
   // Minimize: the window shrinks to a small box in the bottom-left corner. Maximize: it fills the screen.
   const [mini, setMini] = useState(false);
@@ -1928,7 +1928,7 @@ export function HelpAssistant({ allowed = { teaching: true, guide: true, coworke
   };
 
   const active = phase !== 'idle';
-  useEffect(() => { if (active) setView(Math.min(splitW, splitMax()) >= 640 ? 'both' : 'report'); }, [active]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (active) setView('chat'); }, [active]);   // every open starts on Manager   // eslint-disable-line react-hooks/exhaustive-deps
   // Tell Co-worker when Adviser holds the microphone, so the two never listen at once.
   useEffect(() => { if (active) takeFloor('adviser'); else releaseFloor('adviser'); }, [active]);
   useEffect(() => { if (active) void liveData(); }, [active, liveData]);
