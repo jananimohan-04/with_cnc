@@ -24,183 +24,256 @@ const TIP: Record<BuddyState, { en: string; ta: string }> = {
   error: { en: "Hmm, that didn't work. Shall we try again?", ta: 'அது சரியாக வரவில்லை. மீண்டும் முயற்சிக்கலாமா?' },
 };
 
-// The right arm (from the shoulder) and the hand, for each state.
+// The right arm (from the shoulder) and where the hand ends, for each state (viewBox 0 0 100 120).
 const ARM: Record<BuddyState, { d: string; x: number; y: number }> = {
-  idle: { d: 'M57 69 Q65 79 62 89', x: 62, y: 89 },
-  listening: { d: 'M57 69 Q73 60 65 45', x: 65, y: 45 },     // hand cupped at the ear
-  thinking: { d: 'M57 69 Q56 66 46 59', x: 46, y: 59 },      // hand at the chin
-  speaking: { d: 'M57 69 Q72 72 70 61', x: 70, y: 61 },      // an open, explaining hand
-  typing: { d: 'M57 69 Q62 80 53 82', x: 53, y: 82 },        // on the little laptop
-  error: { d: 'M57 69 Q75 55 60 27', x: 60, y: 27 },         // scratching the head
+  idle: { d: 'M70 92 Q79 103 74 112', x: 74, y: 112 },
+  listening: { d: 'M70 92 Q92 80 87 56', x: 87, y: 56 },     // hand at the headset ear cup
+  thinking: { d: 'M70 92 Q68 85 58 79', x: 58, y: 79 },      // hand at the chin
+  speaking: { d: 'M70 92 Q88 96 86 81', x: 86, y: 81 },      // an open, explaining hand
+  typing: { d: 'M70 92 Q75 104 63 105', x: 63, y: 105 },     // on the little laptop
+  error: { d: 'M70 92 Q95 68 77 24', x: 77, y: 24 },         // scratching the head
 };
 const HEAD: Record<BuddyState, number | number[]> = {
-  idle: [-2, 2, -2], listening: 9, thinking: [-7, -9, -7], speaking: [0, -3, 2, 0], typing: 3, error: -6,
+  idle: [-3, 3, -3], listening: 10, thinking: [-8, -11, -8], speaking: [0, -4, 3, 0], typing: 4, error: -7,
 };
-const EYES: Record<BuddyState, { x: number; y: number }> = {
-  idle: { x: 0, y: 0 }, listening: { x: 1.6, y: 0 }, thinking: { x: -1.2, y: -1.6 }, speaking: { x: 0, y: 0 }, typing: { x: 0, y: 1.6 }, error: { x: 0, y: 0.6 },
+const LOOK: Record<BuddyState, { x: number; y: number }> = {
+  idle: { x: 0, y: 0 }, listening: { x: 2, y: 0 }, thinking: { x: -1.8, y: -2.2 }, speaking: { x: 0, y: 0.3 }, typing: { x: 0, y: 2.2 }, error: { x: 0, y: 1 },
 };
+const BROW: Record<BuddyState, [string, string]> = {
+  idle: ['M32 37 Q39 33.5 45 36.5', 'M55 36.5 Q61 33.5 68 37'],
+  listening: ['M32 35.5 Q39 31.5 45 35', 'M55 35 Q61 31.5 68 35.5'],
+  thinking: ['M32 35 Q39 31 45 34', 'M55 37 Q61 36 68 37.5'],
+  speaking: ['M32 36 Q39 32.5 45 35.5', 'M55 35.5 Q61 32.5 68 36'],
+  typing: ['M32 37.5 Q39 35 45 37.5', 'M55 37.5 Q61 35 68 37.5'],
+  error: ['M32 38 Q39 37 45 34.5', 'M55 34.5 Q61 37 68 38'],
+};
+
+function Eye({ cx, look, blink, sad }: { cx: number; look: { x: number; y: number }; blink: boolean; sad: boolean }) {
+  return (
+    <motion.g style={{ transformOrigin: `${cx}px 48px` }} animate={{ scaleY: blink ? 0.08 : sad ? 0.82 : 1 }} transition={{ duration: 0.07 }}>
+      <ellipse cx={cx} cy="48" rx="7" ry="8.6" fill="#fff" stroke="#e7d6cb" strokeWidth="0.6" />
+      <motion.g animate={{ x: look.x, y: look.y }} transition={{ type: 'spring', stiffness: 150, damping: 14 }}>
+        <circle cx={cx} cy="49" r="5.4" fill="url(#bud-iris)" />
+        <circle cx={cx} cy="49" r="2.7" fill="#120a06" />
+        <circle cx={cx + 1.9} cy="46.6" r="1.9" fill="#fff" />
+        <circle cx={cx - 1.7} cy="51.2" r="0.9" fill="#fff" opacity="0.85" />
+      </motion.g>
+      {/* upper lid line and lashes */}
+      <path d={`M${cx - 7.4} 46.4 Q${cx} 37.6 ${cx + 7.4} 46.4`} fill="none" stroke="#2a1a12" strokeWidth="1.9" strokeLinecap="round" />
+      <path d={`M${cx + (cx < 50 ? -7 : 7)} 45.6 l${cx < 50 ? -1.8 : 1.8} -1.6`} stroke="#2a1a12" strokeWidth="1.3" strokeLinecap="round" />
+    </motion.g>
+  );
+}
 
 /**
- * A small, friendly animated character that sits beside the microphone. It is drawn in SVG and moved with
- * framer-motion (no 3D engine), and it follows the assistant's real state: it blinks and breathes when idle,
- * cups its ear while the microphone listens (sound waves grow when a voice is heard), puts a hand to its chin
- * while thinking, moves its mouth with the spoken words, looks down at a laptop while you type, and scratches
- * its head when something went wrong.
+ * A friendly animated cartoon companion that sits beside the microphone (SVG moved with framer-motion, no 3D
+ * engine). It follows the assistant's real state: it bounces, blinks and looks around when idle; cups its headset
+ * while the microphone listens (sound waves grow when a voice is heard); hand on chin while thinking; its mouth
+ * moves with the spoken words; it looks down at a laptop while you type; and it scratches its head on an error.
  */
-export function AssistantBuddy({ state, hearing = false, lang = 'en', size = 64 }: { state: BuddyState; hearing?: boolean; lang?: 'en' | 'ta'; size?: number }) {
+export function AssistantBuddy({ state, hearing = false, lang = 'en', size = 76 }: { state: BuddyState; hearing?: boolean; lang?: 'en' | 'ta'; size?: number }) {
   const still = useReducedMotion();
   const [blink, setBlink] = useState(false);
-  const [mouthOpen, setMouthOpen] = useState(false);
+  const [mouthOpen, setMouthOpen] = useState(0);   // 0 closed … 1 wide open
   const lastWordRef = useRef(0);
 
-  // natural blinking: every 2.5 - 6 s, sometimes twice
+  // natural blinking: every 2.2 - 5.5 s, sometimes twice
   useEffect(() => {
     if (still) return;
     let t = 0;
     const next = () => {
       t = window.setTimeout(() => {
         setBlink(true);
-        window.setTimeout(() => setBlink(false), 130);
-        if (Math.random() < 0.2) window.setTimeout(() => { setBlink(true); window.setTimeout(() => setBlink(false), 120); }, 280);
+        window.setTimeout(() => setBlink(false), 120);
+        if (Math.random() < 0.25) window.setTimeout(() => { setBlink(true); window.setTimeout(() => setBlink(false), 110); }, 260);
         next();
-      }, 2500 + Math.random() * 3500);
+      }, 2200 + Math.random() * 3300);
     };
     next();
     return () => window.clearTimeout(t);
   }, [still]);
 
-  // the mouth follows the spoken words when the voice reports them; otherwise it moves in a talking rhythm
+  // the mouth follows the spoken words when the voice reports them; otherwise it moves in a natural talking rhythm
   useEffect(() => {
-    if (state !== 'speaking') { setMouthOpen(false); return; }
-    const onWord = () => { lastWordRef.current = Date.now(); setMouthOpen(true); window.setTimeout(() => setMouthOpen(false), 140); };
+    if (state !== 'speaking') { setMouthOpen(0); return; }
+    const onWord = () => {
+      lastWordRef.current = Date.now();
+      setMouthOpen(0.6 + Math.random() * 0.4);
+      window.setTimeout(() => setMouthOpen(0.15), 150);
+    };
     window.addEventListener(MOUTH_EVENT, onWord);
     const beat = window.setInterval(() => {
       if (Date.now() - lastWordRef.current < 700) return;   // real words are driving it
-      setMouthOpen((o) => !o);
-    }, 170);
+      setMouthOpen((o) => (o > 0.3 ? 0.1 + Math.random() * 0.15 : 0.45 + Math.random() * 0.55));
+    }, 150);
     return () => { window.removeEventListener(MOUTH_EVENT, onWord); window.clearInterval(beat); };
   }, [state]);
 
+  const k = size / 100;                 // px per viewBox unit
   const arm = ARM[state];
-  const eye = EYES[state];
   const head = HEAD[state];
   const loop = Array.isArray(head);
   const label = LABEL[state][lang];
   const tip = TIP[state][lang];
   const tone = state === 'error' ? 'text-rose-600' : state === 'listening' ? 'text-red-600' : state === 'idle' ? 'text-slate-400' : 'text-orange-600';
+  // the whole body: a soft bounce, quicker and livelier while talking
+  const bounce = still ? undefined : state === 'speaking'
+    ? { y: [0, -2.2, 0], scaleY: [1, 1.015, 0.985, 1] }
+    : state === 'thinking' ? { y: [0, -1, 0] }
+    : state === 'error' ? { y: 0 }
+    : { y: [0, -1.6, 0], scaleY: [1, 1.012, 1] };
 
   return (
-    <div className="relative flex shrink-0 flex-col items-center select-none" style={{ width: size + 12 }} title={tip} aria-label={tip} role="img">
+    <div className="relative flex shrink-0 flex-col items-center select-none" style={{ width: size + 10 }} title={tip} aria-label={tip} role="img">
       <div className="relative" style={{ width: size, height: size * 1.2 }}>
-        {/* listening: sound waves at the ear, bigger while a voice is really heard */}
+        {/* listening: sound waves at the headset, bigger while a voice is really heard */}
         {state === 'listening' && !still && (
-          <span className="pointer-events-none absolute" style={{ left: size * 0.8, top: size * 0.42 }}>
-            {[0, 1, 2].map((k) => (
-              <motion.span key={k} className="absolute block rounded-full border-2 border-red-400"
-                style={{ width: 10 + k * 7, height: 10 + k * 7, left: k * 2, top: -k * 3.5 }}
-                animate={{ opacity: hearing ? [0.9, 0] : [0.45, 0], scale: hearing ? [0.6, 1.35] : [0.7, 1.1] }}
-                transition={{ duration: hearing ? 0.9 : 1.6, repeat: Infinity, delay: k * 0.22, ease: 'easeOut' }} />
+          <span className="pointer-events-none absolute" style={{ left: 92 * k, top: 40 * k }}>
+            {[0, 1, 2].map((i) => (
+              <motion.span key={i} className="absolute block rounded-full border-2 border-red-400"
+                style={{ width: 10 + i * 8, height: 10 + i * 8, left: i * 1.5, top: -i * 4 }}
+                animate={{ opacity: hearing ? [0.95, 0] : [0.45, 0], scale: hearing ? [0.6, 1.4] : [0.7, 1.1] }}
+                transition={{ duration: hearing ? 0.85 : 1.6, repeat: Infinity, delay: i * 0.22, ease: 'easeOut' }} />
             ))}
           </span>
         )}
-        {/* thinking: dots floating up in a little thought bubble */}
+        {/* thinking: dots floating in a little thought bubble */}
         {state === 'thinking' && (
-          <span className="pointer-events-none absolute -right-3 -top-1 flex items-center gap-0.5 rounded-full bg-white px-1.5 py-1 shadow-md ring-1 ring-orange-100">
-            {[0, 1, 2].map((k) => (
-              <motion.span key={k} className="block h-1.5 w-1.5 rounded-full bg-orange-400"
-                animate={still ? undefined : { y: [0, -3, 0], opacity: [0.4, 1, 0.4] }} transition={{ duration: 0.9, repeat: Infinity, delay: k * 0.15 }} />
+          <span className="pointer-events-none absolute flex items-center gap-0.5 rounded-full bg-white px-1.5 py-1 shadow-md ring-1 ring-orange-100" style={{ left: 70 * k, top: -6 }}>
+            {[0, 1, 2].map((i) => (
+              <motion.span key={i} className="block h-1.5 w-1.5 rounded-full bg-orange-400"
+                animate={still ? undefined : { y: [0, -3, 0], opacity: [0.35, 1, 0.35] }} transition={{ duration: 0.9, repeat: Infinity, delay: i * 0.15 }} />
             ))}
           </span>
         )}
-        {/* speaking: a few sound bars next to the mouth */}
+        {/* speaking: little sound bars from the headset microphone */}
         {state === 'speaking' && !still && (
-          <span className="pointer-events-none absolute -right-2 top-[38%] flex items-end gap-[2px]">
-            {[0, 1, 2].map((k) => (
-              <motion.span key={k} className="block w-[3px] rounded-full bg-orange-400"
-                animate={{ height: [3, 10 - k * 2, 4, 8 - k, 3] }} transition={{ duration: 0.8, repeat: Infinity, delay: k * 0.12 }} />
+          <span className="pointer-events-none absolute flex items-end gap-[2px]" style={{ left: 2, top: 66 * k }}>
+            {[0, 1, 2].map((i) => (
+              <motion.span key={i} className="block w-[3px] rounded-full bg-orange-400"
+                animate={{ height: [3, 10 - i * 2, 4, 8 - i, 3] }} transition={{ duration: 0.75, repeat: Infinity, delay: i * 0.12 }} />
             ))}
           </span>
         )}
-        <svg viewBox="0 0 80 96" width={size} height={size * 1.2} className="overflow-visible drop-shadow-sm">
+        <svg viewBox="0 0 100 120" width={size} height={size * 1.2} className="overflow-visible">
           <defs>
-            <radialGradient id="bud-skin" cx="40%" cy="35%" r="70%">
-              <stop offset="0%" stopColor="#fff1e3" /><stop offset="70%" stopColor="#f9cfa6" /><stop offset="100%" stopColor="#eab68a" />
+            <radialGradient id="bud-skin" cx="38%" cy="32%" r="75%">
+              <stop offset="0%" stopColor="#fff3e8" /><stop offset="55%" stopColor="#ffd5b0" /><stop offset="100%" stopColor="#e9a87f" />
             </radialGradient>
-            <linearGradient id="bud-hood" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#fb923c" /><stop offset="100%" stopColor="#ea580c" />
+            <radialGradient id="bud-hand" cx="35%" cy="30%" r="80%">
+              <stop offset="0%" stopColor="#ffe9d6" /><stop offset="100%" stopColor="#eaa97f" />
+            </radialGradient>
+            <linearGradient id="bud-hood" x1="0.2" y1="0" x2="0.8" y2="1">
+              <stop offset="0%" stopColor="#fdba74" /><stop offset="45%" stopColor="#f97316" /><stop offset="100%" stopColor="#c2410c" />
             </linearGradient>
-            <linearGradient id="bud-hair" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#4b3426" /><stop offset="100%" stopColor="#2b1d15" />
+            <linearGradient id="bud-sleeve" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fb923c" /><stop offset="100%" stopColor="#c2410c" />
+            </linearGradient>
+            <linearGradient id="bud-hair" x1="0.3" y1="0" x2="0.7" y2="1">
+              <stop offset="0%" stopColor="#5b3a26" /><stop offset="60%" stopColor="#3a2418" /><stop offset="100%" stopColor="#24150d" />
+            </linearGradient>
+            <radialGradient id="bud-iris" cx="45%" cy="35%" r="70%">
+              <stop offset="0%" stopColor="#c07a45" /><stop offset="60%" stopColor="#7a4424" /><stop offset="100%" stopColor="#3d2012" />
+            </radialGradient>
+            <radialGradient id="bud-blush" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#fb7185" stopOpacity="0.55" /><stop offset="100%" stopColor="#fb7185" stopOpacity="0" />
+            </radialGradient>
+            <linearGradient id="bud-cup" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fdba74" /><stop offset="100%" stopColor="#ea580c" />
             </linearGradient>
           </defs>
-          {/* floor shadow */}
-          <ellipse cx="40" cy="93" rx="21" ry="2.8" fill="#0f172a" opacity="0.12" />
 
-          {/* body, breathing */}
-          <motion.g style={{ transformOrigin: '40px 92px' }} animate={still ? undefined : { scaleY: [1, 1.025, 1] }} transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut' }}>
-            <path d="M15 92 Q15 64 40 61 Q65 64 65 92 Z" fill="url(#bud-hood)" />
-            <path d="M33 62 L40 71 L47 62" fill="none" stroke="#fed7aa" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-            <circle cx="40" cy="80" r="2.2" fill="#fff7ed" opacity="0.85" />
+          {/* floor shadow: shrinks a little as the body bounces up */}
+          <motion.ellipse cx="50" cy="116.5" rx="23" ry="3.4" fill="#0f172a" opacity="0.14"
+            animate={still ? undefined : { rx: state === 'speaking' ? [23, 21, 23] : [23, 21.8, 23] }}
+            transition={{ duration: state === 'speaking' ? 0.9 : 2.8, repeat: Infinity, ease: 'easeInOut' }} />
+
+          <motion.g style={{ transformOrigin: '50px 116px' }} animate={bounce}
+            transition={{ duration: state === 'speaking' ? 0.9 : state === 'thinking' ? 2.4 : 2.8, repeat: Infinity, ease: 'easeInOut' }}>
+            {/* body: a hoodie with a little shading, hood rim and drawstrings */}
+            <rect x="43" y="66" width="14" height="20" rx="6" fill="#eaa97f" />
+            <rect x="45" y="66" width="6" height="18" rx="3" fill="#f6c39c" opacity="0.7" />
+            <path d="M23 116 Q21 85 50 80 Q79 85 77 116 Z" fill="url(#bud-hood)" />
+            <path d="M33 83 Q50 95 67 83" fill="none" stroke="#fed7aa" strokeWidth="3" strokeLinecap="round" opacity="0.9" />
+            <path d="M45 89 L44 100 M55 89 L56 100" stroke="#fff7ed" strokeWidth="1.4" strokeLinecap="round" />
+            <circle cx="44" cy="101" r="1.5" fill="#fff7ed" /><circle cx="56" cy="101" r="1.5" fill="#fff7ed" />
+            <path d="M38 108 Q50 111 62 108" fill="none" stroke="#9a3412" strokeWidth="1" opacity="0.35" />
             {/* left arm rests */}
-            <path d="M23 69 Q15 79 19 89" fill="none" stroke="#c2410c" strokeWidth="7" strokeLinecap="round" />
-            <circle cx="19" cy="89" r="4" fill="url(#bud-skin)" />
-          </motion.g>
+            <path d="M30 92 Q21 103 26 112" fill="none" stroke="url(#bud-sleeve)" strokeWidth="9.5" strokeLinecap="round" />
+            <circle cx="26" cy="112" r="5" fill="url(#bud-hand)" />
 
-          {/* typing: a little laptop */}
-          {state === 'typing' && (
-            <g>
-              <rect x="30" y="78" width="30" height="12" rx="2" fill="#334155" />
-              <rect x="32" y="80" width="26" height="8" rx="1" fill="#e2e8f0" />
-              {[0, 1, 2, 3].map((k) => (
-                <motion.rect key={k} x={34 + k * 6} y={83} width="3.5" height="2" rx="0.6" fill="#fb923c"
-                  animate={still ? undefined : { opacity: [0.2, 1, 0.2] }} transition={{ duration: 0.6, repeat: Infinity, delay: k * 0.15 }} />
-              ))}
-            </g>
-          )}
-
-          {/* head */}
-          <motion.g style={{ transformOrigin: '40px 58px' }}
-            animate={still ? { rotate: 0 } : { rotate: head, y: state === 'typing' ? 1.5 : 0 }}
-            transition={loop ? { duration: state === 'speaking' ? 1.1 : state === 'thinking' ? 2.4 : 5, repeat: Infinity, ease: 'easeInOut' } : { type: 'spring', stiffness: 120, damping: 12 }}>
-            <rect x="36" y="54" width="8" height="8" rx="3" fill="#eab68a" />
-            <circle cx="20.5" cy="40" r="4" fill="#f3c39a" />
-            <circle cx="59.5" cy="40" r="4" fill="#f3c39a" />
-            <circle cx="40" cy="38" r="20" fill="url(#bud-skin)" />
-            <path d="M19.5 37 Q18 15 40 15 Q62 15 60.5 37 Q57 25 45 24 Q42 28 34 27 Q25 28 19.5 37 Z" fill="url(#bud-hair)" />
-            {/* cheeks */}
-            <circle cx="28.5" cy="46" r="3.2" fill="#fb7185" opacity="0.28" />
-            <circle cx="51.5" cy="46" r="3.2" fill="#fb7185" opacity="0.28" />
-            {/* eyebrows */}
-            <motion.path fill="none" stroke="#3b2a20" strokeWidth="1.6" strokeLinecap="round"
-              animate={{ d: state === 'thinking' ? 'M29 31.5 Q33 29.5 36.5 31' : state === 'error' ? 'M29.5 33 Q33 32.6 36 31' : state === 'listening' ? 'M29 32 Q33 30.6 36.5 32' : 'M29 33 Q33 31.4 36.5 33' }} />
-            <motion.path fill="none" stroke="#3b2a20" strokeWidth="1.6" strokeLinecap="round"
-              animate={{ d: state === 'thinking' ? 'M43.5 32.4 Q47 32 51 33' : state === 'error' ? 'M44 31 Q47 32.6 50.5 33' : state === 'listening' ? 'M43.5 32 Q47 30.6 51 32' : 'M43.5 33 Q47 31.4 51 33' }} />
-            {/* eyes: look around with the state, and blink */}
-            <motion.g animate={{ x: eye.x, y: eye.y }} transition={{ type: 'spring', stiffness: 140, damping: 14 }}>
-              {[33, 47].map((cx) => (
-                <motion.g key={cx} style={{ transformOrigin: `${cx}px 39.5px` }} animate={{ scaleY: blink ? 0.12 : state === 'error' ? 0.85 : 1 }} transition={{ duration: 0.08 }}>
-                  <ellipse cx={cx} cy="39.5" rx="2.7" ry="3.3" fill="#1f2937" />
-                  <circle cx={cx + 0.9} cy="38.4" r="0.9" fill="#fff" />
-                </motion.g>
-              ))}
-            </motion.g>
-            {/* mouth */}
-            {state === 'speaking' ? (
-              <motion.ellipse cx="40" cy="48.6" rx="3.4" fill="#9f1239"
-                animate={{ ry: mouthOpen ? 2.9 : 0.9 }} transition={{ duration: 0.09 }} />
-            ) : (
-              <motion.path fill="none" stroke="#9f1239" strokeWidth="1.7" strokeLinecap="round"
-                animate={{ d: state === 'thinking' ? 'M37.5 49 Q40 48.2 42.5 49.4' : state === 'error' ? 'M35.5 50 Q37.8 48.4 40 50 Q42.2 51.6 44.5 50' : state === 'listening' ? 'M36 47.8 Q40 50.6 44 47.8' : state === 'typing' ? 'M37 48.2 Q40 50 43 48.2' : 'M35 47.6 Q40 52 45 47.6' }}
-                transition={{ duration: 0.25 }} />
+            {/* typing: a little laptop */}
+            {state === 'typing' && (
+              <g>
+                <path d="M34 102 L70 102 L74 114 L30 114 Z" fill="#475569" />
+                <rect x="36" y="104" width="32" height="7.5" rx="1" fill="#e2e8f0" />
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <motion.rect key={i} x={38 + i * 6} y={106.5} width="4" height="2.2" rx="0.6" fill="#fb923c"
+                    animate={still ? undefined : { opacity: [0.2, 1, 0.2] }} transition={{ duration: 0.55, repeat: Infinity, delay: i * 0.12 }} />
+                ))}
+              </g>
             )}
-          </motion.g>
 
-          {/* right arm and hand: moves to the ear, the chin, the laptop, or explains */}
-          <motion.path fill="none" stroke="#c2410c" strokeWidth="7" strokeLinecap="round"
-            animate={{ d: arm.d }} transition={{ type: 'spring', stiffness: 90, damping: 13 }} />
-          <motion.circle r="4.2" fill="url(#bud-skin)" stroke="#eab68a" strokeWidth="0.6"
-            animate={state === 'speaking' && !still ? { cx: arm.x, cy: [arm.y, arm.y - 3, arm.y] } : { cx: arm.x, cy: arm.y }}
-            transition={state === 'speaking' ? { duration: 1.2, repeat: Infinity, ease: 'easeInOut' } : { type: 'spring', stiffness: 90, damping: 13 }} />
+            {/* head */}
+            <motion.g style={{ transformOrigin: '50px 76px' }}
+              animate={still ? { rotate: 0 } : { rotate: head }}
+              transition={loop ? { duration: state === 'speaking' ? 1.1 : state === 'thinking' ? 2.4 : 5, repeat: Infinity, ease: 'easeInOut' } : { type: 'spring', stiffness: 120, damping: 11 }}>
+              {/* back hair */}
+              <path d="M19 48 Q16 11 50 10 Q84 11 81 48 Q81 62 76 68 L24 68 Q19 62 19 48 Z" fill="url(#bud-hair)" />
+              {/* face */}
+              <ellipse cx="50" cy="48" rx="28.5" ry="27.5" fill="url(#bud-skin)" />
+              <ellipse cx="50" cy="72" rx="14" ry="3" fill="#e9a87f" opacity="0.35" />
+              {/* fringe with a glossy highlight */}
+              <path d="M20.5 43 Q22 15 50 13 Q78 15 79.5 43 Q75 30 65 27.5 Q62 35 51 32 Q45 38 36 31.5 Q28 34 20.5 43 Z" fill="url(#bud-hair)" />
+              <path d="M30 23 Q41 16.5 57 18" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" opacity="0.28" />
+              {/* a bouncy hair curl on top */}
+              <motion.path d="M50 13.5 Q45 3 54 1.5 Q59 5 52.5 9" fill="none" stroke="#3a2418" strokeWidth="2.6" strokeLinecap="round"
+                style={{ transformOrigin: '50px 13px' }} animate={still ? undefined : { rotate: state === 'speaking' ? [-10, 12, -10] : [-6, 6, -6] }}
+                transition={{ duration: state === 'speaking' ? 0.6 : 2.2, repeat: Infinity, ease: 'easeInOut' }} />
+              {/* blush */}
+              <ellipse cx="31" cy="58.5" rx="6" ry="3.8" fill="url(#bud-blush)" />
+              <ellipse cx="69" cy="58.5" rx="6" ry="3.8" fill="url(#bud-blush)" />
+              {/* eyebrows */}
+              <motion.path fill="none" stroke="#3a2418" strokeWidth="2" strokeLinecap="round" animate={{ d: BROW[state][0] }} transition={{ duration: 0.25 }} />
+              <motion.path fill="none" stroke="#3a2418" strokeWidth="2" strokeLinecap="round" animate={{ d: BROW[state][1] }} transition={{ duration: 0.25 }} />
+              {/* big glossy eyes */}
+              <Eye cx={39} look={LOOK[state]} blink={blink} sad={state === 'error'} />
+              <Eye cx={61} look={LOOK[state]} blink={blink} sad={state === 'error'} />
+              {/* nose */}
+              <ellipse cx="50" cy="57" rx="1.6" ry="1.1" fill="#e39a72" />
+              <circle cx="49.4" cy="56.5" r="0.45" fill="#fff" opacity="0.7" />
+              {/* mouth */}
+              {state === 'speaking' ? (
+                <g>
+                  <motion.ellipse cx="50" cy="64.5" rx="4.6" fill="#7f1d1d" animate={{ ry: 0.9 + mouthOpen * 3.6 }} transition={{ duration: 0.08 }} />
+                  <motion.ellipse cx="50" rx="3" ry="1.3" fill="#fb7185" animate={{ cy: 64.5 + mouthOpen * 2.2, opacity: mouthOpen > 0.3 ? 1 : 0 }} transition={{ duration: 0.08 }} />
+                </g>
+              ) : state === 'idle' ? (
+                <path d="M43.5 62.5 Q50 70 56.5 62.5 Q50 65.2 43.5 62.5 Z" fill="#8f1d2c" stroke="#8f1d2c" strokeWidth="0.8" strokeLinejoin="round" />
+              ) : state === 'thinking' ? (
+                <ellipse cx="53" cy="64" rx="2" ry="1.6" fill="#8f1d2c" />
+              ) : (
+                <motion.path fill="none" stroke="#8f1d2c" strokeWidth="2" strokeLinecap="round"
+                  animate={{ d: state === 'error' ? 'M44 65 Q47 62.6 50 65 Q53 67.4 56 65' : state === 'listening' ? 'M44.5 62.5 Q50 67.5 55.5 62.5' : 'M45.5 63 Q50 66 54.5 63' }}
+                  transition={{ duration: 0.25 }} />
+              )}
+              {/* assistant headset: band, ear cups and a microphone */}
+              <path d="M20 46 Q18 7 50 7 Q82 7 80 46" fill="none" stroke="#334155" strokeWidth="3.4" strokeLinecap="round" />
+              <rect x="13" y="39" width="10" height="17" rx="5" fill="url(#bud-cup)" stroke="#9a3412" strokeWidth="0.8" />
+              <rect x="77" y="39" width="10" height="17" rx="5" fill="url(#bud-cup)" stroke="#9a3412" strokeWidth="0.8" />
+              <path d="M18 55 Q20 70 36 69.5" fill="none" stroke="#334155" strokeWidth="2" strokeLinecap="round" />
+              <motion.circle cx="37.5" cy="69.5" r="2.6"
+                animate={state === 'listening' && !still ? { fill: ['#ef4444', '#fca5a5', '#ef4444'] } : { fill: '#f97316' }}
+                transition={state === 'listening' ? { duration: hearing ? 0.5 : 1.2, repeat: Infinity } : { duration: 0.2 }} />
+            </motion.g>
+
+            {/* right arm and hand: to the headset, the chin, the laptop, or explaining */}
+            <motion.path fill="none" stroke="url(#bud-sleeve)" strokeWidth="9.5" strokeLinecap="round"
+              animate={{ d: arm.d }} transition={{ type: 'spring', stiffness: 90, damping: 13 }} />
+            <motion.circle r="5" fill="url(#bud-hand)"
+              animate={state === 'speaking' && !still ? { cx: [arm.x, arm.x + 1.5, arm.x], cy: [arm.y, arm.y - 3.5, arm.y] } : { cx: arm.x, cy: arm.y }}
+              transition={state === 'speaking' ? { duration: 1.1, repeat: Infinity, ease: 'easeInOut' } : { type: 'spring', stiffness: 90, damping: 13 }} />
+          </motion.g>
         </svg>
       </div>
       <motion.span key={state} initial={{ opacity: 0, y: 3 }} animate={{ opacity: 1, y: 0 }} className={`-mt-0.5 max-w-full truncate text-[10px] font-semibold ${tone}`}>
