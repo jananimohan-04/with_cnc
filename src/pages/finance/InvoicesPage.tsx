@@ -1622,7 +1622,8 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
     );
   }
 
-  return <div className="p-3 sm:p-4 lg:px-4 lg:pt-2 lg:pb-4 space-y-2.5 bg-slate-50 min-h-full">
+  // inside the pipeline (Back button) the pipeline already gives the page its margins
+  return <div className={`${onBack ? '' : 'p-3 sm:p-4 lg:px-4 lg:pt-2 lg:pb-4 bg-slate-50'} space-y-2.5 min-h-full`}>
     {/* Line 1: Back, Title, the type filter, and Export/Print buttons */}
     <div className="head-bar flex flex-wrap xl:flex-nowrap items-center justify-between gap-2 rounded-xl px-3 py-2">
       <div className="flex items-center gap-3 min-w-0 shrink-0">

@@ -10113,8 +10113,9 @@ export function SalesPipelinePage() {
     </button>
   ) : null;
 
+  // a list (Invoices, DC, Enquiries...) starts right under the company strip: its own header bar is the top
   return (
-    <div className="p-2 sm:p-4 min-h-full flex flex-col font-sans transition-[background] duration-500" style={{ background: '#ffffff' }}>
+    <div className={`px-2 sm:px-4 pb-2 sm:pb-4 ${onPipelineView ? 'pt-2 sm:pt-4' : 'pt-1.5'} min-h-full flex flex-col font-sans transition-[background] duration-500`} style={{ background: '#ffffff' }}>
 
 
 
