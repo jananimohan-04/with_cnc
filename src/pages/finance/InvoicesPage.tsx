@@ -1470,11 +1470,11 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
                   }));
           };
           return (
-            <div key={index} className="flex flex-wrap items-center gap-1.5 rounded border border-slate-200/90 bg-white/70 px-1.5 py-0.5">
+            <div key={index} className="flex flex-wrap lg:flex-nowrap items-center gap-1.5 rounded border border-slate-200/90 bg-white/70 px-1.5 py-0.5">
               <span className={invLbl}>Reference:</span>
               <input
                 autoComplete="off"
-                className={`${invInput} flex-1 min-w-[24rem] sm:min-w-[30rem]`}
+                className={`${invInput} flex-[3] min-w-[12rem]`}
                 list="inv-product-list"
                 placeholder="Product - Company - Date/Time - Qty"
                 title={line.reference || "Full Reference (Product - Company - Date/Time - Qty)"}
@@ -1499,7 +1499,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
               <span className={invLbl}>Part Name:</span>
               <input
                 autoComplete="off"
-                className={`${invInput} w-[16rem] sm:w-[18rem] min-w-[15rem]`}
+                className={`${invInput} flex-[2] min-w-[9rem]`}
                 placeholder="Part Name (e.g. mt4 c-nut)"
                 title={line.originalName ?? (splitProductAndRef(line.description || '', allCompanies, form.customer_name).original || line.description || '')}
                 value={line.originalName ?? (splitProductAndRef(line.description || '', allCompanies, form.customer_name).original || line.description || '')}
