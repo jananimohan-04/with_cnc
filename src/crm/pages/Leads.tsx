@@ -12,6 +12,7 @@ import {
   Trash2,
   Upload,
   X,
+  GitMerge,
 } from "lucide-react";
 import { api } from "../lib/api";
 import { useAsync, useDebounced } from "../lib/hooks";
@@ -48,6 +49,9 @@ import { Avatar } from "../components/layout/Shell";
 import { Pagination, PageHeader, TableWrap, Td, Th } from "../components/ui/pagebits";
 import { Modal } from "../components/ui/Modal";
 import { GoogleSheetsModal } from "../components/GoogleSheetsModal";
+import { DuplicatesModal } from "../components/DuplicatesModal";
+import { MultiSelect } from "../components/ui/MultiSelect";
+import { CREATED_PRESETS, createdLabel, createdRange } from "../lib/dateRange";
 import { displayName, formatRelative, fromLocalInputValue, toLocalInputValue } from "../lib/format";
 
 const VIEW_TABS = [
@@ -84,6 +88,7 @@ interface NewLeadDraft {
   email: string;
   phone: string;
   organization: string;
+  interested_in: string;
   job_title: string;
   website: string;
   source: string;
@@ -101,6 +106,7 @@ const EMPTY_NEW_LEAD: NewLeadDraft = {
   email: "",
   phone: "",
   organization: "",
+  interested_in: "",
   job_title: "",
   website: "",
   source: "manual",
@@ -128,8 +134,9 @@ export default function Leads() {
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
-  const [bulkModal, setBulkModal] = useState<null | "assign" | "status">(null);
+  const [bulkModal, setBulkModal] = useState<null | "assign" | "status" | "tag">(null);
   const [bulkAssignee, setBulkAssignee] = useState("");
+  const [bulkTag, setBulkTag] = useState("");
   const [bulkStatus, setBulkStatus] = useState<LeadStatus>("contacted");
   const [exporting, setExporting] = useState(false);
 
@@ -145,6 +152,10 @@ export default function Leads() {
   const sourceFilter = searchParams.getAll("source");
   const assignedFilter = searchParams.getAll("assigned_to");
   const followUpWindow = searchParams.get("follow_up") ?? "";
+  const campaignFilter = searchParams.getAll("campaign");
+  const createdPreset = searchParams.get("created") ?? "";
+  const createdFrom = searchParams.get("from");
+  const createdTo = searchParams.get("to");
 
   const [searchDraft, setSearchDraft] = useState(search);
   const debouncedSearch = useDebounced(searchDraft, 350);
@@ -196,11 +207,22 @@ export default function Leads() {
     if (realAssignees.length) params.assigned_to = realAssignees;
     if (assignedFilter.includes("__none")) params.unassigned = true;
     if (followUpWindow) params.follow_up = followUpWindow;
+    if (campaignFilter.length) params.campaign = campaignFilter;
+    const range = createdRange(createdPreset, createdFrom, createdTo);
+    if (range.from) params.created_from = range.from;
+    if (range.to) params.created_to = range.to;
     return params;
   }, [
     page, pageSize, sort, order, view, search,
     statusFilter, priorityFilter, sourceFilter, assignedFilter, followUpWindow, user?.id,
+    campaignFilter, createdPreset, createdFrom, createdTo,
   ]);
+
+  // campaign names on this company's leads, for the campaign filter
+  const campaignList = useAsync<{ campaigns: { name: string; count: number }[]; without_campaign: number }>(
+    (signal) => api.get("/leads/campaign-names", undefined, { signal }),
+    [],
+  );
 
   const leads = useAsync<ListPayload>(
     (signal) => api.get<ListPayload>("/leads", query, { signal }),
@@ -208,6 +230,7 @@ export default function Leads() {
   );
   // Google Sheets: the window, and a reload when the automatic sync (AppShell) brought new leads in
   const [sheetsOpen, setSheetsOpen] = useState(false);
+  const [dupOpen, setDupOpen] = useState(false);
   // leads that share an e-mail / phone with another lead (shown in rose); refreshed with the list
   const dupIds = useAsync<{ ids: string[] }>((signal) => api.get<{ ids: string[] }>("/leads/duplicate-ids", undefined, { signal }), [JSON.stringify(query)]);
   const duplicateSet = useMemo(() => new Set(dupIds.data?.ids ?? []), [dupIds.data]);
@@ -252,11 +275,13 @@ export default function Leads() {
   const [createBusy, setCreateBusy] = useState(false);
   const [createErrors, setCreateErrors] = useState<Record<string, string>>({});
   const [draft, setDraft] = useState<NewLeadDraft>(EMPTY_NEW_LEAD);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   useEffect(() => {
     if (newParam === "1" && can(role, PERMISSIONS.LEAD_CREATE)) {
       setCreateErrors({});
       setDraft(EMPTY_NEW_LEAD);
+      setMoreOpen(false);
       setCreateOpen(true);
     }
   }, [newParam, role]);
@@ -280,11 +305,15 @@ export default function Leads() {
   async function createLead() {
     const errors: Record<string, string> = {};
     if (!draft.full_name.trim()) errors.full_name = "A name is required.";
+    if (!draft.phone.trim()) errors.phone = "A phone number is required.";
+    else if (draft.phone.replace(/\D/g, "").length < 6) errors.phone = "That doesn't look like a phone number.";
     if (draft.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.email.trim()))
       errors.email = "That doesn't look like an e-mail address.";
     if (draft.website.trim() && !/^https?:\/\/.+\..+/i.test(draft.website.trim()))
       errors.website = "Include https://";
     setCreateErrors(errors);
+    // an error in a hidden field opens "More details" so it can be seen
+    if (errors.website) setMoreOpen(true);
     if (Object.keys(errors).length > 0) return;
 
     setCreateBusy(true);
@@ -294,6 +323,7 @@ export default function Leads() {
         email: draft.email.trim() || null,
         phone: draft.phone.trim() || null,
         organization: draft.organization.trim() || null,
+        interested_in: draft.interested_in.trim() || null,
         job_title: draft.job_title.trim() || null,
         website: draft.website.trim() || null,
         source: draft.source,
@@ -335,6 +365,8 @@ export default function Leads() {
     priorityFilter.length +
     sourceFilter.length +
     assignedFilter.length +
+    campaignFilter.length +
+    (createdPreset ? 1 : 0) +
     (followUpWindow ? 1 : 0);
 
   // ---- selection ----------------------------------------------------------
@@ -453,6 +485,16 @@ export default function Leads() {
         }
         actions={
           <>
+            {duplicateSet.size > 0 ? (
+              <Button
+                variant="secondary"
+                onClick={() => setDupOpen(true)}
+                icon={<GitMerge className="size-4 text-rose-600" aria-hidden />}
+                title="Leads that share an e-mail or phone"
+              >
+                Duplicates ({duplicateSet.size})
+              </Button>
+            ) : null}
             <Button
               variant="secondary"
               onClick={() => void exportCsv()}
@@ -484,6 +526,7 @@ export default function Leads() {
         }
       />
 
+      <DuplicatesModal open={dupOpen} onClose={() => setDupOpen(false)} />
       <GoogleSheetsModal open={sheetsOpen} onClose={() => setSheetsOpen(false)} onSynced={() => { void leads.refetch(); void dupIds.refetch(); }} />
 
       {/* ------------------------------------------------------------ view tabs */}
@@ -507,7 +550,7 @@ export default function Leads() {
           ))}
         </div>
 
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 lg:flex-nowrap lg:justify-end">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 lg:justify-end">
           <div className="relative min-w-44 flex-1 sm:max-w-xs">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-4"
@@ -533,53 +576,61 @@ export default function Leads() {
             ) : null}
           </div>
 
-          <Select
-            aria-label="Filter by status"
-            value={statusFilter[0] ?? ""}
-            onChange={(event) => patchParams({ status: event.target.value ? [event.target.value] : null })}
-            className="h-9 w-auto shrink-0 min-w-32 text-xs"
-          >
-            <option value="">Status: All</option>
-            {LEAD_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {STATUS_LABELS[status]}
-              </option>
-            ))}
-          </Select>
+          <MultiSelect
+            label="Status"
+            value={statusFilter}
+            onChange={(next) => patchParams({ status: next })}
+            options={LEAD_STATUSES.map((status) => ({ value: status, label: STATUS_LABELS[status] }))}
+          />
 
-          <Select
-            aria-label="Filter by priority"
-            value={priorityFilter[0] ?? ""}
-            onChange={(event) => patchParams({ priority: event.target.value ? [event.target.value] : null })}
-            className="h-9 w-auto shrink-0 min-w-28 text-xs"
-          >
-            <option value="">Priority: All</option>
-            {LEAD_PRIORITIES.map((priority) => (
-              <option key={priority} value={priority}>
-                {PRIORITY_LABELS[priority]}
-              </option>
-            ))}
-          </Select>
+          <MultiSelect
+            label="Source"
+            value={sourceFilter}
+            onChange={(next) => patchParams({ source: next })}
+            options={LEAD_SOURCES.map((source) => ({ value: source, label: SOURCE_LABELS[source] ?? source }))}
+          />
 
-          <Select
-            aria-label="Filter by source"
-            value={sourceFilter[0] ?? ""}
-            onChange={(event) => patchParams({ source: event.target.value ? [event.target.value] : null })}
-            className="h-9 w-auto shrink-0 min-w-32 text-xs"
-          >
-            <option value="">Source: All</option>
-            {LEAD_SOURCES.map((source) => (
-              <option key={source} value={source}>
-                {SOURCE_LABELS[source]}
-              </option>
-            ))}
-          </Select>
+          <MultiSelect
+            label="Campaign"
+            width="w-72"
+            value={campaignFilter}
+            onChange={(next) => patchParams({ campaign: next })}
+            options={[
+              ...(campaignList.data?.campaigns ?? []).map((c) => ({ value: c.name, label: c.name, hint: String(c.count) })),
+              ...(campaignList.data?.without_campaign
+                ? [{ value: "__none", label: "No campaign", hint: String(campaignList.data.without_campaign) }]
+                : []),
+              // a campaign chosen through the URL that no lead carries any more still shows, so it can be cleared
+              ...campaignFilter
+                .filter((c) => c !== "__none" && !(campaignList.data?.campaigns ?? []).some((x) => x.name === c))
+                .map((c) => ({ value: c, label: c, hint: "0" })),
+            ]}
+          />
+
+          <MultiSelect
+            label="Employee"
+            value={assignedFilter}
+            onChange={(next) => patchParams({ assigned_to: next })}
+            options={[
+              { value: "__me", label: "Assigned to me" },
+              { value: "__none", label: "Unassigned" },
+              ...memberOptions.map((member) => ({ value: member.user_id, label: displayName(member.profile ?? null) })),
+            ]}
+          />
+
+          <MultiSelect
+            label="Priority"
+            width="w-44"
+            value={priorityFilter}
+            onChange={(next) => patchParams({ priority: next })}
+            options={LEAD_PRIORITIES.map((priority) => ({ value: priority, label: PRIORITY_LABELS[priority] }))}
+          />
 
           <Select
             aria-label="Filter by follow-up"
             value={followUpWindow}
             onChange={(event) => patchParams({ follow_up: event.target.value || null })}
-            className="h-9 w-auto shrink-0 min-w-32 text-xs"
+            className={`h-9 w-auto shrink-0 min-w-32 text-xs ${followUpWindow ? "!border-brand-300 !bg-brand-50 font-semibold text-brand-800" : ""}`}
           >
             <option value="">Follow-up: All</option>
             <option value="overdue">Overdue</option>
@@ -589,20 +640,42 @@ export default function Leads() {
           </Select>
 
           <Select
-            aria-label="Filter by assignee"
-            value={assignedFilter[0] ?? ""}
-            onChange={(event) => patchParams({ assigned_to: event.target.value ? [event.target.value] : null })}
-            className="h-9 w-auto shrink-0 min-w-36 text-xs"
+            aria-label="Filter by date added"
+            value={createdPreset}
+            onChange={(event) => {
+              const next = event.target.value;
+              patchParams(next === "custom" ? { created: next } : { created: next || null, from: null, to: null });
+            }}
+            className={`h-9 w-auto shrink-0 min-w-32 text-xs ${createdPreset ? "!border-brand-300 !bg-brand-50 font-semibold text-brand-800" : ""}`}
           >
-            <option value="">Assignee: All</option>
-            <option value="__me">Assigned to me</option>
-            <option value="__none">Unassigned</option>
-            {memberOptions.map((member) => (
-              <option key={member.user_id} value={member.user_id}>
-                {displayName(member.profile ?? null)}
+            <option value="">Added: Any time</option>
+            {CREATED_PRESETS.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
               </option>
             ))}
           </Select>
+          {createdPreset === "custom" ? (
+            <span className="inline-flex shrink-0 items-center gap-1 text-xs text-ink-3">
+              <Input
+                type="date"
+                aria-label="Added from"
+                value={createdFrom ?? ""}
+                max={createdTo ?? undefined}
+                onChange={(event) => patchParams({ from: event.target.value || null })}
+                className="h-9 w-36 text-xs"
+              />
+              to
+              <Input
+                type="date"
+                aria-label="Added until"
+                value={createdTo ?? ""}
+                min={createdFrom ?? undefined}
+                onChange={(event) => patchParams({ to: event.target.value || null })}
+                className="h-9 w-36 text-xs"
+              />
+            </span>
+          ) : null}
 
           {activeFilterCount > 0 || search ? (
             <Button variant="ghost" size="sm" onClick={clearFilters} className="text-xs text-brand-600 hover:text-brand-700">
@@ -612,6 +685,62 @@ export default function Leads() {
           ) : null}
         </div>
       </div>
+
+      {/* -------------------------------------------------------- the filters in use, each removable */}
+      {activeFilterCount > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            ...statusFilter.map((v) => ({ key: "status", v, text: `Status: ${STATUS_LABELS[v as keyof typeof STATUS_LABELS] ?? v}` })),
+            ...sourceFilter.map((v) => ({ key: "source", v, text: `Source: ${SOURCE_LABELS[v as keyof typeof SOURCE_LABELS] ?? v}` })),
+            ...campaignFilter.map((v) => ({ key: "campaign", v, text: `Campaign: ${v === "__none" ? "No campaign" : v}` })),
+            ...assignedFilter.map((v) => ({
+              key: "assigned_to",
+              v,
+              text: `Employee: ${
+                v === "__me"
+                  ? "Me"
+                  : v === "__none"
+                    ? "Unassigned"
+                    : displayName(memberOptions.find((m) => m.user_id === v)?.profile ?? null)
+              }`,
+            })),
+            ...priorityFilter.map((v) => ({ key: "priority", v, text: `Priority: ${PRIORITY_LABELS[v as keyof typeof PRIORITY_LABELS] ?? v}` })),
+          ].map((chip) => (
+            <button
+              key={`${chip.key}:${chip.v}`}
+              type="button"
+              onClick={() =>
+                patchParams({ [chip.key]: searchParams.getAll(chip.key).filter((x) => x !== chip.v) })
+              }
+              className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2.5 py-0.5 text-[11px] font-semibold text-brand-800 ring-1 ring-brand-200 hover:bg-brand-100"
+              title="Remove this filter"
+            >
+              {chip.text}
+              <X className="size-3" aria-hidden />
+            </button>
+          ))}
+          {followUpWindow ? (
+            <button
+              type="button"
+              onClick={() => patchParams({ follow_up: null })}
+              className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2.5 py-0.5 text-[11px] font-semibold text-brand-800 ring-1 ring-brand-200 hover:bg-brand-100"
+            >
+              Follow-up: {{ overdue: "Overdue", today: "Due today", upcoming: "Upcoming", none: "No follow-up" }[followUpWindow] ?? followUpWindow}
+              <X className="size-3" aria-hidden />
+            </button>
+          ) : null}
+          {createdPreset ? (
+            <button
+              type="button"
+              onClick={() => patchParams({ created: null, from: null, to: null })}
+              className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2.5 py-0.5 text-[11px] font-semibold text-brand-800 ring-1 ring-brand-200 hover:bg-brand-100"
+            >
+              Added: {createdLabel(createdPreset, createdFrom, createdTo)}
+              <X className="size-3" aria-hidden />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* -------------------------------------------------------- bulk action bar */}
       {selected.size > 0 ? (
@@ -633,6 +762,7 @@ export default function Leads() {
                 onClick={() => {
                   if (action.key === "status") setBulkModal("status");
                   else if (action.key === "assign") setBulkModal("assign");
+                  else if (action.key === "tag") { setBulkTag(""); setBulkModal("tag"); }
                   else if (action.key === "delete") {
                     if (window.confirm(`Permanently delete ${selected.size} lead(s)? This cannot be undone.`))
                       void runBulk("delete");
@@ -917,6 +1047,43 @@ export default function Leads() {
       </Modal>
 
       <Modal
+        open={bulkModal === "tag"}
+        onClose={() => setBulkModal(null)}
+        title={`Add a tag to ${selected.size} lead(s)`}
+        description="Rows you're not allowed to edit are skipped, and reported back to you."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setBulkModal(null)} disabled={bulkBusy}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              loading={bulkBusy}
+              disabled={!bulkTag.trim()}
+              onClick={() => void runBulk("tag", { tag: bulkTag.trim() })}
+            >
+              Add tag
+            </Button>
+          </>
+        }
+      >
+        <label className="block text-sm font-semibold text-ink">
+          Tag
+          <input
+            data-autofocus
+            value={bulkTag}
+            maxLength={60}
+            onChange={(event) => setBulkTag(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && bulkTag.trim() && !bulkBusy) void runBulk("tag", { tag: bulkTag.trim() });
+            }}
+            placeholder="e.g. hot, expo-2026"
+            className="mt-1.5 w-full rounded-lg border border-line bg-surface px-3.5 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/12"
+          />
+        </label>
+      </Modal>
+
+      <Modal
         open={bulkModal === "assign"}
         onClose={() => setBulkModal(null)}
         title={`Assign ${selected.size} lead(s)`}
@@ -968,7 +1135,7 @@ export default function Leads() {
         open={createOpen}
         onClose={closeCreate}
         title="New lead"
-        description="Saved straight to this company. Everything except the name is optional."
+        description="Name and phone are needed; the rest is optional."
         size="lg"
         footer={
           <>
@@ -981,7 +1148,7 @@ export default function Leads() {
           </>
         }
       >
-        <form
+<form
           className="grid gap-4 sm:grid-cols-2"
           onSubmit={(event) => {
             event.preventDefault();
@@ -995,43 +1162,123 @@ export default function Leads() {
               value={draft.full_name}
               invalid={Boolean(createErrors.full_name)}
               onChange={(event) => setField("full_name", event.target.value)}
-              placeholder="Ada Lovelace"
+              placeholder="Customer name"
               maxLength={200}
             />
           </Field>
 
-          <Field label="E-mail" htmlFor="new-email" error={createErrors.email}>
+          <Field label="Phone" htmlFor="new-phone" required error={createErrors.phone}>
+            <Input
+              id="new-phone"
+              type="tel"
+              value={draft.phone}
+              onChange={(event) => setField("phone", event.target.value)}
+              placeholder="+91 98765 43210"
+              invalid={Boolean(createErrors.phone)}
+              maxLength={50}
+            />
+          </Field>
+
+          <Field label="E-mail" hint="Optional." htmlFor="new-email" error={createErrors.email}>
             <Input
               id="new-email"
               type="email"
               value={draft.email}
               invalid={Boolean(createErrors.email)}
               onChange={(event) => setField("email", event.target.value)}
-              placeholder="ada@example.com"
+              placeholder="name@company.com"
             />
           </Field>
 
-          <Field label="Phone" htmlFor="new-phone">
-            <Input
-              id="new-phone"
-              type="tel"
-              value={draft.phone}
-              onChange={(event) => setField("phone", event.target.value)}
-              placeholder="+44 20 7946 0000"
-              maxLength={50}
-            />
-          </Field>
-
-          <Field label="Company" htmlFor="new-organization">
+          <Field label="Company" htmlFor="new-organization" hint="Optional.">
             <Input
               id="new-organization"
               value={draft.organization}
               onChange={(event) => setField("organization", event.target.value)}
-              placeholder="Analytical Engines Ltd"
+              placeholder="Company name"
               maxLength={200}
             />
           </Field>
 
+          <Field label="Interested product / service" htmlFor="new-interest" hint="Optional.">
+            <Input
+              id="new-interest"
+              value={draft.interested_in}
+              onChange={(event) => setField("interested_in", event.target.value)}
+              placeholder="e.g. CNC machine, AMC service"
+              maxLength={200}
+            />
+          </Field>
+
+          <Field label="Source" htmlFor="new-source" hint="Filled in by itself for leads from connected platforms.">
+            <Select
+              id="new-source"
+              value={draft.source}
+              onChange={(event) => setField("source", event.target.value)}
+            >
+              {LEAD_SOURCES.map((source) => (
+                <option key={source} value={source}>
+                  {SOURCE_LABELS[source]}
+                </option>
+              ))}
+            </Select>
+          </Field>
+
+          <Field label="Assigned employee" htmlFor="new-assignee" hint="Left empty, it stays unassigned.">
+            <Select
+              id="new-assignee"
+              value={draft.assigned_to}
+              onChange={(event) => setField("assigned_to", event.target.value)}
+            >
+              <option value="">Unassigned</option>
+              {memberOptions.map((member) => (
+                <option key={member.user_id} value={member.user_id}>
+                  {displayName(member.profile ?? null)} — {member.role}
+                </option>
+              ))}
+            </Select>
+          </Field>
+
+          <Field label="Status" htmlFor="new-status">
+            <Select
+              id="new-status"
+              value={draft.status}
+              onChange={(event) => setField("status", event.target.value as LeadStatus)}
+            >
+              {statusOptions().map((status) => (
+                <option key={status} value={status}>
+                  {STATUS_LABELS[status]}
+                </option>
+              ))}
+            </Select>
+          </Field>
+
+          <Field label="Notes" htmlFor="new-notes" className="sm:col-span-2">
+            <Textarea
+              id="new-notes"
+              value={draft.notes}
+              onChange={(event) => setField("notes", event.target.value)}
+              placeholder="Context the team should see on this lead's timeline."
+              maxLength={20000}
+            />
+          </Field>
+
+          {/* the rest of the lead's details stay available, out of the way */}
+          <div className="sm:col-span-2">
+            <button
+              type="button"
+              onClick={() => setMoreOpen((v) => !v)}
+              aria-expanded={moreOpen}
+              className="inline-flex items-center gap-1 text-sm font-semibold text-brand-600 hover:text-brand-700"
+            >
+              {moreOpen ? "Hide more details" : "More details"}
+              <span aria-hidden className={`transition-transform ${moreOpen ? "rotate-180" : ""}`}>▾</span>
+            </button>
+            <span className="ml-2 text-xs text-ink-3">Job title, website, priority, campaign, next follow-up, tags</span>
+          </div>
+
+          {moreOpen ? (
+            <>
           <Field label="Job title" htmlFor="new-job-title">
             <Input
               id="new-job-title"
@@ -1053,20 +1300,6 @@ export default function Leads() {
             />
           </Field>
 
-          <Field label="Status" htmlFor="new-status">
-            <Select
-              id="new-status"
-              value={draft.status}
-              onChange={(event) => setField("status", event.target.value as LeadStatus)}
-            >
-              {statusOptions().map((status) => (
-                <option key={status} value={status}>
-                  {STATUS_LABELS[status]}
-                </option>
-              ))}
-            </Select>
-          </Field>
-
           <Field label="Priority" htmlFor="new-priority">
             <Select
               id="new-priority"
@@ -1081,20 +1314,6 @@ export default function Leads() {
             </Select>
           </Field>
 
-          <Field label="Source" htmlFor="new-source" hint="How this lead found you.">
-            <Select
-              id="new-source"
-              value={draft.source}
-              onChange={(event) => setField("source", event.target.value)}
-            >
-              {LEAD_SOURCES.map((source) => (
-                <option key={source} value={source}>
-                  {SOURCE_LABELS[source]}
-                </option>
-              ))}
-            </Select>
-          </Field>
-
           <Field label="Campaign" htmlFor="new-campaign">
             <Input
               id="new-campaign"
@@ -1103,21 +1322,6 @@ export default function Leads() {
               placeholder="spring-sale"
               maxLength={200}
             />
-          </Field>
-
-          <Field label="Assign to" htmlFor="new-assignee" hint="Left empty, it stays unassigned.">
-            <Select
-              id="new-assignee"
-              value={draft.assigned_to}
-              onChange={(event) => setField("assigned_to", event.target.value)}
-            >
-              <option value="">Unassigned</option>
-              {memberOptions.map((member) => (
-                <option key={member.user_id} value={member.user_id}>
-                  {displayName(member.profile ?? null)} — {member.role}
-                </option>
-              ))}
-            </Select>
           </Field>
 
           <Field label="Next follow-up" htmlFor="new-follow-up" hint="Optional — schedules it too.">
@@ -1137,16 +1341,8 @@ export default function Leads() {
               placeholder="vip, enterprise"
             />
           </Field>
-
-          <Field label="Notes" htmlFor="new-notes" className="sm:col-span-2">
-            <Textarea
-              id="new-notes"
-              value={draft.notes}
-              onChange={(event) => setField("notes", event.target.value)}
-              placeholder="Context the team should see on this lead's timeline."
-              maxLength={20000}
-            />
-          </Field>
+            </>
+          ) : null}
         </form>
       </Modal>
     </div>

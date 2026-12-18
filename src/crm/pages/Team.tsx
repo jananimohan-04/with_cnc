@@ -295,7 +295,8 @@ export default function Team() {
             <tbody>
               {memberRows.map((member) => {
                 const isSelf = member.user_id === user?.id;
-                const isCompanyOwner = currentCompany?.owner_id === member.user_id;
+                // owners are the BI Super Admins / Company Admins (the CRM has no single company owner id)
+                const isCompanyOwner = member.role === "owner";
                 // An admin may edit anyone below owner; an owner may edit all
                 // but themselves through this screen (transfer does that).
                 const editable =
@@ -326,7 +327,7 @@ export default function Team() {
                       <p className="mt-1 max-w-56 text-xs text-ink-3">{ROLE_SUMMARIES[member.role]}</p>
                     </Td>
                     <Td className="whitespace-nowrap text-sm text-ink-2">
-                      {member.joined_at ? formatDateTime(member.joined_at) : formatRelative(member.created_at)}
+                      {member.joined_at ? formatDateTime(member.joined_at) : member.created_at ? formatRelative(member.created_at) : "—"}
                     </Td>
                     <Td>
                       <div className="flex justify-end gap-1.5">
@@ -595,7 +596,8 @@ export default function Team() {
               value={nextRole}
               onChange={(event) => setNextRole(event.target.value as Role)}
             >
-              {ASSIGNABLE.filter((item) => roleAtLeast(role, "admin") || item !== "admin").map((item) => (
+              {/* only an owner may grant admin (crm_set_role refuses it for an admin) */}
+              {ASSIGNABLE.filter((item) => roleAtLeast(role, "owner") || item !== "admin").map((item) => (
                 <option key={item} value={item}>
                   {ROLE_LABELS[item]}
                 </option>

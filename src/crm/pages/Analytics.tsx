@@ -186,14 +186,14 @@ export default function Analytics() {
                 </Card>
                 <Card className="p-5 transition hover:shadow-card-hover">
                   <div className="flex items-center justify-between">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-ink-3">Conversion Rate</p>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-ink-3" title="Won ÷ (won + lost): of the leads that are decided, the share won">Win Rate</p>
                     <span className="rounded-lg bg-emerald-50 p-1.5 text-emerald-600 ring-1 ring-emerald-200/60">
                       <PieChart className="size-4" aria-hidden />
                     </span>
                   </div>
                   <p className="mt-2 font-display text-3xl font-extrabold text-emerald-600 tracking-tight">{pct(totals?.conversion_rate ?? null)}</p>
                   <p className="mt-1 text-xs text-ink-3">
-                    {totals?.converted ?? 0} converted · {totals?.lost ?? 0} lost
+                    {totals?.converted ?? 0} won ÷ ({totals?.converted ?? 0} won + {totals?.lost ?? 0} lost)
                   </p>
                 </Card>
                 <Card className="p-5 transition hover:shadow-card-hover">
@@ -351,7 +351,7 @@ export default function Analytics() {
                       <Th>Campaign</Th>
                       <Th>Leads</Th>
                       <Th>Converted</Th>
-                      <Th>Rate</Th>
+                      <Th>Win rate</Th>
                     </tr>
                   </thead>
                   <tbody>
@@ -504,7 +504,7 @@ export default function Analytics() {
                       <Th>Role</Th>
                       <Th>Assigned</Th>
                       <Th>Converted</Th>
-                      <Th>Conversion</Th>
+                      <Th>Win rate</Th>
                       <Th>Follow-ups</Th>
                     </tr>
                   </thead>

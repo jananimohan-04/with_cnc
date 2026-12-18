@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
+  GitMerge,
   Archive,
   ArchiveRestore,
   CalendarClock,
@@ -47,6 +48,9 @@ import {
 } from "../components/ui/primitives";
 import { Avatar } from "../components/layout/Shell";
 import { Modal } from "../components/ui/Modal";
+import { LeadContactBar } from "../components/LeadContactBar";
+import { MergeLeadModal } from "../components/MergeLeadModal";
+import { CALL_OUTCOMES } from "../lib/contact";
 import { PageHeader } from "../components/ui/pagebits";
 import {
   displayName,
@@ -62,6 +66,7 @@ const FIELD_LABELS: Record<string, string> = {
   email: "E-mail",
   phone: "Phone",
   organization: "Company",
+  interested_in: "Interested in",
   job_title: "Job title",
   website: "Website",
   status: "Status",
@@ -83,6 +88,7 @@ interface EditState {
   email: string;
   phone: string;
   organization: string;
+  interested_in: string;
   job_title: string;
   website: string;
   source: string;
@@ -100,6 +106,8 @@ interface EditState {
 
 /** The SocialHub fields exist on the lead once its database update has been run. */
 const hasSocial = (lead: Lead) => "lost_reason" in lead;
+/** "Interested product / service" exists once 20261227000000_crm_lead_interest.sql has been run. */
+const hasInterest = (lead: Lead) => "interested_in" in lead;
 
 function toEditState(lead: Lead): EditState {
   return {
@@ -107,6 +115,7 @@ function toEditState(lead: Lead): EditState {
     email: lead.email ?? "",
     phone: lead.phone ?? "",
     organization: lead.organization ?? "",
+    interested_in: lead.interested_in ?? "",
     job_title: lead.job_title ?? "",
     website: lead.website ?? "",
     source: lead.source ?? "manual",
@@ -143,7 +152,11 @@ export default function LeadDetail() {
   const [confirmDelete, setConfirmDelete] = useToggle(false);
   const [noteBody, setNoteBody] = useState("");
   const [noteBusy, setNoteBusy] = useState(false);
-  const [activeTab, setActiveTab] = useState<"activity" | "notes" | "duplicates">("activity");
+  const [searchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState<"activity" | "notes" | "duplicates">(
+    searchParams.get("tab") === "duplicates" ? "duplicates" : searchParams.get("tab") === "notes" ? "notes" : "activity",
+  );
+  const [mergeId, setMergeId] = useState<string | null>(null);
 
   const lead = useAsync<Lead>(
     (signal) => api.get<Lead>(`/leads/${leadId}`, undefined, { signal }),
@@ -244,6 +257,7 @@ export default function LeadDetail() {
             .map((tag) => tag.trim().toLowerCase())
             .filter(Boolean),
           next_follow_up_at: fromLocalInputValue(edit.next_follow_up_at),
+          ...(lead.data && hasInterest(lead.data) ? { interested_in: edit.interested_in.trim() || null } : {}),
           ...(lead.data && hasSocial(lead.data)
             ? {
                 location: edit.location.trim() || null,
@@ -411,6 +425,25 @@ export default function LeadDetail() {
         }
       />
 
+      <LeadContactBar
+        lead={record}
+        canLog={can(role, PERMISSIONS.NOTE_CREATE)}
+        canFollowUp={can(role, PERMISSIONS.FOLLOW_UP_CREATE)}
+        onAddNote={() => {
+          setActiveTab("notes");
+          window.setTimeout(() => {
+            const box = document.getElementById("new-note");
+            box?.scrollIntoView({ behavior: "smooth", block: "center" });
+            box?.focus();
+          }, 50);
+        }}
+        onLogged={() => {
+          void activity.refetch();
+          void notes.refetch();
+          void lead.refetch();
+        }}
+      />
+
       <div className="grid gap-3 lg:grid-cols-3">
         {/* ------------------------------------------------------- edit panel */}
         <Card className="lg:col-span-2">
@@ -477,6 +510,19 @@ export default function LeadDetail() {
                 placeholder="not provided"
               />
             </Field>
+
+            {record && hasInterest(record) ? (
+              <Field label="Interested product / service" htmlFor="interested_in">
+                <Input
+                  id="interested_in"
+                  value={edit.interested_in}
+                  disabled={!canEdit}
+                  maxLength={200}
+                  onChange={(e) => setField("interested_in", e.target.value)}
+                  placeholder="not provided"
+                />
+              </Field>
+            ) : null}
 
             <Field label="Job title" htmlFor="job_title">
               <Input
@@ -806,7 +852,7 @@ export default function LeadDetail() {
             <EmptyState
               icon={<History className="size-6" />}
               title="No activity yet"
-              description="Status changes, reassignments and notes will appear here as this lead moves through the pipeline."
+              description="Calls, messages, status changes, reassignments and notes will appear here as this lead moves through the pipeline."
             />
           ) : (
             <ol className="divide-y divide-line/75">
@@ -950,7 +996,7 @@ export default function LeadDetail() {
             <EmptyState
               icon={<Link2 className="size-6" />}
               title="No duplicates found"
-              description="No other lead in this company matches on e-mail, external ID, or name + phone."
+              description="No other lead in this company matches on e-mail, phone, external ID, or name + phone."
             />
           ) : (
             <ul className="divide-y divide-line">
@@ -984,12 +1030,38 @@ export default function LeadDetail() {
                       Open
                     </Button>
                   </Link>
+                  {can(role, PERMISSIONS.LEAD_UPDATE_ANY) ? (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => setMergeId(dup.id)}
+                      icon={<GitMerge className="size-3.5" aria-hidden />}
+                      title="Keep this lead and fold the duplicate into it"
+                    >
+                      Merge into this lead
+                    </Button>
+                  ) : null}
                 </li>
               ))}
             </ul>
           )
         ) : null}
       </Card>
+
+      <MergeLeadModal
+        lead={record}
+        duplicateId={mergeId}
+        onClose={() => setMergeId(null)}
+        onMerged={(merged) => {
+          setMergeId(null);
+          lead.setData(merged);
+          setEdit(toEditState(merged));
+          setDirty(false);
+          void duplicates.refetch();
+          void activity.refetch();
+          void notes.refetch();
+        }}
+      />
 
       <Modal
         open={confirmDelete}
@@ -1024,6 +1096,20 @@ export default function LeadDetail() {
   );
 }
 
+function meta(entry: LeadActivity, key: string): string | null {
+  const value = entry.metadata?.[key];
+  return typeof value === "string" && value ? value : null;
+}
+
+/** The note and next follow-up a contact entry carries. */
+function contactTail(entry: LeadActivity): string {
+  const note = meta(entry, "note");
+  const next = meta(entry, "next_follow_up_at");
+  return `${note ? `: "${note.length > 160 ? `${note.slice(0, 160)}…` : note}"` : ""}${
+    next ? ` · next follow-up ${formatDateTime(next)}` : ""
+  }`;
+}
+
 function describeAction(entry: LeadActivity): string {
   const field = entry.field ? FIELD_LABELS[entry.field] ?? entry.field : null;
   switch (entry.action) {
@@ -1048,7 +1134,29 @@ function describeAction(entry: LeadActivity): string {
     case "note_added":
       return "added a note";
     case "follow_up_scheduled":
-      return "scheduled a follow-up";
+    case "follow_up_created":
+      return `scheduled a follow-up${meta(entry, "title") ? ` — ${meta(entry, "title")}` : ""}${
+        meta(entry, "scheduled_at") ? ` for ${formatDateTime(meta(entry, "scheduled_at"))}` : ""
+      }`;
+    case "follow_up_completed":
+      return `completed a follow-up${meta(entry, "title") ? ` — ${meta(entry, "title")}` : ""}`;
+    case "updated":
+      if (entry.field === "merged") return `merged a duplicate lead into this one${entry.new_value ? ` — ${entry.new_value}` : ""}`;
+      return `updated ${field ?? "this lead"}${
+        entry.old_value || entry.new_value
+          ? ` — ${entry.old_value ?? "empty"} → ${entry.new_value ?? "empty"}`
+          : ""
+      }`;
+    case "assignment_changed":
+      return entry.new_value ? "changed the assignee" : "removed the assignee";
+    case "call_logged": {
+      const outcome = CALL_OUTCOMES.find((o) => o.value === meta(entry, "outcome"))?.label;
+      return `logged a call${outcome ? ` — ${outcome}` : ""}${contactTail(entry)}`;
+    }
+    case "whatsapp_sent":
+      return `sent a WhatsApp message${contactTail(entry)}`;
+    case "email_sent":
+      return `sent an e-mail${contactTail(entry)}`;
     default:
       return entry.action.replace(/_/g, " ");
   }

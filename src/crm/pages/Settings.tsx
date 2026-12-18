@@ -569,7 +569,8 @@ export default function Settings() {
                 <span className="text-xs text-ink-3">
                   {setting.updated_at ? formatDateTime(setting.updated_at) : ""}
                 </span>
-                {canManageCompany ? (
+                {/* only the owner may delete a setting (the database refuses it for anyone else); admins can change it */}
+                {isOwner ? (
                   <Button size="sm" variant="ghost" onClick={() => void removeSetting(setting.key)}>
                     Delete
                   </Button>

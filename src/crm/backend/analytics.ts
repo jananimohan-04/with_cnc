@@ -3,7 +3,7 @@
 // All day / week / month buckets are UTC, as in the Python.
 
 import { PERMISSIONS } from '../lib/permissions';
-import { T, dbError, invalid, people, requirePerm, type Ctx, type Route } from './core';
+import { T, dbError, invalid, people, requirePerm, socialHubReady, type Ctx, type Route } from './core';
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 type FieldError = { field: string; message: string };
@@ -76,10 +76,13 @@ const since = (days: number) => new Date(Date.now() - days * DAY).toISOString();
 
 async function fetchLeads(ctx: Ctx, days: number): Promise<Row[]> {
   const from = since(days);
+  // won_at (when the lead became a customer) comes with the SocialHub update; without it the last edit stands in
+  const cols = 'id, status, priority, source, campaign, assigned_to, created_by, tags, created_at, updated_at, next_follow_up_at, archived_at, organization'
+    + ((await socialHubReady(ctx)) ? ', won_at' : '');
   try {
     return await fetchAll((a, b) =>
       ctx.db.from(T.leads)
-        .select('id, status, priority, source, campaign, assigned_to, created_by, tags, created_at, updated_at, next_follow_up_at, archived_at, organization')
+        .select(cols)
         .eq('company_id', ctx.companyId).is('deleted_at', null).gte('created_at', from)
         .order('created_at', { ascending: true }).order('id', { ascending: true })
         .range(a, b));
@@ -126,8 +129,9 @@ async function overview(ctx: Ctx, days: number, granularity: string) {
   const inPipeline = active.filter((l) => !TERMINAL_STATUSES.includes(l.status));
   const wonOrLost = converted.length + lost.length;
 
-  const startToday = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  const endToday = startToday + DAY;
+  // today in the user's own time zone (as Follow-ups counts it)
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const endToday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
   const t = (v: unknown) => parse(v)?.getTime() ?? null;
 
   const createdToday = active.filter((l) => { const s = t(l.created_at); return s !== null && s >= startToday && s < endToday; });
@@ -157,7 +161,7 @@ async function overview(ctx: Ctx, days: number, granularity: string) {
     let stamp = parse(lead.created_at);
     if (stamp) bucket(bucketKey(stamp, granularity)).created += 1;
     if (lead.status === 'converted') {
-      stamp = parse(lead.updated_at) ?? stamp;
+      stamp = parse(lead.won_at) ?? parse(lead.updated_at) ?? stamp;   // the day it was won, not its last edit
       if (stamp) bucket(bucketKey(stamp, granularity)).converted += 1;
     }
     for (const tag of (lead.tags ?? []) as unknown[]) inc(tags, String(tag));

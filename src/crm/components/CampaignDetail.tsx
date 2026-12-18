@@ -48,7 +48,7 @@ export function CampaignDetail({ id, canPublish, onClose, onChanged }: { id: str
       setPending(null);
       await q.refetch();
       onChanged();
-    } catch (e) { toast.fromError(e, "Meta did not accept the change"); }
+    } catch (e) { toast.fromError(e, `${platformName} did not accept the change`); }
     finally { setBusy(false); }
   }
 
@@ -91,7 +91,7 @@ export function CampaignDetail({ id, canPublish, onClose, onChanged }: { id: str
               ["Spend (synced)", q.data!.metrics.length ? money(totals.spend, c.currency) : "Not synced"],
               ["Impressions", q.data!.metrics.length ? totals.impressions.toLocaleString("en-IN") : "—"],
               ["Clicks", q.data!.metrics.length ? totals.clicks.toLocaleString("en-IN") : "—"],
-              ["Leads (Meta / CRM)", `${q.data!.metrics.length ? totals.leads : "—"} / ${q.data!.leads.length}`],
+              [`Leads (${platformName} / CRM)`, `${q.data!.metrics.length ? totals.leads : "—"} / ${q.data!.leads.length}`],
             ] as [string, string][]).map(([k, v]) => (
               <div key={k} className="rounded-xl border border-line/80 p-3"><p className="text-[11px] uppercase tracking-wider text-ink-3">{k}</p><p className="mt-1 font-bold text-ink">{v}</p></div>
             ))}

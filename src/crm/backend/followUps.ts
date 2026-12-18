@@ -250,16 +250,17 @@ function windowOf(record: Row): 'overdue' | 'today' | 'upcoming' | 'done' | 'can
   const when = record.scheduled_at;
   if (!when) return 'upcoming';
   const stamp = new Date(String(when)).getTime();
-  const { start, end } = utcToday();
+  const { start, end } = localToday();
   if (stamp < start.getTime()) return 'overdue';
   if (stamp < end.getTime()) return 'today';
   return 'upcoming';
 }
 
-function utcToday() {
+/** Today in the user's own time zone (this code runs in their browser): midnight to midnight. */
+function localToday() {
   const now = new Date();
-  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const end = new Date(start.getTime() + 86_400_000);
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
   return { start, end };
 }
 
@@ -386,10 +387,11 @@ async function listFollowUps(ctx: Ctx, q: URLSearchParams) {
   }
 
   const normalised = (window || 'all').toLowerCase();
-  if (normalised === 'overdue') query = query.lt('scheduled_at', nowIso());
-  else if (normalised === 'upcoming') query = query.gte('scheduled_at', nowIso());
+  // the same day boundaries as windowOf() and the counts: overdue = before today, upcoming = after today
+  const { start, end } = localToday();
+  if (normalised === 'overdue') query = query.lt('scheduled_at', start.toISOString());
+  else if (normalised === 'upcoming') query = query.gte('scheduled_at', end.toISOString());
   else if (normalised === 'today') {
-    const { start, end } = utcToday();
     query = query.gte('scheduled_at', start.toISOString()).lt('scheduled_at', end.toISOString());
   }
 

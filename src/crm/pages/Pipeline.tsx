@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  ArrowRight, CalendarClock, Contact, FileText, GitBranch, GripVertical, IndianRupee, Plus, RefreshCw, Trophy, XCircle,
+  ArrowRight, CalendarClock, Contact, FileText, GitBranch, GripVertical, IndianRupee, Phone, Plus, RefreshCw, Search, Trophy, XCircle,
   type LucideIcon,
 } from "lucide-react";
 import { api } from "../lib/api";
@@ -10,7 +10,7 @@ import { useToast } from "../providers/ToastProvider";
 import { useAuth } from "../providers/AuthProvider";
 import { can, mayTouchLead, PERMISSIONS } from "../lib/permissions";
 import { SOURCE_LABELS, STATUS_LABELS, type FollowUp, type Lead, type LeadStatus } from "../lib/types";
-import { Button, Card, EmptyState, ErrorState, Field, Input, PriorityBadge, Skeleton, StatusBadge } from "../components/ui/primitives";
+import { Button, Card, EmptyState, ErrorState, Field, Input, Skeleton, StatusBadge } from "../components/ui/primitives";
 import { Modal } from "../components/ui/Modal";
 import { Avatar } from "../components/layout/Shell";
 import { displayName, formatDateTime, formatDue, formatRelative } from "../lib/format";
@@ -92,6 +92,13 @@ const STEP = 50; // cards drawn per column before "Show more"
 const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 const tomorrowAt11 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(11, 0, 0, 0); return localInput(d); };
 
+/** The deal value of a lead: what was won for a customer, otherwise what is expected. */
+const dealValue = (lead: Lead) => Number((lead.status === "converted" ? lead.won_value ?? lead.expected_value : lead.expected_value) ?? 0) || 0;
+const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+/** Short money for column headers: ₹4.5L, ₹1.2Cr. */
+const inrShort = (n: number) =>
+  n >= 1e7 ? `₹${(n / 1e7).toFixed(n >= 1e8 ? 0 : 1)}Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(n >= 1e6 ? 0 : 1)}L` : inr(n);
+
 // ================================================================== one card
 function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd, onNext, onLost, onHover, onDocType, onDemoDate }: {
   lead: Lead;
@@ -127,15 +134,24 @@ function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd
       {movable ? <GripVertical className="absolute right-1.5 top-2 size-4 text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden /> : null}
       <Link to={`/crm/leads/${lead.id}`} className="block min-w-0 pr-5">
         <h4 className="truncate text-sm font-bold text-ink group-hover:text-brand-600">{lead.full_name}</h4>
-        <p className="truncate text-xs text-ink-2">{lead.organization || lead.phone || lead.email || "No company details"}</p>
+        {lead.organization ? <p className="truncate text-xs text-ink-2">{lead.organization}</p> : null}
       </Link>
+      {lead.phone ? (
+        <a href={`tel:${lead.phone}`} className="mt-0.5 flex w-fit max-w-full items-center gap-1 truncate text-xs font-medium text-ink-2 hover:text-brand-600" title="Call">
+          <Phone className="size-3 shrink-0" aria-hidden />{lead.phone}
+        </a>
+      ) : null}
 
       <div className="mt-1.5 flex flex-wrap items-center gap-1">
         {showStatus ? <StatusBadge status={lead.status} /> : null}
-        <PriorityBadge priority={lead.priority} />
         <span className="rounded-full border border-line bg-white px-2 py-px text-[11px] font-medium text-ink-2">
           {SOURCE_LABELS[lead.source] ?? lead.source}
         </span>
+        {dealValue(lead) > 0 ? (
+          <span className="ml-auto rounded-full bg-white px-2 py-px text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200" title={lead.status === "converted" ? "Won value" : "Expected deal value"}>
+            {inr(dealValue(lead))}
+          </span>
+        ) : null}
       </div>
 
       {stage.key === "demo" ? (
@@ -167,8 +183,9 @@ function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd
           <span className="truncate text-[11px] font-medium text-ink-2">{displayName(lead.assignee ?? null)}</span>
         </span>
         {stage.key !== "demo" ? (
-          <span className={`shrink-0 text-[11px] font-medium ${overdue ? "text-rose-600" : "text-ink-2"}`}>
-            {lead.next_follow_up_at ? formatDue(lead.next_follow_up_at) : formatRelative(lead.created_at)}
+          <span className={`flex shrink-0 items-center gap-1 text-[11px] font-medium ${overdue ? "text-rose-600" : "text-ink-2"}`}
+            title={lead.next_follow_up_at ? `Next follow-up ${formatDateTime(lead.next_follow_up_at)}` : `Created ${formatDateTime(lead.created_at)}`}>
+            {lead.next_follow_up_at ? <><CalendarClock className="size-3" aria-hidden />{formatDue(lead.next_follow_up_at)}</> : formatRelative(lead.created_at)}
           </span>
         ) : null}
       </div>
@@ -199,6 +216,9 @@ export default function Pipeline() {
   const toast = useToast();
 
   const [showLost, setShowLost] = useState(false);
+  const [search, setSearch] = useState("");
+  const [owner, setOwner] = useState(""); // "" all, "me", "none", or a user id
+  const [source, setSource] = useState("");
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<StageKey | null>(null);
   const [movingId, setMovingId] = useState<string | null>(null);
@@ -232,9 +252,40 @@ export default function Pipeline() {
     return map;
   }, [board.data]);
 
+  // search and filters narrow what is drawn; moves still use the full columns (see fullIndex)
+  const filtering = Boolean(search.trim() || owner || source);
+  const shown = useMemo(() => {
+    if (!filtering) return columns;
+    const q = search.trim().toLowerCase();
+    const digits = q.replace(/\D/g, "");
+    const keep = (l: Lead) =>
+      (!q || [l.full_name, l.organization, l.email, l.campaign].some((v) => v?.toLowerCase().includes(q))
+        || (digits.length >= 3 && (l.phone ?? "").replace(/\D/g, "").includes(digits)))
+      && (!owner || (owner === "me" ? l.assigned_to === user?.id : owner === "none" ? !l.assigned_to : l.assigned_to === owner))
+      && (!source || l.source === source);
+    return new Map([...columns].map(([k, list]) => [k, list.filter(keep)] as const));
+  }, [columns, filtering, search, owner, source, user?.id]);
+  /** A drop position among the shown cards, as a position in the whole column. */
+  const fullIndex = (key: StageKey, index: number) => {
+    const all = columns.get(key) ?? [];
+    const at = (shown.get(key) ?? [])[index];
+    return at ? Math.max(0, all.findIndex((l) => l.id === at.id)) : all.length;
+  };
+  const owners = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const l of board.data?.data ?? []) if (l.assigned_to) m.set(l.assigned_to, displayName(l.assignee ?? null));
+    return [...m].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [board.data]);
+  const sources = useMemo(() => [...new Set((board.data?.data ?? []).map((l) => l.source))].sort(), [board.data]);
+  const sumOf = (list: Lead[]) => list.reduce((n, l) => n + dealValue(l), 0);
+  const openValue = ["leads", "demo", "docs"].reduce((n, k) => n + sumOf(shown.get(k as StageKey) ?? []), 0);
+  const paidValue = sumOf(shown.get("paid") ?? []);
+  const wonList = shown.get("customers") ?? [];
+  const lostList = shown.get("lost") ?? [];
+
   const lostCount = columns.get("lost")?.length ?? 0;
   const shownStages = showLost ? ALL_STAGES : STAGES;
-  const totalOnBoard = shownStages.reduce((n, s) => n + (columns.get(s.key)?.length ?? 0), 0);
+  const totalOnBoard = shownStages.reduce((n, s) => n + (shown.get(s.key)?.length ?? 0), 0);
 
   const putLead = useCallback((updated: Lead) => {
     board.setData((current) =>
@@ -371,7 +422,7 @@ export default function Pipeline() {
     event.stopPropagation();
     const lead = dragLead.current;
     endDrag();
-    if (canMove && lead) moveTo(lead, target, index);
+    if (canMove && lead) moveTo(lead, target, fullIndex(target.key, index));
   };
 
   if (board.error && !board.data) {
@@ -401,6 +452,45 @@ export default function Pipeline() {
         </div>
       </div>
 
+      {board.data && board.data.data.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative min-w-[200px] flex-1 sm:max-w-xs">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-ink-3" aria-hidden />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, company, phone…" aria-label="Search the board"
+              className="h-8 w-full rounded-lg border border-line bg-surface pl-8 pr-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15" />
+          </label>
+          <select value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Filter by assigned employee"
+            className="h-8 rounded-lg border border-line bg-surface px-2 text-sm">
+            <option value="">All employees</option>
+            {user ? <option value="me">Assigned to me</option> : null}
+            <option value="none">Unassigned</option>
+            {owners.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+          <select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Filter by lead source"
+            className="h-8 rounded-lg border border-line bg-surface px-2 text-sm">
+            <option value="">All sources</option>
+            {sources.map((s) => <option key={s} value={s}>{SOURCE_LABELS[s] ?? s}</option>)}
+          </select>
+          {filtering ? (
+            <Button variant="ghost" size="sm" onClick={() => { setSearch(""); setOwner(""); setSource(""); }}>Clear</Button>
+          ) : null}
+          <div className="ml-auto flex flex-wrap items-center gap-1.5 text-xs" aria-label="Pipeline totals">
+            <span className="rounded-lg bg-blue-50 px-2.5 py-1 font-semibold text-blue-900 ring-1 ring-blue-200" title="Expected value of Leads, Demo and Quotation / Invoice">
+              Open pipeline <b>{inr(openValue)}</b>
+            </span>
+            <span className="rounded-lg bg-teal-50 px-2.5 py-1 font-semibold text-teal-900 ring-1 ring-teal-200" title="Payment Done">
+              Paid <b>{inr(paidValue)}</b>
+            </span>
+            <span className="rounded-lg bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-900 ring-1 ring-emerald-200" title="Customers and their won value">
+              Won <b>{wonList.length}</b> · <b>{inr(sumOf(wonList))}</b>
+            </span>
+            <span className="rounded-lg bg-rose-50 px-2.5 py-1 font-semibold text-rose-900 ring-1 ring-rose-200">
+              Lost <b>{lostList.length}</b>
+            </span>
+          </div>
+        </div>
+      ) : null}
+
       {board.data && board.data.pagination.total > PAGE * MAX_PAGES ? (
         <p className="text-xs font-medium text-amber-700">Showing the first {(PAGE * MAX_PAGES).toLocaleString("en-IN")} of {board.data.pagination.total.toLocaleString("en-IN")} leads.</p>
       ) : null}
@@ -427,7 +517,8 @@ export default function Pipeline() {
       ) : (
         <div className="grid grid-flow-col auto-cols-[minmax(235px,1fr)] gap-3 overflow-x-auto pb-1" aria-label={`Sales pipeline, ${totalOnBoard} leads`}>
           {shownStages.map((stage) => {
-            const items = columns.get(stage.key) ?? [];
+            const items = shown.get(stage.key) ?? [];
+            const columnValue = sumOf(items);
             const limit = limits[stage.key] ?? STEP;
             const Icon = stage.icon;
             return (
@@ -450,7 +541,9 @@ export default function Pipeline() {
                   <span className={`grid size-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br text-white ${stage.tile}`}><Icon className="size-4" aria-hidden /></span>
                   <div className="min-w-0 flex-1">
                     <h2 className={`text-xs font-extrabold uppercase leading-tight ${stage.head}`} title={stage.title}>{stage.title}</h2>
-                    <p className="truncate text-[11px] text-ink-2">{stage.desc}</p>
+                    <p className="truncate text-[11px] text-ink-2" title={columnValue > 0 ? `${stage.key === "customers" ? "Won" : "Expected"} value ${inr(columnValue)}` : undefined}>
+                      {columnValue > 0 ? <b className="text-ink">{inrShort(columnValue)}</b> : stage.desc}
+                    </p>
                   </div>
                   <span className={`shrink-0 rounded-full bg-gradient-to-br px-2 py-0.5 text-xs font-black text-white ${stage.tile}`}>{items.length}</span>
                 </header>
@@ -480,7 +573,7 @@ export default function Pipeline() {
                           if (over) hoverId.current = lead.id;
                           else if (hoverId.current === lead.id) hoverId.current = null;
                         }}
-                        onDocType={(status) => void saveMove(lead, status, stage, index)}
+                        onDocType={(status) => void saveMove(lead, status, stage, fullIndex(stage.key, index))}
                         onDemoDate={() => openDemo(lead, null)}
                       />
                     </div>
@@ -492,7 +585,7 @@ export default function Pipeline() {
                     </button>
                   ) : null}
                   {items.length === 0 ? (
-                    <p className="grid h-24 place-items-center rounded-xl border-2 border-dashed border-line text-xs font-medium text-ink-2">Drop lead here</p>
+                    <p className="grid h-24 place-items-center rounded-xl border-2 border-dashed border-line text-xs font-medium text-ink-2">{filtering ? "No matching leads" : "Drop lead here"}</p>
                   ) : null}
                 </div>
               </section>

@@ -134,7 +134,7 @@ export default function Dashboard() {
               value={totals?.converted ?? 0}
               hint={
                 totals?.conversion_rate != null
-                  ? `${(totals.conversion_rate * 100).toFixed(1)}% conversion rate`
+                  ? `${(totals.conversion_rate * 100).toFixed(1)}% win rate (won ÷ won + lost)`
                   : "No decided leads yet"
               }
               icon={<TrendingUp className="size-5" aria-hidden />}

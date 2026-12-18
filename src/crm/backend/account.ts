@@ -5,7 +5,7 @@
 //     there are no e-mail invitations: a person is added in BI (Access Management) first;
 //   * company details and passwords are managed in BI (Google sign-in has no password).
 
-import { can, PERMISSIONS, permissionsFor } from '../lib/permissions';
+import { PERMISSIONS, permissionsFor } from '../lib/permissions';
 import { ROLES, type Role } from '../lib/types';
 import { clearPeople, dbError, fail, must, notFound, people, requirePerm, T, type Ctx, type Route } from './core';
 
@@ -72,11 +72,11 @@ const ROLE_TEXT: Record<Role, string> = {
 const roleDescription = (role: Role) => ({ role, label: role[0].toUpperCase() + role.slice(1), description: ROLE_TEXT[role], permissions: [...permissionsFor(role)].sort() });
 
 /** A BI person as a Leads `CompanyMember` row (id = their auth user id). */
-function memberOut(ctx: Ctx, p: { id: string; email: string | null; full_name: string; role: Role | null }) {
-  const now = new Date().toISOString();
+function memberOut(ctx: Ctx, p: { id: string; email: string | null; full_name: string; role: Role | null }, joined: string | null = null) {
   return {
     id: p.id, company_id: ctx.companyId, user_id: p.id, role: p.role, status: 'active', invited_by: null,
-    joined_at: null, created_at: now, updated_at: now,
+    // joined = when the CRM role was first given (crm_members row); owners through their BI role have no such row
+    joined_at: joined, created_at: joined, updated_at: joined,
     profile: { id: p.id, email: p.email, full_name: p.full_name, avatar_url: null },
   };
 }
@@ -160,7 +160,8 @@ export const accountRoutes: Route[] = [
     method: 'DELETE', path: '/companies/:company_id/settings/:key',
     handler: async (ctx, req) => {
       sameCompany(ctx, req.params.company_id);
-      if (!can(ctx.role, PERMISSIONS.SETTINGS_MANAGE)) fail(403, 'forbidden', 'Your role cannot change company settings.');
+      // the database lets only the owner delete a setting (crm_settings_delete); admins may add and change them
+      if (ctx.role !== 'owner') fail(403, 'forbidden', 'Only the owner can delete a company setting.');
       const rows = must(await ctx.db.from(T.settings).delete().eq('company_id', ctx.companyId).eq('key', req.params.key).select('key'));
       if (!(rows as unknown[]).length) fail(404, 'not_found', 'Setting not found.', { key: req.params.key });
       return { id: req.params.key, deleted: true };
@@ -170,7 +171,12 @@ export const accountRoutes: Route[] = [
   // ------------------------------------------------------------------ team (BI people + their CRM role)
   {
     method: 'GET', path: '/members',
-    handler: async (ctx) => (await people(ctx)).filter((p) => p.role).map((p) => memberOut(ctx, p)),
+    handler: async (ctx) => {
+      const list = (await people(ctx)).filter((p) => p.role);
+      const { data } = await ctx.db.from('crm_members').select('user_id, created_at').eq('company_id', ctx.companyId);
+      const joined = new Map(((data ?? []) as { user_id: string; created_at: string }[]).map((m) => [m.user_id, m.created_at]));
+      return list.map((p) => memberOut(ctx, p, joined.get(p.id) ?? null));
+    },
   },
   {
     method: 'POST', path: '/members/by-email',

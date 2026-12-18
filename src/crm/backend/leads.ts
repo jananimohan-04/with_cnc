@@ -7,7 +7,7 @@
 
 import { can, PERMISSIONS, type Permission } from '../lib/permissions';
 import {
-  dbError, fail, nowIso, pageResult, personMap, isMember, T, SOCIAL_LEAD_COLUMNS, socialHubReady,
+  dbError, fail, nowIso, pageResult, personMap, isMember, people, T, SOCIAL_LEAD_COLUMNS, socialHubReady, leadInterestReady,
   type Ctx, type Req, type Route,
 } from './core';
 
@@ -24,7 +24,8 @@ const LEAD_COLUMNS =
   'created_at, updated_at';
 const SOCIAL_COLUMNS = LEAD_COLUMNS + ', ' + SOCIAL_LEAD_COLUMNS.join(', ');
 /** The columns to read: the SocialHub ones too once its SQL has been run. */
-const leadCols = async (ctx: Ctx) => ((await socialHubReady(ctx)) ? SOCIAL_COLUMNS : LEAD_COLUMNS);
+const leadCols = async (ctx: Ctx) =>
+  ((await socialHubReady(ctx)) ? SOCIAL_COLUMNS : LEAD_COLUMNS) + ((await leadInterestReady(ctx)) ? ', interested_in' : '');
 
 const SORTABLE = [
   'created_at', 'updated_at', 'full_name', 'status', 'priority',
@@ -34,6 +35,8 @@ const SORTABLE = [
 const LEAD_SOURCES = [
   'facebook', 'instagram', 'linkedin', 'google_ads', 'youtube', 'website_form', 'csv_import',
   'manual', 'referral', 'email', 'phone', 'event', 'other',
+  // Additional Channels (allowed by the source check in 20261220000000_crm_additional_channels.sql)
+  'x', 'google_business', 'pinterest', 'threads', 'bluesky', 'mastodon', 'whatsapp', 'telegram', 'snapchat', 'arattai',
 ] as const;
 const LEAD_STATUSES = ['new', 'assigned', 'contacted', 'interested', 'follow_up', 'qualified', 'demo', 'quotation', 'proforma', 'proposal', 'negotiation', 'paid', 'converted', 'lost'] as const;
 const LEAD_PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const;
@@ -41,7 +44,7 @@ const BULK_ACTIONS = ['status', 'assign', 'unassign', 'priority', 'archive', 'un
 
 const MAX_PAGE_SIZE = 200;          // settings.max_page_size
 const CSV_MAX_ROWS = 20_000;        // settings.csv_max_rows
-const CSV_UPLOAD_MAX_BYTES = 5 * 1024 * 1024; // settings.csv_upload_max_bytes
+const CSV_UPLOAD_MAX_BYTES = 20 * 1024 * 1024; // the import screen allows 20 MB (parsed in the browser; rows are capped at CSV_MAX_ROWS)
 
 const NOTE_COLUMNS = 'id, lead_id, company_id, author_id, body, is_pinned, created_at, updated_at';
 
@@ -253,7 +256,8 @@ interface LeadFilters {
   status: string[];
   priority: string[];
   source: string[];
-  campaign?: string;
+  /** campaign names; '__none' = leads without a campaign */
+  campaign?: string[];
   assigned_to: string[];
   created_by?: string;
   tags: string[];
@@ -285,8 +289,9 @@ type LeadQuery = ReturnType<typeof leadSelect>;
 function applyFollowUp(q: LeadQuery, window: string | undefined): LeadQuery {
   if (!window) return q;
   const now = new Date();
-  const startToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const endToday = new Date(startToday.getTime() + 86_400_000);
+  // today in the user's own time zone (as Follow-ups counts it)
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const endToday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
   const w = window.toLowerCase();
   if (w === 'overdue') return q.not('next_follow_up_at', 'is', null).lt('next_follow_up_at', startToday.toISOString());
   if (w === 'today') return q.gte('next_follow_up_at', startToday.toISOString()).lt('next_follow_up_at', endToday.toISOString());
@@ -312,11 +317,22 @@ function applyLeadFilters(ctx: Ctx, q: LeadQuery, f: LeadFilters): LeadQuery {
   if (f.status.length) q = q.in('status', f.status);
   if (f.priority.length) q = q.in('priority', f.priority);
   if (f.source.length) q = q.in('source', f.source);
-  if (f.campaign) q = q.eq('campaign', f.campaign);
-  if (f.assigned_to.length) q = q.in('assigned_to', f.assigned_to);
+  if (f.campaign?.length) {
+    const names = f.campaign.filter((c) => c !== '__none');
+    const none = f.campaign.includes('__none');
+    if (none && names.length) q = q.or(`campaign.is.null,campaign.eq."",campaign.in.(${names.map(pgQuote).join(',')})`);
+    else if (none) q = q.or('campaign.is.null,campaign.eq.""');
+    else q = q.in('campaign', names);
+  }
   if (f.created_by) q = q.eq('created_by', f.created_by);
-  if (f.unassigned === true) q = q.is('assigned_to', null);
-  else if (f.unassigned === false) q = q.not('assigned_to', 'is', null);
+  // employees: chosen people, "unassigned", or both together
+  if (f.assigned_to.length && f.unassigned === true) {
+    q = q.or(`assigned_to.is.null,assigned_to.in.(${f.assigned_to.map(pgQuote).join(',')})`);
+  } else {
+    if (f.assigned_to.length) q = q.in('assigned_to', f.assigned_to);
+    if (f.unassigned === true) q = q.is('assigned_to', null);
+    else if (f.unassigned === false) q = q.not('assigned_to', 'is', null);
+  }
   if (f.tags.length) q = q.contains('tags', f.tags);
   if (f.view !== 'archived') q = applyFollowUp(q, f.follow_up);
   if (f.created_from) q = q.gte('created_at', f.created_from);
@@ -441,6 +457,30 @@ async function getLead(ctx: Ctx, leadId: string, includeDeleted = false): Promis
 }
 
 /** _validate_assigned_to: the assignee must be a CRM member of this company. */
+/**
+ * An import's "assigned to" cell, as people type it (an e-mail, a name, or a user id), to the user id of an active
+ * CRM member of this company; undefined when no member matches (the lead is then left unassigned).
+ */
+async function assigneeResolver(ctx: Ctx): Promise<(raw: string) => string | undefined> {
+  const members = (await people(ctx)).filter((p) => !!p.role);
+  const byKey = new Map<string, string>();
+  for (const m of members) {
+    byKey.set(m.id.toLowerCase(), m.id);
+    if (m.email) byKey.set(m.email.trim().toLowerCase(), m.id);
+  }
+  // a name only when it is unique among the members
+  const names = new Map<string, string | null>();
+  for (const m of members) {
+    const n = (m.full_name || '').trim().toLowerCase();
+    if (n) names.set(n, names.has(n) ? null : m.id);
+  }
+  return (raw: string) => {
+    const k = raw.trim().toLowerCase();
+    if (!k) return undefined;
+    return byKey.get(k) ?? names.get(k) ?? undefined;
+  };
+}
+
 async function validateAssignedTo(ctx: Ctx, userId: string | null | undefined): Promise<void> {
   if (!userId) return;
   if (!(await isMember(ctx, userId))) {
@@ -473,6 +513,7 @@ function parseLeadCreate(raw: unknown): { body: Row; notes: string | null } {
   const opt = (key: string, max: number) => (has(b, key) ? vStr(c, key, clean(b[key]), { max, nullable: true }) : null);
   const phone = opt('phone', 50);
   const organization = opt('organization', 200);
+  const interested_in = opt('interested_in', 200);
   const job_title = opt('job_title', 200);
   const website = opt('website', 500);
   const campaign = opt('campaign', 200);
@@ -490,6 +531,7 @@ function parseLeadCreate(raw: unknown): { body: Row; notes: string | null } {
     body: {
       full_name, email, phone, organization, job_title, website, source, campaign, external_id,
       status, priority, assigned_to, tags, next_follow_up_at,
+      ...(interested_in ? { interested_in } : {}),
     },
     notes: notes ?? null,
   };
@@ -500,6 +542,8 @@ const UPDATE_FIELDS = [
   'external_id', 'status', 'priority', 'assigned_to', 'tags', 'notes', 'next_follow_up_at',
   // SocialHub (saved once its SQL has been run)
   'location', 'expected_value', 'won_value', 'lost_reason', 'campaign_id', 'ad_set_name', 'ad_name', 'form_name',
+  // saved once 20261227000000_crm_lead_interest.sql has been run
+  'interested_in',
 ];
 
 /** LeadUpdate (exclude_unset): only supplied fields; extra fields are rejected. */
@@ -514,7 +558,7 @@ function parseLeadUpdate(raw: unknown): Row {
       case 'full_name': out[key] = vFullName(c, v, true); break;
       case 'email': out[key] = vEmail(c, key, v); break;
       case 'phone': out[key] = vStr(c, key, v, { max: 50, nullable: true }); break;
-      case 'organization': case 'job_title': case 'campaign': out[key] = vStr(c, key, v, { max: 200, nullable: true }); break;
+      case 'organization': case 'job_title': case 'campaign': case 'interested_in': out[key] = vStr(c, key, v, { max: 200, nullable: true }); break;
       case 'website': out[key] = vStr(c, key, v, { max: 500, nullable: true }); break;
       case 'external_id': out[key] = vStr(c, key, v, { max: 255, nullable: true }); break;
       case 'notes': out[key] = vStr(c, key, v, { max: 20_000, nullable: true }); break;
@@ -992,13 +1036,7 @@ async function listLeads(ctx: Ctx, req: Req) {
   c.done();
   need(ctx, PERMISSIONS.LEAD_READ);
   const paging = makePagination(page, pageSize, qStr(q, 'sort') ?? 'created_at', qStr(q, 'order') ?? 'desc');
-  const filters: LeadFilters = {
-    search: qStr(q, 'search'),
-    status: qList(q, 'status'), priority: qList(q, 'priority'), source: qList(q, 'source'),
-    campaign: qStr(q, 'campaign'), assigned_to: qList(q, 'assigned_to'), created_by: qStr(q, 'created_by'),
-    tags: qList(q, 'tags'), view: (qStr(q, 'view') || 'active').toLowerCase(), follow_up: qStr(q, 'follow_up'),
-    created_from: qStr(q, 'created_from'), created_to: qStr(q, 'created_to'), unassigned,
-  };
+  const filters = filtersFromQuery(q, unassigned);
   if (!['active', 'archived', 'all'].includes(filters.view)) {
     fail(422, 'validation_error', 'view must be one of: active, archived, all.', { value: filters.view });
   }
@@ -1007,20 +1045,58 @@ async function listLeads(ctx: Ctx, req: Req) {
   return pageResult(rows, total, paging.page, paging.page_size);
 }
 
+const ISO_FILTER_DATE = /^\d{4}-\d{2}-\d{2}([T ][\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/;
+
+/** The lead filters a list / export request carries (Leads page URL -> API query). */
+function filtersFromQuery(q: URLSearchParams, unassigned: boolean | undefined): LeadFilters {
+  const date = (name: string) => {
+    const v = qStr(q, name);
+    if (!v) return undefined;
+    if (!ISO_FILTER_DATE.test(v.trim()) || Number.isNaN(Date.parse(v))) fail(422, 'validation_error', `${name} must be a date.`, { value: v });
+    return v.trim();
+  };
+  return {
+    search: qStr(q, 'search'),
+    status: qList(q, 'status'), priority: qList(q, 'priority'), source: qList(q, 'source'),
+    campaign: qList(q, 'campaign'), assigned_to: qList(q, 'assigned_to'), created_by: qStr(q, 'created_by'),
+    tags: qList(q, 'tags'), view: (qStr(q, 'view') || 'active').toLowerCase(), follow_up: qStr(q, 'follow_up'),
+    created_from: date('created_from'), created_to: date('created_to'), unassigned,
+  };
+}
+
+/** GET /leads/campaign-names: the campaign names on this company's leads, for the Leads campaign filter. */
+async function campaignNames(ctx: Ctx) {
+  need(ctx, PERMISSIONS.LEAD_READ);
+  const counts = new Map<string, number>();
+  let blank = 0;
+  for (let from = 0; from < 100_000; from += 1000) {
+    const res = await ctx.db.from(T.leads).select('campaign').eq('company_id', ctx.companyId).is('deleted_at', null)
+      .range(from, from + 999);
+    if (res.error) break;
+    const rows = (res.data ?? []) as Row[];
+    for (const r of rows) {
+      const name = String(r.campaign ?? '').trim();
+      if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+      else blank += 1;
+    }
+    if (rows.length < 1000) break;
+  }
+  return {
+    campaigns: [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([name, count]) => ({ name, count })),
+    without_campaign: blank,
+  };
+}
+
 /** GET /leads/export -> the CSV text (Leads.tsx turns the string into a Blob download). */
 async function exportLeads(ctx: Ctx, req: Req): Promise<string> {
   const q = req.query;
   const c = new Check();
   const limit = qInt(c, q, 'limit', 50_000, { ge: 1, le: 200_000 });
+  const unassigned = qBool(c, q, 'unassigned');
   c.done();
   need(ctx, PERMISSIONS.LEAD_EXPORT);
-  const filters: LeadFilters = {
-    ...emptyFilters((qStr(q, 'view') || 'active').toLowerCase()),
-    search: qStr(q, 'search'),
-    status: qList(q, 'status'), priority: qList(q, 'priority'), source: qList(q, 'source'),
-    campaign: qStr(q, 'campaign'), assigned_to: qList(q, 'assigned_to'), tags: qList(q, 'tags'),
-    follow_up: qStr(q, 'follow_up'),
-  };
+  // the same filters as the list, so the file holds exactly the leads on screen
+  const filters = filtersFromQuery(q, unassigned);
   const records = await fetchAllLeads(ctx, filters, limit);
   const map = await safePersonMap(ctx);
   return toCsv(records.map((r) => ({
@@ -1117,6 +1193,7 @@ export async function syncSheetRows(ctx: Ctx, parsed: ParsedFile, label: string)
   const sortCursor = new Map<string, number>();
   let skipped = 0;
   let invalid = 0;
+  const resolveAssignee = await assigneeResolver(ctx);
 
   for (const row of parsed.rows) {
     if (row.errors.length) { invalid++; continue; }
@@ -1138,7 +1215,8 @@ export async function syncSheetRows(ctx: Ctx, parsed: ParsedFile, label: string)
     for (const [k, v] of Object.entries(row.values)) if (v !== null || k === 'next_follow_up_at') payload[k] = v;
     const rawAssignee = String(payload.assigned_to ?? '').trim();
     delete payload.assigned_to;
-    if (rawAssignee) payload.assigned_to = rawAssignee;
+    const assignee = rawAssignee ? resolveAssignee(rawAssignee) : undefined;
+    if (assignee) payload.assigned_to = assignee;
     const status = String(payload.status ?? 'new');
     if (!sortCursor.has(status)) sortCursor.set(status, await nextSortOrder(ctx, status));
     const sortOrder = sortCursor.get(status) as number;
@@ -1275,6 +1353,7 @@ export async function importLeads(ctx: Ctx, req: Req, pre?: ParsedFile) {
   if (dryRun) return report;
 
   // ---------------------------------------------------------------- commit
+  const resolveAssignee = await assigneeResolver(ctx);
   const toCreate: Row[] = [];
   const toUpdate: { id: string; values: Row }[] = [];
   const skipped: number[] = [];
@@ -1288,7 +1367,8 @@ export async function importLeads(ctx: Ctx, req: Req, pre?: ParsedFile) {
     for (const [k, v] of Object.entries(row.values)) if (v !== null || k === 'next_follow_up_at') payload[k] = v;
     const rawAssignee = String(payload.assigned_to ?? '').trim();
     delete payload.assigned_to;
-    if (rawAssignee) payload.assigned_to = rawAssignee;
+    const assignee = rawAssignee ? resolveAssignee(rawAssignee) : undefined;
+    if (assignee) payload.assigned_to = assignee;
 
     if (updateExisting && row.duplicate_of && !row.duplicate_of.startsWith('row ')) {
       payload.source = payload.source || 'csv_import';
@@ -1353,28 +1433,46 @@ export async function importLeads(ctx: Ctx, req: Req, pre?: ParsedFile) {
   return { ...report, dry_run: false, created, updated, skipped: skipped.length, failed: failed.slice(0, 100) };
 }
 
-/** GET /leads/duplicates: company duplicate report grouped by e-mail, then name+phone. */
+/** GET /leads/duplicates: company duplicate report: leads joined into one group when they share an e-mail or a phone
+ *  (any way of writing it), the same rule the Leads list uses to mark duplicates. */
 async function duplicateGroups(ctx: Ctx) {
   need(ctx, PERMISSIONS.LEAD_READ);
   // make_pagination(page_size=5000) is capped at the API's max page size, as it was in the original
   const { rows: records } = await fetchLeads(ctx, emptyFilters('active'), makePagination(1, 5000, 'created_at', 'desc'));
 
-  const groups = new Map<string, Row[]>();
-  const noEmail: Row[] = [];
+  const parent = new Map<string, string>();
+  const find = (x: string): string => { let r = x; while (parent.get(r) !== r) r = parent.get(r) as string; parent.set(x, r); return r; };
+  const join = (x: string, y: string) => { const a = find(x); const b = find(y); if (a !== b) parent.set(a, b); };
+  const firstBy = new Map<string, string>();
+  for (const r of records) parent.set(String(r.id), String(r.id));
   for (const r of records) {
+    const id = String(r.id);
     const email = String(r.email ?? '').trim().toLowerCase();
-    if (email) { if (!groups.has(email)) groups.set(email, []); (groups.get(email) as Row[]).push(r); }
-    else noEmail.push(r);
+    const phone = phoneKey(r.phone);
+    for (const k of [email ? `e:${email}` : '', phone ? `p:${phone}` : '']) {
+      if (!k) continue;
+      const other = firstBy.get(k);
+      if (other) join(id, other);
+      else firstBy.set(k, id);
+    }
   }
-  const namePhone = new Map<string, Row[]>();
-  for (const r of noEmail) {
-    const key = `${String(r.full_name ?? '').trim().toLowerCase()}|${String(r.phone ?? '').trim().toLowerCase()}`;
-    if (r.phone) { if (!namePhone.has(key)) namePhone.set(key, []); (namePhone.get(key) as Row[]).push(r); }
-  }
+  const byRoot = new Map<string, Row[]>();
+  for (const r of records) { const root = find(String(r.id)); (byRoot.get(root) ?? byRoot.set(root, []).get(root) as Row[]).push(r); }
 
   const result: { match_on: string; value: string; leads: Row[] }[] = [];
-  for (const [key, group] of groups) if (group.length > 1) result.push({ match_on: 'email', value: key, leads: await enrich(ctx, group) });
-  for (const [key, group] of namePhone) if (group.length > 1) result.push({ match_on: 'name+phone', value: key, leads: await enrich(ctx, group) });
+  for (const group of byRoot.values()) {
+    if (group.length < 2) continue;
+    const emails = new Set(group.map((r) => String(r.email ?? '').trim().toLowerCase()).filter(Boolean));
+    const phones = new Set(group.map((r) => phoneKey(r.phone)).filter(Boolean));
+    const sharedEmail = [...emails].find((e) => group.filter((r) => String(r.email ?? '').trim().toLowerCase() === e).length > 1);
+    const sharedPhone = [...phones].find((p) => group.filter((r) => phoneKey(r.phone) === p).length > 1);
+    group.sort((x, y) => String(x.created_at).localeCompare(String(y.created_at))); // oldest first: the usual one to keep
+    result.push({
+      match_on: sharedEmail && sharedPhone ? 'email+phone' : sharedEmail ? 'email' : 'phone',
+      value: sharedEmail ?? sharedPhone ?? '',
+      leads: await enrich(ctx, group),
+    });
+  }
   result.sort((a, b) => b.leads.length - a.leads.length);
   return { groups: result, total_leads: records.length, duplicate_leads: result.reduce((s, g) => s + g.leads.length, 0) };
 }
@@ -1385,9 +1483,18 @@ async function leadDuplicates(ctx: Ctx, req: Req) {
   const lead = await getLead(ctx, leadId);
   const probe = { email: lead.email, phone: lead.phone, full_name: lead.full_name, external_id: lead.external_id };
   const found = await findExistingDuplicates(ctx, { ...probe, exclude_lead_id: leadId });
+  // the same phone written differently (+91 98765 43210 / 09876543210), as the Leads list marks duplicates
+  const key = phoneKey(lead.phone);
+  if (key) {
+    const res = await ctx.db.from(T.leads).select(await leadCols(ctx)).eq('company_id', ctx.companyId).is('deleted_at', null)
+      .neq('id', leadId).ilike('phone', `%${key.slice(-4)}%`).limit(200);
+    const seen = new Set(found.map((r) => String(r.id)));
+    if (!res.error) for (const r of (res.data ?? []) as unknown as Row[]) if (!seen.has(String(r.id)) && phoneKey(r.phone) === key) found.push(r);
+  }
   const out: Row[] = [];
   for (const r of found) {
     const hits = matchOn(r, probe);
+    if (key && phoneKey(r.phone) === key && !hits.includes('name+phone')) hits.push('phone');
     if (hits.length) {
       out.push({
         id: r.id, full_name: r.full_name, email: r.email ?? null, phone: r.phone ?? null,
@@ -1487,8 +1594,15 @@ async function bulkUpdate(ctx: Ctx, req: Req) {
 }
 
 async function createLead(ctx: Ctx, req: Req) {
-  const { body, notes } = parseLeadCreate(req.body);
+  const parsed = parseLeadCreate(req.body);
+  const { body } = parsed;
+  let { notes } = parsed;
   need(ctx, PERMISSIONS.LEAD_CREATE);
+  // before 20261227000000_crm_lead_interest.sql is run, the product asked about is kept in the first note
+  if (body.interested_in && !(await leadInterestReady(ctx))) {
+    notes = `Interested in: ${body.interested_in}` + (notes ? `\n\n${notes}` : '');
+    delete body.interested_in;
+  }
   if (body.assigned_to) await validateAssignedTo(ctx, body.assigned_to as string);
 
   body.company_id = ctx.companyId;
@@ -1505,6 +1619,18 @@ async function createLead(ctx: Ctx, req: Req) {
       lead_id: lead.id, company_id: ctx.companyId, author_id: ctx.userId, body: [...notes].slice(0, 10_000).join(''),
     }));
   }
+  // a "Next follow-up" date on the create form also schedules that follow-up (as the form promises), so it shows on
+  // Follow-ups and counts as overdue there. The lead is already saved: a failure here must not lose it.
+  if (body.next_follow_up_at) {
+    try {
+      run(await ctx.db.from(T.followUps).insert({
+        lead_id: lead.id, company_id: ctx.companyId, created_by: ctx.userId,
+        assigned_to: (lead.assigned_to as string | null) || ctx.userId,
+        type: 'call', title: `Follow up with ${String(lead.full_name ?? 'lead').slice(0, 280)}`,
+        scheduled_at: body.next_follow_up_at,
+      }));
+    } catch { /* the lead keeps its next follow-up date even if the task could not be made */ }
+  }
   return leadOut((await enrich(ctx, [lead]))[0]);
 }
 
@@ -1519,6 +1645,9 @@ async function patchLead(ctx: Ctx, req: Req) {
   const body = parseLeadUpdate(req.body);
   if (!(await socialHubReady(ctx)) && Object.keys(body).some((k) => (SOCIAL_LEAD_COLUMNS as readonly string[]).includes(k))) {
     fail(422, 'validation_error', 'These fields need the SocialHub database update first (supabase/migrations/20261216000000_crm_socialhub.sql).');
+  }
+  if ('interested_in' in body && !(await leadInterestReady(ctx))) {
+    fail(422, 'validation_error', 'Interested product / service needs its database update first (supabase/migrations/20261227000000_crm_lead_interest.sql).', { interested_in: 'Run the database update first.' });
   }
   const existing = await getLead(ctx, leadId);
   checkCanTouch(ctx, existing);
@@ -1694,11 +1823,184 @@ async function deleteNote(ctx: Ctx, req: Req) {
   return ok('Note deleted.');
 }
 
+// ====================================================================== contact log (lead page Call / WhatsApp / E-mail)
+const CONTACT_CHANNELS = ['call', 'whatsapp', 'email'] as const;
+type ContactChannel = (typeof CONTACT_CHANNELS)[number];
+const CALL_OUTCOMES = ['reached', 'no_answer', 'busy', 'call_back', 'wrong_number', 'not_interested'] as const;
+const CONTACT_ACTION: Record<ContactChannel, string> = { call: 'call_logged', whatsapp: 'whatsapp_sent', email: 'email_sent' };
+const CONTACT_LABEL: Record<ContactChannel, string> = { call: 'Call', whatsapp: 'WhatsApp', email: 'E-mail' };
+const OUTCOME_LABEL: Record<string, string> = {
+  reached: 'Reached', no_answer: 'No answer', busy: 'Busy', call_back: 'Asked to call back',
+  wrong_number: 'Wrong number', not_interested: 'Not interested',
+};
+
+/** Records a call, WhatsApp message or e-mail on the lead timeline, and optionally books the next follow-up. */
+async function logContact(ctx: Ctx, req: Req) {
+  const leadId = req.params.lead_id;
+  const c = new Check();
+  const b = bodyObject(c, req.body);
+  const channel = has(b, 'channel') ? vLiteral(c, 'channel', b.channel, CONTACT_CHANNELS) : (c.add('channel', 'Field required'), undefined);
+  const outcome = has(b, 'outcome') && b.outcome !== null && b.outcome !== '' ? vLiteral(c, 'outcome', b.outcome, CALL_OUTCOMES) : null;
+  const rawNote = has(b, 'note') && b.note !== null ? vStr(c, 'note', b.note, { max: 2000 }) : null;
+  const nextAt = has(b, 'next_follow_up_at') && b.next_follow_up_at !== null && b.next_follow_up_at !== ''
+    ? vDateTime(c, 'next_follow_up_at', b.next_follow_up_at) : null;
+  c.done();
+  need(ctx, PERMISSIONS.NOTE_CREATE);
+  const lead = await getLead(ctx, leadId);
+  const ch = channel as ContactChannel;
+  const note = typeof rawNote === 'string' ? rawNote.trim() : '';
+  const metadata: Row = { channel: ch };
+  if (outcome) metadata.outcome = outcome;
+  if (note) metadata.note = note;
+  if (nextAt) metadata.next_follow_up_at = nextAt;
+
+  // the timeline entry; before the 20261228000000 database update the action is not allowed yet, so keep it as a note
+  let recordedAs: 'activity' | 'note' = 'activity';
+  const { error } = await ctx.db.from(T.activities).insert({
+    company_id: ctx.companyId, lead_id: leadId, actor_id: ctx.userId, action: CONTACT_ACTION[ch], metadata,
+  });
+  if (error) {
+    if (error.code !== '23514') dbFail(error);
+    recordedAs = 'note';
+    const parts = [CONTACT_LABEL[ch] + (outcome ? ` — ${OUTCOME_LABEL[outcome]}` : '')];
+    if (note) parts.push(note);
+    run(await ctx.db.from(T.notes).insert({
+      lead_id: leadId, company_id: ctx.companyId, author_id: ctx.userId, body: parts.join(': '), is_pinned: false,
+    }));
+  }
+
+  // next follow-up: a follow-up row (its trigger writes follow_up_created) and the lead's next follow-up date
+  let followUpBooked = false;
+  if (nextAt) {
+    const name = String(lead.full_name || lead.organization || 'lead');
+    run(await ctx.db.from(T.followUps).insert({
+      lead_id: leadId, company_id: ctx.companyId, created_by: ctx.userId,
+      assigned_to: (lead.assigned_to as string | null) ?? ctx.userId,
+      type: 'call', title: `Follow up with ${name}`.slice(0, 300),
+      description: note || (outcome ? OUTCOME_LABEL[outcome] : null), scheduled_at: nextAt, status: 'pending',
+    }));
+    followUpBooked = true;
+    if (mayTouchLead(ctx, lead)) {
+      try { await updateLead(ctx, leadId, { next_follow_up_at: nextAt }); } catch { /* the follow-up itself is saved */ }
+    }
+  }
+  return { ok: true, recorded_as: recordedAs, follow_up_booked: followUpBooked };
+}
+
+/** Calls from the BI SIM Calls module for this lead's number (last 10 digits). Read-only; empty when SIM Calls is
+ *  not set up or the user may not see those calls (its own row security decides). */
+async function leadSimCalls(ctx: Ctx, req: Req) {
+  need(ctx, PERMISSIONS.LEAD_READ);
+  const lead = await getLead(ctx, req.params.lead_id);
+  const digits = String(lead.phone ?? '').replace(/\D/g, '');
+  if (digits.length < 6) return [];
+  const { data, error } = await ctx.db.from('sim_calls')
+    .select('id, number, contact_name, direction, started_at, duration_sec')
+    .eq('company_id', ctx.companyId).eq('number_key', digits.slice(-10))
+    .order('started_at', { ascending: false }).limit(10);
+  if (error) return [];
+  return (data as Row[] | null) ?? [];
+}
+
+// ====================================================================== merge duplicates
+/** Fields the merge screen lets you pick from either lead (source, campaign and external id always stay as they are). */
+const MERGE_FIELDS = [
+  'full_name', 'email', 'phone', 'organization', 'interested_in', 'job_title', 'website',
+  'status', 'priority', 'assigned_to', 'location', 'expected_value', 'next_follow_up_at',
+] as const;
+const blankValue = (v: unknown) => v === null || v === undefined || (typeof v === 'string' && !v.trim());
+
+/**
+ * POST /leads/:lead_id/merge { duplicate_id, take: [field…] }: folds a duplicate into this lead.
+ *  - fields named in `take` come from the duplicate; any other field this lead has empty is filled from it
+ *  - tags are joined, the notes text is appended, an empty campaign is filled
+ *  - the duplicate's notes, follow-ups and inbox conversations move to this lead
+ *  - the duplicate is hidden (soft-deleted, duplicate_of = this lead), never erased: its source, campaign,
+ *    external id, ad / form ids and activity history stay on it, so campaign reports and lead imports are unchanged
+ */
+async function mergeLead(ctx: Ctx, req: Req) {
+  const leadId = req.params.lead_id;
+  const c = new Check();
+  const b = bodyObject(c, req.body);
+  const dupId = has(b, 'duplicate_id') ? vStr(c, 'duplicate_id', b.duplicate_id, { min: 1, max: 64 }) : (c.add('duplicate_id', 'Field required'), undefined);
+  const take = new Set<string>();
+  if (has(b, 'take') && b.take !== null) {
+    if (!Array.isArray(b.take)) c.add('take', 'Input should be a valid list');
+    else for (const f of b.take) {
+      if (typeof f === 'string' && (MERGE_FIELDS as readonly string[]).includes(f)) take.add(f);
+      else c.add('take', `Unknown field: ${String(f)}`);
+    }
+  }
+  c.done();
+  need(ctx, PERMISSIONS.LEAD_UPDATE_ANY);
+  if (dupId === leadId) fail(422, 'validation_error', 'A lead cannot be merged into itself.');
+
+  const primary = await getLead(ctx, leadId);
+  const dup = await getLead(ctx, String(dupId));
+
+  // the values the kept lead ends up with
+  const values: Row = {};
+  const taken: string[] = [];
+  for (const f of MERGE_FIELDS) {
+    if (!(f in primary) || !(f in dup) || blankValue(dup[f])) continue;
+    if (take.has(f) && dup[f] !== primary[f]) { values[f] = dup[f]; taken.push(f); }
+    else if (blankValue(primary[f]) && f !== 'status' && f !== 'priority') { values[f] = dup[f]; taken.push(f); }
+  }
+  if (blankValue(primary.campaign) && !blankValue(dup.campaign)) values.campaign = dup.campaign;
+  const tags = [...new Set([...(Array.isArray(primary.tags) ? primary.tags : []), ...(Array.isArray(dup.tags) ? dup.tags : [])])];
+  if (tags.length !== (Array.isArray(primary.tags) ? primary.tags.length : 0)) values.tags = tags.slice(0, 50);
+  if (!blankValue(dup.notes) && dup.notes !== primary.notes) {
+    const dupName = String(dup.full_name || 'merged lead');
+    values.notes = (blankValue(primary.notes) ? String(dup.notes) : `${primary.notes}\n\n— From ${dupName} (merged) —\n${dup.notes}`).slice(0, 20_000);
+  }
+  if (values.assigned_to) await validateAssignedTo(ctx, String(values.assigned_to));
+
+  // move what belongs to the person
+  const moved = { notes: 0, follow_ups: 0, conversations: 0 };
+  const movedNotes = run(await ctx.db.from(T.notes).update({ lead_id: leadId })
+    .eq('company_id', ctx.companyId).eq('lead_id', dup.id).select('id')) as unknown as Row[] | null;
+  moved.notes = movedNotes?.length ?? 0;
+  const movedFollowUps = run(await ctx.db.from(T.followUps).update({ lead_id: leadId })
+    .eq('company_id', ctx.companyId).eq('lead_id', dup.id).select('id')) as unknown as Row[] | null;
+  moved.follow_ups = movedFollowUps?.length ?? 0;
+  try {
+    // SocialHub inbox threads (the table exists once its SQL has been run)
+    const res = await ctx.db.from('crm_conversations').update({ lead_id: leadId })
+      .eq('company_id', ctx.companyId).eq('lead_id', dup.id).select('id');
+    if (!res.error) moved.conversations = (res.data as Row[] | null)?.length ?? 0;
+  } catch { /* no inbox yet */ }
+
+  // hide the duplicate, keeping its row
+  const hide: Row = { deleted_at: nowIso(), archived_at: null };
+  if ('duplicate_of' in dup) hide.duplicate_of = leadId;
+  run(await ctx.db.from(T.leads).update(hide).eq('id', dup.id).eq('company_id', ctx.companyId));
+
+  const updated = Object.keys(values).length ? await updateLead(ctx, leadId, values) : primary;
+
+  // history on the kept lead
+  const dupLabel = [dup.full_name, dup.phone, dup.email].filter((x) => !blankValue(x)).join(' · ');
+  await ctx.db.from(T.activities).insert({
+    company_id: ctx.companyId, lead_id: leadId, actor_id: ctx.userId, action: 'updated', field: 'merged',
+    new_value: String(dupLabel).slice(0, 500),
+    metadata: { merged_lead_id: dup.id, source: dup.source ?? null, fields: taken, moved },
+  });
+  const lines = [
+    `Merged duplicate lead: ${dupLabel || dup.id}`,
+    `Its source: ${dup.source ?? '—'}${dup.campaign ? ` · campaign ${dup.campaign}` : ''} · added ${String(dup.created_at ?? '').slice(0, 10)}`,
+    taken.length ? `Values taken from it: ${taken.join(', ')}` : 'No values taken from it.',
+    `Moved here: ${moved.notes} note(s), ${moved.follow_ups} follow-up(s)${moved.conversations ? `, ${moved.conversations} conversation(s)` : ''}.`,
+  ];
+  await ctx.db.from(T.notes).insert({ lead_id: leadId, company_id: ctx.companyId, author_id: ctx.userId, body: lines.join('\n'), is_pinned: false });
+
+  return { lead: await leadResponse(ctx, updated, leadId), merged_lead_id: dup.id, fields_taken: taken, moved };
+}
+
 // ====================================================================== routes (specific paths before /leads/:lead_id)
 export const leadRoutes: Route[] = [
   { method: 'GET', path: '/leads', handler: listLeads },
   { method: 'POST', path: '/leads', handler: createLead },
   { method: 'GET', path: '/leads/export', handler: exportLeads },
+  { method: 'GET', path: '/leads/campaign-names', handler: (ctx) => campaignNames(ctx) },
   { method: 'POST', path: '/leads/import', handler: (ctx, req) => importLeads(ctx, req) },
   { method: 'GET', path: '/leads/duplicates', handler: (ctx) => duplicateGroups(ctx) },
   { method: 'GET', path: '/leads/duplicate-ids', handler: (ctx) => duplicateIds(ctx) },
@@ -1709,6 +2011,9 @@ export const leadRoutes: Route[] = [
   { method: 'GET', path: '/leads/:lead_id/activities', handler: listActivities },
   { method: 'GET', path: '/leads/:lead_id/notes', handler: listNotes },
   { method: 'POST', path: '/leads/:lead_id/notes', handler: createNote },
+  { method: 'POST', path: '/leads/:lead_id/contact', handler: logContact },
+  { method: 'GET', path: '/leads/:lead_id/sim-calls', handler: leadSimCalls },
+  { method: 'POST', path: '/leads/:lead_id/merge', handler: mergeLead },
   { method: 'PATCH', path: '/leads/:lead_id/notes/:note_id', handler: updateNote },
   { method: 'DELETE', path: '/leads/:lead_id/notes/:note_id', handler: deleteNote },
   { method: 'POST', path: '/leads/:lead_id/archive', handler: archiveLead },

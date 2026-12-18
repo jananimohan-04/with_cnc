@@ -83,6 +83,18 @@ export function socialHubReady(ctx: Pick<Ctx, 'db'>): Promise<boolean> {
   return socialProbe;
 }
 
+let interestProbe: Promise<boolean> | null = null;
+/** Whether crm_leads.interested_in exists (20261227000000_crm_lead_interest.sql); asked again a minute later if not. */
+export function leadInterestReady(ctx: Pick<Ctx, 'db'>): Promise<boolean> {
+  if (!interestProbe) {
+    const probe: Promise<boolean> = Promise.resolve(ctx.db.from('crm_leads').select('interested_in').limit(1))
+      .then(({ error }) => !error, () => false);
+    interestProbe = probe;
+    void probe.then((ok) => { if (!ok) setTimeout(() => { if (interestProbe === probe) interestProbe = null; }, 60_000); });
+  }
+  return interestProbe;
+}
+
 /** Throw the same error envelope the FastAPI app used. */
 export function fail(status: number, code: string, message: string, details?: Record<string, unknown>): never {
   throw new ApiError(status, { code, message, details } as never);

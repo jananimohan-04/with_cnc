@@ -402,7 +402,7 @@ export default function Integrations() {
                         </Button>
                       ) : (
                         <Button variant="secondary" disabled icon={<Plug className="size-4" aria-hidden />}>
-                          Connect (owners, admins, managers)
+                          Connect (owners, admins, marketing)
                         </Button>
                       )
                     ) : null}

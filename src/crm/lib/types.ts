@@ -224,6 +224,8 @@ export interface Lead {
   won_value?: number | null;
   won_at?: string | null;
   lost_reason?: string | null;
+  /** "Interested product / service" (20261227000000_crm_lead_interest.sql) */
+  interested_in?: string | null;
   duplicate_of?: string | null;
   assignee?: PersonRef | null;
   creator?: PersonRef | null;
@@ -305,8 +307,9 @@ export interface CompanyMember {
   status: string;
   invited_by: string | null;
   joined_at: string | null;
-  created_at: string;
-  updated_at: string;
+  /** null for owners through their BI role (no crm_members row) */
+  created_at: string | null;
+  updated_at: string | null;
   profile?: PersonRef | null;
 }
 
