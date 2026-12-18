@@ -142,7 +142,7 @@ export function AppShell() {
       <div
         className={[
           "flex min-w-0 flex-1 flex-col transition-[margin] duration-250 ease-in-out",
-          collapsed ? "" : "lg:ml-64",
+          collapsed ? "" : "lg:ml-[22rem]",
         ].join(" ")}
       >
         <Topbar onOpenMobile={() => setMobileOpen(true)} />

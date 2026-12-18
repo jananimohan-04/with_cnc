@@ -218,6 +218,44 @@ export function Sidebar({
   );
 
   const name = profile?.full_name || user?.email || "Account";
+  const half = Math.ceil(visible.length / 2);
+  const columns = [visible.slice(0, half), visible.slice(half)];
+  const renderItem = (item: NavItem) => {
+    const Icon = item.icon;
+    const label = <span className="truncate">{item.label}</span>;
+    return (
+      <li key={item.to}>
+        <NavLink
+          to={item.to}
+          end={item.end}
+          onClick={onMobileClose}
+          className={({ isActive }) =>
+            [
+              "group relative flex items-center gap-2 rounded-lg px-2.5 py-[7px] text-xs font-semibold transition-all duration-150",
+              isActive
+                ? "bg-gradient-to-r from-brand-50 to-indigo-50/50 text-brand-700 shadow-2xs"
+                : "text-ink-2 hover:bg-slate-50 hover:text-ink",
+            ].join(" ")
+          }
+        >
+          {({ isActive }) => (
+            <>
+              {isActive && (
+                <span className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-1 rounded-r-full bg-brand-600" />
+              )}
+              <Icon
+                className={`size-4 shrink-0 transition-colors ${
+                  isActive ? "text-brand-600" : "text-ink-3 group-hover:text-ink"
+                }`}
+                aria-hidden
+              />
+              {label}
+            </>
+          )}
+        </NavLink>
+      </li>
+    );
+  };
 
   return (
     <>
@@ -251,7 +289,7 @@ export function Sidebar({
         onMouseLeave={() => setHovered(false)}
         className={[
           "crm-sidebar fixed inset-y-0 left-0 z-50 flex flex-col border-r border-line bg-surface transition-[transform,visibility] duration-300 ease-out",
-          "w-64",
+          "w-64 lg:w-[22rem]",
           mobileOpen ? "translate-x-0" : closed ? "invisible -translate-x-full" : "invisible -translate-x-full lg:visible lg:translate-x-0",
           unpinned && !mobileOpen ? "lg:shadow-pop" : "",
         ].join(" ")}
@@ -278,46 +316,15 @@ export function Sidebar({
           </button>
         </div>
 
-        {/* Navigation links */}
-        <nav className="flex-1 overflow-y-auto px-2.5 py-2 scroll-thin">
-          <ul className="space-y-px">
-            {visible.map((item) => {
-              const Icon = item.icon;
-              const label = <span className="truncate">{item.label}</span>;
-              return (
-                <li key={item.to}>
-                  <NavLink
-                    to={item.to}
-                    end={item.end}
-                    onClick={onMobileClose}
-                    className={({ isActive }) =>
-                      [
-                        "group relative flex items-center gap-2.5 rounded-lg px-3 py-[7px] text-xs font-semibold transition-all duration-150",
-                        isActive
-                          ? "bg-gradient-to-r from-brand-50 to-indigo-50/50 text-brand-700 shadow-2xs"
-                          : "text-ink-2 hover:bg-slate-50 hover:text-ink",
-                      ].join(" ")
-                    }
-                  >
-                    {({ isActive }) => (
-                      <>
-                        {isActive && (
-                          <span className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-1 rounded-r-full bg-brand-600" />
-                        )}
-                        <Icon
-                          className={`size-4 shrink-0 transition-colors ${
-                            isActive ? "text-brand-600" : "text-ink-3 group-hover:text-ink"
-                          }`}
-                          aria-hidden
-                        />
-                        {label}
-                      </>
-                    )}
-                  </NavLink>
-                </li>
-              );
-            })}
-          </ul>
+        {/* Navigation links: one column on a phone; on a wide screen two columns in menu order, like BI, so the whole
+            menu fits without scrolling */}
+        <nav className="flex-1 overflow-y-auto px-2 py-2 scroll-thin">
+          <ul className="space-y-px lg:hidden">{visible.map(renderItem)}</ul>
+          <div className="hidden items-start gap-1.5 lg:flex">
+            {columns.map((col, i) => (
+              <ul key={i} className="min-w-0 flex-1 space-y-px">{col.map(renderItem)}</ul>
+            ))}
+          </div>
         </nav>
 
         {/* Back to the rest of BI */}
