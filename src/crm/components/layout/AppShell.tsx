@@ -6,6 +6,7 @@ import { EmptyState, PageLoader } from "../ui/primitives";
 import { Building2 } from "lucide-react";
 import { api } from "../../lib/api";
 import { can, PERMISSIONS } from "../../lib/permissions";
+import { useCompanyLabels } from "../../lib/companyLabels";
 
 const SIDEBAR_KEY = "argus.crm_menu_pinned"; // closed (arrow on the edge) unless pinned, as in BI
 
@@ -30,6 +31,9 @@ export function AppShell() {
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { currentCompany } = useAuth();
+  // the company's own stage / source names: pages are drawn again once they are loaded or changed
+  const labels = useCompanyLabels(status === "signedIn" ? currentCompany?.id : null);
 
   useEffect(() => {
     try {
@@ -143,7 +147,7 @@ export function AppShell() {
       >
         <Topbar onOpenMobile={() => setMobileOpen(true)} />
         <main id="main-content" className="min-w-0 flex-1 px-3 py-3 sm:px-4">
-          <Outlet />
+          {labels.ready ? <Outlet key={labels.version} /> : <PageLoader />}
         </main>
       </div>
     </div>

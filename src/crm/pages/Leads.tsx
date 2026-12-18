@@ -23,6 +23,7 @@ import { can, canAny, mayTouchLead, PERMISSIONS } from "../lib/permissions";
 import {
   LEAD_PRIORITIES,
   LEAD_SOURCES,
+  sourceOptions,
   LEAD_STATUSES,
   statusOptions,
   PRIORITY_LABELS,
@@ -1216,7 +1217,7 @@ export default function Leads() {
               value={draft.source}
               onChange={(event) => setField("source", event.target.value)}
             >
-              {LEAD_SOURCES.map((source) => (
+              {sourceOptions(draft.source).map((source) => (
                 <option key={source} value={source}>
                   {SOURCE_LABELS[source]}
                 </option>

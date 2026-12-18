@@ -21,6 +21,7 @@ import {
 } from "../components/ui/primitives";
 import { Modal } from "../components/ui/Modal";
 import { PageHeader } from "../components/ui/pagebits";
+import { CrmSettingsPanels } from "../components/CrmSettingsPanels";
 import { formatDateTime } from "../lib/format";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "CAD", "AUD", "INR", "AED", "JPY", "CHF", "SEK", "SGD", "BRL"];
@@ -273,8 +274,10 @@ export default function Settings() {
     <div className="mx-auto max-w-4xl space-y-6">
       <PageHeader
         title="Settings"
-        subtitle="Your account, your company, and the switches this company keeps between sessions."
+        subtitle="Your notifications, how new leads are assigned, the names of stages and sources, and your account."
       />
+
+      <CrmSettingsPanels />
 
       {/* inside BI: name, sign-in (Google) and company details are managed in BI */}
       <Card>

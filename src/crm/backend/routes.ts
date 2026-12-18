@@ -11,6 +11,7 @@ import { socialHubRoutes } from './socialhub';
 import { additionalChannelRoutes } from '../integrations/additional/routes';
 import { myDayRoutes } from './myDay';
 import { reportRoutes } from './reports';
+import { crmSettingsRoutes } from './crmSettings';
 
 export const routes: Route[] = [
   ...accountRoutes,
@@ -24,4 +25,5 @@ export const routes: Route[] = [
   ...additionalChannelRoutes,
   ...myDayRoutes,
   ...reportRoutes,
+  ...crmSettingsRoutes,
 ];

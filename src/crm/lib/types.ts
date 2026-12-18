@@ -39,9 +39,14 @@ export type LeadStatus = (typeof LEAD_STATUSES)[number];
 /** Older stages: leads that have them keep them, but they are no longer offered for a new choice. */
 const OLD_STATUSES: LeadStatus[] = ["follow_up", "proposal", "negotiation"];
 
-/** The stages offered in a drop-down: today's stages, plus the lead's own one when it is an older stage. */
+/** Stages / sources the company does not use (Settings); filled by lib/companyLabels.ts. Never offered for a new
+ *  choice, but a lead that already has one keeps showing it. */
+export const HIDDEN_STATUSES = new Set<string>();
+export const HIDDEN_SOURCES = new Set<string>();
+
+/** The stages offered in a drop-down: today's stages the company uses, plus the lead's own one. */
 export const statusOptions = (current?: string | null): LeadStatus[] =>
-  LEAD_STATUSES.filter((s) => !OLD_STATUSES.includes(s) || s === current);
+  LEAD_STATUSES.filter((s) => s === current || (!OLD_STATUSES.includes(s) && !HIDDEN_STATUSES.has(s)));
 
 export const STATUS_LABELS: Record<LeadStatus, string> = {
   new: "New",
@@ -123,6 +128,10 @@ export const SOURCE_LABELS: Record<LeadSource, string> = {
   snapchat: "Snapchat",
   arattai: "Arattai",
 };
+
+/** The sources offered in a drop-down: those the company uses, plus the lead's own one. */
+export const sourceOptions = (current?: string | null): LeadSource[] =>
+  LEAD_SOURCES.filter((s) => s === current || !HIDDEN_SOURCES.has(s));
 
 export const FOLLOW_UP_TYPES = ["call", "email", "meeting", "demo", "task", "other"] as const;
 export type FollowUpType = (typeof FOLLOW_UP_TYPES)[number];
