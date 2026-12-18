@@ -5,7 +5,7 @@
 //   never typed in) next to what happened in the CRM (leads, contacted, qualified, won, revenue), and the ratios
 //   built from both (cost per lead, cost per conversion, ROI). A campaign that was never synced has no spend.
 import { PERMISSIONS } from '../lib/permissions';
-import { T, dbError, fail, requirePerm, socialHubReady, type Ctx, type Route } from './core';
+import { T, dbError, fail, people, requirePerm, socialHubReady, type Ctx, type Route } from './core';
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -193,6 +193,170 @@ async function campaignReport(ctx: Ctx, q: URLSearchParams) {
   };
 }
 
+// ------------------------------------------------------------------ employee performance
+// GET /reports/team?from_iso=&to_iso=&user_id=
+//   Per person, for the chosen period: new leads given to them, what they did (calls, WhatsApp, e-mails, notes, stage
+//   changes), follow-ups due and how many were done (and done on time), leads won / lost and the revenue, how fast new
+//   leads were first contacted; plus what is on their plate now (open leads, waiting for first contact, overdue
+//   follow-ups). Salespeople see only their own row. Counts come from the CRM's own records; nothing is estimated.
+const FIRST_TOUCH_ACTIONS = ['call_logged', 'whatsapp_sent', 'email_sent', 'status_changed', 'note_added'];
+const SEES_EVERYONE = ['owner', 'admin', 'manager', 'marketing'];
+const TERMINAL = ['converted', 'lost'];
+
+interface PersonLine {
+  user_id: string;
+  name: string;
+  role: string;
+  new_leads: number;
+  calls: number;
+  whatsapp: number;
+  emails: number;
+  notes: number;
+  stage_changes: number;
+  follow_ups_due: number;
+  follow_ups_done: number;
+  follow_ups_on_time: number;
+  won: number;
+  lost: number;
+  revenue: number;
+  first_contact_hours: number[];
+  open_leads: number;
+  waiting_first_contact: number;
+  overdue_follow_ups: number;
+}
+
+const median = (xs: number[]) => {
+  if (!xs.length) return null;
+  const a = [...xs].sort((x, y) => x - y);
+  const m = Math.floor(a.length / 2);
+  return r2(a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2);
+};
+const pct = (n: number, d: number) => (d ? r2((n / d) * 100) : null);
+
+async function teamReport(ctx: Ctx, q: URLSearchParams) {
+  requirePerm(ctx, PERMISSIONS.ANALYTICS_READ);
+  const fromIso = q.get('from_iso');
+  const toIso = q.get('to_iso');
+  if (!fromIso || !toIso || Number.isNaN(Date.parse(fromIso)) || Number.isNaN(Date.parse(toIso)) || fromIso > toIso) {
+    fail(422, 'validation_error', 'Choose a valid date range (from must be on or before to).');
+  }
+  const ready = await socialHubReady(ctx);
+  const everyone = SEES_EVERYONE.includes(ctx.role);
+  const only = everyone ? q.get('user_id') || null : ctx.userId;
+
+  const members = (await people(ctx)).filter((p) => p.role && p.role !== 'viewer' && (!only || p.id === only));
+  const lines = new Map<string, PersonLine>(members.map((m) => [m.id, {
+    user_id: m.id, name: m.full_name || m.email || 'Unknown', role: m.role as string,
+    new_leads: 0, calls: 0, whatsapp: 0, emails: 0, notes: 0, stage_changes: 0, follow_ups_due: 0, follow_ups_done: 0, follow_ups_on_time: 0,
+    won: 0, lost: 0, revenue: 0, first_contact_hours: [], open_leads: 0, waiting_first_contact: 0, overdue_follow_ups: 0,
+  }]));
+  const ids = [...lines.keys()];
+  if (!ids.length) return { from_iso: fromIso, to_iso: toIso, rows: [], totals: null, generated_at: new Date().toISOString() };
+
+  // every live lead of these people (for "now" figures, new leads in the period and who owns a won / lost lead)
+  const leadCols = 'id, assigned_to, status, created_at, archived_at' + (ready ? ', won_value' : '');
+  const leads = await fetchAll((a, b) => ctx.db.from(T.leads).select(leadCols).eq('company_id', ctx.companyId).is('deleted_at', null)
+    .in('assigned_to', ids).range(a, b));
+  const leadById = new Map(leads.map((l) => [String(l.id), l]));
+  const newLeadIds: string[] = [];
+  for (const l of leads) {
+    const line = lines.get(String(l.assigned_to));
+    if (!line) continue;
+    if (l.created_at >= fromIso && l.created_at <= toIso) { line.new_leads += 1; newLeadIds.push(String(l.id)); }
+    if (!l.archived_at && !TERMINAL.includes(l.status)) {
+      line.open_leads += 1;
+      if (l.status === 'new' || l.status === 'assigned') line.waiting_first_contact += 1;
+    }
+  }
+
+  // what each person did in the period
+  const acts = await fetchAll((a, b) => ctx.db.from(T.activities).select('lead_id, actor_id, action, new_value, created_at')
+    .eq('company_id', ctx.companyId).gte('created_at', fromIso).lte('created_at', toIso)
+    .in('action', ['call_logged', 'whatsapp_sent', 'email_sent', 'status_changed', 'note_added']).range(a, b));
+  const counted = new Set<string>(); // a lead moved to Won twice in the period counts once
+  for (const x of acts) {
+    const actor = lines.get(String(x.actor_id));
+    if (actor) {
+      if (x.action === 'call_logged') actor.calls += 1;
+      else if (x.action === 'whatsapp_sent') actor.whatsapp += 1;
+      else if (x.action === 'email_sent') actor.emails += 1;
+      else if (x.action === 'note_added') actor.notes += 1;
+      else if (x.action === 'status_changed') actor.stage_changes += 1;
+    }
+    // a lead won / lost in the period counts for the salesperson who owns it
+    if (x.action === 'status_changed' && (x.new_value === 'converted' || x.new_value === 'lost')) {
+      const lead = leadById.get(String(x.lead_id));
+      const owner = lead ? lines.get(String(lead.assigned_to)) : undefined;
+      const key = `${x.new_value}:${x.lead_id}`;
+      if (owner && lead && lead.status === x.new_value && !counted.has(key)) {
+        counted.add(key);
+        if (x.new_value === 'converted') { owner.won += 1; owner.revenue += Number(lead.won_value || 0); } else owner.lost += 1;
+      }
+    }
+  }
+
+  // how fast new leads were first contacted (first call / message / note / stage change by anyone)
+  const firstTouch = new Map<string, string>();
+  for (let i = 0; i < newLeadIds.length; i += 200) {
+    const chunk = newLeadIds.slice(i, i + 200);
+    const rows = await fetchAll((a, b) => ctx.db.from(T.activities).select('lead_id, created_at').eq('company_id', ctx.companyId)
+      .in('lead_id', chunk).in('action', FIRST_TOUCH_ACTIONS).not('actor_id', 'is', null).order('created_at').range(a, b));
+    for (const r of rows) if (!firstTouch.has(String(r.lead_id))) firstTouch.set(String(r.lead_id), String(r.created_at));
+  }
+  for (const id of newLeadIds) {
+    const lead = leadById.get(id);
+    const line = lead ? lines.get(String(lead.assigned_to)) : undefined;
+    const t = firstTouch.get(id);
+    if (line && lead && t) line.first_contact_hours.push(Math.max(0, (Date.parse(t) - Date.parse(lead.created_at)) / 3_600_000));
+  }
+
+  // follow-ups due in the period, and the ones overdue right now
+  const fus = await fetchAll((a, b) => ctx.db.from(T.followUps).select('assigned_to, status, scheduled_at, completed_at')
+    .eq('company_id', ctx.companyId).in('assigned_to', ids).neq('status', 'cancelled')
+    .or(`and(scheduled_at.gte."${fromIso}",scheduled_at.lte."${toIso}"),and(status.eq.pending,scheduled_at.lt."${new Date().toISOString()}")`).range(a, b));
+  const nowIso = new Date().toISOString();
+  for (const f of fus) {
+    const line = lines.get(String(f.assigned_to));
+    if (!line) continue;
+    if (f.scheduled_at >= fromIso && f.scheduled_at <= toIso) {
+      line.follow_ups_due += 1;
+      if (f.status === 'completed') {
+        line.follow_ups_done += 1;
+        // on time: done no later than the end of the day after it was due
+        if (f.completed_at && Date.parse(f.completed_at) <= Date.parse(f.scheduled_at) + 24 * 3_600_000) line.follow_ups_on_time += 1;
+      }
+    }
+    if (f.status === 'pending' && f.scheduled_at < nowIso) line.overdue_follow_ups += 1;
+  }
+
+  const finishLine = (l: PersonLine) => {
+    const { first_contact_hours, ...rest } = l;
+    return {
+      ...rest,
+      revenue: r2(l.revenue),
+      contacts: l.calls + l.whatsapp + l.emails,
+      conversion_rate: pct(l.won, l.won + l.lost),
+      follow_up_rate: pct(l.follow_ups_done, l.follow_ups_due),
+      on_time_rate: pct(l.follow_ups_on_time, l.follow_ups_due),
+      first_contact_median_hours: median(first_contact_hours),
+      first_contacted: first_contact_hours.length,
+    };
+  };
+  const rows = [...lines.values()].map(finishLine).sort((a, b) => b.won - a.won || b.revenue - a.revenue || b.contacts - a.contacts || a.name.localeCompare(b.name));
+  const all = [...lines.values()];
+  const sum = (k: keyof PersonLine) => all.reduce((s, l) => s + Number(l[k] ?? 0), 0);
+  const totals = finishLine({
+    user_id: 'total', name: 'Team total', role: '',
+    new_leads: sum('new_leads'), calls: sum('calls'), whatsapp: sum('whatsapp'), emails: sum('emails'), notes: sum('notes'),
+    stage_changes: sum('stage_changes'), follow_ups_due: sum('follow_ups_due'), follow_ups_done: sum('follow_ups_done'),
+    follow_ups_on_time: sum('follow_ups_on_time'), won: sum('won'), lost: sum('lost'), revenue: sum('revenue'),
+    first_contact_hours: all.flatMap((l) => l.first_contact_hours), open_leads: sum('open_leads'),
+    waiting_first_contact: sum('waiting_first_contact'), overdue_follow_ups: sum('overdue_follow_ups'),
+  });
+  return { from_iso: fromIso, to_iso: toIso, everyone, revenue_tracked: ready, rows, totals, generated_at: new Date().toISOString() };
+}
+
 export const reportRoutes: Route[] = [
   { method: 'GET', path: '/reports/campaigns', handler: (ctx, req) => campaignReport(ctx, req.query) },
+  { method: 'GET', path: '/reports/team', handler: (ctx, req) => teamReport(ctx, req.query) },
 ];
