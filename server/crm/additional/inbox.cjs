@@ -7,6 +7,7 @@
  *   GET  /api/crm/companies/:companyId/additional/inbox/thread            ?provider=&conversation=  -> messages, lead, how to reply
  *   POST /api/crm/companies/:companyId/additional/inbox/thread/assign     { provider, conversation_id, user_id | null }
  *   POST /api/crm/companies/:companyId/additional/inbox/thread/read       { provider, conversation_id, read }
+ *   POST /api/crm/companies/:companyId/additional/inbox/thread/link       { provider, conversation_id, lead_id | null }
  *   GET  /api/crm/companies/:companyId/additional/analytics               ?days=30  -> per channel: leads, replies, posts, spend
  * Owners, admins, both managers see everything; a salesperson sees conversations assigned to them or to nobody.
  */
@@ -129,6 +130,30 @@ module.exports = function mountChannelInbox(app, ctx, adapters) {
       if (!done.length) throw new CrmError(404, 'not_found', 'Conversation not found.');
       await log(me.companyId, provider, 'conversation_assigned', to ? 'A conversation was assigned.' : 'A conversation was unassigned.', { createdBy: me.userId, payload: { conversation_id: conversation, user_id: to } });
       res.json({ ok: true });
+    } catch (e) { send(res, e); }
+  });
+
+  // ------------------------------------------------------------------ link (or unlink) a conversation to an existing lead
+  app.post(`${base}/inbox/thread/link`, async (req, res) => {
+    try {
+      const me = await caller(req, WORK_ROLES);
+      const b = req.body || {};
+      const provider = providerOk(String(b.provider || ''));
+      const conversation = String(b.conversation_id || '');
+      const leadId = b.lead_id ? String(b.lead_id) : null;
+      if (!conversation) throw new CrmError(422, 'validation_error', 'Which conversation?');
+      const cur = must(await db().from('additional_social_messages').select('assigned_to').eq('company_id', me.companyId).eq('provider', provider)
+        .eq('conversation_id', conversation).not('assigned_to', 'is', null).limit(1)) || [];
+      if (!visibleTo(me, { assigned_to: cur[0] ? cur[0].assigned_to : null })) throw new CrmError(403, 'forbidden', 'This conversation is assigned to someone else.');
+      if (leadId) {
+        const found = must(await db().from('crm_leads').select('id').eq('id', leadId).eq('company_id', me.companyId).is('deleted_at', null).limit(1)) || [];
+        if (!found.length) throw new CrmError(404, 'not_found', 'Lead not found.');
+      }
+      const done = must(await db().from('additional_social_messages').update({ lead_id: leadId }).eq('company_id', me.companyId).eq('provider', provider)
+        .eq('conversation_id', conversation).select('id')) || [];
+      if (!done.length) throw new CrmError(404, 'not_found', 'Conversation not found.');
+      await log(me.companyId, provider, leadId ? 'conversation_linked' : 'conversation_unlinked', leadId ? 'A conversation was linked to a lead.' : 'A conversation was unlinked from its lead.', { createdBy: me.userId, payload: { conversation_id: conversation, lead_id: leadId } });
+      res.json({ ok: true, lead_id: leadId });
     } catch (e) { send(res, e); }
   });
 

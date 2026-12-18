@@ -916,15 +916,65 @@ module.exports = function mountCrm(app, SB) {
     } catch (e) { send(res, e); }
   });
 
+  /**
+   * Morning follow-up summary (runs in the daily cron, 9:00 India time): one notification per person with pending
+   * follow-ups that are overdue or due today, at most once a day. The live "due soon" / "overdue" reminders come from
+   * the open app (POST /follow-ups/reminders in src/crm/backend/followUps.ts).
+   */
+  async function followUpDigest() {
+    const IST = 330 * 60000;
+    const nowIst = new Date(Date.now() + IST);
+    const day = nowIst.toISOString().slice(0, 10);
+    const startToday = new Date(Date.parse(day + 'T00:00:00Z') - IST);
+    const endToday = new Date(startToday.getTime() + 86400000);
+    const since = new Date(startToday.getTime() - 30 * 86400000);
+    const { data, error } = await db().from('crm_follow_ups')
+      .select('company_id, assigned_to, created_by, scheduled_at')
+      .eq('status', 'pending').gte('scheduled_at', since.toISOString()).lt('scheduled_at', endToday.toISOString())
+      .limit(20000);
+    if (error) throw new Error(error.message);
+    const groups = new Map();
+    for (const f of data || []) {
+      const user = f.assigned_to || f.created_by;
+      if (!user) continue;
+      const key = f.company_id + '|' + user;
+      const g = groups.get(key) || { company_id: f.company_id, user_id: user, overdue: 0, today: 0 };
+      if (Date.parse(f.scheduled_at) < startToday.getTime()) g.overdue += 1; else g.today += 1;
+      groups.set(key, g);
+    }
+    let sent = 0;
+    for (const g of groups.values()) {
+      const { data: already } = await db().from('crm_notifications').select('id')
+        .eq('company_id', g.company_id).eq('user_id', g.user_id).eq('type', 'follow_up')
+        .contains('metadata', { kind: 'daily_digest', date: day }).limit(1);
+      if (already && already.length) continue;
+      const parts = [];
+      if (g.overdue) parts.push(g.overdue + ' overdue');
+      if (g.today) parts.push(g.today + ' due today');
+      const { error: insErr } = await db().from('crm_notifications').insert({
+        company_id: g.company_id, user_id: g.user_id, type: 'follow_up',
+        title: 'Your follow-ups today: ' + parts.join(', '),
+        body: g.overdue ? 'Start with the overdue ones; they are waiting since an earlier day.' : 'Open Follow-ups to see the list for today.',
+        link: g.overdue ? '/crm/follow-ups?window=overdue' : '/crm/follow-ups?window=today',
+        metadata: { kind: 'daily_digest', date: day, overdue: g.overdue, today: g.today },
+      });
+      if (!insErr) sent += 1;
+    }
+    return { sent };
+  }
+
   // ------------------------------------------------------------------ automations (daily, Vercel cron)
   app.get('/api/crm/cron/automations', async (req, res) => {
     try {
       const secret = String(process.env.CRON_SECRET || '');
       if (secret && req.headers.authorization !== `Bearer ${secret}`) return res.status(401).json({ error: 'unauthorized' });
       if (!db()) return res.status(503).json({ error: 'The server is not connected to the database.' });
+      // morning follow-up summary for every salesperson (independent of the automations below)
+      let digest = { sent: 0 };
+      try { digest = await followUpDigest(); } catch (e) { digest = { sent: 0, error: String((e && e.message) || e) }; }
       const { data, error } = await db().rpc('crm_run_scheduled_automations');
-      if (error) return res.status(/does not exist|not find/i.test(error.message || '') ? 200 : 500).json({ ran: 0, error: error.message });
-      res.json({ ran: data || 0 });
+      if (error) return res.status(/does not exist|not find/i.test(error.message || '') ? 200 : 500).json({ ran: 0, error: error.message, digest });
+      res.json({ ran: data || 0, digest });
     } catch (e) { send(res, e); }
   });
 

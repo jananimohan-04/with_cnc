@@ -509,9 +509,76 @@ async function deleteFollowUp(ctx: Ctx, id: string) {
   return { ok: true, message: 'Follow-up deleted.' };
 }
 
+// ---------------------------------------------------------------------------- reminders
+/**
+ * POST /follow-ups/reminders { lead_minutes }: the open app calls this every minute. For the signed-in person's own
+ * pending follow-ups it writes one "due soon" notification (lead_minutes before) and one "overdue" notification
+ * (once the time has passed), each only once per scheduled time, so a reschedule reminds again. Returns the new ones
+ * so the app can pop them up. Vercel's free plan runs scheduled jobs only once a day, so this is the live part;
+ * the morning summary comes from the daily server job (server/crm/routes.cjs).
+ */
+async function checkReminders(ctx: Ctx, raw: unknown) {
+  const b = (raw && typeof raw === 'object' ? raw : {}) as Row;
+  const leadMinutes = Math.min(240, Math.max(0, Math.round(Number(b.lead_minutes ?? 15)) || 0));
+  if (!can(ctx.role, PERMISSIONS.FOLLOW_UP_READ)) return { created: [] };
+
+  const now = Date.now();
+  const horizon = new Date(now + leadMinutes * 60_000).toISOString();
+  const since = new Date(now - 3 * 86_400_000).toISOString(); // overdue reminders only for the last 3 days
+  const res = await ctx.db.from(T.followUps).select('id, lead_id, assigned_to, created_by, type, title, scheduled_at')
+    .eq('company_id', ctx.companyId).eq('status', 'pending')
+    .or(`assigned_to.eq.${ctx.userId},and(assigned_to.is.null,created_by.eq.${ctx.userId})`)
+    .gte('scheduled_at', since).lte('scheduled_at', horizon)
+    .order('scheduled_at', { ascending: true }).limit(50);
+  if (res.error) return { created: [] };
+  const due = (res.data ?? []) as Row[];
+  if (!due.length) return { created: [] };
+
+  // what was already sent
+  const sentRes = await ctx.db.from(T.notifications).select('metadata')
+    .eq('company_id', ctx.companyId).eq('user_id', ctx.userId).eq('type', 'follow_up')
+    .gte('created_at', new Date(now - 8 * 86_400_000).toISOString()).limit(1000);
+  const sent = new Set<string>();
+  for (const n of (sentRes.data ?? []) as Row[]) {
+    const m = (n.metadata ?? {}) as Row;
+    if (m.follow_up_id && m.kind) sent.add(`${m.follow_up_id}|${m.kind}|${m.scheduled_at ?? ''}`);
+  }
+
+  const leadIds = [...new Set(due.map((f) => String(f.lead_id)))];
+  const leadsRes = await ctx.db.from(T.leads).select('id, full_name, phone').eq('company_id', ctx.companyId).in('id', leadIds);
+  const leads = new Map(((leadsRes.data ?? []) as Row[]).map((l) => [String(l.id), l]));
+
+  const rows: Row[] = [];
+  for (const f of due) {
+    const at = Date.parse(String(f.scheduled_at));
+    const kind = at <= now ? 'overdue' : 'due_soon';
+    const stamp = new Date(at).toISOString();
+    if (sent.has(`${f.id}|${kind}|${stamp}`)) continue;
+    // a follow-up that is already late when first seen gets only the overdue reminder
+    const lead = leads.get(String(f.lead_id));
+    const who = String(lead?.full_name || 'a lead');
+    const mins = Math.max(1, Math.round((at - now) / 60_000));
+    const time = new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    rows.push({
+      company_id: ctx.companyId, user_id: ctx.userId, type: 'follow_up',
+      title: (kind === 'due_soon' ? `In ${mins} min: ${f.title}` : `Overdue: ${f.title}`).slice(0, 300),
+      body: `${who}${lead?.phone ? ` · ${lead.phone}` : ''} · ${kind === 'due_soon' ? 'due at' : 'was due'} ${time}`.slice(0, 2000),
+      link: `/crm/leads/${f.lead_id}`,
+      metadata: { follow_up_id: f.id, lead_id: f.lead_id, kind, scheduled_at: stamp },
+    });
+  }
+  if (!rows.length) return { created: [] };
+  const ins = await ctx.db.from(T.notifications).insert(rows).select(NOTIFY_SELECT);
+  if (ins.error) return { created: [] }; // e.g. a viewer, who may not write notifications
+  return { created: (ins.data ?? []) as Row[] };
+}
+
+const NOTIFY_SELECT = 'id, type, title, body, link, metadata, read_at, created_at';
+
 export const followUpRoutes: Route[] = [
   { method: 'GET', path: '/follow-ups', handler: (ctx, req) => listFollowUps(ctx, req.query) },
   { method: 'POST', path: '/follow-ups', handler: (ctx, req) => createFollowUp(ctx, req.body) },
+  { method: 'POST', path: '/follow-ups/reminders', handler: (ctx, req) => checkReminders(ctx, req.body) },
   {
     method: 'GET', path: '/follow-ups/:follow_up_id',
     handler: async (ctx, req) => {

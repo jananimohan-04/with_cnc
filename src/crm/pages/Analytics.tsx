@@ -142,7 +142,7 @@ export default function Analytics() {
           { text: "Figures appear once there are leads. Add leads by hand, import a file, or connect channels.", to: "/crm/leads", action: "Open Leads" },
           { text: "Pick the period at the top right, for example the last 30 days." },
           { text: "Below: leads created vs converted, the pipeline by stage, the best lead sources and the team table." },
-          { text: "For WhatsApp, X and the other new channels, see Channel analytics.", to: "/crm/channel-inbox", action: "Open Channel Inbox" },
+          { text: "For WhatsApp, X and the other new channels, see Channel analytics.", to: "/crm/channel-inbox", action: "Open Channel analytics" },
         ]} />
 
       {anyError ? (

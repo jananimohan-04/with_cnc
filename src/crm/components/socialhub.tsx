@@ -61,15 +61,15 @@ export function MetricTile({ label, metric, format = "number", currency, hint, i
   const tag = STATE_TAG[m.state];
   if (color) {
     return (
-      <div className={`rounded-2xl p-4 text-white shadow-md flex flex-col justify-between min-h-[112px] ${BRIGHT[color]}`}>
-        <div className="flex items-start justify-between gap-2">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-white/90">{label}</p>
-          {icon ? <span className="rounded-lg bg-white/20 p-1.5 text-white">{icon}</span> : null}
+      <div className={`min-w-0 rounded-xl p-2.5 text-white shadow-md flex flex-col min-h-[104px] ${BRIGHT[color]}`}>
+        <div className="flex items-start justify-between gap-1">
+          <p className="min-w-0 text-[10px] font-bold uppercase leading-tight tracking-wide text-white/90">{label}</p>
+          {icon ? <span className="shrink-0 rounded-md bg-white/20 p-1 text-white [&>svg]:size-3.5">{icon}</span> : null}
         </div>
-        <p className={`mt-1 font-display text-3xl font-extrabold tracking-tight ${m.state === "unavailable" ? "text-white/60" : "text-white"}`}>{shown}</p>
-        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-          {sourceTag && m.state !== "synced" ? <span className="rounded-full bg-white/20 px-1.5 py-px text-[10px] font-bold text-white ring-1 ring-inset ring-white/30">{tag.text}</span> : null}
-          <span className="text-[11px] leading-snug text-white/85">{m.note ?? hint}</span>
+        <p className={`mt-1 truncate font-display text-2xl font-extrabold tracking-tight ${m.state === "unavailable" ? "text-white/60" : "text-white"}`}>{shown}</p>
+        <div className="mt-auto flex flex-wrap items-center gap-1 pt-1" title={String(m.note ?? hint ?? "")}>
+          {sourceTag && m.state !== "synced" ? <span className="rounded-full bg-white/20 px-1.5 py-px text-[9px] font-bold text-white ring-1 ring-inset ring-white/30">{tag.text}</span> : null}
+          <span className="line-clamp-2 text-[10px] leading-snug text-white/85">{m.note ?? hint}</span>
         </div>
       </div>
     );

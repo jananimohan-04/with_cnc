@@ -77,3 +77,10 @@ export const STATUS_LOOK: Record<ChannelStatus, { label: string; tone: 'neutral'
   partially_supported: { label: 'Partially supported', tone: 'info' },
   sync_failed:         { label: 'Sync failed', tone: 'danger' },
 };
+
+/** Short names of the channels, for the Inbox lists. */
+export const CHANNELS = Object.keys(CHANNEL_LOOK) as ChannelKey[];
+export const NAMES: Record<ChannelKey, string> = {
+  x: "X", google_business: "Google Business", pinterest: "Pinterest", threads: "Threads", bluesky: "Bluesky", mastodon: "Mastodon",
+  whatsapp: "WhatsApp", telegram: "Telegram", arattai: "Arattai", snapchat: "Snapchat",
+};

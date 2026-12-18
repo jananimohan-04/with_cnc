@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Bell, BellOff, CheckCheck, Inbox, Trash2 } from "lucide-react";
+import { AlarmClock, Bell, BellOff, CheckCheck, Inbox, Trash2 } from "lucide-react";
+import { REMINDER_CHOICES, desktopSupported, notificationsChanged, reminderMinutes, setReminderMinutes } from "../lib/reminders";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useToast } from "../providers/ToastProvider";
@@ -10,6 +12,7 @@ import {
   Card,
   EmptyState,
   ErrorState,
+  Select,
   TableSkeleton,
 } from "../components/ui/primitives";
 import { PageHeader, Pagination } from "../components/ui/pagebits";
@@ -80,6 +83,7 @@ export default function Notifications() {
     );
     try {
       await api.post(`/notifications/${notification.id}/read`);
+      notificationsChanged();
     } catch (error) {
       toast.fromError(error, "Couldn't mark that as read.");
       void list.refetch();
@@ -89,6 +93,7 @@ export default function Notifications() {
   async function markAllRead() {
     try {
       await api.post("/notifications/read-all");
+      notificationsChanged();
       toast.success("All caught up");
       await list.refetch();
     } catch (error) {
@@ -99,6 +104,7 @@ export default function Notifications() {
   async function remove(notification: AppNotification) {
     try {
       await api.delete(`/notifications/${notification.id}`);
+      notificationsChanged();
       toast.success("Notification deleted");
       await list.refetch();
     } catch (error) {
@@ -110,7 +116,7 @@ export default function Notifications() {
   const unread = list.data?.unread_total ?? 0;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="w-full space-y-4">
       <PageHeader
         title="Notifications"
         subtitle={
@@ -143,6 +149,8 @@ export default function Notifications() {
           </div>
         }
       />
+
+      <ReminderSettings />
 
       <Card>
         {list.loading && !list.data ? (
@@ -245,5 +253,60 @@ export default function Notifications() {
         )}
       </Card>
     </div>
+  );
+}
+
+/** Follow-up reminder settings for this browser: how early, and desktop pop-ups. */
+function ReminderSettings() {
+  const toast = useToast();
+  const [minutes, setMinutes] = useState(reminderMinutes());
+  const [permission, setPermission] = useState<string>(desktopSupported() ? Notification.permission : "unsupported");
+
+  async function allowDesktop() {
+    if (!desktopSupported()) return;
+    const result = await Notification.requestPermission();
+    setPermission(result);
+    if (result === "granted") toast.success("Desktop reminders are on");
+    else toast.info("Desktop reminders stay off", "You can allow them later in the browser's site settings.");
+  }
+
+  return (
+    <Card className="flex flex-wrap items-center gap-3 px-4 py-3">
+      <span className="flex size-9 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+        <AlarmClock className="size-4.5" aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold text-ink">Follow-up reminders</p>
+        <p className="text-xs text-ink-3">
+          While the CRM is open you get a reminder before each of your follow-ups and again when one is overdue.
+          Every morning at 9:00 a summary of overdue and today's follow-ups arrives here.
+        </p>
+      </div>
+      <Select
+        aria-label="Remind me"
+        value={String(minutes)}
+        onChange={(e) => {
+          const n = Number(e.target.value);
+          setMinutes(n);
+          setReminderMinutes(n);
+        }}
+        className="h-9 w-auto text-xs"
+      >
+        {REMINDER_CHOICES.map((c) => (
+          <option key={c.value} value={c.value}>
+            {c.label}
+          </option>
+        ))}
+      </Select>
+      {permission === "unsupported" ? null : permission === "granted" ? (
+        <Badge tone="success">Desktop pop-ups on</Badge>
+      ) : permission === "denied" ? (
+        <Badge tone="neutral">Desktop pop-ups blocked in the browser</Badge>
+      ) : (
+        <Button size="sm" variant="primary" onClick={() => void allowDesktop()} icon={<Bell className="size-3.5" aria-hidden />}>
+          Turn on desktop pop-ups
+        </Button>
+      )}
+    </Card>
   );
 }

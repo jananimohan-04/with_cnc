@@ -72,7 +72,7 @@ export function SocialOverview({ companyId }: { companyId: string | undefined })
         </p>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 xl:grid-cols-10">
         {!d ? Array.from({ length: 10 }).map((_, i) => <Card key={i} className="p-4"><Skeleton className="h-3 w-20" /><Skeleton className="mt-3 h-7 w-16" /></Card>) : (
           <>
             <MetricTile color="blue" label="Total leads" metric={d.kpis.total_leads} hint={`Last ${d.window_days} days`} icon={<Users className="size-4" />} />

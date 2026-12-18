@@ -1,23 +1,22 @@
-// Channel Inbox (phase E of Additional Channels): one place for the conversations, mentions and replies that arrive
-// through X, Threads, Bluesky, Mastodon, WhatsApp Business, Telegram and Arattai, plus Channel Analytics (leads,
-// replies, posts, ad spend and cost per lead per channel). Separate from the original Social Inbox (/crm/inbox),
-// which is not changed. Everything is read through the BI server.
-import { PageGuide } from "../../components/ui/PageGuide";
-import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import { BarChart3, Inbox as InboxIcon, Mail, MailOpen, RefreshCw, Send, UserCheck, UserPlus } from "lucide-react";
+// Channel analytics (Additional Channels: leads, replies, posts, ad spend and cost per lead per channel) and the
+// Additional Channels conversation pane (ThreadView) that the one Inbox page (/crm/inbox) shows for WhatsApp, Telegram,
+// Arattai, X, Threads, Bluesky and Mastodon. Everything is read through the BI server.
+import { useEffect, useState } from "react";
+import { Link, Navigate } from "react-router-dom";
+import { Inbox as InboxIcon, Link2, Mail, MailOpen, RefreshCw, Send, Unlink, UserCheck, UserPlus } from "lucide-react";
+import { LeadLinkPicker } from "../../components/LeadLinkPicker";
 import { api } from "../../lib/api";
 import { useAsync } from "../../lib/hooks";
 import { useAuth } from "../../providers/AuthProvider";
 import { useToast } from "../../providers/ToastProvider";
 import { can, PERMISSIONS } from "../../lib/permissions";
-import { formatDateTime, formatRelative } from "../../lib/format";
+import { formatDateTime } from "../../lib/format";
 import { STATUS_LABELS, type CompanyMember, type LeadStatus } from "../../lib/types";
 import { PageHeader } from "../../components/ui/pagebits";
-import { Badge, Button, Card, EmptyState, Input, Select, Textarea } from "../../components/ui/primitives";
+import { Badge, Button, Card, Select, Textarea } from "../../components/ui/primitives";
 import { CHANNEL_LOOK, type ChannelKey } from "./registry";
 
-interface Conversation {
+export interface ChannelConversation {
   provider: ChannelKey; conversation_id: string; last_at: string; last_body: string; last_direction: "in" | "out"; kind: string;
   name: string | null; handle: string | null; phone: string | null; unread: number; count: number; lead_id: string | null; assigned_to: string | null;
 }
@@ -31,142 +30,41 @@ interface Thread {
 }
 interface Template { name: string; language: string; category: string }
 
-const CHANNELS = Object.keys(CHANNEL_LOOK) as ChannelKey[];
-const NAMES: Record<ChannelKey, string> = {
-  x: "X", google_business: "Google Business", pinterest: "Pinterest", threads: "Threads", bluesky: "Bluesky", mastodon: "Mastodon",
-  whatsapp: "WhatsApp", telegram: "Telegram", arattai: "Arattai", snapchat: "Snapchat",
-};
 
 const SIZE = { 7: "size-7", 8: "size-8", 9: "size-9" } as const;
-function Mark({ provider, size = 8 }: { provider: ChannelKey; size?: 7 | 8 | 9 }) {
+export function Mark({ provider, size = 8 }: { provider: ChannelKey; size?: 7 | 8 | 9 }) {
   const l = CHANNEL_LOOK[provider];
   return <span className={`grid ${SIZE[size]} shrink-0 place-items-center rounded-lg text-xs font-black`} style={{ background: l.bg, color: l.fg }} aria-hidden>{l.mark}</span>;
 }
 
 export default function ChannelInboxPage() {
   const { role } = useAuth();
-  const [tab, setTab] = useState<"inbox" | "analytics">("inbox");
-  const showAnalytics = can(role, PERMISSIONS.INTEGRATION_READ);
+  // the conversations themselves are in the one Inbox (/crm/inbox); this page keeps Channel analytics
+  if (!can(role, PERMISSIONS.INTEGRATION_READ)) return <Navigate to="/crm/inbox" replace />;
   return (
     <div className="space-y-5">
-      <PageHeader title="Channel Inbox" subtitle="Messages, mentions and replies from the Additional Channels, linked to their leads." />
-      <PageGuide id="channel-inbox"
-        intro="Messages, mentions and replies from the Additional Channels (WhatsApp, Telegram, Arattai, X, Threads, Bluesky, Mastodon) in one list."
-        steps={[
-          { text: "Connect a channel: Integrations, Additional Channels, press Set up and then Connect.", to: "/crm/integrations", action: "Open Integrations" },
-          { text: "WhatsApp, Telegram and Arattai messages arrive here by themselves when a customer writes to you." },
-          { text: "For X, Threads, Bluesky and Mastodon, press Sync on the channel's card to bring in new mentions and replies." },
-          { text: "Open a conversation to reply, assign it to a teammate or press Make lead. Channel analytics shows the results per channel." },
-        ]} />
-      {showAnalytics ? (
-        <div className="flex gap-1 border-b border-line">
-          {([["inbox", "Inbox", InboxIcon], ["analytics", "Channel analytics", BarChart3]] as const).map(([k, label, Icon]) => (
-            <button key={k} type="button" onClick={() => setTab(k)}
-              className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-semibold ${tab === k ? "border-brand-600 text-ink" : "border-transparent text-ink-3 hover:text-ink"}`}>
-              <Icon className="size-4" /> {label}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      {tab === "inbox" ? <InboxView /> : <AnalyticsView />}
+      <PageHeader title="Channel analytics" subtitle="Leads, replies, posts, ad spend and cost per lead for each Additional Channel."
+        actions={<Link to="/crm/inbox"><Button variant="secondary" icon={<InboxIcon className="size-4" />}>Open the Inbox</Button></Link>} />
+      <AnalyticsView />
     </div>
   );
 }
 
-// ============================================================================ inbox
-function InboxView() {
-  const { role, user } = useAuth();
-  const toast = useToast();
-  const [provider, setProvider] = useState("");
-  const [filter, setFilter] = useState("all");
-  const [search, setSearch] = useState("");
-  const [q, setQ] = useState("");
-  const [open, setOpen] = useState<Conversation | null>(null);
-  useEffect(() => { const t = setTimeout(() => setQ(search.trim()), 300); return () => clearTimeout(t); }, [search]);
-
-  const list = useAsync<{ conversations: Conversation[]; unread: number }>(
-    (signal) => api.get("/additional/inbox", { provider: provider || undefined, filter, q: q || undefined }, { signal }), [provider, filter, q]);
-  const members = useAsync<CompanyMember[]>((signal) => api.get("/members", undefined, { signal }), []);
-  const people = useMemo(() => new Map((members.data ?? []).map((m) => [m.user_id, m.profile?.full_name || m.profile?.email || "Team member"])), [members.data]);
-  const canAssignOthers = role === "owner" || role === "admin" || role === "manager" || role === "marketing";
-
-  const convs = list.data?.conversations ?? [];
-  return (
-    <div className="grid gap-5 lg:grid-cols-[360px_minmax(0,1fr)]">
-      <Card className="flex min-h-[540px] flex-col p-3">
-        <div className="space-y-2">
-          <div className="flex gap-2">
-            <Select className="w-auto" value={provider} onChange={(e) => setProvider(e.target.value)} aria-label="Channel">
-              <option value="">All channels</option>
-              {CHANNELS.filter((c) => c !== "snapchat" && c !== "pinterest" && c !== "google_business").map((c) => <option key={c} value={c}>{NAMES[c]}</option>)}
-            </Select>
-            <Select className="w-auto" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Show">
-              <option value="all">All</option>
-              <option value="unread">Unread{list.data?.unread ? ` (${list.data.unread})` : ""}</option>
-              <option value="mine">Assigned to me</option>
-              <option value="unassigned">Unassigned</option>
-            </Select>
-            <Button variant="ghost" size="sm" icon={<RefreshCw className={`size-4 ${list.loading ? "animate-spin" : ""}`} />} onClick={() => void list.refetch()} aria-label="Refresh" />
-          </div>
-          <Input placeholder="Search name, number or text" value={search} onChange={(e) => setSearch(e.target.value)} />
-        </div>
-        <div className="mt-2 flex-1 overflow-y-auto">
-          {list.errorMessage && !list.data ? <p className="p-3 text-sm text-danger">{list.errorMessage}</p> : null}
-          {convs.length ? (
-            <ul className="divide-y divide-line">
-              {convs.map((c) => {
-                const active = open && open.provider === c.provider && open.conversation_id === c.conversation_id;
-                return (
-                  <li key={`${c.provider}|${c.conversation_id}`}>
-                    <button type="button" onClick={() => setOpen(c)} className={`flex w-full items-start gap-2.5 rounded-lg px-2 py-2.5 text-left ${active ? "bg-brand-50" : "hover:bg-slate-50"}`}>
-                      <Mark provider={c.provider} />
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-2">
-                          <span className={`truncate text-sm ${c.unread ? "font-bold text-ink" : "font-medium text-ink-2"}`}>{c.name ?? (c.handle ? `@${c.handle}` : c.phone ?? "Customer")}</span>
-                          <span className="ml-auto shrink-0 text-[11px] text-ink-3">{formatRelative(c.last_at)}</span>
-                        </span>
-                        <span className="mt-0.5 block truncate text-xs text-ink-3">{c.last_direction === "out" ? "You: " : ""}{c.last_body}</span>
-                        <span className="mt-1 flex flex-wrap gap-1">
-                          {c.unread ? <Badge tone="info">{c.unread} new</Badge> : null}
-                          {c.kind !== "message" ? <Badge tone="neutral">{c.kind}</Badge> : null}
-                          {c.lead_id ? <Badge tone="success">Lead</Badge> : null}
-                          {c.assigned_to ? <Badge tone="neutral">{c.assigned_to === user?.id ? "Mine" : people.get(c.assigned_to) ?? "Assigned"}</Badge> : null}
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : list.loading ? <p className="p-3 text-sm text-ink-3">Loading…</p> : (
-            <EmptyState icon={<InboxIcon className="size-6" />} title="No conversations"
-              description="Customer messages from WhatsApp, Telegram and Arattai arrive here by themselves; mentions and replies from X, Threads, Bluesky and Mastodon after a Sync on the Integrations page." className="py-10" />
-          )}
-        </div>
-      </Card>
-
-      <Card className="flex min-h-[540px] flex-col p-0">
-        {open ? (
-          <ThreadView key={`${open.provider}|${open.conversation_id}`} conv={open} people={people} members={members.data ?? []} canAssignOthers={canAssignOthers}
-            onChanged={() => void list.refetch()} toastError={(e, m) => toast.fromError(e, m)} />
-        ) : <EmptyState icon={<InboxIcon className="size-6" />} title="Choose a conversation" className="my-auto" />}
-      </Card>
-    </div>
-  );
-}
-
-function ThreadView({ conv, people, members, canAssignOthers, onChanged, toastError }: {
-  conv: Conversation; people: Map<string, string>; members: CompanyMember[]; canAssignOthers: boolean;
+// ============================================================================ one conversation (used by the Inbox page)
+export function ThreadView({ conv, people, members, canAssignOthers, onChanged, toastError }: {
+  conv: ChannelConversation; people: Map<string, string>; members: CompanyMember[]; canAssignOthers: boolean;
   onChanged: () => void; toastError: (e: unknown, m: string) => void;
 }) {
-  const { user } = useAuth();
+  const { user, role } = useAuth();
   const toast = useToast();
   const t = useAsync<Thread>((signal) => api.get("/additional/inbox/thread", { provider: conv.provider, conversation: conv.conversation_id }, { signal }), [conv.provider, conv.conversation_id]);
   const [text, setText] = useState("");
   const [templates, setTemplates] = useState<Template[] | null>(null);
   const [template, setTemplate] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [linking, setLinking] = useState(false);
   const d = t.data;
+  const canWork = can(role, PERMISSIONS.INBOX_REPLY);
 
   // opening a conversation marks it read
   useEffect(() => {
@@ -215,13 +113,29 @@ function ThreadView({ conv, people, members, canAssignOthers, onChanged, toastEr
           <p className="text-xs text-ink-3">{d.name}{conv.handle ? ` · @${conv.handle}` : ""}{conv.phone ? ` · ${conv.phone}` : ""}</p>
         </div>
         {d.lead ? (
-          <Link to={`/crm/leads/${d.lead.id}`} className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100">
-            Lead · {STATUS_LABELS[d.lead.status] ?? d.lead.status}
-          </Link>
-        ) : d.can_make_lead && lastInMessage ? (
-          <Button size="sm" variant="secondary" icon={<UserPlus className="size-4" />} loading={busy === "lead"}
-            onClick={() => void run("lead", () => api.post(`/additional/messages/${lastInMessage.id}/lead`), "Lead created")}>Make lead</Button>
-        ) : null}
+          <>
+            <Link to={`/crm/leads/${d.lead.id}`} className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100">
+              Lead · {d.lead.full_name} · {STATUS_LABELS[d.lead.status] ?? d.lead.status}
+            </Link>
+            {canWork ? (
+              <Button size="sm" variant="ghost" icon={<Unlink className="size-4" />} title="Unlink from this lead" aria-label="Unlink from this lead" loading={busy === "link"}
+                onClick={() => { if (window.confirm("Unlink this conversation from the lead? The lead itself stays.")) void run("link", () => api.post("/additional/inbox/thread/link", { provider: d.provider, conversation_id: d.conversation_id, lead_id: null }), "Unlinked"); }} />
+            ) : null}
+          </>
+        ) : (
+          <>
+            {d.can_make_lead && lastInMessage ? (
+              <Button size="sm" variant="secondary" icon={<UserPlus className="size-4" />} loading={busy === "lead"}
+                onClick={() => void run("lead", () => api.post(`/additional/messages/${lastInMessage.id}/lead`), "Lead created")}>Make lead</Button>
+            ) : null}
+            {canWork ? (
+              <Button size="sm" variant="secondary" icon={<Link2 className="size-4" />} loading={busy === "link"} onClick={() => setLinking(true)}>Link to lead</Button>
+            ) : null}
+          </>
+        )}
+        <LeadLinkPicker open={linking} initialSearch={conv.phone ? conv.phone.replace(/\D/g, "").slice(-10) : conv.name ?? conv.handle ?? ""}
+          onClose={() => setLinking(false)}
+          onPick={async (lead) => { setLinking(false); await run("link", () => api.post("/additional/inbox/thread/link", { provider: d.provider, conversation_id: d.conversation_id, lead_id: lead.id }), `Linked to ${lead.full_name}`); }} />
         {canAssignOthers ? (
           <Select className="w-auto" value={d.assigned_to ?? ""} aria-label="Assigned to" disabled={busy === "assign"}
             onChange={(e) => void run("assign", () => api.post("/additional/inbox/thread/assign", { provider: d.provider, conversation_id: d.conversation_id, user_id: e.target.value || null }), "Assignment saved")}>
