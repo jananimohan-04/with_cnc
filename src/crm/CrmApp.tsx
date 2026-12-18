@@ -28,6 +28,8 @@ const Inbox = lazy(() => import("./pages/Inbox"));
 const ChannelInbox = lazy(() => import("./integrations/additional/ChannelInboxPage"));
 const Automations = lazy(() => import("./pages/Automations"));
 const AuditLog = lazy(() => import("./pages/AuditLog"));
+const WebForms = lazy(() => import("./pages/WebForms"));
+const WebFormEditor = lazy(() => import("./pages/WebFormEditor"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 function RoutePending() {
@@ -194,6 +196,26 @@ export function CrmApp() {
             <Lazy>
               <RequirePermission anyOf={[PERMISSIONS.AUDIT_READ]}>
                 <AuditLog />
+              </RequirePermission>
+            </Lazy>
+          }
+        />
+        <Route
+          path="web-forms"
+          element={
+            <Lazy>
+              <RequirePermission anyOf={[PERMISSIONS.INTEGRATION_READ]}>
+                <WebForms />
+              </RequirePermission>
+            </Lazy>
+          }
+        />
+        <Route
+          path="web-forms/:formId"
+          element={
+            <Lazy>
+              <RequirePermission anyOf={[PERMISSIONS.INTEGRATION_READ]}>
+                <WebFormEditor />
               </RequirePermission>
             </Lazy>
           }

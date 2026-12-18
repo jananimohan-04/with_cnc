@@ -13,6 +13,7 @@ import { myDayRoutes } from './myDay';
 import { reportRoutes } from './reports';
 import { crmSettingsRoutes } from './crmSettings';
 import { scoringRoutes } from './scoring';
+import { webFormRoutes } from './webForms';
 
 export const routes: Route[] = [
   ...accountRoutes,
@@ -28,4 +29,5 @@ export const routes: Route[] = [
   ...myDayRoutes,
   ...reportRoutes,
   ...crmSettingsRoutes,
+  ...webFormRoutes,
 ];
