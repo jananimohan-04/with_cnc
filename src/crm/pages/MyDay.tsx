@@ -28,6 +28,7 @@ import { whatsappNumber } from "../lib/contact";
 import { PageHeader, StatCard } from "../components/ui/pagebits";
 import { Button, Card, CardHeader, EmptyState, Skeleton, StatusBadge } from "../components/ui/primitives";
 import { formatRelative } from "../lib/format";
+import { ScoreChip, type LeadScore } from "../components/LeadInsights";
 
 interface LeadLite {
   id: string;
@@ -86,6 +87,10 @@ export default function MyDay() {
   const [busy, setBusy] = useState<string | null>(null);
 
   // unread chats waiting (Messenger / Instagram, and the Additional Channels when they are set up)
+  const hot = useAsync<{ data: { lead: { id: string; full_name: string; organization: string | null; phone: string | null; status: LeadStatus }; score: LeadScore }[] }>(
+    (signal) => api.get("/leads/hot", { mine: "true", limit: 8 }, { signal }),
+    [currentCompany?.id],
+  );
   const social = useAsync<{ data: { assigned_to: string | null; unread_count: number }[] }>(
     (signal) => api.get("/inbox/conversations", { unread: "true" }, { signal }),
     [currentCompany?.id],
@@ -205,6 +210,29 @@ export default function MyDay() {
               </Card>
             </Link>
           ) : null}
+
+          {/* ------------------------------------------------------------ hot leads */}
+          <Card>
+            <CardHeader title="Hot leads" subtitle="Your open leads with the best score — work these first" />
+            {hot.loading && !hot.data ? <div className="p-4"><Skeleton className="h-20 w-full" /></div> : hot.errorMessage ? (
+              <p className="px-4 py-6 text-center text-xs text-rose-600">{hot.errorMessage}</p>
+            ) : !hot.data?.data.length ? (
+              <p className="px-4 py-6 text-center text-xs text-ink-3">No open leads assigned to you.</p>
+            ) : (
+              <ul className="divide-y divide-line">
+                {hot.data.data.map(({ lead: l, score }) => (
+                  <li key={l.id} className="flex items-center gap-2 px-4 py-2">
+                    <Link to={`/crm/leads/${l.id}`} className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-ink hover:text-brand-700">{l.full_name}</span>
+                      <span className="block truncate text-[11px] text-ink-3">{score.reasons.slice(0, 2).map((r) => r.label).join(" · ")}</span>
+                    </Link>
+                    <ScoreChip score={score} />
+                    <QuickContact phone={l.phone} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
 
           {/* ------------------------------------------------------------ new leads */}
           <Card>

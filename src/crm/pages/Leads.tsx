@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { api } from "../lib/api";
 import { useAsync, useDebounced } from "../lib/hooks";
+import { ScoreChip, type LeadScore } from "../components/LeadInsights";
 import { describeError } from "../lib/hooks";
 import { useToast } from "../providers/ToastProvider";
 import { useAuth } from "../providers/AuthProvider";
@@ -372,6 +373,11 @@ export default function Leads() {
 
   // ---- selection ----------------------------------------------------------
   const allIds = useMemo(() => rows.map((r) => r.id), [rows]);
+  const scores = useAsync<{ scores: Record<string, LeadScore> }>(
+    (signal) => api.post("/leads/scores", { ids: allIds }, { signal }),
+    [allIds.join(",")],
+    { enabled: allIds.length > 0 },
+  );
   const allSelected = allIds.length > 0 && allIds.every((id) => selected.has(id));
   const someSelected = allIds.some((id) => selected.has(id));
 
@@ -885,6 +891,7 @@ export default function Leads() {
                             <span className="truncate font-semibold text-ink group-hover/link:text-brand-600 transition-colors">
                               {lead.full_name}
                             </span>
+                            <ScoreChip score={scores.data?.scores?.[lead.id]} />
                             {isDuplicate ? (
                               <span className="shrink-0 rounded bg-rose-100 px-1.5 py-px text-[10px] font-bold uppercase text-rose-700">Duplicate</span>
                             ) : null}

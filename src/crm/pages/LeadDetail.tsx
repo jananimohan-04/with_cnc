@@ -52,6 +52,7 @@ import { LeadContactBar } from "../components/LeadContactBar";
 import { MergeLeadModal } from "../components/MergeLeadModal";
 import { CALL_OUTCOMES } from "../lib/contact";
 import { PageHeader } from "../components/ui/pagebits";
+import { AiSuggestionCard, LeadScoreCard } from "../components/LeadInsights";
 import {
   displayName,
   formatDateTime,
@@ -729,6 +730,13 @@ export default function LeadDetail() {
 
         {/* ----------------------------------------------------- context panel */}
         <div className="space-y-3">
+          <LeadScoreCard lead={record} refreshKey={`${activity.data?.length ?? 0}-${notes.data?.length ?? 0}`} />
+          <AiSuggestionCard
+            lead={record}
+            activity={activity.data ?? []}
+            notes={notes.data ?? []}
+            onChanged={() => { void activity.refetch(); void notes.refetch(); void lead.refetch(); }}
+          />
           <Card>
             <CardHeader title="Ownership" />
             <dl className="divide-y divide-line px-3 text-xs">

@@ -12,9 +12,11 @@ import { additionalChannelRoutes } from '../integrations/additional/routes';
 import { myDayRoutes } from './myDay';
 import { reportRoutes } from './reports';
 import { crmSettingsRoutes } from './crmSettings';
+import { scoringRoutes } from './scoring';
 
 export const routes: Route[] = [
   ...accountRoutes,
+  ...scoringRoutes, // before leadRoutes: /leads/hot is not a lead id
   ...leadRoutes,
   ...googleSheetRoutes,
   ...followUpRoutes,
