@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   BarChart3,
   Bell,
+  Sun,
   CalendarClock,
   Check,
   ChevronRight,
@@ -187,6 +188,7 @@ export function Sidebar({
 
   const items: NavItem[] = [
     { to: "/crm", label: "Dashboard", icon: LayoutDashboard, end: true },
+    { to: "/crm/my-day", label: "My Day", icon: Sun },
     { to: "/crm/leads", label: "Leads", icon: Contact },
     { to: "/crm/pipeline", label: "Sales Pipeline", icon: GitBranch },
     { to: "/crm/campaigns", label: "Campaign Manager", icon: Megaphone },
