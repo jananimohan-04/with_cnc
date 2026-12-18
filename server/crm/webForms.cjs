@@ -383,3 +383,6 @@ module.exports = function mountWebForms(app, { db, P, CrmError, send, logEvent, 
 
 module.exports.cleanFields = cleanFields;
 module.exports.checkAnswers = checkAnswers;
+// shared with the customer portal page (customerPortal.cjs): same look, same escaping
+module.exports.esc = esc;
+module.exports.shell = shell;

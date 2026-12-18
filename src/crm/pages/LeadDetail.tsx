@@ -53,6 +53,7 @@ import { MergeLeadModal } from "../components/MergeLeadModal";
 import { CALL_OUTCOMES } from "../lib/contact";
 import { PageHeader } from "../components/ui/pagebits";
 import { AiSuggestionCard, LeadScoreCard } from "../components/LeadInsights";
+import { LeadPortalCard } from "../components/LeadPortalCard";
 import {
   displayName,
   formatDateTime,
@@ -737,6 +738,7 @@ export default function LeadDetail() {
             notes={notes.data ?? []}
             onChanged={() => { void activity.refetch(); void notes.refetch(); void lead.refetch(); }}
           />
+          <LeadPortalCard lead={record} onChanged={() => { void activity.refetch(); }} />
           <Card>
             <CardHeader title="Ownership" />
             <dl className="divide-y divide-line px-3 text-xs">

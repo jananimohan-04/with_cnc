@@ -25,6 +25,7 @@ import {
   ShieldCheck,
   SquarePen,
   FileText,
+  Globe,
 } from "lucide-react";
 import { useAuth } from "../../providers/AuthProvider";
 import { initials, hueFor } from "../../lib/format";
@@ -197,6 +198,7 @@ export function Sidebar({
     { to: "/crm/posts", label: "Create Post", icon: SquarePen },
     { to: "/crm/web-forms", label: "Web Forms", icon: FileText },
     { to: "/crm/inbox", label: "Inbox", icon: MessagesSquare },
+    { to: "/crm/customer-portal", label: "Customer Portal", icon: Globe },
     { to: "/crm/automations", label: "Automations", icon: Workflow },
     { to: "/crm/follow-ups", label: "Follow-ups", icon: CalendarClock },
     { to: "/crm/calendar", label: "Calendar", icon: CalendarDays },

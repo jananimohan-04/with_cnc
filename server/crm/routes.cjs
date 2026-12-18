@@ -20,6 +20,7 @@
  *   POST /api/crm/webhooks/linkedin                 lead-gen events
  *   POST /api/crm/webhooks/website-form/:companyId  a company's own website form (X-Argus-Signature optional)
  *   GET/POST /api/crm/f/:slug (+ /embed.js)      forms and landing pages built in the CRM (webForms.cjs)
+ *   GET/POST /api/crm/p/:token                   a lead's private customer portal page (customerPortal.cjs)
  *
  * Settings: see providers.cjs. Errors are answered as { code, message, details } (the original's envelope).
  */
@@ -1050,6 +1051,8 @@ module.exports = function mountCrm(app, SB, mailer) {
   require('./linkedinAds.cjs')(app, helpers);
   // web forms and landing pages the company builds in the CRM (independent module, additive)
   require('./webForms.cjs')(app, helpers);
+  // the private page a lead gets from their salesperson (independent module, additive; not the ERP /portal)
+  require('./customerPortal.cjs')(app, helpers);
   const inbox = require('./inbox.cjs')(app, helpers);
 
   // ------------------------------------------------------------------ Additional Channels (independent module, additive)

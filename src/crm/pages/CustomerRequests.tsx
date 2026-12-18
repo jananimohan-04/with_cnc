@@ -1,0 +1,112 @@
+// Customer Portal: everything customers sent through their private links (messages, call backs, service requests,
+// feedback, referrals), open first. A link is made on each lead's page.
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { Gift, Inbox, Star, Wrench } from "lucide-react";
+import { api } from "../lib/api";
+import { useAsync } from "../lib/hooks";
+import { useAuth } from "../providers/AuthProvider";
+import { useToast } from "../providers/ToastProvider";
+import { formatDateTime, formatRelative } from "../lib/format";
+import { PORTAL_KIND_LABELS, PORTAL_KIND_STYLES, requestSummary, type PortalKind, type PortalRequest } from "../lib/portalRequests";
+import { PageHeader, StatCard } from "../components/ui/pagebits";
+import { Button, Card, EmptyState, Select, Skeleton } from "../components/ui/primitives";
+
+interface Payload {
+  ready: boolean;
+  message?: string;
+  data: PortalRequest[];
+  summary: { open: number; open_service: number; rating_avg: number | null; rating_count: number; referrals: number; referrals_won: number } | null;
+}
+
+export default function CustomerRequests() {
+  const { role, currentCompany } = useAuth();
+  const toast = useToast();
+  const [status, setStatus] = useState("open");
+  const [kind, setKind] = useState("");
+  const [mine, setMine] = useState(role === "salesperson");
+  const res = useAsync<Payload>(
+    (signal) => api.get("/portal-requests", { status, kind, mine: mine ? "true" : "" }, { signal }),
+    [currentCompany?.id, status, kind, mine],
+  );
+  const [busy, setBusy] = useState<string | null>(null);
+  const s = res.data?.summary;
+
+  async function mark(r: PortalRequest) {
+    setBusy(r.id);
+    try {
+      await api.post(`/portal-requests/${r.id}/${r.status === "open" ? "done" : "reopen"}`);
+      await res.refetch();
+    } catch (e) {
+      toast.fromError(e, "Could not change the request.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <PageHeader
+        title="Customer Portal"
+        subtitle="What customers sent from their private page. Make a customer's link on their lead page."
+      />
+      {res.data && !res.data.ready ? <Card className="border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{res.data.message}</Card> : null}
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard label="Open requests" value={s?.open ?? "—"} icon={<Inbox className="size-5" />} color="blue" />
+        <StatCard label="Open service requests" value={s?.open_service ?? "—"} icon={<Wrench className="size-5" />} color="red" />
+        <StatCard label="Feedback (90 days)" value={s?.rating_avg !== null && s?.rating_avg !== undefined ? `${s.rating_avg} ★` : "—"} hint={s ? `${s.rating_count} rating${s.rating_count === 1 ? "" : "s"}` : undefined} icon={<Star className="size-5" />} color="amber" />
+        <StatCard label="Referrals" value={s?.referrals ?? "—"} hint={s?.referrals ? `${s.referrals_won} won` : undefined} icon={<Gift className="size-5" />} color="emerald" />
+      </div>
+
+      <Card>
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+          <Select className="w-auto" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
+            <option value="open">Open</option>
+            <option value="done">Done</option>
+            <option value="all">All</option>
+          </Select>
+          <Select className="w-auto" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Kind">
+            <option value="">Every kind</option>
+            {(Object.keys(PORTAL_KIND_LABELS) as PortalKind[]).map((k) => <option key={k} value={k}>{PORTAL_KIND_LABELS[k]}</option>)}
+          </Select>
+          <label className="flex items-center gap-1.5 text-xs text-ink-2">
+            <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Only my leads
+          </label>
+        </div>
+        {res.loading && !res.data ? (
+          <div className="p-4"><Skeleton className="h-24 w-full" /></div>
+        ) : res.errorMessage ? (
+          <p className="p-4 text-sm text-rose-600">{res.errorMessage}</p>
+        ) : !res.data?.data.length ? (
+          <EmptyState icon={<Inbox className="size-6" />} title={status === "open" ? "Nothing waiting" : "No requests"} description="Requests appear here as soon as a customer sends one from their portal page." />
+        ) : (
+          <ul className="divide-y divide-line">
+            {res.data.data.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-start gap-3 px-3 py-2.5">
+                <span className={`mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ring-1 ring-inset ${PORTAL_KIND_STYLES[r.kind]}`}>{PORTAL_KIND_LABELS[r.kind]}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    {r.lead ? (
+                      <Link to={`/crm/leads/${r.lead.id}`} className="font-semibold text-ink hover:text-brand-700">{r.lead.full_name}</Link>
+                    ) : <span className="font-semibold text-ink-3">Lead removed</span>}
+                    <span className="text-[11px] text-ink-3" title={formatDateTime(r.created_at)}>{formatRelative(r.created_at)}</span>
+                  </div>
+                  <p className="whitespace-pre-wrap text-sm text-ink-2">{requestSummary(r)}</p>
+                  {r.referral_lead ? (
+                    <Link to={`/crm/leads/${r.referral_lead.id}`} className="text-xs font-semibold text-emerald-700 hover:underline">
+                      New lead: {r.referral_lead.full_name} →
+                    </Link>
+                  ) : null}
+                </div>
+                <Button size="sm" variant={r.status === "open" ? "secondary" : "ghost"} loading={busy === r.id} onClick={() => void mark(r)}>
+                  {r.status === "open" ? "Mark done" : "Reopen"}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </div>
+  );
+}

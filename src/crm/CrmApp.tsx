@@ -30,6 +30,7 @@ const Automations = lazy(() => import("./pages/Automations"));
 const AuditLog = lazy(() => import("./pages/AuditLog"));
 const WebForms = lazy(() => import("./pages/WebForms"));
 const WebFormEditor = lazy(() => import("./pages/WebFormEditor"));
+const CustomerRequests = lazy(() => import("./pages/CustomerRequests"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 function RoutePending() {
@@ -217,6 +218,14 @@ export function CrmApp() {
               <RequirePermission anyOf={[PERMISSIONS.INTEGRATION_READ]}>
                 <WebFormEditor />
               </RequirePermission>
+            </Lazy>
+          }
+        />
+        <Route
+          path="customer-portal"
+          element={
+            <Lazy>
+              <CustomerRequests />
             </Lazy>
           }
         />
