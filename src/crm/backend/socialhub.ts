@@ -8,6 +8,7 @@
 
 import { PERMISSIONS } from '../lib/permissions';
 import { T, dbError, fail, must, people, requirePerm, socialHubReady, type Ctx, type Route } from './core';
+import { server } from './integrations';
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const DAY = 86_400_000;
@@ -291,8 +292,32 @@ async function deleteDraft(ctx: Ctx, id: string) {
 }
 
 // ------------------------------------------------------------------ automations
-const TRIGGERS = ['lead_created', 'status_changed', 'lead_uncontacted', 'duplicate_lead'];
-const ACTIONS = ['assign_to', 'assign_round_robin', 'create_follow_up', 'notify_assignee', 'notify_managers', 'set_priority', 'add_tag', 'record_revenue'];
+const TRIGGERS = ['lead_created', 'status_changed', 'lead_uncontacted', 'duplicate_lead', 'follow_up_overdue'];
+const ACTIONS = ['assign_to', 'assign_round_robin', 'create_follow_up', 'notify_assignee', 'notify_managers', 'set_priority', 'add_tag', 'record_revenue', 'send_whatsapp', 'send_email'];
+// these need the automations v2 SQL (20261229000000_crm_automations_v2.sql)
+const V2_TRIGGERS = ['follow_up_overdue'];
+const V2_ACTIONS = ['send_whatsapp', 'send_email'];
+const V2_SQL = 'Run the SQL file 20261229000000_crm_automations_v2.sql in Supabase first (it adds several actions per rule, the overdue follow-up trigger and WhatsApp / e-mail actions).';
+
+let v2Probe: Promise<boolean> | null = null;
+/** Whether the automations v2 SQL has been run. */
+function automationsV2Ready(ctx: Ctx): Promise<boolean> {
+  if (!v2Probe) {
+    v2Probe = Promise.resolve(ctx.db.from(T.rules).select('extra_actions').limit(1)).then(({ error }) => !error, () => false);
+    void v2Probe.then((ok) => { if (!ok) setTimeout(() => { v2Probe = null; }, 60_000); });
+  }
+  return v2Probe;
+}
+
+/** Checks one action's settings; returns the first problem, or null. */
+function actionProblem(action: unknown, cfg: Row): string | null {
+  if (!ACTIONS.includes(action as string)) return 'Choose what the rule does.';
+  if (action === 'assign_to' && !cfg.user_id) return 'Choose the salesperson.';
+  if (action === 'assign_round_robin' && !(Array.isArray(cfg.user_ids) && cfg.user_ids.length)) return 'Choose at least one salesperson.';
+  if (action === 'send_whatsapp' && !String(cfg.template_name ?? '').trim()) return 'Choose the WhatsApp template.';
+  if (action === 'send_email' && (!String(cfg.subject ?? '').trim() || !String(cfg.body ?? '').trim())) return 'Write the e-mail subject and text.';
+  return null;
+}
 
 function ruleBody(b: Row, partial: boolean): Row {
   const out: Row = {};
@@ -315,29 +340,53 @@ function ruleBody(b: Row, partial: boolean): Row {
   if ('is_active' in b) out.is_active = !!b.is_active;
   const action = out.action_type ?? b.action_type;
   const cfg = (out.action_config ?? b.action_config ?? {}) as Row;
-  if (action === 'assign_to' && !cfg.user_id) errs.push({ field: 'action_config', message: 'Choose the salesperson.' });
-  if (action === 'assign_round_robin' && !(Array.isArray(cfg.user_ids) && cfg.user_ids.length)) errs.push({ field: 'action_config', message: 'Choose at least one salesperson.' });
+  if (!partial || 'action_type' in b || 'action_config' in b) {
+    const problem = actionProblem(action, cfg);
+    if (problem && ACTIONS.includes(action)) errs.push({ field: 'action_config', message: problem });
+  }
+  if ('extra_actions' in b) {
+    const list = Array.isArray(b.extra_actions) ? b.extra_actions : [];
+    if (list.length > 5) errs.push({ field: 'extra_actions', message: 'At most 5 more actions per rule.' });
+    out.extra_actions = list.slice(0, 5).map((x: Row) => ({
+      action_type: x?.action_type,
+      action_config: x?.action_config && typeof x.action_config === 'object' ? x.action_config : {},
+    }));
+    (out.extra_actions as Row[]).forEach((x, i) => {
+      const problem = actionProblem(x.action_type, x.action_config);
+      if (problem) errs.push({ field: `extra_actions.${i}`, message: `Action ${i + 2}: ${problem}` });
+    });
+  }
   if (errs.length) fail(422, 'validation_error', errs[0].message, { errors: errs });
   return out;
 }
 
 async function listRules(ctx: Ctx) {
   requirePerm(ctx, PERMISSIONS.AUTOMATION_READ);
-  if (!(await socialHubReady(ctx))) return { ready: false, data: [] };
+  if (!(await socialHubReady(ctx))) return { ready: false, v2: false, data: [] };
   const data = must(await ctx.db.from(T.rules).select('*').eq('company_id', ctx.companyId).order('sort_order').order('created_at')) as Row[];
-  return { ready: true, data };
+  return { ready: true, v2: await automationsV2Ready(ctx), data };
+}
+
+/** Before the v2 SQL: refuse the new triggers / actions and drop an empty extra_actions list. */
+async function v2Gate(ctx: Ctx, row: Row) {
+  if (await automationsV2Ready(ctx)) return row;
+  const extra = Array.isArray(row.extra_actions) ? row.extra_actions : [];
+  if (V2_TRIGGERS.includes(row.trigger_type) || V2_ACTIONS.includes(row.action_type) || extra.length) fail(409, 'setup_needed', V2_SQL);
+  const rest = { ...row };
+  delete rest.extra_actions;
+  return rest;
 }
 
 async function createRule(ctx: Ctx, body: Row) {
   requirePerm(ctx, PERMISSIONS.AUTOMATION_MANAGE);
   if (!(await socialHubReady(ctx))) notReady();
-  const row = ruleBody(body ?? {}, false);
+  const row = await v2Gate(ctx, ruleBody(body ?? {}, false));
   return must(await ctx.db.from(T.rules).insert({ ...row, company_id: ctx.companyId, created_by: ctx.userId }).select('*').single());
 }
 
 async function updateRule(ctx: Ctx, id: string, body: Row) {
   requirePerm(ctx, PERMISSIONS.AUTOMATION_MANAGE);
-  const row = ruleBody(body ?? {}, true);
+  const row = await v2Gate(ctx, ruleBody(body ?? {}, true));
   const data = must(await ctx.db.from(T.rules).update(row).eq('id', id).eq('company_id', ctx.companyId).select('*')) as Row[];
   if (!data.length) fail(404, 'not_found', 'Rule not found.');
   return data[0];
@@ -354,6 +403,16 @@ async function ruleLogs(ctx: Ctx, q: URLSearchParams) {
   if (!(await socialHubReady(ctx))) return { ready: false, data: [] };
   let qb = ctx.db.from(T.ruleLogs).select('*').eq('company_id', ctx.companyId).order('created_at', { ascending: false }).limit(200);
   if (q.get('rule_id')) qb = qb.eq('rule_id', q.get('rule_id') as string);
+  if (q.get('status')) qb = qb.eq('status', q.get('status') as string);
+  return { ready: true, data: must(await qb) };
+}
+
+/** Messages rules queued (WhatsApp templates / e-mails) and what happened to them. */
+async function ruleOutbox(ctx: Ctx, q: URLSearchParams) {
+  requirePerm(ctx, PERMISSIONS.AUTOMATION_READ);
+  if (!(await automationsV2Ready(ctx))) return { ready: false, data: [] };
+  let qb = ctx.db.from('crm_automation_outbox').select('id, rule_id, rule_name, lead_id, channel, recipient, template_name, subject, status, attempts, error, created_at, sent_at')
+    .eq('company_id', ctx.companyId).order('created_at', { ascending: false }).limit(200);
   if (q.get('status')) qb = qb.eq('status', q.get('status') as string);
   return { ready: true, data: must(await qb) };
 }
@@ -405,6 +464,17 @@ export const socialHubRoutes: Route[] = [
   { method: 'GET', path: '/automations', handler: (ctx) => listRules(ctx) },
   { method: 'POST', path: '/automations', handler: (ctx, req) => createRule(ctx, req.body) },
   { method: 'GET', path: '/automations/logs', handler: (ctx, req) => ruleLogs(ctx, req.query) },
+  { method: 'GET', path: '/automations/outbox', handler: (ctx, req) => ruleOutbox(ctx, req.query) },
+  {
+    method: 'POST', path: '/automations/outbox/:id/retry',
+    handler: (ctx, req) => { requirePerm(ctx, PERMISSIONS.AUTOMATION_MANAGE); return server(ctx, 'POST', `/automations/outbox/${encodeURIComponent(req.params.id)}/retry`, {}); },
+  },
+  {
+    method: 'POST', path: '/automations/outbox/:id/cancel',
+    handler: (ctx, req) => { requirePerm(ctx, PERMISSIONS.AUTOMATION_MANAGE); return server(ctx, 'POST', `/automations/outbox/${encodeURIComponent(req.params.id)}/cancel`, {}); },
+  },
+  // any member: run this company's scheduled rules and send what they queued (the server limits it to every few minutes)
+  { method: 'POST', path: '/automations/run', handler: (ctx) => server(ctx, 'POST', '/automations/run', {}) },
   { method: 'PATCH', path: '/automations/:rule_id', handler: (ctx, req) => updateRule(ctx, req.params.rule_id, req.body) },
   { method: 'DELETE', path: '/automations/:rule_id', handler: (ctx, req) => deleteRule(ctx, req.params.rule_id) },
   { method: 'GET', path: '/inbox/conversations', handler: (ctx, req) => listConversations(ctx, req.query) },

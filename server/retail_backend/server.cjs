@@ -1754,7 +1754,7 @@ require('../adviserRoutes.cjs')(app, SB);   // the Adviser's ChatGPT connection 
 require('../telecrm/routes.cjs')(app, SB);
 require('../simcalls/routes.cjs')(app, SB);
 require('../whatsapp/routes.cjs')(app, SB);       // WhatsApp menu: self-hosted OpenWA gateway (OPENWA_URL, OPENWA_API_KEY)
-require('../crm/routes.cjs')(app, SB);        // Leads CRM: Facebook / Instagram / LinkedIn / website-form lead capture  // SIM Calls: call recordings uploaded by the Android app  // Tele CRM: cloud phone calling, webhooks, private recordings
+require('../crm/routes.cjs')(app, SB, { loadMailCfg, mailTransport, mailProblem });        // Leads CRM: Facebook / Instagram / LinkedIn / website-form lead capture  // SIM Calls: call recordings uploaded by the Android app  // Tele CRM: cloud phone calling, webhooks, private recordings
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, time: new Date().toISOString(), storage: { enabled: persist.enabled, saved: persist.ok, error: persist.error, at: persist.at } }));
 app.get('/api/config', (_req, res) => res.json({ data: SB.publicConfig() }));

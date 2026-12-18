@@ -19,6 +19,8 @@ const POLL_MS = 60_000;
  * minute for due-soon / overdue follow-ups of the signed-in person (each reminder is written once), shows them as
  * a toast and, when allowed, as a desktop notification.
  */
+const AUTOMATION_RUN_KEY = "crm.automationRun";
+
 export function NotificationBell() {
   const navigate = useNavigate();
   const toast = useToast();
@@ -55,6 +57,12 @@ export function NotificationBell() {
           } catch {
             /* reminders are best effort */
           }
+        }
+        // every 15 minutes while the CRM is open: run the scheduled automation rules (overdue follow-ups, leads not
+        // contacted) and send the WhatsApp / e-mail messages rules queued. The daily cron does the same for everyone.
+        if (withReminders && Date.now() - Number(localStorage.getItem(AUTOMATION_RUN_KEY) || 0) > 15 * 60_000) {
+          localStorage.setItem(AUTOMATION_RUN_KEY, String(Date.now()));
+          void api.post("/automations/run", {}).catch(() => undefined);
         }
         const count = await api.get<{ unread: number }>("/notifications/unread-count");
         setUnread(count.unread ?? 0);

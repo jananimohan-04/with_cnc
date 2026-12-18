@@ -36,7 +36,7 @@ const CONNECTION_SELECT = 'id, company_id, provider, status, external_account_id
   + 'organization_id, scopes, permissions, sync_enabled, last_sync_at, last_sync_status, last_error, last_error_at, '
   + 'token_expires_at, token_revoked_at, connected_by, created_at, updated_at';
 
-module.exports = function mountCrm(app, SB) {
+module.exports = function mountCrm(app, SB, mailer) {
   const db = () => (SB && SB.enabled ? SB.admin : null);
   const nowIso = () => new Date().toISOString();
 
@@ -964,6 +964,7 @@ module.exports = function mountCrm(app, SB) {
   }
 
   // ------------------------------------------------------------------ automations (daily, Vercel cron)
+  let automationOutbox = null; // set below, once the Additional Channels module is mounted
   app.get('/api/crm/cron/automations', async (req, res) => {
     try {
       const secret = String(process.env.CRON_SECRET || '');
@@ -973,8 +974,11 @@ module.exports = function mountCrm(app, SB) {
       let digest = { sent: 0 };
       try { digest = await followUpDigest(); } catch (e) { digest = { sent: 0, error: String((e && e.message) || e) }; }
       const { data, error } = await db().rpc('crm_run_scheduled_automations');
-      if (error) return res.status(/does not exist|not find/i.test(error.message || '') ? 200 : 500).json({ ran: 0, error: error.message, digest });
-      res.json({ ran: data || 0, digest });
+      // then send what the rules queued (WhatsApp templates / e-mails); a failure here never fails the cron
+      let outbox = { sent: 0 };
+      try { if (automationOutbox) outbox = await automationOutbox.runOutbox(null, 200); } catch (e) { outbox = { sent: 0, error: String((e && e.message) || e) }; }
+      if (error) return res.status(/does not exist|not find/i.test(error.message || '') ? 200 : 500).json({ ran: 0, error: error.message, digest, outbox });
+      res.json({ ran: data || 0, digest, outbox });
     } catch (e) { send(res, e); }
   });
 
@@ -1048,4 +1052,7 @@ module.exports = function mountCrm(app, SB) {
   // ------------------------------------------------------------------ Additional Channels (independent module, additive)
   const additional = require('./additional/index.cjs')(app, { ...helpers, appKeys: { signedIn, save: saveAppKeys, tableReady: () => keysTableReady } });
   require('./socialPublisher.cjs')(app, { ...helpers, additionalPublish: additional.publishChannel });
+
+  // ------------------------------------------------------------------ automation outbox (WhatsApp templates / e-mails from rules)
+  automationOutbox = require('./automationOutbox.cjs')(app, { ...helpers, sendTemplate: additional.sendTemplate, mailer: mailer || null });
 };

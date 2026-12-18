@@ -947,5 +947,33 @@ module.exports = function mountFramework(app, ctx, adapters) {
     } catch (e) { send(res, e); }
   });
 
-  return { webhookUrl, secretOf, publishChannel };
+  /**
+   * Automations: send an approved template to a phone number (WhatsApp starts a conversation only with a template).
+   * The message is added to the Inbox thread when that customer has written before.
+   */
+  async function sendTemplate(companyId, key, to, template, leadId) {
+    const a = adapterOr404(key);
+    if (!a.reply || !a.templates) throw new CrmError(422, 'validation_error', `${R.PROVIDERS[key].name} cannot send templates.`);
+    const conn = await connectionOf(companyId, key);
+    await allowed(companyId, key, 'messaging', conn);
+    const token = await tokenFor(conn, a);
+    let out;
+    try { out = await a.reply({ token, conn, msg: { conversation_id: to }, text: '', template }); } catch (e) { throw await failed(conn, e, 'Sending failed'); }
+    const ext = String((out && out.external_id) || `local-${crypto.randomUUID()}`);
+    try {
+      const prev = must(await db().from('additional_social_messages').select('account_id, assigned_to, lead_id').eq('company_id', companyId)
+        .eq('provider', key).eq('conversation_id', to).order('sent_at', { ascending: false }).limit(1));
+      if (prev && prev[0]) {
+        must(await db().from('additional_social_messages').insert({
+          company_id: companyId, provider: key, account_id: prev[0].account_id, conversation_id: to, external_id: ext,
+          channel_kind: 'message', direction: 'out', body: `[template: ${template.name}] (automation)`, status: 'sent',
+          lead_id: prev[0].lead_id || leadId || null, assigned_to: prev[0].assigned_to, is_read: true, sent_at: nowIso(),
+        }));
+      }
+    } catch { /* the thread copy never blocks the send */ }
+    await log(companyId, key, 'message_sent', `Automation sent the template ${template.name}.`, { connectionId: conn.id });
+    return { external_id: ext };
+  }
+
+  return { webhookUrl, secretOf, publishChannel, sendTemplate };
 };

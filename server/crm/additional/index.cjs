@@ -133,5 +133,5 @@ module.exports = function mountAdditional(app, h) {
 
   const fw = require('./framework.cjs')(app, ctx, adapters);
   require('./inbox.cjs')(app, ctx, adapters);   // phase E: Channel Inbox + Channel Analytics
-  return { publishChannel: fw.publishChannel };
+  return { publishChannel: fw.publishChannel, sendTemplate: fw.sendTemplate };
 };
