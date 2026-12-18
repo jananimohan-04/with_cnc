@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useVisibleNavSections, isNavItemActive } from '@/lib/useVisibleNavSections';
 
@@ -36,24 +36,25 @@ export function Sidebar({
 
   // Keyboard: Up/Down walk the menu in order (left column, then the right one), Left/Right jump to the item
   // at the same height in the other column, Home/End go to the first/last item; Enter opens it (a button).
-  const onNavKeyDown = (e: KeyboardEvent<HTMLElement>) => {
-    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-    const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[data-nav-item]')].filter((b) => b.offsetParent !== null);
-    if (!items.length) return;
-    e.preventDefault();
+  const navRef = useRef<HTMLElement>(null);
+  const NAV_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'];
+  /** Moves the keyboard focus inside the menu for one key press; false when there is nothing to move to. */
+  const moveFocus = (nav: HTMLElement, key: string) => {
+    const items = [...nav.querySelectorAll<HTMLButtonElement>('[data-nav-item]')].filter((b) => b.offsetParent !== null);
+    if (!items.length) return false;
     const cur = items.indexOf(document.activeElement as HTMLButtonElement);
     let next: HTMLButtonElement | undefined;
-    if (cur < 0) next = items.find((b) => b.dataset.active === '1') ?? items[0];
-    else if (e.key === 'Home') next = items[0];
-    else if (e.key === 'End') next = items[items.length - 1];
-    else if (e.key === 'ArrowDown') next = items[(cur + 1) % items.length];
-    else if (e.key === 'ArrowUp') next = items[(cur - 1 + items.length) % items.length];
+    if (cur < 0) next = items.find((b) => b.dataset.active === '1') ?? items[0];   // first press: the current page
+    else if (key === 'Home') next = items[0];
+    else if (key === 'End') next = items[items.length - 1];
+    else if (key === 'ArrowDown') next = items[(cur + 1) % items.length];
+    else if (key === 'ArrowUp') next = items[(cur - 1 + items.length) % items.length];
     else {
       const r = items[cur].getBoundingClientRect();
       const midY = r.top + r.height / 2;
       const others = items.filter((b) => {
         const x = b.getBoundingClientRect().left;
-        return e.key === 'ArrowLeft' ? x < r.left - 10 : x > r.left + 10;
+        return key === 'ArrowLeft' ? x < r.left - 10 : x > r.left + 10;
       });
       next = others.reduce<HTMLButtonElement | undefined>((best, b) => {
         const br = b.getBoundingClientRect(), d = Math.abs(br.top + br.height / 2 - midY);
@@ -62,8 +63,41 @@ export function Sidebar({
         return d < Math.abs(bb.top + bb.height / 2 - midY) ? b : best;
       }, undefined);
     }
-    if (next) { next.focus(); next.scrollIntoView({ block: 'nearest' }); }
+    if (next) { next.focus({ preventScroll: true }); next.scrollIntoView({ block: 'nearest' }); }
+    return true;
   };
+  const onNavKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (!NAV_KEYS.includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    moveFocus(e.currentTarget, e.key);
+  };
+
+  // While the menu is open over the page (mouse on it, or the phone drawer), the arrow keys work the menu only:
+  // the page under it does not scroll or move. Esc closes the menu. A menu pinned open leaves the keys to the page
+  // until the focus is in the menu (Tab into it).
+  const overlayOpen = !!mobileOpen || (!mobileOnly && pinnedClosed && hovered);
+  useEffect(() => {
+    if (!overlayOpen) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      const nav = navRef.current;
+      if (!nav || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.key === 'Escape') {
+        if (nav.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+        setHovered(false);
+        onCloseMobile?.();
+        return;
+      }
+      if (!NAV_KEYS.includes(e.key)) return;
+      if (nav.contains(document.activeElement)) return;   // the menu's own handler takes it
+      e.preventDefault();
+      e.stopPropagation();
+      moveFocus(nav, e.key);
+    };
+    window.addEventListener('keydown', onKey, true);    // capture: before the page sees the key
+    return () => window.removeEventListener('keydown', onKey, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [overlayOpen]);
 
   // Two columns of about the same height without section headings.
   // The split keeps the menu order (left column first, then the right one).
@@ -102,10 +136,12 @@ export function Sidebar({
                   if (onCloseMobile) onCloseMobile();
                 }}
                 title={collapsed ? item.label : undefined}
-                className={`w-full flex items-center px-2 py-0.5 rounded text-xs transition-all duration-150 group relative outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:bg-navy-900 focus-visible:text-white ${
+                className={`w-full flex items-center px-2 py-0.5 rounded text-xs transition-all duration-150 group relative outline-none ${
                   active
-                    ? 'bg-brand-600 text-white font-bold shadow-sm shadow-brand-500/25 ring-1 ring-white/20'
-                    : 'text-navy-300 hover:bg-navy-900 hover:text-white'
+                    // the page you are on stays orange, also while the keyboard is on it (then with a white outline)
+                    ? 'bg-brand-600 text-white font-bold shadow-sm shadow-brand-500/25 ring-1 ring-white/20 focus-visible:ring-2 focus-visible:ring-white'
+                    // the item the keyboard is on: orange outline
+                    : 'text-navy-300 hover:bg-navy-900 hover:text-white focus-visible:bg-navy-900 focus-visible:text-white focus-visible:ring-2 focus-visible:ring-brand-500'
                 }`}
               >
                 {active && (
@@ -179,7 +215,7 @@ export function Sidebar({
       </div>
 
       {/* Navigation */}
-      <nav onKeyDown={onNavKeyDown} aria-label="Main menu" className="flex-1 overflow-y-auto scrollbar-none py-1 px-2 relative z-0">
+      <nav ref={navRef} onKeyDown={onNavKeyDown} aria-label="Main menu" className="flex-1 overflow-y-auto scrollbar-none py-1 px-2 relative z-0">
         <div>
           <div className="flex flex-col gap-y-1 lg:hidden">{visibleSections.map(renderSection)}</div>
           {/* Wide menu: two balanced columns in menu order, so there are no gaps and no scrolling */}
