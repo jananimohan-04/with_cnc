@@ -656,6 +656,33 @@ interface ParsedRow {
 export interface ParsedFile {
   filename: string; headers: string[]; mapping: Record<string, string>; rows: ParsedRow[];
   unmapped: string[]; suggestions: string[];
+  /** a few values of each column, for the column-mapping step */
+  samples?: Record<string, string[]>;
+  /** columns copied into each lead's notes ("Column: value") */
+  notes_columns?: string[];
+  /** set when no column holds the name or e-mail (only on a lenient read) */
+  mapping_problem?: string;
+}
+
+/** In a chosen mapping: copy this column into the lead's notes. */
+export const MAP_TO_NOTES = '__notes';
+
+/** A mapping the person chose (header -> field, MAP_TO_NOTES or ''), checked against the file's headers. */
+function chosenMapping(headers: string[], chosen: Record<string, string>): { mapping: Record<string, string>; unmapped: string[]; notes: string[] } {
+  const mapping: Record<string, string> = {};
+  const unmapped: string[] = [];
+  const notes: string[] = [];
+  const taken = new Set<string>();
+  for (const header of headers) {
+    const field = String(chosen[header] ?? '').trim();
+    if (field === MAP_TO_NOTES) notes.push(header);
+    else if (field && CANONICAL_COLUMNS.includes(field)) {
+      if (taken.has(field)) importInvalid(`Two columns are set to the same field (${field}). Choose it for one column only.`, { field });
+      mapping[header] = field;
+      taken.add(field);
+    } else unmapped.push(header);
+  }
+  return { mapping, unmapped, notes };
 }
 
 function normHeader(header: string): string {
@@ -719,6 +746,7 @@ function parseWhen(value: string): string | null {
     () => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text); return m ? utcIso(n(m[3]), n(m[1]), n(m[2])) : null; },        // %m/%d/%Y
     () => { const m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(text); return m ? utcIso(n(m[1]), n(m[2]), n(m[3])) : null; },        // %Y/%m/%d
     () => { const m = /^(\d{1,2})-(\d{1,2})-(\d{4})$/.exec(text); return m ? utcIso(n(m[3]), n(m[2]), n(m[1])) : null; },          // %d-%m-%Y
+    () => { const m = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/.exec(text); return m ? utcIso(n(m[3]), n(m[2]), n(m[1]), n(m[4]), n(m[5]), n(m[6] ?? 0)) : null; }, // %d-%m-%Y %H:%M (Excel dates)
     () => { const m = /^(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{1,2})$/.exec(text); return m ? utcIso(n(m[1]), n(m[2]), n(m[3]), n(m[4]), n(m[5])) : null; }, // %Y-%m-%d %H:%M
     () => { const m = /^(\d{4})-(\d{1,2})-(\d{1,2})T(\d{1,2}):(\d{1,2}):(\d{1,2})$/.exec(text); return m ? utcIso(n(m[1]), n(m[2]), n(m[3]), n(m[4]), n(m[5]), n(m[6])) : null; }, // %Y-%m-%dT%H:%M:%S
     () => { const m = /^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/.exec(text); return m && monthAbbr(m[2]) && m[2].length === 3 ? utcIso(n(m[3]), monthAbbr(m[2]), n(m[1])) : null; }, // %d %b %Y
@@ -922,7 +950,11 @@ function rowFingerprint(text: string): string {
 }
 
 /** parse_csv. fingerprintPrefix (Google Sheet sync): a row with no id column gets external_id prefix+fingerprint. */
-export function parseCsv(bytes: Uint8Array, filename: string, opts: { fingerprintPrefix?: string } = {}): ParsedFile {
+export function parseCsv(
+  bytes: Uint8Array,
+  filename: string,
+  opts: { fingerprintPrefix?: string; mapping?: Record<string, string> | null; lenient?: boolean } = {},
+): ParsedFile {
   if (bytes.length > CSV_UPLOAD_MAX_BYTES) {
     importInvalid(`File is larger than ${Math.floor(CSV_UPLOAD_MAX_BYTES / (1024 * 1024))} MB.`, { limit_bytes: CSV_UPLOAD_MAX_BYTES });
   }
@@ -933,16 +965,21 @@ export function parseCsv(bytes: Uint8Array, filename: string, opts: { fingerprin
   const headers = fieldnames.map((h) => h.trim()).filter((h) => h);
   if (!headers.length) importInvalid('The file has no header row.');
 
-  const { mapping, unmapped } = detectMapping(headers);
+  const chosen = opts.mapping ? chosenMapping(headers, opts.mapping) : null;
+  const { mapping, unmapped } = chosen ?? detectMapping(headers);
+  const notesColumns = chosen?.notes ?? [];
   const mapped = Object.values(mapping);
-  // A Facebook / Instagram lead-ads download (Meta Leads Center / Ads Manager): read as is
+  // A Facebook / Instagram lead-ads download (Meta Leads Center / Ads Manager): read as is (unless columns were chosen)
   const lower = new Set(headers.map((h) => h.toLowerCase()));
-  const isMeta = lower.has('ad_id') && lower.has('form_id');
+  const isMeta = !chosen && lower.has('ad_id') && lower.has('form_id');
+  let mappingProblem: string | undefined;
   if (!mapped.includes('full_name') && !mapped.includes('email')) {
-    importInvalid("Could not find a name or e-mail column. Expected headers such as 'name', 'full_name', 'email', 'phone'.", {
-      headers, detected: mapping,
-    });
+    mappingProblem = chosen
+      ? 'Choose which column holds the name (or the e-mail address).'
+      : "Could not find a name or e-mail column. Choose the columns below, or use headers such as 'name', 'email', 'phone'.";
+    if (!opts.lenient) importInvalid(mappingProblem, { headers, detected: mapping });
   }
+  const samples: Record<string, string[]> = Object.fromEntries(headers.map((h) => [h, [] as string[]]));
 
   const rows: ParsedRow[] = [];
   let index = 1; // row 1 is the header
@@ -954,6 +991,14 @@ export function parseCsv(bytes: Uint8Array, filename: string, opts: { fingerprin
     fieldnames.forEach((h, i) => { const key = h.trim(); if (key) raw[key] = i < rec.length ? rec[i] : null; });
     if (!Object.values(raw).some((v) => v !== null && v.trim())) continue; // skip blank lines
     const extra: string[] = [];
+    for (const h of headers) {
+      const v = (raw[h] ?? '').trim();
+      if (v && samples[h].length < 3 && !samples[h].includes(v)) samples[h].push(v.slice(0, 80));
+    }
+    for (const h of notesColumns) {
+      const v = (raw[h] ?? '').trim();
+      if (v) extra.push(`${h}: ${v}`);
+    }
     if (isMeta) {
       // the lead form's own questions (and the lead time, ad, form) go into the notes, one line each
       for (const h of unmapped) {
@@ -985,8 +1030,11 @@ export function parseCsv(bytes: Uint8Array, filename: string, opts: { fingerprin
   const suggestions: string[] = [];
   if (isMeta) suggestions.push('Facebook / Instagram lead-ads file: the form answers, lead time, ad and form names and any remarks are kept in each lead\'s notes.');
   else if (unmapped.length) suggestions.push('Ignored columns: ' + unmapped.join(', '));
+  if (notesColumns.length) suggestions.push('Kept in each lead\'s notes: ' + notesColumns.join(', '));
   if (mapped.includes('assigned_to')) suggestions.push("'assigned_to' is applied by e-mail or user id lookup on import.");
-  return { filename, headers, mapping, rows, unmapped, suggestions };
+  // a lead-ads file keeps its form answers in the notes automatically: show those columns that way in the mapping step
+  const shownNotes = chosen ? notesColumns : isMeta ? unmapped.filter((h) => !META_SKIP.has(h.toLowerCase())) : [];
+  return { filename, headers, mapping, rows, unmapped, suggestions, samples, notes_columns: shownNotes, mapping_problem: mappingProblem };
 }
 
 /** duplicate_key: spots duplicates within the uploaded file. */
@@ -1289,7 +1337,16 @@ export async function importLeads(ctx: Ctx, req: Req, pre?: ParsedFile) {
   c.done();
   need(ctx, PERMISSIONS.LEAD_IMPORT);
   const upload = file as File;
-  const parsed = pre ?? parseCsv(new Uint8Array(await upload.arrayBuffer()), upload.name || 'upload.csv');
+  // the columns the person chose on the import page (header -> field), when they changed the automatic match
+  let chosen: Record<string, string> | null = null;
+  const rawMapping = pre ? null : req.formData?.get('mapping');
+  if (typeof rawMapping === 'string' && rawMapping.trim()) {
+    try {
+      const m = JSON.parse(rawMapping);
+      if (m && typeof m === 'object' && !Array.isArray(m)) chosen = Object.fromEntries(Object.entries(m).map(([k, v]) => [String(k), String(v ?? '')]));
+    } catch { importInvalid('The column mapping could not be read.'); }
+  }
+  const parsed = pre ?? parseCsv(new Uint8Array(await upload.arrayBuffer()), upload.name || 'upload.csv', { mapping: chosen, lenient: dryRun });
 
   // duplicates inside the file
   const seen = new Map<string, number>();
@@ -1341,6 +1398,9 @@ export async function importLeads(ctx: Ctx, req: Req, pre?: ParsedFile) {
     headers: parsed.headers,
     detected_mapping: parsed.mapping,
     ignored_columns: parsed.unmapped,
+    notes_columns: parsed.notes_columns ?? [],
+    samples: parsed.samples ?? {},
+    mapping_problem: parsed.mapping_problem ?? null,
     suggestions: parsed.suggestions,
     total_rows: parsed.rows.length,
     valid_rows: validRows.length,

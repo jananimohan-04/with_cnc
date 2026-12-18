@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { xlsxToGrid } from "../../lib/xlsxRead";
 import { Link, useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
@@ -17,6 +18,7 @@ import {
   Button,
   Card,
   CardHeader,
+  Select,
 } from "../components/ui/primitives";
 import { PageHeader, Td, Th } from "../components/ui/pagebits";
 import { toCsv, downloadFile } from "../lib/format";
@@ -38,8 +40,37 @@ const SAMPLE_HEADERS = [
   "next_follow_up_at",
 ];
 
+/** The lead fields a column can be matched to (the same names the server understands). */
+const FIELD_LABELS: Record<string, string> = {
+  full_name: "Name",
+  email: "E-mail",
+  phone: "Phone",
+  organization: "Company",
+  job_title: "Job title",
+  website: "Website",
+  source: "Source",
+  campaign: "Campaign",
+  external_id: "Reference / ID",
+  status: "Stage",
+  priority: "Priority",
+  assigned_to: "Salesperson (e-mail)",
+  tags: "Tags",
+  notes: "Notes",
+  next_follow_up_at: "Next follow-up date",
+};
+const TO_NOTES = "__notes";
+
+/** An Excel workbook's first sheet as a CSV file, so the same importer reads it. */
+async function excelToCsv(picked: File): Promise<File> {
+  const grid = (await xlsxToGrid(await picked.arrayBuffer())).filter((r) => r.some((c) => String(c ?? "").trim()));
+  if (!grid.length) throw new Error("The first sheet of this workbook is empty.");
+  const width = Math.max(...grid.map((r) => r.length));
+  const [head, ...rows] = grid.map((r) => Array.from({ length: width }, (_, i) => r[i] ?? ""));
+  return new File([toCsv(head, rows)], picked.name.replace(/\.xlsx$/i, "") + ".csv", { type: "text/csv" });
+}
+
 /**
- * CSV import: always a dry run first.
+ * CSV / Excel import: always a dry run first.
  *
  * Nothing is written until the report below is shown and the operator presses
  * "Import". Duplicate handling is explicit (skip vs update), every rejected
@@ -58,33 +89,61 @@ export default function ImportLeads() {
   const [skipDuplicates, setSkipDuplicates] = useToggle(true);
   const [updateExisting, setUpdateExisting] = useToggle(false);
   const [done, setDone] = useState<ImportReport | null>(null);
+  /** the columns as the person matched them (header -> field / TO_NOTES / ""); null = the automatic match */
+  const [mapping, setMapping] = useState<Record<string, string> | null>(null);
+  /** the mapping was changed after the last analysis: analyse again before importing */
+  const [mappingDirty, setMappingDirty] = useState(false);
+  const [originalName, setOriginalName] = useState("");
 
-  function onPick(picked: File | null | undefined) {
+  async function onPick(picked: File | null | undefined) {
     setDone(null);
     setReport(null);
     setError(null);
+    setMapping(null);
+    setMappingDirty(false);
     if (!picked) return;
-    if (!/\.(csv|tsv|txt)$/i.test(picked.name)) {
-      setError("Pick a .csv file. Export from your tool as CSV (comma separated), or the Facebook / Instagram lead download as is.");
+    if (!/\.(csv|tsv|txt|xlsx)$/i.test(picked.name)) {
+      setError(/\.xls$/i.test(picked.name)
+        ? "This is an old Excel (.xls) file. Open it in Excel and save it as .xlsx or CSV."
+        : "Pick a .csv or .xlsx file. Export from your tool as CSV or Excel, or the Facebook / Instagram lead download as is.");
       return;
     }
     if (picked.size > 20 * 1024 * 1024) {
       setError("That file is larger than 20 MB — split it and import in parts.");
       return;
     }
+    setOriginalName(picked.name);
+    if (/\.xlsx$/i.test(picked.name)) {
+      try {
+        setFile(await excelToCsv(picked));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not read that Excel file.");
+      }
+      return;
+    }
     setFile(picked);
   }
 
-  async function analyse() {
+  function formFor(chosen: Record<string, string> | null) {
+    const form = new FormData();
+    form.append("file", file as File, (file as File).name);
+    if (chosen) form.append("mapping", JSON.stringify(chosen));
+    return form;
+  }
+
+  async function analyse(chosen: Record<string, string> | null = mapping) {
     if (!file) return;
     setRunning(true);
     setError(null);
     setDone(null);
     try {
-      const form = new FormData();
-      form.append("file", file, file.name);
-      const result = await api.upload<ImportReport>("/leads/import", form, { dry_run: true });
+      const result = await api.upload<ImportReport>("/leads/import", formFor(chosen), { dry_run: true });
       setReport(result);
+      setMappingDirty(false);
+      if (!chosen) {
+        // start the mapping step from what was matched automatically
+        setMapping(null);
+      }
       if (result.invalid_rows > 0 || result.duplicates_in_file + result.duplicates_of_existing > 0) {
         toast.info(
           "Review needed",
@@ -108,9 +167,7 @@ export default function ImportLeads() {
     setRunning(true);
     setError(null);
     try {
-      const form = new FormData();
-      form.append("file", file, file.name);
-      const result = await api.upload<ImportReport>("/leads/import", form, {
+      const result = await api.upload<ImportReport>("/leads/import", formFor(mapping), {
         dry_run: false,
         skip_duplicates: skipDuplicates,
         update_existing: updateExisting,
@@ -151,7 +208,7 @@ export default function ImportLeads() {
       </div>
 
       <PageHeader
-        title="Import leads from CSV"
+        title="Import leads from CSV or Excel"
         subtitle="Analysed first, written only when you say so. Nothing is created during the preview."
       />
 
@@ -159,7 +216,7 @@ export default function ImportLeads() {
       <Card>
         <CardHeader
           title="1 · Choose a file"
-          subtitle="Header row required. Column names are matched automatically and shown back to you. A Facebook / Instagram lead-ads download (Meta Leads Center or Ads Manager) can be uploaded as it is: form answers and remarks go into each lead's notes."
+          subtitle="A CSV or Excel (.xlsx, first sheet) file with a header row. Columns are matched automatically; you can change the match before importing. A Facebook / Instagram lead-ads download can be uploaded as it is: form answers and remarks go into each lead's notes."
           actions={
             <Button variant="outline" size="sm" onClick={downloadTemplate} icon={<Download className="size-4" aria-hidden />}>
               Download template
@@ -176,24 +233,24 @@ export default function ImportLeads() {
               <UploadCloud className="size-8" aria-hidden />
             </div>
             <span className="text-sm font-semibold text-ink group-hover:text-brand-600 transition-colors">
-              {file ? file.name : "Click or drop a CSV file to begin"}
+              {file ? originalName || file.name : "Click or drop a CSV or Excel file to begin"}
             </span>
             <span className="text-xs text-ink-3">
-              {file ? `${(file.size / 1024).toFixed(1)} KB` : "Standard CSV up to 20 MB with header columns"}
+              {file ? `${(file.size / 1024).toFixed(1)} KB` : "CSV or .xlsx up to 20 MB, with a header row"}
             </span>
           </button>
           <input
             ref={fileInput}
             type="file"
-            accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"
+            accept=".csv,.tsv,.txt,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             className="sr-only"
-            aria-label="CSV file"
-            onChange={(event) => onPick(event.target.files?.[0])}
+            aria-label="CSV or Excel file"
+            onChange={(event) => void onPick(event.target.files?.[0])}
           />
 
           {file ? (
             <div className="mt-4 flex flex-wrap items-center gap-3">
-              <Button variant="primary" loading={running} onClick={() => void analyse()} disabled={!file}>
+              <Button variant="primary" loading={running} onClick={() => void analyse(null)} disabled={!file}>
                 Analyse file
               </Button>
               <Button
@@ -202,6 +259,8 @@ export default function ImportLeads() {
                   setFile(null);
                   setReport(null);
                   setDone(null);
+                  setMapping(null);
+                  setMappingDirty(false);
                   if (fileInput.current) fileInput.current.value = "";
                 }}
               >
@@ -247,30 +306,86 @@ export default function ImportLeads() {
           </div>
 
           <div className="border-b border-line px-5 py-4">
-            <p className="text-xs font-semibold uppercase tracking-wide text-ink-3">Detected columns</p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {Object.entries(report.detected_mapping).map(([header, field]) => (
-                <span
-                  key={header}
-                  className="rounded-full bg-surface-2 px-2.5 py-0.5 text-xs ring-1 ring-line-strong"
-                >
-                  <span className="font-mono text-ink-3">{header}</span>
-                  <span className="mx-1 text-ink-3">→</span>
-                  <span className="font-semibold text-ink">{field}</span>
-                </span>
-              ))}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-3">Match the columns</p>
+              <div className="flex gap-2">
+                {mapping ? (
+                  <Button size="sm" variant="ghost" disabled={running} onClick={() => { setMapping(null); setMappingDirty(false); void analyse(null); }}>
+                    Back to automatic
+                  </Button>
+                ) : null}
+                <Button size="sm" variant={mappingDirty ? "primary" : "secondary"} loading={running} disabled={!mappingDirty} onClick={() => void analyse(mapping)}>
+                  Check with these columns
+                </Button>
+              </div>
             </div>
-            {report.ignored_columns.length > 0 ? (
-              <p className="mt-2 text-xs text-ink-3">
-                Ignored: {report.ignored_columns.join(", ")}
+            {report.mapping_problem ? (
+              <p className="mt-2 flex items-start gap-2 rounded-lg border border-danger/30 bg-lost/10 px-3 py-2 text-sm text-[#b91c1c]">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                {report.mapping_problem}
               </p>
             ) : null}
+            <div className="mt-2 overflow-x-auto scroll-thin">
+              <table className="w-full min-w-[560px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-line text-xs uppercase tracking-wide text-ink-3">
+                    <Th>Column in your file</Th>
+                    <Th>Example values</Th>
+                    <Th>Goes into</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.headers.map((header) => {
+                    const current = mapping
+                      ? mapping[header] ?? ""
+                      : report.detected_mapping[header] ?? ((report.notes_columns ?? []).includes(header) ? TO_NOTES : "");
+                    const usedElsewhere = new Set(
+                      report.headers.filter((h) => h !== header).map((h) =>
+                        mapping ? mapping[h] ?? "" : report.detected_mapping[h] ?? ""),
+                    );
+                    return (
+                      <tr key={header} className="border-b border-line/60">
+                        <Td className="font-medium text-ink">{header}</Td>
+                        <Td className="max-w-[320px] truncate text-xs text-ink-3" >
+                          {(report.samples?.[header] ?? []).join(" · ") || "(empty)"}
+                        </Td>
+                        <Td>
+                          <Select
+                            value={current}
+                            className={`w-52 ${current ? "" : "text-ink-3"}`}
+                            aria-label={`Field for ${header}`}
+                            onChange={(event) => {
+                              const base = mapping ?? Object.fromEntries(report.headers.map((h) => [
+                                h, report.detected_mapping[h] ?? ((report.notes_columns ?? []).includes(h) ? TO_NOTES : ""),
+                              ]));
+                              setMapping({ ...base, [header]: event.target.value });
+                              setMappingDirty(true);
+                            }}
+                          >
+                            <option value="">Leave out</option>
+                            <option value={TO_NOTES}>Keep in the notes</option>
+                            {Object.entries(FIELD_LABELS).map(([field, label]) => (
+                              <option key={field} value={field} disabled={usedElsewhere.has(field)}>
+                                {label}{usedElsewhere.has(field) ? " (used)" : ""}
+                              </option>
+                            ))}
+                          </Select>
+                        </Td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
             {report.suggestions.length > 0 ? (
               <ul className="mt-2 space-y-1 text-xs text-[#92400e]">
                 {report.suggestions.map((note) => (
                   <li key={note}>• {note}</li>
                 ))}
               </ul>
+            ) : null}
+            {mappingDirty ? (
+              <p className="mt-2 text-xs font-semibold text-brand-700">You changed the columns: press "Check with these columns" to see the result before importing.</p>
             ) : null}
           </div>
 
@@ -367,7 +482,7 @@ export default function ImportLeads() {
               <Button
                 variant="primary"
                 loading={running}
-                disabled={report.valid_rows === 0}
+                disabled={report.valid_rows === 0 || mappingDirty}
                 onClick={() => void commit()}
                 icon={<UploadCloud className="size-4" aria-hidden />}
               >
@@ -428,6 +543,8 @@ export default function ImportLeads() {
                 setDone(null);
                 setFile(null);
                 setReport(null);
+                setMapping(null);
+                setMappingDirty(false);
                 if (fileInput.current) fileInput.current.value = "";
               }}
             >
@@ -461,7 +578,8 @@ export default function ImportLeads() {
           <div className="space-y-3 text-sm text-ink-2">
             <p className="flex items-start gap-2">
               <FileSpreadsheet className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden />
-              UTF-8 CSV with a header row. Comma or semicolon separated; quoted cells supported.
+              UTF-8 CSV with a header row (comma or semicolon separated; quoted cells supported), or an Excel .xlsx file: its
+              first sheet is read. Excel dates are kept as dates.
             </p>
             <p className="flex items-start gap-2">
               <AlertTriangle className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden />

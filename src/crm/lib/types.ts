@@ -517,6 +517,12 @@ export interface ImportReport {
   headers: string[];
   detected_mapping: Record<string, string>;
   ignored_columns: string[];
+  /** columns copied into each lead's notes */
+  notes_columns?: string[];
+  /** up to 3 values of each column */
+  samples?: Record<string, string[]>;
+  /** no column holds the name or e-mail yet */
+  mapping_problem?: string | null;
   suggestions: string[];
   total_rows: number;
   valid_rows: number;
