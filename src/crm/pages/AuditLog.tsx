@@ -33,7 +33,7 @@ export default function AuditLog() {
   const { currentCompany } = useAuth();
   const q = useAsync<{ ready: boolean; data: Entry[] }>((signal) => api.get("/audit-logs", undefined, { signal }), [currentCompany?.id]);
   return (
-    <div className="mx-auto max-w-6xl space-y-5 animate-in">
+    <div className="w-full space-y-5 animate-in">
       <PageHeader title="Audit Log" subtitle="Important changes in the CRM: roles, connections, automation rules, campaigns and budgets." />
       {q.data && !q.data.ready ? <NotReadyNotice /> : null}
       <Card>

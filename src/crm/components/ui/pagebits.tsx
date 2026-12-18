@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { BRIGHT, type BrightColor } from "./bright";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from "lucide-react";
 
 /** Shared page-level furniture: headings, stat tiles, filter bars, tables. */
@@ -59,14 +60,31 @@ export function StatCard({
   hint,
   icon,
   tone = "neutral",
+  color,
 }: {
   label: string;
   value: ReactNode;
   hint?: ReactNode;
   icon?: ReactNode;
   tone?: keyof typeof TONES;
+  /** a bright box with white text */
+  color?: BrightColor;
 }) {
   const cfg = TONES[tone] ?? TONES.neutral;
+  if (color) {
+    return (
+      <div className={`rounded-xl p-3 text-white shadow-md card-hover-lift flex flex-col justify-between ${BRIGHT[color]}`}>
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-xs font-bold uppercase tracking-wider text-white/90">{label}</p>
+          {icon ? <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/20 text-white">{icon}</span> : null}
+        </div>
+        <div className="mt-1">
+          <p className="font-display text-2xl font-extrabold tracking-tight">{value}</p>
+          {hint ? <p className="mt-1.5 text-xs font-medium text-white/85">{hint}</p> : null}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="rounded-xl border border-line/90 bg-surface p-3 shadow-card card-hover-lift flex flex-col justify-between">
       <div className="flex items-start justify-between gap-3">

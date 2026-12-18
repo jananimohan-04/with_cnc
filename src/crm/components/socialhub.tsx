@@ -1,5 +1,6 @@
 // SocialHub building blocks: platform badges, honest metric values (synced / estimated / unavailable), small charts.
 import type { ReactNode } from "react";
+import { BRIGHT, type BrightColor } from "./ui/bright";
 import { Database, Facebook, Globe, Instagram, Linkedin, Youtube } from "lucide-react";
 
 export type Metric = { state: "synced" | "estimated" | "unavailable"; value: number | null; note?: string };
@@ -41,7 +42,7 @@ const STATE_TAG: Record<Metric["state"], { text: string; cls: string }> = {
 };
 
 /** A KPI tile that says where its number comes from. */
-export function MetricTile({ label, metric, format = "number", currency, hint, icon, sourceTag = true }: {
+export function MetricTile({ label, metric, format = "number", currency, hint, icon, sourceTag = true, color }: {
   label: string;
   metric: Metric | undefined;
   format?: "number" | "money" | "percent";
@@ -49,6 +50,8 @@ export function MetricTile({ label, metric, format = "number", currency, hint, i
   hint?: ReactNode;
   icon?: ReactNode;
   sourceTag?: boolean;
+  /** a bright box with white text */
+  color?: BrightColor;
 }) {
   const m = metric ?? { state: "unavailable" as const, value: null };
   const shown = m.value === null ? "—"
@@ -56,6 +59,21 @@ export function MetricTile({ label, metric, format = "number", currency, hint, i
       : format === "percent" ? `${m.value}%`
         : m.value.toLocaleString("en-IN");
   const tag = STATE_TAG[m.state];
+  if (color) {
+    return (
+      <div className={`rounded-2xl p-4 text-white shadow-md flex flex-col justify-between min-h-[112px] ${BRIGHT[color]}`}>
+        <div className="flex items-start justify-between gap-2">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-white/90">{label}</p>
+          {icon ? <span className="rounded-lg bg-white/20 p-1.5 text-white">{icon}</span> : null}
+        </div>
+        <p className={`mt-1 font-display text-3xl font-extrabold tracking-tight ${m.state === "unavailable" ? "text-white/60" : "text-white"}`}>{shown}</p>
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          {sourceTag && m.state !== "synced" ? <span className="rounded-full bg-white/20 px-1.5 py-px text-[10px] font-bold text-white ring-1 ring-inset ring-white/30">{tag.text}</span> : null}
+          <span className="text-[11px] leading-snug text-white/85">{m.note ?? hint}</span>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="rounded-2xl border border-line/90 bg-surface p-4 shadow-card flex flex-col justify-between min-h-[112px]">
       <div className="flex items-start justify-between gap-2">

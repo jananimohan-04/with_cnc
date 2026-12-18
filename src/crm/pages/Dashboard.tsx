@@ -76,7 +76,7 @@ export default function Dashboard() {
 
   if (overview.error && !overview.data) {
     return (
-      <div className="mx-auto max-w-7xl">
+      <div className="w-full">
         <ErrorState
           title="Couldn't load the dashboard"
           description={overview.errorMessage}
@@ -87,7 +87,7 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-7 animate-in">
+    <div className="w-full space-y-7 animate-in">
       <PageHeader
         title={`Welcome back${currentCompany ? `, ${currentCompany.name}` : ""}`}
         subtitle={
@@ -127,7 +127,7 @@ export default function Dashboard() {
               value={totals?.in_pipeline ?? 0}
               hint={`${totals?.created_this_week ?? 0} added in the last 7 days`}
               icon={<Contact className="size-5" aria-hidden />}
-              tone="brand"
+              tone="brand" color="orange"
             />
             <StatCard
               label="Converted leads"
@@ -138,21 +138,21 @@ export default function Dashboard() {
                   : "No decided leads yet"
               }
               icon={<TrendingUp className="size-5" aria-hidden />}
-              tone="success"
+              tone="success" color="emerald"
             />
             <StatCard
               label="Follow-ups overdue"
               value={overdue}
               hint={`${overview.data?.follow_ups.due_today ?? 0} due today`}
               icon={<AlertTriangle className="size-5" aria-hidden />}
-              tone={overdue > 0 ? "danger" : "neutral"}
+              tone={overdue > 0 ? "danger" : "neutral"} color={overdue > 0 ? "red" : "violet"}
             />
             <StatCard
               label="Team roster"
               value={totals?.team_size ?? 0}
               hint={`${totals?.archived ?? 0} archived lead${totals?.archived === 1 ? "" : "s"}`}
               icon={<CalendarClock className="size-5" aria-hidden />}
-              tone="neutral"
+              tone="neutral" color="blue"
             />
           </>
         )}

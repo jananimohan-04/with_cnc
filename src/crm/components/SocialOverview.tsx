@@ -75,42 +75,46 @@ export function SocialOverview({ companyId }: { companyId: string | undefined })
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         {!d ? Array.from({ length: 10 }).map((_, i) => <Card key={i} className="p-4"><Skeleton className="h-3 w-20" /><Skeleton className="mt-3 h-7 w-16" /></Card>) : (
           <>
-            <MetricTile label="Total leads" metric={d.kpis.total_leads} hint={`Last ${d.window_days} days`} icon={<Users className="size-4" />} />
-            <MetricTile label="New today" metric={d.kpis.new_today} icon={<UserPlus className="size-4" />} />
-            <MetricTile label="Unassigned" metric={d.kpis.unassigned} hint="Open leads with no salesperson" icon={<UserMinus className="size-4" />} />
-            <MetricTile label="Contacted" metric={d.kpis.contacted} hint="Reached Contacted or later" />
-            <MetricTile label="Qualified" metric={d.kpis.qualified} hint="Reached Qualified or later" />
-            <MetricTile label="Converted (won)" metric={d.kpis.converted} icon={<Target className="size-4" />} />
-            <MetricTile label="Ad spend" metric={d.kpis.ad_spend} format="money" currency={cur} icon={<Megaphone className="size-4" />} />
-            <MetricTile label="Cost per lead" metric={d.kpis.cost_per_lead} format="money" currency={cur} hint="Spend ÷ leads from ad platforms" />
-            <MetricTile label="Conversion rate" metric={d.kpis.conversion_rate} format="percent" hint="Won ÷ all leads" icon={<Percent className="size-4" />} />
-            <MetricTile label="Revenue (won)" metric={d.kpis.revenue} format="money" currency={cur} icon={<IndianRupee className="size-4" />} />
+            <MetricTile color="blue" label="Total leads" metric={d.kpis.total_leads} hint={`Last ${d.window_days} days`} icon={<Users className="size-4" />} />
+            <MetricTile color="emerald" label="New today" metric={d.kpis.new_today} icon={<UserPlus className="size-4" />} />
+            <MetricTile color="amber" label="Unassigned" metric={d.kpis.unassigned} hint="Open leads with no salesperson" icon={<UserMinus className="size-4" />} />
+            <MetricTile color="cyan" label="Contacted" metric={d.kpis.contacted} hint="Reached Contacted or later" />
+            <MetricTile color="violet" label="Qualified" metric={d.kpis.qualified} hint="Reached Qualified or later" />
+            <MetricTile color="teal" label="Converted (won)" metric={d.kpis.converted} icon={<Target className="size-4" />} />
+            <MetricTile color="pink" label="Ad spend" metric={d.kpis.ad_spend} format="money" currency={cur} icon={<Megaphone className="size-4" />} />
+            <MetricTile color="orange" label="Cost per lead" metric={d.kpis.cost_per_lead} format="money" currency={cur} hint="Spend ÷ leads from ad platforms" />
+            <MetricTile color="indigo" label="Conversion rate" metric={d.kpis.conversion_rate} format="percent" hint="Won ÷ all leads" icon={<Percent className="size-4" />} />
+            <MetricTile color="fuchsia" label="Revenue (won)" metric={d.kpis.revenue} format="money" currency={cur} icon={<IndianRupee className="size-4" />} />
           </>
         )}
       </div>
 
       {d && (d.kpis.pipeline_value?.state !== "unavailable" || d.kpis.roi?.state !== "unavailable") ? (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <MetricTile label="Open pipeline value" metric={d.kpis.pipeline_value} format="money" currency={cur} />
-          <MetricTile label="ROI" metric={d.kpis.roi} format="percent" />
+          <MetricTile color="lime" label="Open pipeline value" metric={d.kpis.pipeline_value} format="money" currency={cur} />
+          <MetricTile color="red" label="ROI" metric={d.kpis.roi} format="percent" />
         </div>
       ) : null}
 
       {/* platform breakdown */}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {(d?.by_platform ?? []).map((p) => (
-          <Card key={p.platform} className="p-4">
+          <div
+            key={p.platform}
+            className="rounded-2xl p-4 text-white shadow-md"
+            style={{ background: `linear-gradient(135deg, ${platformMeta(p.platform).color}, ${platformMeta(p.platform).color}b3)` }}
+          >
             <div className="flex items-center justify-between">
               <PlatformBadge platform={p.platform} />
-              <span className="text-[11px] text-ink-3">{p.converted} won</span>
+              <span className="text-[11px] font-semibold text-white/90">{p.converted} won</span>
             </div>
-            <p className="mt-3 font-display text-2xl font-extrabold text-ink">{p.leads.toLocaleString("en-IN")} <span className="text-xs font-semibold text-ink-3">leads</span></p>
+            <p className="mt-3 font-display text-3xl font-extrabold">{p.leads.toLocaleString("en-IN")} <span className="text-xs font-semibold text-white/85">leads</span></p>
             <div className="mt-2 grid grid-cols-3 gap-2 text-[11px]">
-              <div><p className="text-ink-3">Qualified</p><p className="font-bold text-ink">{p.qualified}</p></div>
-              <div><p className="text-ink-3">Spend</p><p className={`font-bold ${p.spend.state === "unavailable" ? "text-slate-300" : "text-ink"}`}>{p.spend.value === null ? "Not synced" : money(p.spend.value, cur)}</p></div>
-              <div><p className="text-ink-3">Per lead</p><p className={`font-bold ${p.cost_per_lead.state === "unavailable" ? "text-slate-300" : "text-ink"}`}>{p.cost_per_lead.value === null ? "—" : money(p.cost_per_lead.value, cur)}</p></div>
+              <div><p className="text-white/80">Qualified</p><p className="font-bold">{p.qualified}</p></div>
+              <div><p className="text-white/80">Spend</p><p className={`font-bold ${p.spend.state === "unavailable" ? "text-white/60" : ""}`}>{p.spend.value === null ? "Not synced" : money(p.spend.value, cur)}</p></div>
+              <div><p className="text-white/80">Per lead</p><p className={`font-bold ${p.cost_per_lead.state === "unavailable" ? "text-white/60" : ""}`}>{p.cost_per_lead.value === null ? "—" : money(p.cost_per_lead.value, cur)}</p></div>
             </div>
-          </Card>
+          </div>
         ))}
       </div>
 

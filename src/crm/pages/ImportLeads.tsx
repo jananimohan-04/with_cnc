@@ -139,7 +139,7 @@ export default function ImportLeads() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="w-full space-y-6">
       <div className="flex items-center justify-between">
         <Link
           to="/crm/leads"

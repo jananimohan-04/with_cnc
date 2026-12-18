@@ -22,7 +22,6 @@ import {
   Search,
   Settings,
   ShieldCheck,
-  Sparkles,
   SquarePen,
 } from "lucide-react";
 import { useAuth } from "../../providers/AuthProvider";
@@ -253,10 +252,8 @@ export function Sidebar({
         aria-label="Main navigation"
       >
         {/* Brand header */}
-        <div className="flex h-16 shrink-0 items-center gap-3 border-b border-line/80 px-5">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-tr from-brand-700 via-brand-600 to-indigo-500 text-sm font-black text-white shadow-md shadow-brand-500/25">
-            <Sparkles className="size-4.5" />
-          </div>
+        <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-line/80 px-4">
+          <img src="/argus-mark.svg" alt="Argus" className="h-9 w-auto shrink-0 rounded-lg shadow-sm ring-1 ring-line/70" />
           <div className="min-w-0">
             <span className="font-display text-base font-extrabold tracking-tight text-ink block leading-none">
               Argus Leads
@@ -276,8 +273,8 @@ export function Sidebar({
         </div>
 
         {/* Navigation links */}
-        <nav className="flex-1 overflow-y-auto px-3 py-4 scroll-thin space-y-1">
-          <ul className="space-y-1">
+        <nav className="flex-1 overflow-y-auto px-2.5 py-2 scroll-thin">
+          <ul className="space-y-px">
             {visible.map((item) => {
               const Icon = item.icon;
               const label = <span className="truncate">{item.label}</span>;
@@ -289,7 +286,7 @@ export function Sidebar({
                     onClick={onMobileClose}
                     className={({ isActive }) =>
                       [
-                        "group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition-all duration-150",
+                        "group relative flex items-center gap-2.5 rounded-lg px-3 py-[7px] text-xs font-semibold transition-all duration-150",
                         isActive
                           ? "bg-gradient-to-r from-brand-50 to-indigo-50/50 text-brand-700 shadow-2xs"
                           : "text-ink-2 hover:bg-slate-50 hover:text-ink",
@@ -299,10 +296,10 @@ export function Sidebar({
                     {({ isActive }) => (
                       <>
                         {isActive && (
-                          <span className="absolute left-0 top-1/2 -translate-y-1/2 h-6 w-1 rounded-r-full bg-brand-600" />
+                          <span className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-1 rounded-r-full bg-brand-600" />
                         )}
                         <Icon
-                          className={`size-4.5 shrink-0 transition-colors ${
+                          className={`size-4 shrink-0 transition-colors ${
                             isActive ? "text-brand-600" : "text-ink-3 group-hover:text-ink"
                           }`}
                           aria-hidden
@@ -318,11 +315,11 @@ export function Sidebar({
         </nav>
 
         {/* Back to the rest of BI */}
-        <div className="shrink-0 px-3 pb-3">
+        <div className="shrink-0 px-2.5 pb-2">
           <a
             href="/"
             title="Back to Business Intelligence"
-            className="flex items-center gap-2.5 rounded-xl bg-brand-600 px-3 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-brand-700"
+            className="flex items-center gap-2.5 rounded-lg bg-brand-600 px-3 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-brand-700"
           >
             <ArrowLeft className="size-4 shrink-0" aria-hidden />
             <span className="truncate">Back to BI</span>
@@ -330,7 +327,7 @@ export function Sidebar({
         </div>
 
         {/* User profile & sidebar toggle */}
-        <div className="shrink-0 border-t border-line/80 bg-slate-50/40 px-4 py-3.5">
+        <div className="shrink-0 border-t border-line/80 bg-slate-50/40 px-3 py-2">
           <div className="flex items-center gap-3">
             <Avatar name={profile?.full_name} email={user?.email} size="sm" />
             <div className="min-w-0 flex-1">
@@ -352,7 +349,7 @@ export function Sidebar({
             type="button"
             onClick={() => { setHovered(false); onToggle(); }}
             aria-pressed={!unpinned}
-            className="mt-3 hidden w-full items-center justify-center gap-2 rounded-xl border border-line bg-surface py-1.5 text-xs font-semibold text-ink-3 transition hover:border-line-strong hover:text-ink shadow-2xs lg:flex cursor-pointer"
+            className="mt-2 hidden w-full items-center justify-center gap-2 rounded-lg border border-line bg-surface py-1 text-xs font-semibold text-ink-3 transition hover:border-line-strong hover:text-ink shadow-2xs lg:flex cursor-pointer"
           >
             <ChevronRight className={`size-3.5 transition-transform duration-300 ${unpinned ? "" : "rotate-180"}`} aria-hidden />
             {unpinned ? "Pin Menu Open" : "Collapse Menu"}

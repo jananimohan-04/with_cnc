@@ -191,7 +191,7 @@ export default function Campaigns() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5 animate-in">
+    <div className="w-full space-y-5 animate-in">
       <PageHeader
         title="Campaign Manager"
         subtitle="Campaigns, ad sets and spend as reported by each ad platform, next to the leads and sales they brought in."
