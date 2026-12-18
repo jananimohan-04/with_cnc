@@ -1,5 +1,7 @@
 import { PageGuide } from "../components/ui/PageGuide";
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { CampaignReport } from "./CampaignReport";
 import { BarChart3, GitBranch, PieChart, Users } from "lucide-react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
@@ -81,6 +83,34 @@ function BarRow({
  * rather than a plausible-looking chart with invented data.
  */
 export default function Analytics() {
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "campaigns" ? "campaigns" : "overview";
+  const tabs = [
+    { key: "overview", label: "Leads & team" },
+    { key: "campaigns", label: "Campaign report" },
+  ] as const;
+  return (
+    <div className="w-full space-y-3">
+      <div className="flex gap-1 border-b border-line" role="tablist">
+        {tabs.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.key}
+            onClick={() => setParams(t.key === "overview" ? {} : { tab: t.key }, { replace: true })}
+            className={`-mb-px border-b-2 px-3 py-1.5 text-sm font-semibold ${tab === t.key ? "border-brand-600 text-brand-700" : "border-transparent text-ink-3 hover:text-ink"}`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {tab === "campaigns" ? <CampaignReport /> : <AnalyticsOverviewTab />}
+    </div>
+  );
+}
+
+function AnalyticsOverviewTab() {
   const [days, setDays] = useState<number>(30);
 
   const overview = useAsync<AnalyticsOverview>(

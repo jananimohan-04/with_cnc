@@ -10,6 +10,7 @@ import { integrationRoutes } from './integrations';
 import { socialHubRoutes } from './socialhub';
 import { additionalChannelRoutes } from '../integrations/additional/routes';
 import { myDayRoutes } from './myDay';
+import { reportRoutes } from './reports';
 
 export const routes: Route[] = [
   ...accountRoutes,
@@ -22,4 +23,5 @@ export const routes: Route[] = [
   ...socialHubRoutes,
   ...additionalChannelRoutes,
   ...myDayRoutes,
+  ...reportRoutes,
 ];
