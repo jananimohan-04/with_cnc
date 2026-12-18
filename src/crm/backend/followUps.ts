@@ -381,6 +381,17 @@ async function listFollowUps(ctx: Ctx, q: URLSearchParams) {
   if (leadId) query = query.eq('lead_id', leadId);
   if (assignedTo.length) query = query.in('assigned_to', assignedTo);
   if (type) query = query.eq('type', type);
+  // a date range (the Calendar): ISO instants, from inclusive, to exclusive
+  const fromAt = q.get('from');
+  const toAt = q.get('to');
+  if (fromAt) {
+    if (Number.isNaN(Date.parse(fromAt))) invalid('from must be a date and time.');
+    query = query.gte('scheduled_at', new Date(fromAt).toISOString());
+  }
+  if (toAt) {
+    if (Number.isNaN(Date.parse(toAt))) invalid('to must be a date and time.');
+    query = query.lt('scheduled_at', new Date(toAt).toISOString());
+  }
   if (search) {
     const term = sanitiseSearch(search);
     if (term) query = query.or(`title.ilike.*${term}*,description.ilike.*${term}*`);
