@@ -72,7 +72,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
   const [searchParams] = useSearchParams();
   const linkedInvoiceId = searchParams.get('invoice') || '';
   const deliveryId = searchParams.get('delivery') || '';
-  const [tab, setTab] = useState('');
+  const [tab, setTab] = useState('Sales Invoice');
   const [filters, setFilters] = useState({ from: '', to: '', customer: '', status: '', search: '' });
   const [draft, setDraft] = useState(filters);
   // Global Topbar date range feeds the invoice date query (server-side). The page's
@@ -990,6 +990,26 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
     setBusy(true); try { const r = await financeApi.creditNote(selected.id, reason); await reload(); setSelected(await financeApi.invoice(r.id)); } catch (e) { setError(e instanceof Error ? e.message : 'Unable to create credit note.'); } finally { setBusy(false); }
   };
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  // rows-per-page + page arrows; sits on the Add Product / Save line when the entry form is open, else under the table
+  const pagerInForm = !entryOnly && formOpen && !editId;
+  const pagerBar = (
+    <div className="flex items-center gap-3 text-xs text-slate-500">
+      <label className="flex items-center gap-1.5 font-medium text-slate-600">
+        Show
+        <select aria-label="Rows per page" value={pageSize} onChange={e => { const sz = Number(e.target.value); setPageSize(sz); void reload(1, effFilters, tab, sz); }}
+          className="rounded border border-slate-300 bg-white px-2 py-0.5 text-xs font-semibold text-slate-700">
+          {PAGE_SIZE_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+        </select>
+        per page
+      </label>
+      <span className="whitespace-nowrap">{total ? ((page - 1) * pageSize + 1) : 0}-{Math.min(page * pageSize, total)} of {total}</span>
+      <div className="flex items-center gap-1">
+        <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => void reload(page - 1)} className="p-0.5 hover:bg-slate-100 rounded disabled:opacity-40"><ChevronLeft size={16} /></button>
+        <span className="font-semibold whitespace-nowrap">{page} / {pageCount}</span>
+        <button type="button" aria-label="Next page" disabled={page >= pageCount} onClick={() => void reload(page + 1)} className="p-0.5 hover:bg-slate-100 rounded disabled:opacity-40"><ChevronRight size={16} /></button>
+      </div>
+    </div>
+  );
 
   const [tableStatusFilter, setTableStatusFilter] = useState('All');
 
@@ -1560,6 +1580,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
           >
             <span className="text-xs leading-none">+</span> Add Product
           </button>
+          {pagerInForm && <div className="ml-2">{pagerBar}</div>}
         </div>
 
         {!editId && (
@@ -1814,24 +1835,9 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
             </tbody>
           </table>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 p-2 border-t text-xs text-slate-500">
-          <div className="flex items-center gap-3">
-            <label className="flex items-center gap-1.5 font-medium text-slate-600">
-              Show
-              <select aria-label="Rows per page" value={pageSize} onChange={e => { const sz = Number(e.target.value); setPageSize(sz); void reload(1, effFilters, tab, sz); }}
-                className="rounded border border-slate-300 bg-white px-2 py-0.5 text-xs font-semibold text-slate-700">
-                {PAGE_SIZE_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-              </select>
-              per page
-            </label>
-            <span>{total ? ((page - 1) * pageSize + 1) : 0}-{Math.min(page * pageSize, total)} of {total}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button disabled={page <= 1} onClick={() => void reload(page - 1)} className="p-1 hover:bg-slate-100 rounded disabled:opacity-40"><ChevronLeft size={16} /></button>
-            <span className="font-semibold">{page} / {pageCount}</span>
-            <button disabled={page >= pageCount} onClick={() => void reload(page + 1)} className="p-1 hover:bg-slate-100 rounded disabled:opacity-40"><ChevronRight size={16} /></button>
-          </div>
-        </div>
+        {!pagerInForm && (
+          <div className="flex justify-end p-2 border-t">{pagerBar}</div>
+        )}
       </Card>
     </div>
 
