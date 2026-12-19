@@ -34,6 +34,7 @@ import {
   MessageSquare,
   Camera,
   Network,
+  Images,
   Layers,
   PhoneCall,
   type LucideIcon,
@@ -76,6 +77,7 @@ export const navSections: NavSection[] = [
       { label: 'Product Roadmap', icon: Milestone, page: 'product-roadmap', iconClass: 'text-teal-300', module: 'product-roadmap' },
       { label: 'Product Routing', icon: ClipboardList, page: 'product-blueprint', iconClass: 'text-lime-300', module: 'product-blueprint' },
       { label: 'Mind Map', icon: Network, page: 'mind-map/workspace', iconClass: 'text-cyan-400', module: 'mind-map' },
+      { label: 'Library', icon: Images, page: 'library', iconClass: 'text-pink-400', module: 'library' },
     ],
   },
   {
@@ -178,6 +180,7 @@ export const pageTitles: Record<string, string> = {
   'whatsapp': 'WhatsApp',
   'crm': 'CRM',
   'mind-map': 'Project Mind Map',
+  'library': 'Library',
   'mind-map/workspace': 'Mind Map',
   'mind-map/bi': 'BI Mind Map',
   'mind-map/create': 'Create Mind Map',

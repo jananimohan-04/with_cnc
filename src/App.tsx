@@ -119,6 +119,7 @@ import { SimCallsPage } from './pages/simcalls/SimCallsPage';
 import { WhatsAppPage } from './pages/whatsapp/WhatsAppPage';
 import { SimCallsGate } from './pages/simcalls/SimSetup';
 import { MindMapWorkspacePage } from './pages/mindmap/MindMapWorkspacePage';
+const LibraryPage = React.lazy(() => import('./pages/library/LibraryPage').then((m) => ({ default: m.LibraryPage })));
 import { BiMindMapPage } from './pages/mindmap/BiMindMapPage';
 import { MindMapEditorPage } from './pages/mindmap/MindMapEditorPage';
 import { AssistantDock } from '@/components/AssistantDock';
@@ -283,6 +284,7 @@ function MainLayout() {
             {/* Mind Map opens straight on the create / my mind maps page (the project map was removed) */}
             <Route path="/mind-map" element={<Navigate to="/mind-map/workspace" replace />} />
             <Route path="/mind-map/workspace" element={<MindMapWorkspacePage />} />
+            <Route path="/library" element={<React.Suspense fallback={null}><LibraryPage /></React.Suspense>} />
             <Route path="/mind-map/bi" element={<BiMindMapPage />} />
             <Route path="/mind-map/create" element={<Navigate to="/mind-map/workspace" replace />} />
             <Route path="/mind-map/editor/:id" element={<MindMapEditorPage />} />
