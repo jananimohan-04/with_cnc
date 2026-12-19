@@ -4,6 +4,7 @@
 
 import { PERMISSIONS } from '../lib/permissions';
 import { T, dbError, invalid, people, requirePerm, socialHubReady, type Ctx, type Route } from './core';
+import { memo } from './memo';
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 type FieldError = { field: string; message: string };
@@ -74,7 +75,13 @@ async function fetchAll(
 
 const since = (days: number) => new Date(Date.now() - days * DAY).toISOString();
 
-async function fetchLeads(ctx: Ctx, days: number): Promise<Row[]> {
+// The Analytics tab asks four questions about the same window at once: they share one read of each table.
+const SHARE_MS = 20_000;
+const fetchLeads = (ctx: Ctx, days: number) => memo(`an-leads:${ctx.companyId}:${ctx.userId}:${days}`, SHARE_MS, () => readLeads(ctx, days));
+const fetchFollowUps = (ctx: Ctx, days: number) => memo(`an-fu:${ctx.companyId}:${ctx.userId}:${days}`, SHARE_MS, () => readFollowUps(ctx, days));
+const fetchMembers = (ctx: Ctx) => memo(`an-members:${ctx.companyId}:${ctx.userId}`, SHARE_MS, () => readMembers(ctx));
+
+async function readLeads(ctx: Ctx, days: number): Promise<Row[]> {
   const from = since(days);
   // won_at (when the lead became a customer) comes with the SocialHub update; without it the last edit stands in
   const cols = 'id, status, priority, source, campaign, assigned_to, created_by, tags, created_at, updated_at, next_follow_up_at, archived_at, organization'
@@ -91,7 +98,7 @@ async function fetchLeads(ctx: Ctx, days: number): Promise<Row[]> {
   }
 }
 
-async function fetchFollowUps(ctx: Ctx, days: number): Promise<Row[]> {
+async function readFollowUps(ctx: Ctx, days: number): Promise<Row[]> {
   const from = since(days);
   try {
     return await fetchAll((a, b) =>
@@ -106,7 +113,7 @@ async function fetchFollowUps(ctx: Ctx, days: number): Promise<Row[]> {
 }
 
 /** Active CRM members with a display name (replaces company_members + profiles). */
-async function fetchMembers(ctx: Ctx): Promise<{ user_id: string; role: string; name: string }[]> {
+async function readMembers(ctx: Ctx): Promise<{ user_id: string; role: string; name: string }[]> {
   try {
     return (await people(ctx))
       .filter((p) => p.role)

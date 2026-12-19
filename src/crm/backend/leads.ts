@@ -11,6 +11,7 @@ import {
   type Ctx, type Req, type Route,
 } from './core';
 import { nudgeConversions } from './conversions';
+import { memo } from './memo';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** A database row (crm_* tables are not in a generated Database type). */
@@ -1117,11 +1118,15 @@ function filtersFromQuery(q: URLSearchParams, unassigned: boolean | undefined): 
 /** GET /leads/campaign-names: the campaign names on this company's leads, for the Leads campaign filter. */
 async function campaignNames(ctx: Ctx) {
   need(ctx, PERMISSIONS.LEAD_READ);
+  return memo(`campaigns:${ctx.companyId}:${ctx.userId}`, 60_000, () => readCampaignNames(ctx));
+}
+
+async function readCampaignNames(ctx: Ctx) {
   const counts = new Map<string, number>();
   let blank = 0;
   for (let from = 0; from < 100_000; from += 1000) {
     const res = await ctx.db.from(T.leads).select('campaign').eq('company_id', ctx.companyId).is('deleted_at', null)
-      .range(from, from + 999);
+      .order('id').range(from, from + 999);
     if (res.error) break;
     const rows = (res.data ?? []) as Row[];
     for (const r of rows) {
@@ -1182,7 +1187,7 @@ async function loadLeadKeys(ctx: Ctx): Promise<LeadKeys> {
   const add = (k: string, id: string) => { const g = groups.get(k); if (g) g.push(id); else groups.set(k, [id]); };
   for (let from = 0; from < 100_000; from += 1000) {
     const res = await ctx.db.from(T.leads).select('id, email, phone, external_id, tags, deleted_at, created_at')
-      .eq('company_id', ctx.companyId).order('created_at', { ascending: true }).range(from, from + 999);
+      .eq('company_id', ctx.companyId).order('created_at', { ascending: true }).order('id').range(from, from + 999);
     if (res.error) break;
     const rows = (res.data ?? []) as Row[];
     for (const l of rows) {
@@ -1219,7 +1224,30 @@ async function loadCameAgainRefs(ctx: Ctx): Promise<Set<string>> {
 /** GET /leads/duplicate-ids: the leads that share an e-mail or phone with another lead (Leads shows them in rose). */
 async function duplicateIds(ctx: Ctx) {
   need(ctx, PERMISSIONS.LEAD_READ);
-  return { ids: [...(await loadLeadKeys(ctx)).duplicateIds] };
+  // the same for every filter and page of the Leads list, so it is read once and shared for a minute
+  return memo(`dup-ids:${ctx.companyId}:${ctx.userId}`, 60_000, () => readDuplicateIds(ctx));
+}
+
+/** Only what the pink "possible duplicate" mark needs: id, e-mail, phone of the live leads. */
+async function readDuplicateIds(ctx: Ctx): Promise<{ ids: string[] }> {
+  const groups = new Map<string, string[]>();
+  const add = (k: string, id: string) => { const g = groups.get(k); if (g) g.push(id); else groups.set(k, [id]); };
+  for (let from = 0; from < 100_000; from += 1000) {
+    const res = await ctx.db.from(T.leads).select('id, email, phone')
+      .eq('company_id', ctx.companyId).is('deleted_at', null).order('id').range(from, from + 999);
+    if (res.error) break;
+    const rows = (res.data ?? []) as Row[];
+    for (const l of rows) {
+      const email = String(l.email ?? '').trim().toLowerCase();
+      const phone = phoneKey(l.phone);
+      if (email) add(`e:${email}`, String(l.id));
+      if (phone) add(`p:${phone}`, String(l.id));
+    }
+    if (rows.length < 1000) break;
+  }
+  const ids = new Set<string>();
+  for (const list of groups.values()) if (new Set(list).size > 1) list.forEach((id) => ids.add(id));
+  return { ids: [...ids] };
 }
 
 /**

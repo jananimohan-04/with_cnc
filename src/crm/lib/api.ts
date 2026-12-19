@@ -111,6 +111,30 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   }
 
   const { routes } = await import("../backend/routes");
+  // a change drops the short-lived shared reads (backend/memo.ts), before and after, so nothing stale is kept
+  const changes = method.toUpperCase() !== "GET";
+  const { forgetReads } = changes ? await import("../backend/memo") : { forgetReads: () => undefined };
+  if (changes) forgetReads();
+  try {
+    return await dispatch<T>(routes, method, cleanPath, params, userId, body, formData, signal);
+  } finally {
+    if (changes) forgetReads();
+  }
+}
+
+async function dispatch<T>(
+  routes: Awaited<typeof import("../backend/routes")>["routes"],
+  method: string,
+  cleanPath: string,
+  params: URLSearchParams,
+  userId: string,
+  body: unknown,
+  formData: FormData | undefined,
+  signal: AbortSignal | undefined,
+): Promise<T> {
+  if (!session.companyId || !session.role) {
+    throw new ApiError(403, { code: "forbidden", message: "You do not have access to the Leads CRM in this company." } as ApiErrorBody);
+  }
   for (const route of routes) {
     if (route.method !== method.toUpperCase()) continue;
     const found = matchPath(route.path, cleanPath);
