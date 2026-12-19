@@ -1,13 +1,15 @@
 // Campaign report (Analytics & Reports → Campaigns). Read-only: spend comes from the platforms' own synced
 // numbers, leads/conversions/revenue from the CRM. Once a day it presses the existing Sync for those allowed to.
 import { useEffect, useRef, useState } from "react";
-import { Download, Megaphone, RefreshCw } from "lucide-react";
+import { Download, FileSpreadsheet, FileText, Megaphone, RefreshCw } from "lucide-react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useAuth } from "../providers/AuthProvider";
 import { useToast } from "../providers/ToastProvider";
 import { autoSyncAds, canAutoSync, AUTO_SYNCS } from "../lib/autoSync";
 import { downloadFile, formatRelative, toCsv } from "../lib/format";
+import { downloadXlsx } from "../../lib/xlsxWrite";
+import { downloadPdfTable } from "../lib/pdfTable";
 import { StatCard, TableWrap, Td, Th } from "../components/ui/pagebits";
 import { Badge, Button, Card, CardHeader, EmptyState, ErrorState, Input, Select, Skeleton } from "../components/ui/primitives";
 
@@ -71,6 +73,7 @@ export function CampaignReport() {
   const [to, setTo] = useState(ymd(new Date()));
   const [platform, setPlatform] = useState("");
   const [syncing, setSyncing] = useState(false);
+  const [exporting, setExporting] = useState<"" | "xlsx" | "pdf">("");
 
   const report = useAsync<Report>(
     (signal) =>
@@ -118,14 +121,56 @@ export function CampaignReport() {
   const num = (n: number | null) => (n === null || n === undefined ? "—" : n.toLocaleString());
   const pctTxt = (n: number | null) => (n === null || n === undefined ? "—" : `${n}%`);
 
+  const HEAD = ["Campaign", "Platform", "Status", "Spend", "Impressions", "Clicks", "CTR %", "Platform leads", "CRM leads", "Contacted",
+    "Qualified", "Won", "Lost", "Conversion %", "Revenue", "Cost per lead", "Cost per conversion", "ROI %"];
+  const line = (r: Line) => [r.name, PLATFORM_LABEL[r.platform] ?? r.platform, r.status ?? "", r.spend ?? "", r.impressions ?? "", r.clicks ?? "",
+    r.ctr ?? "", r.platform_leads ?? "", r.leads, r.contacted, r.qualified, r.won, r.lost, r.conversion_rate ?? "", r.revenue,
+    r.cost_per_lead ?? "", r.cost_per_conversion ?? "", r.roi ?? ""];
+
   function exportCsv() {
     if (!data) return;
-    const head = ["Campaign", "Platform", "Status", "Spend", "Impressions", "Clicks", "CTR %", "Platform leads", "CRM leads", "Contacted",
-      "Qualified", "Won", "Lost", "Conversion %", "Revenue", "Cost per lead", "Cost per conversion", "ROI %"];
-    const line = (r: Line) => [r.name, PLATFORM_LABEL[r.platform] ?? r.platform, r.status ?? "", r.spend ?? "", r.impressions ?? "", r.clicks ?? "",
-      r.ctr ?? "", r.platform_leads ?? "", r.leads, r.contacted, r.qualified, r.won, r.lost, r.conversion_rate ?? "", r.revenue,
-      r.cost_per_lead ?? "", r.cost_per_conversion ?? "", r.roi ?? ""];
-    downloadFile(`campaign-report_${data.from}_${data.to}.csv`, toCsv(head, [...data.rows.map(line), line(data.totals)]));
+    downloadFile(`campaign-report_${data.from}_${data.to}.csv`, toCsv(HEAD, [...data.rows.map(line), line(data.totals)]));
+  }
+
+  async function exportFile(kind: "xlsx" | "pdf") {
+    if (!data) return;
+    setExporting(kind);
+    const name = `campaign-report_${data.from}_${data.to}`;
+    const period = `${data.from} to ${data.to}${platform ? ` · ${PLATFORMS.find((p) => p.value === platform)?.label ?? platform}` : ""}`;
+    const amount = (n: number | null) => (n === null || n === undefined ? "-" : n.toLocaleString(undefined, { maximumFractionDigits: 2 }));
+    try {
+      if (kind === "xlsx") {
+        downloadXlsx(name, [
+          { name: "Campaigns", rows: [HEAD, ...data.rows.map(line), line({ ...data.totals, name: "Total", platform: "", status: null })],
+            widths: [34, 12, 12, 12, 12, 10, 8, 13, 10, 10, 10, 7, 7, 13, 12, 13, 18, 8] },
+          { name: "How it is counted", widths: [24, 110], rows: [
+            ["Figure", "Meaning"],
+            ["Period", `${period} (${currentCompany?.name ?? ""})${data.currency ? `, amounts in ${data.currency}` : ""}`],
+            ["Spend, impressions, clicks", "As reported by the ad platform at its last sync"],
+            ["Platform leads", "Leads the ad platform counted"],
+            ["CRM leads ... Lost", "Leads in the CRM attributed to the campaign, and how far they got"],
+            ["Revenue", "Won value typed on the campaign's won leads"],
+            ["Cost per lead / conversion, ROI", "Spend divided by CRM leads / won leads; ROI = (revenue - spend) / spend"],
+          ] },
+        ]);
+      } else {
+        await downloadPdfTable({
+          filename: name,
+          title: "Campaign report",
+          lines: [`${currentCompany?.name ?? ""} · ${period}${data.currency ? ` · amounts in ${data.currency}` : ""}`, `Made ${new Date().toLocaleString()}`],
+          head: ["Campaign", "Platform", "Status", "Spend", "Impr.", "Clicks", "CTR %", "Leads", "Qualified", "Won", "Conv. %", "Revenue", "Cost/lead", "Cost/conv.", "ROI %"],
+          body: data.rows.map((r) => [r.name, PLATFORM_LABEL[r.platform] ?? r.platform, r.status ?? "-", amount(r.spend), r.impressions ?? "-", r.clicks ?? "-",
+            r.ctr ?? "-", r.leads, r.qualified, r.won, r.conversion_rate ?? "-", amount(r.revenue), amount(r.cost_per_lead), amount(r.cost_per_conversion), r.roi ?? "-"]),
+          foot: ["Total", "", "", amount(data.totals.spend), data.totals.impressions ?? "-", data.totals.clicks ?? "-", data.totals.ctr ?? "-", data.totals.leads,
+            data.totals.qualified, data.totals.won, data.totals.conversion_rate ?? "-", amount(data.totals.revenue), amount(data.totals.cost_per_lead),
+            amount(data.totals.cost_per_conversion), data.totals.roi ?? "-"],
+        });
+      }
+    } catch (e) {
+      toast.fromError(e, "Could not make the file");
+    } finally {
+      setExporting("");
+    }
   }
 
   const t = data?.totals;
@@ -162,7 +207,9 @@ export function CampaignReport() {
               {syncing ? "Updating ad numbers…" : fresh.length ? `Last synced: ${fresh.join(" · ")}` : "No ad platform synced yet"}
             </span>
             <Button size="sm" icon={<RefreshCw className={`size-3.5 ${report.loading || syncing ? "animate-spin" : ""}`} />} onClick={() => void report.refetch()}>Refresh</Button>
-            <Button size="sm" icon={<Download className="size-3.5" />} onClick={exportCsv} disabled={!data?.rows.length}>Export CSV</Button>
+            <Button size="sm" icon={<FileSpreadsheet className="size-3.5" />} loading={exporting === "xlsx"} onClick={() => void exportFile("xlsx")} disabled={!data?.rows.length}>Excel</Button>
+            <Button size="sm" icon={<FileText className="size-3.5" />} loading={exporting === "pdf"} onClick={() => void exportFile("pdf")} disabled={!data?.rows.length}>PDF</Button>
+            <Button size="sm" icon={<Download className="size-3.5" />} onClick={exportCsv} disabled={!data?.rows.length}>CSV</Button>
           </div>
         </div>
       </Card>

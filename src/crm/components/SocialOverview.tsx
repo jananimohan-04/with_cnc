@@ -2,7 +2,7 @@
 // Every value comes from /socialhub/overview (real rows); each tile says whether it is synced, estimated or unavailable.
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { BarChart3, IndianRupee, Megaphone, Percent, Target, UserMinus, UserPlus, Users } from "lucide-react";
+import { BarChart3, IndianRupee, Megaphone, Percent, Target, UserMinus, UserPlus, Users, XCircle } from "lucide-react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { STATUS_LABELS } from "../lib/types";
@@ -89,10 +89,11 @@ export function SocialOverview({ companyId }: { companyId: string | undefined })
         )}
       </div>
 
-      {d && (d.kpis.pipeline_value?.state !== "unavailable" || d.kpis.roi?.state !== "unavailable") ? (
+      {d ? (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <MetricTile color="lime" label="Open pipeline value" metric={d.kpis.pipeline_value} format="money" currency={cur} />
-          <MetricTile color="red" label="ROI" metric={d.kpis.roi} format="percent" />
+          {d.kpis.lost ? <MetricTile color="red" label="Lost" metric={d.kpis.lost} hint={`Last ${d.window_days} days`} icon={<XCircle className="size-4" />} /> : null}
+          {d.kpis.pipeline_value?.state !== "unavailable" ? <MetricTile color="lime" label="Open pipeline value" metric={d.kpis.pipeline_value} format="money" currency={cur} /> : null}
+          {d.kpis.roi?.state !== "unavailable" ? <MetricTile color="indigo" label="ROI" metric={d.kpis.roi} format="percent" /> : null}
         </div>
       ) : null}
 

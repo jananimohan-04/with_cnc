@@ -102,6 +102,7 @@ async function overview(ctx: Ctx, q: URLSearchParams) {
     contacted: synced(contacted),
     qualified: synced(qualified),
     converted: synced(won.length),
+    lost: synced(leads.filter((l) => l.status === 'lost').length),
     ad_spend: hasSpend ? synced(r2(spend)) : unavailable('No advertising data synced yet: connect an ad account in Integrations.'),
     cost_per_lead: !hasSpend ? unavailable('Needs synced advertising spend.')
       : paidLeads === 0 ? unavailable('No leads from ad platforms in this period.')
