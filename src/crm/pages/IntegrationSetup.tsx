@@ -9,7 +9,7 @@ import { useAsync } from "../lib/hooks";
 import { useToast } from "../providers/ToastProvider";
 import { Button, Card, Input } from "../components/ui/primitives";
 
-type KeyName = "META_APP_ID" | "META_APP_SECRET" | "META_WEBHOOK_VERIFY_TOKEN" | "LINKEDIN_CLIENT_ID" | "LINKEDIN_CLIENT_SECRET" | "LINKEDIN_ADS_API"
+type KeyName = "META_APP_ID" | "META_APP_SECRET" | "META_WEBHOOK_VERIFY_TOKEN" | "LINKEDIN_CLIENT_ID" | "LINKEDIN_CLIENT_SECRET" | "LINKEDIN_ADS_API" | "LINKEDIN_SHARE" | "LINKEDIN_COMMUNITY_API"
   | "GOOGLE_ADS_CLIENT_ID" | "GOOGLE_ADS_CLIENT_SECRET" | "GOOGLE_ADS_DEVELOPER_TOKEN" | "GOOGLE_ADS_LOGIN_CUSTOMER_ID";
 interface KeyState { set: boolean; from_server: boolean; value: string | null }
 export interface AppKeys {
@@ -219,6 +219,7 @@ export function IntegrationSetup({ onSaved }: { onSaved: () => void }) {
             </Step>
             <Step n={2} title="Turn on the products">
               <p>On the <b>Products</b> tab request <b>Sign In with LinkedIn using OpenID Connect</b> and <b>Lead Sync</b> (lead gen forms). LinkedIn may take a few days to approve Lead Sync.</p>
+              <p>BI asks LinkedIn only for what the app has: posting and company Page rights are asked for only after you switch them on in step 6. If LinkedIn shows <i>"Bummer, something went wrong"</i>, a switch is on for a product the app does not have yet.</p>
             </Step>
             <Step n={3} title="Copy the Client ID and Client Secret here" done={liReady}>
               <p>Open the <b>Auth</b> tab and copy the <b>Client ID</b> and the <b>Primary Client Secret</b>.</p>
@@ -237,8 +238,27 @@ export function IntegrationSetup({ onSaved }: { onSaved: () => void }) {
             <Step n={5} title="Connect">
               <p>Press <b>Connect</b> on the LinkedIn card below and sign in with a LinkedIn account that is an admin of your company Page.</p>
             </Step>
+            <Step n={6} title="Posting (optional)" done={d.keys.LINKEDIN_SHARE?.value === "yes" || d.keys.LINKEDIN_COMMUNITY_API?.value === "yes"}>
+              <p>Switch these on only after the product shows as <b>Added</b> on the app's <b>Products</b> tab, then press <b>Reconnect</b> on the LinkedIn card.</p>
+              {([
+                ["LINKEDIN_SHARE", "Share on LinkedIn", "post as the person who connects (Social Publisher)"],
+                ["LINKEDIN_COMMUNITY_API", "Community Management API", "post as your company Page and list the Pages you manage"],
+              ] as const).map(([key, product, what]) => {
+                const on = d.keys[key]?.value === "yes";
+                return (
+                  <div key={key} className="mt-2 flex flex-wrap items-center gap-2">
+                    <span className="min-w-[12rem] flex-1 text-sm"><b>{product}</b> <span className="text-ink-3">({what})</span></span>
+                    {editable ? (
+                      <Button size="sm" variant={on ? "secondary" : "primary"} loading={saving} onClick={() => void saveValues({ [key]: on ? "no" : "yes" })}>
+                        {on ? "On (turn off)" : "Approved — turn on"}
+                      </Button>
+                    ) : <span className="text-xs text-ink-3">{on ? "On." : "Off."}</span>}
+                  </div>
+                );
+              })}
+            </Step>
             {d.keys.LINKEDIN_ADS_API ? (
-              <Step n={6} title="Campaign reporting (optional)" done={d.keys.LINKEDIN_ADS_API.value === "yes"}>
+              <Step n={7} title="Campaign reporting (optional)" done={d.keys.LINKEDIN_ADS_API.value === "yes"}>
                 <p>To see LinkedIn campaigns and spend in Campaign Manager, request the <b>Advertising API</b> product for the app. Only after LinkedIn approves it, switch this on and press <b>Reconnect</b> (asking for it earlier makes LinkedIn refuse the sign-in).</p>
                 {editable ? (
                   <Button size="sm" variant={d.keys.LINKEDIN_ADS_API.value === "yes" ? "secondary" : "primary"} loading={saving}

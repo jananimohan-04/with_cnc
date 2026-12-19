@@ -60,10 +60,17 @@ const META_OPTIONAL_SCOPES = ['ads_read', 'ads_management', 'business_management
 const LI_AUTH = 'https://www.linkedin.com/oauth/v2/authorization';
 const LI_TOKEN = 'https://www.linkedin.com/oauth/v2/accessToken';
 const LI_USERINFO = 'https://api.linkedin.com/v2/userinfo';
-const LI_SCOPES = ['openid', 'profile', 'email', 'w_organization_social', 'rw_organization_admin', 'w_member_social'];
-// Only asked for once the Advertising API is approved for the app (LinkedIn refuses the whole sign-in otherwise).
-const LI_ADS_SCOPES = ['r_ads', 'r_ads_reporting', 'rw_ads'];
-const liScopes = () => (/^(yes|true|1|on)$/i.test(env('LINKEDIN_ADS_API')) ? [...LI_SCOPES, ...LI_ADS_SCOPES] : LI_SCOPES);
+// LinkedIn refuses the WHOLE sign-in ("Bummer, something went wrong") when it is asked for a permission whose
+// product the app does not have. So only "Sign In with LinkedIn using OpenID Connect" is always asked for; the rest
+// only once the matching product is approved and switched on in Integrations → Set up → LinkedIn.
+const LI_SCOPES = ['openid', 'profile', 'email'];
+const LI_SHARE_SCOPES = ['w_member_social'];                              // product "Share on LinkedIn"   (LINKEDIN_SHARE)
+const LI_ORG_SCOPES = ['w_organization_social', 'rw_organization_admin']; // "Community Management API"   (LINKEDIN_COMMUNITY_API)
+const LI_ADS_SCOPES = ['r_ads', 'r_ads_reporting', 'rw_ads'];            // "Advertising API"              (LINKEDIN_ADS_API)
+const liOn = (k) => /^(yes|true|1|on)$/i.test(env(k));
+/** What the sign-in must return to count as connected (the Advertising API is optional on top). */
+const liCoreScopes = () => [...LI_SCOPES, ...(liOn('LINKEDIN_SHARE') ? LI_SHARE_SCOPES : []), ...(liOn('LINKEDIN_COMMUNITY_API') ? LI_ORG_SCOPES : [])];
+const liScopes = () => [...liCoreScopes(), ...(liOn('LINKEDIN_ADS_API') ? LI_ADS_SCOPES : [])];
 
 /** An error with an HTTP status and a code, in the envelope the CRM pages understand. */
 class CrmError extends Error {
@@ -251,7 +258,7 @@ const linkedin = {
   label: 'LinkedIn',
   documentation: 'https://learn.microsoft.com/linkedin/consumer/integrations/self-serve/sign-in-with-linkedin-v2',
   missing: linkedinMissing,
-  requiredScopes: LI_SCOPES,
+  get requiredScopes() { return liCoreScopes(); },
   authorizeUrl({ redirect, state, challenge }) {
     const q = new URLSearchParams({ response_type: 'code', client_id: env('LINKEDIN_CLIENT_ID'), redirect_uri: redirect, scope: liScopes().join(' '), state });
     if (challenge) { q.set('code_challenge', challenge); q.set('code_challenge_method', 'S256'); }

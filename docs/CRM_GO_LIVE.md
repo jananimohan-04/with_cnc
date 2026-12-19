@@ -86,6 +86,7 @@ In the Meta app, do the following:
 | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` | From the LinkedIn developer app. The client secret also checks the signature on every LinkedIn lead webhook: a webhook without a valid signature is refused. |
 | `LINKEDIN_WEBHOOK_KEY` | Optional. Only if LinkedIn signs the webhooks with a different key than the client secret. |
 | `LINKEDIN_REDIRECT_URI` | Optional, default `{PUBLIC_API_URL}/api/crm/oauth/linkedin/callback` |
+| `LINKEDIN_SHARE`, `LINKEDIN_COMMUNITY_API` | `yes` only after the LinkedIn app has the **Share on LinkedIn** / **Community Management API** product (or use the switches in Integrations → Set up → LinkedIn). Without them BI asks only for sign-in. Asking for a product the app lacks makes LinkedIn show "Bummer, something went wrong". |
 | `LINKEDIN_ADS_API` | Set to `yes` only after LinkedIn approves the Advertising API. Before that, LinkedIn refuses the sign-in if the advertising permissions are requested. |
 
 ---
