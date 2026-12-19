@@ -21,7 +21,7 @@ interface PortalState {
 }
 
 export function LeadPortalCard({ lead, onChanged }: { lead: Lead; onChanged: () => void }) {
-  const { role, user, currentCompany } = useAuth();
+  const { role, user } = useAuth();
   const toast = useToast();
   const state = useAsync<PortalState>((signal) => api.get(`/leads/${lead.id}/portal`, undefined, { signal }), [lead.id]);
   const [url, setUrl] = useState("");
@@ -64,9 +64,6 @@ export function LeadPortalCard({ lead, onChanged }: { lead: Lead; onChanged: () 
   }
 
   const s = state.data;
-  const company = currentCompany?.name ?? "us";
-  const text = `Hello ${lead.full_name.split(/\s+/)[0]}, here is your private page with ${company}: see how your enquiry is going and send us a message any time. ${url}`;
-  const phone = lead.phone ? whatsappNumber(lead.phone) : "";
   const open = (s?.requests ?? []).filter((r) => r.status === "open");
 
   return (
@@ -81,25 +78,7 @@ export function LeadPortalCard({ lead, onChanged }: { lead: Lead; onChanged: () 
         {s?.ready ? (
           <>
             <p className="text-xs text-ink-3">A private page for this customer (no sign-up): how the enquiry is going, the next appointment, and a place to send a message, ask for a call back, raise a service request, give feedback or refer someone.</p>
-            {url ? (
-              <div className="space-y-2 rounded-lg bg-surface-2 p-2">
-                <input readOnly value={url} onFocus={(e) => e.currentTarget.select()} className="w-full rounded border border-line bg-surface px-2 py-1 font-mono text-[11px]" />
-                <p className="text-[11px] text-ink-3">Shown only now: copy or send it. You can always make a new one.</p>
-                <div className="flex flex-wrap gap-1.5">
-                  <Button size="sm" variant="secondary" icon={<Copy className="size-3.5" />} onClick={() => void navigator.clipboard.writeText(url).then(() => toast.success("Link copied."), () => toast.error("Copy failed", "Select the link and copy it."))}>Copy</Button>
-                  {phone ? (
-                    <a href={`https://wa.me/${phone}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer">
-                      <Button size="sm" variant="secondary" icon={<MessageCircle className="size-3.5" />}>WhatsApp</Button>
-                    </a>
-                  ) : null}
-                  {lead.email ? (
-                    <a href={`mailto:${lead.email}?subject=${encodeURIComponent(`Your enquiry with ${company}`)}&body=${encodeURIComponent(text)}`}>
-                      <Button size="sm" variant="secondary" icon={<Mail className="size-3.5" />}>E-mail</Button>
-                    </a>
-                  ) : null}
-                </div>
-              </div>
-            ) : null}
+            {url ? <PortalLinkBox url={url} lead={lead} /> : null}
             {mayShare ? (
               <div className="flex flex-wrap gap-1.5">
                 <Button size="sm" variant="primary" loading={busy} icon={<Globe className="size-3.5" />} onClick={() => void make()}>
@@ -128,5 +107,33 @@ export function LeadPortalCard({ lead, onChanged }: { lead: Lead; onChanged: () 
         ) : null}
       </div>
     </Card>
+  );
+}
+
+/** A fresh portal link with Copy / WhatsApp / E-mail (the message is written for the customer). */
+export function PortalLinkBox({ url, lead }: { url: string; lead: Pick<Lead, "full_name" | "phone" | "email"> }) {
+  const { currentCompany } = useAuth();
+  const toast = useToast();
+  const company = currentCompany?.name ?? "us";
+  const text = `Hello ${lead.full_name.split(/\s+/)[0]}, here is your private page with ${company}: see how your enquiry is going and send us a message any time. ${url}`;
+  const phone = lead.phone ? whatsappNumber(lead.phone) : "";
+  return (
+    <div className="space-y-2 rounded-lg bg-surface-2 p-2">
+      <input readOnly value={url} onFocus={(e) => e.currentTarget.select()} className="w-full rounded border border-line bg-surface px-2 py-1 font-mono text-[11px]" />
+      <p className="text-[11px] text-ink-3">Shown only now: copy or send it. You can always make a new one.</p>
+      <div className="flex flex-wrap gap-1.5">
+        <Button size="sm" variant="secondary" icon={<Copy className="size-3.5" />} onClick={() => void navigator.clipboard.writeText(url).then(() => toast.success("Link copied."), () => toast.error("Copy failed", "Select the link and copy it."))}>Copy</Button>
+        {phone ? (
+          <a href={`https://wa.me/${phone}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer">
+            <Button size="sm" variant="secondary" icon={<MessageCircle className="size-3.5" />}>WhatsApp</Button>
+          </a>
+        ) : null}
+        {lead.email ? (
+          <a href={`mailto:${lead.email}?subject=${encodeURIComponent(`Your enquiry with ${company}`)}&body=${encodeURIComponent(text)}`}>
+            <Button size="sm" variant="secondary" icon={<Mail className="size-3.5" />}>E-mail</Button>
+          </a>
+        ) : null}
+      </div>
+    </div>
   );
 }

@@ -2,15 +2,18 @@
 // feedback, referrals), open first. A link is made on each lead's page.
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Gift, Inbox, Star, Wrench } from "lucide-react";
+import { Gift, Globe, Inbox, Search, Star, Wrench } from "lucide-react";
 import { api } from "../lib/api";
-import { useAsync } from "../lib/hooks";
+import { useAsync, useDebounced } from "../lib/hooks";
 import { useAuth } from "../providers/AuthProvider";
 import { useToast } from "../providers/ToastProvider";
 import { formatDateTime, formatRelative } from "../lib/format";
 import { PORTAL_KIND_LABELS, PORTAL_KIND_STYLES, requestSummary, type PortalKind, type PortalRequest } from "../lib/portalRequests";
 import { PageHeader, StatCard } from "../components/ui/pagebits";
-import { Button, Card, EmptyState, Select, Skeleton } from "../components/ui/primitives";
+import { Button, Card, EmptyState, Input, Select, Skeleton } from "../components/ui/primitives";
+import { Modal } from "../components/ui/Modal";
+import { PortalLinkBox } from "../components/LeadPortalCard";
+import type { Lead } from "../lib/types";
 
 interface Payload {
   ready: boolean;
@@ -30,6 +33,7 @@ export default function CustomerRequests() {
     [currentCompany?.id, status, kind, mine],
   );
   const [busy, setBusy] = useState<string | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
   const s = res.data?.summary;
 
   async function mark(r: PortalRequest) {
@@ -48,8 +52,12 @@ export default function CustomerRequests() {
     <div className="space-y-3">
       <PageHeader
         title="Customer Portal"
-        subtitle="What customers sent from their private page. Make a customer's link on their lead page."
+        subtitle="What customers sent from their private page. Make a link here, or on the lead's own page."
+        actions={res.data?.ready && role !== "viewer" && role !== "marketing" ? (
+          <Button variant="primary" size="sm" icon={<Globe className="size-4" />} onClick={() => setShareOpen(true)}>Make a portal link</Button>
+        ) : null}
       />
+      {shareOpen ? <ShareLinkModal onClose={() => setShareOpen(false)} /> : null}
       {res.data && !res.data.ready ? <Card className="border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{res.data.message}</Card> : null}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -108,5 +116,66 @@ export default function CustomerRequests() {
         )}
       </Card>
     </div>
+  );
+}
+
+/** Pick a lead, make its private link and send it, without leaving this page. */
+function ShareLinkModal({ onClose }: { onClose: () => void }) {
+  const toast = useToast();
+  const [term, setTerm] = useState("");
+  const search = useDebounced(term, 300);
+  const [picked, setPicked] = useState<Lead | null>(null);
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const leads = useAsync<{ data: Lead[] }>(
+    (signal) => api.get("/leads", { search, page: 1, page_size: 8, view: "active", sort: "updated_at", order: "desc" }, { signal }),
+    [search],
+  );
+
+  async function make(lead: Lead) {
+    setPicked(lead);
+    setUrl("");
+    setBusy(true);
+    try {
+      const r = await api.post<{ url: string }>(`/leads/${lead.id}/portal-link`);
+      setUrl(r.url);
+    } catch (e) {
+      toast.fromError(e, "Could not make the link.");
+      setPicked(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title="Make a portal link" description="Choose the customer, then copy the link or send it by WhatsApp or e-mail.">
+      {picked && url ? (
+        <div className="space-y-3">
+          <p className="text-sm text-ink">Link for <b>{picked.full_name}</b>:</p>
+          <PortalLinkBox url={url} lead={picked} />
+          <Button size="sm" variant="ghost" onClick={() => { setPicked(null); setUrl(""); }}>Choose another lead</Button>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <div className="relative">
+            <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-3" aria-hidden />
+            <Input autoFocus value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Search by name, phone or e-mail" className="pl-8" />
+          </div>
+          {leads.loading && !leads.data ? <Skeleton className="h-24 w-full" /> : null}
+          <ul className="divide-y divide-line rounded-lg border border-line">
+            {(leads.data?.data ?? []).map((l) => (
+              <li key={l.id} className="flex items-center gap-2 px-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-semibold text-ink">{l.full_name}</div>
+                  <div className="truncate text-[11px] text-ink-3">{[l.phone, l.email, l.organization].filter(Boolean).join(" · ") || "No contact details"}</div>
+                </div>
+                <Button size="sm" variant="secondary" loading={busy && picked?.id === l.id} disabled={busy} onClick={() => void make(l)}>Make link</Button>
+              </li>
+            ))}
+            {leads.data && !leads.data.data.length ? <li className="px-3 py-4 text-center text-xs text-ink-3">No leads found.</li> : null}
+          </ul>
+        </div>
+      )}
+    </Modal>
   );
 }
