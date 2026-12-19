@@ -28,9 +28,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The name Meta shows for each stage (Events Manager → the dataset → Conversion Leads). */
 const META_EVENT = {
-  contacted: 'Contacted', interested: 'Interested', qualified: 'Qualified', proposal: 'Proposal Sent',
-  negotiation: 'Negotiation', converted: 'Won',
+  contacted: 'Contacted', interested: 'Interested', qualified: 'Qualified', demo: 'Demo Scheduled', quotation: 'Quotation',
+  proforma: 'Proforma Invoice', proposal: 'Proposal Sent', negotiation: 'Negotiation', paid: 'Payment Done', converted: 'Won',
 };
+/** Stages that carry the lead's value (its won value, or else its expected value). */
+const VALUE_STAGES = ['paid', 'converted'];
+const valueOf = (lead) => Number(lead.won_value) > 0 ? Number(lead.won_value) : (Number(lead.expected_value) > 0 ? Number(lead.expected_value) : 0);
 
 const digits = (v) => String(v || '').replace(/\D/g, '');
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
@@ -61,8 +64,8 @@ function metaEvent(ev, lead, s) {
   const em = hashEmail(lead.email); if (em) userData.em = [em];
   const ph = hashPhone(lead.phone, s.country_code || '91'); if (ph) userData.ph = [ph];
   const custom = { event_source: 'crm', lead_event_source: 'Argus Business Intelligence' };
-  if (ev.stage === 'converted' && Number(lead.won_value) > 0) {
-    custom.value = Number(lead.won_value);
+  if (VALUE_STAGES.includes(ev.stage) && valueOf(lead) > 0) {
+    custom.value = valueOf(lead);
     custom.currency = String(s.currency || 'INR').toUpperCase().slice(0, 3);
   }
   const event = {
@@ -87,8 +90,8 @@ function googleConversion(ev, lead, cid, actionId, currency) {
   if (utm.gclid) c.gclid = String(utm.gclid);
   else if (utm.gbraid) c.gbraid = String(utm.gbraid);
   else if (utm.wbraid) c.wbraid = String(utm.wbraid);
-  if (ev.stage === 'converted' && Number(lead.won_value) > 0) {
-    c.conversionValue = Number(lead.won_value);
+  if (VALUE_STAGES.includes(ev.stage) && valueOf(lead) > 0) {
+    c.conversionValue = valueOf(lead);
     c.currencyCode = String(currency || 'INR').toUpperCase().slice(0, 3);
   }
   return c;
@@ -183,7 +186,7 @@ function mountConversions(app, h) {
       await finish(ev, { status: 'skipped', last_error: 'Conversion tracking for this platform was switched off before it was sent.' });
       return 'skipped';
     }
-    const { data: rows } = await db().from('crm_leads').select('id, source, external_id, email, phone, utm, won_value, deleted_at')
+    const { data: rows } = await db().from('crm_leads').select('id, source, external_id, email, phone, utm, won_value, expected_value, deleted_at')
       .eq('id', ev.lead_id).eq('company_id', ev.company_id).limit(1);
     const lead = rows && rows[0];
     if (!lead || lead.deleted_at) { await finish(ev, { status: 'skipped', last_error: 'The lead was deleted.' }); return 'skipped'; }

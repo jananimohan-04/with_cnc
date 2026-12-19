@@ -13,6 +13,10 @@ import {
 import { PageHeader, StatCard, TableWrap, Td, Th } from "../components/ui/pagebits";
 import { Button, Card, CardHeader, EmptyState, Field, Input, Select, Skeleton } from "../components/ui/primitives";
 import { formatDateTime } from "../lib/format";
+import { HIDDEN_STATUSES, STATUS_LABELS, type LeadStatus } from "../lib/types";
+
+/** The company's own name for a stage (Settings), else ours. */
+const stageName = (s: string) => STATUS_LABELS[s as LeadStatus] ?? STAGE_LABEL[s] ?? s;
 
 interface RunResult { sent: number; failed: number; skipped: number; retry: number; setup_needed?: boolean }
 
@@ -119,7 +123,7 @@ export default function Conversions() {
                         <Link to={`/crm/leads/${e.lead_id}`} className="font-semibold text-brand-700 hover:underline">{e.lead_name ?? "Lead"}</Link>
                       </Td>
                       <Td>{e.provider === "facebook" ? "Meta" : "Google Ads"}</Td>
-                      <Td>{STAGE_LABEL[e.stage] ?? e.stage}</Td>
+                      <Td>{stageName(e.stage)}</Td>
                       <Td>
                         <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_STYLE[e.status]}`}>
                           {e.status === "queued" ? "Waiting" : e.status === "sent" ? "Sent" : e.status === "failed" ? "Not accepted" : "Skipped"}
@@ -241,10 +245,10 @@ function ProviderCard({
         <div>
           <p className="mb-1 text-xs font-semibold text-ink-2">Send when a lead reaches</p>
           <div className="flex flex-wrap gap-1.5">
-            {CONVERSION_STAGES.map((s) => (
+            {CONVERSION_STAGES.filter((s) => !HIDDEN_STATUSES.has(s) || stages.includes(s)).map((s) => (
               <label key={s} className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-xs ${stages.includes(s) ? "border-brand-400 bg-brand-50 text-brand-800" : "border-line text-ink-2"}`}>
                 <input type="checkbox" className="size-3.5" disabled={disabled} checked={stages.includes(s)} onChange={() => toggleStage(s)} />
-                {STAGE_LABEL[s]}
+                {stageName(s)}
                 {meta ? <span className="text-[10px] text-ink-3">“{META_EVENT_NAME[s]}”</span> : null}
               </label>
             ))}
@@ -272,7 +276,7 @@ function ProviderCard({
               <Field label="Phone country code" hint="Added to 10-digit numbers.">
                 <Input disabled={disabled} value={vals.country_code ?? "91"} onChange={(e) => set({ country_code: e.target.value })} />
               </Field>
-              <Field label="Currency" hint="For the Won value.">
+              <Field label="Currency" hint="For the value sent.">
                 <Input disabled={disabled} value={vals.currency ?? "INR"} maxLength={3} onChange={(e) => set({ currency: e.target.value.toUpperCase() })} />
               </Field>
             </div>
@@ -285,7 +289,7 @@ function ProviderCard({
             </div>
             {stages.length === 0 ? <p className="text-xs text-ink-3">Choose a stage above.</p> : null}
             {CONVERSION_STAGES.filter((s) => stages.includes(s)).map((s) => (
-              <Field key={s} label={`${STAGE_LABEL[s]} →`}>
+              <Field key={s} label={`${stageName(s)} →`}>
                 <Select disabled={disabled} value={vals.actions?.[s]?.id ?? ""} onChange={(e) => {
                   const o = actionOptions(s).find((x) => x.id === e.target.value);
                   const next = { ...(vals.actions ?? {}) };
@@ -297,7 +301,7 @@ function ProviderCard({
                 </Select>
               </Field>
             ))}
-            <Field label="Currency" hint="For the Won value.">
+            <Field label="Currency" hint="For the value sent.">
               <Input disabled={disabled} className="max-w-[8rem]" value={vals.currency ?? ""} placeholder="Account's" maxLength={3} onChange={(e) => set({ currency: e.target.value.toUpperCase() })} />
             </Field>
           </>
@@ -315,7 +319,7 @@ function ProviderCard({
           )}
         </div>
         <p className="text-[11px] text-ink-3">
-          Only stage changes after it is switched on are sent{meta ? "; Meta takes them for up to 7 days" : ""}. The value sent with Won is the lead's won value.
+          Only stage changes after it is switched on are sent{meta ? "; Meta takes them for up to 7 days" : ""}. Payment Done and Won carry the lead's won value (or its expected value).
         </p>
       </div>
     </Card>

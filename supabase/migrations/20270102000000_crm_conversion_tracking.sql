@@ -27,10 +27,14 @@ create table if not exists public.crm_conversion_settings (
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now(),
   primary key (company_id, provider),
-  constraint crm_conversion_settings_provider_check check (provider in ('facebook', 'google_ads')),
-  constraint crm_conversion_settings_stages_check check (
-    stages <@ array['contacted', 'interested', 'qualified', 'proposal', 'negotiation', 'converted']::text[])
+  constraint crm_conversion_settings_provider_check check (provider in ('facebook', 'google_ads'))
 );
+-- the stages that can be sent: every pipeline stage after New / Assigned except Lost (also fixes a first version
+-- of this file that missed Demo, Quotation, Proforma and Payment Done)
+alter table public.crm_conversion_settings drop constraint if exists crm_conversion_settings_stages_check;
+alter table public.crm_conversion_settings add constraint crm_conversion_settings_stages_check check (
+  stages <@ array['contacted', 'interested', 'qualified', 'demo', 'quotation', 'proforma', 'proposal', 'negotiation',
+                  'paid', 'converted']::text[]);
 
 alter table public.crm_conversion_settings enable row level security;
 drop policy if exists crm_conversion_settings_select on public.crm_conversion_settings;

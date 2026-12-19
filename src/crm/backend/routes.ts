@@ -16,6 +16,7 @@ import { scoringRoutes } from './scoring';
 import { webFormRoutes } from './webForms';
 import { customerPortalRoutes } from './customerPortal';
 import { conversionRoutes } from './conversions';
+import { insightRoutes } from './insights';
 
 export const routes: Route[] = [
   ...accountRoutes,
@@ -25,6 +26,7 @@ export const routes: Route[] = [
   ...followUpRoutes,
   ...notificationRoutes,
   ...analyticsRoutes,
+  ...insightRoutes,
   ...integrationRoutes,
   ...socialHubRoutes,
   ...additionalChannelRoutes,

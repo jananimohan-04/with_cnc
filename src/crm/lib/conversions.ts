@@ -3,19 +3,20 @@
 export const CONVERSION_PROVIDERS = ['facebook', 'google_ads'] as const;
 export type ConversionProvider = (typeof CONVERSION_PROVIDERS)[number];
 
-/** The stages that can be reported (the database allows the same list). */
-export const CONVERSION_STAGES = ['contacted', 'interested', 'qualified', 'proposal', 'negotiation', 'converted'] as const;
+/** The stages that can be reported (the database also allows the older Proposal / Negotiation, not offered now). */
+export const CONVERSION_STAGES = ['contacted', 'interested', 'qualified', 'demo', 'quotation', 'proforma', 'paid', 'converted'] as const;
+export const OLD_CONVERSION_STAGES = ['proposal', 'negotiation'] as const;
 export type ConversionStage = (typeof CONVERSION_STAGES)[number];
 
 export const STAGE_LABEL: Record<string, string> = {
-  contacted: 'Contacted', interested: 'Interested', qualified: 'Qualified', proposal: 'Proposal sent',
-  negotiation: 'Negotiation', converted: 'Won',
+  contacted: 'Contacted', interested: 'Interested', qualified: 'Qualified', demo: 'Demo Scheduled', quotation: 'Quotation',
+  proforma: 'Proforma Invoice', proposal: 'Proposal sent', negotiation: 'Negotiation', paid: 'Payment Done', converted: 'Won',
 };
 
 /** The event name Meta shows for each stage (must match server/crm/conversions.cjs). */
 export const META_EVENT_NAME: Record<string, string> = {
-  contacted: 'Contacted', interested: 'Interested', qualified: 'Qualified', proposal: 'Proposal Sent',
-  negotiation: 'Negotiation', converted: 'Won',
+  contacted: 'Contacted', interested: 'Interested', qualified: 'Qualified', demo: 'Demo Scheduled', quotation: 'Quotation',
+  proforma: 'Proforma Invoice', proposal: 'Proposal Sent', negotiation: 'Negotiation', paid: 'Payment Done', converted: 'Won',
 };
 
 export const PROVIDER_LABEL: Record<ConversionProvider, string> = { facebook: 'Meta (Facebook / Instagram)', google_ads: 'Google Ads' };

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { CampaignReport } from "./CampaignReport";
 import { TeamReport } from "./TeamReport";
+import { InsightsReport } from "./InsightsReport";
 import { BarChart3, GitBranch, PieChart, Users } from "lucide-react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
@@ -85,11 +86,13 @@ function BarRow({
  */
 export default function Analytics() {
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "campaigns" ? "campaigns" : params.get("tab") === "team" ? "team" : "overview";
+  const asked = params.get("tab");
+  const tab = asked === "campaigns" || asked === "team" || asked === "insights" ? asked : "overview";
   const tabs = [
     { key: "overview", label: "Leads & team" },
     { key: "team", label: "Team performance" },
     { key: "campaigns", label: "Campaign report" },
+    { key: "insights", label: "Insights" },
   ] as const;
   return (
     <div className="w-full space-y-3">
@@ -107,7 +110,7 @@ export default function Analytics() {
           </button>
         ))}
       </div>
-      {tab === "campaigns" ? <CampaignReport /> : tab === "team" ? <TeamReport /> : <AnalyticsOverviewTab />}
+      {tab === "campaigns" ? <CampaignReport /> : tab === "team" ? <TeamReport /> : tab === "insights" ? <InsightsReport /> : <AnalyticsOverviewTab />}
     </div>
   );
 }

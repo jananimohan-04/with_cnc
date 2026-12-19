@@ -11,7 +11,7 @@
 //   POST /conversions/events/:id/retry    -> same                               (server)
 import { PERMISSIONS } from '../lib/permissions';
 import {
-  CONVERSION_PROVIDERS, CONVERSION_STAGES,
+  CONVERSION_PROVIDERS, CONVERSION_STAGES, OLD_CONVERSION_STAGES,
   type ConversionEvent, type ConversionProvider, type ConversionSetting,
 } from '../lib/conversions';
 import { dbError, fail, requirePerm, type Ctx, type Route } from './core';
@@ -113,7 +113,7 @@ async function saveSettings(ctx: Ctx, p: ConversionProvider, body: Row) {
   manage(ctx);
   await gate(ctx);
   const stages = Array.isArray(body.stages)
-    ? [...new Set((body.stages as unknown[]).map(String).filter((s) => (CONVERSION_STAGES as readonly string[]).includes(s)))]
+    ? [...new Set((body.stages as unknown[]).map(String).filter((s) => ([...CONVERSION_STAGES, ...OLD_CONVERSION_STAGES] as readonly string[]).includes(s)))]
     : ['converted'];
   if (!stages.length) fail(422, 'validation_error', 'Choose at least one stage to send.');
   const s = (body.settings && typeof body.settings === 'object' ? body.settings : {}) as Row;
