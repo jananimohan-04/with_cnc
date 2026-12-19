@@ -415,7 +415,9 @@ module.exports = function mountGoogleAds(app, h) {
       if (!db()) return res.status(503).json({ error: 'unavailable' });
       const payload = req.body && typeof req.body === 'object' ? req.body : {};
       const conn = await findConnection(companyId, 'google_ads', 'id, settings').catch(() => null);
-      const keys = [conn && conn.settings && conn.settings.webhook_key, P.env('GOOGLE_ADS_WEBHOOK_KEY')].filter(Boolean);
+      // the company's own key; the server-wide GOOGLE_ADS_WEBHOOK_KEY only for a company that has none of its own yet
+      const own = conn && conn.settings && conn.settings.webhook_key;
+      const keys = [own || P.env('GOOGLE_ADS_WEBHOOK_KEY')].filter(Boolean);
       const given = String(payload.google_key || '');
       if (!given || !keys.some((k) => P.safeEqual(k, given))) {
         await logEvent(companyId, 'google_ads', 'webhook_rejected', 'A Google Ads lead arrived with a wrong or missing key and was refused.', { level: 'warn' });
@@ -450,11 +452,15 @@ module.exports = function mountGoogleAds(app, h) {
   });
 
   /** The company's lead form webhook key (made once, shown once) for the Integrations card. */
-  async function webhookDetails(companyId) {
+  async function webhookDetails(companyId, canManage) {
     const conn = await findConnection(companyId, 'google_ads', 'id, settings');
     if (!conn) return { endpoint_url: P.googleAdsWebhookUrl(companyId), signing_secret: null, has_secret: !!P.env('GOOGLE_ADS_WEBHOOK_KEY'), instructions: 'Connect Google Ads first; a webhook key for your lead forms is made then.' };
     let key = conn.settings && conn.settings.webhook_key;
     let fresh = false;
+    // shown only once, so only someone who manages integrations may be the one to see it
+    if (!key && !canManage) {
+      return { endpoint_url: P.googleAdsWebhookUrl(companyId), signing_secret: null, has_secret: false, instructions: 'An owner, admin or marketing person sees the webhook key the first time they open this page.' };
+    }
     if (!key) {
       key = 'gak_' + crypto.randomBytes(24).toString('base64url');
       const r = await db().from('crm_social_connections').update({ settings: { ...(conn.settings || {}), webhook_key: key } }).eq('id', conn.id);

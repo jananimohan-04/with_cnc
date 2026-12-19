@@ -784,8 +784,20 @@ function mountMetaAds(app, h) {
     return clean;
   }
 
+  /** fetch() that re-checks every redirect hop, so a public address cannot bounce the server into a private network. */
+  async function fetchPublic(url, init) {
+    let current = url;
+    for (let hop = 0; hop < 5; hop++) {
+      const r = await fetch(current, { ...init, redirect: 'manual' });
+      const next = r.status >= 300 && r.status < 400 ? r.headers.get('location') : null;
+      if (!next) return r;
+      current = await assertSafePublicHost(new URL(next, current).toString());
+    }
+    throw new CrmError(422, 'validation_error', 'The media address redirects too many times.');
+  }
+
   async function uploadImageBytesToMeta(adAccount, token, sourceUrl, imageName) {
-    const file = await fetch(sourceUrl, { signal: AbortSignal.timeout(20000) });
+    const file = await fetchPublic(sourceUrl, { signal: AbortSignal.timeout(20000) });
     if (!file.ok) throw new CrmError(422, 'validation_error', 'The image file could not be read.');
     const len = Number(file.headers.get('content-length') || 0);
     if (len > 30 * 1024 * 1024) throw new CrmError(422, 'validation_error', 'Images can be up to 30 MB.');

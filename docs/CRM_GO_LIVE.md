@@ -30,10 +30,12 @@ Run each file once, from `supabase/migrations/`, in the order below. Every file 
 | 12 | `20261231000000_crm_web_forms.sql` | Web forms and landing pages | 1 |
 | 13 | `20270101000000_crm_customer_portal.sql` | Customer portal links and requests | 1 |
 | 14 | `20270102000000_crm_conversion_tracking.sql` | Conversion tracking to Meta / Google Ads | 4 |
+| 15 | `20270103000000_crm_security_hardening.sql` | Tighter write rules: no record can be moved to another company, campaign drafts stay in their company, portal links can only be revoked from the app, notes only by people who can still write | 1–14 (run it last) |
 
 Important:
 
 - **Do not run file 4 again after files 6, 7, 10 or 11.** Running it again puts back the older source and stage lists and the older automation functions. If it does get run again, run 6, 7, 10 and 11 once more afterwards.
+- **Run file 15 again after running file 1, 5 or 13 again.** Those files put back the older, looser rules that file 15 tightens.
 - **If file 14 was run before 19 Dec 2026, run it once more.** The later version also accepts the Demo, Quotation, Proforma and Payment Done stages.
 - **The CRM tells you when an update is missing.** Until an update is run, its page shows a note naming the file, and the rest of the CRM keeps working.
 
@@ -49,7 +51,7 @@ After changing any of these, redeploy.
 |---------|------------|
 | `TOKEN_ENCRYPTION_KEY` | A Fernet key. Platform sign-ins are stored encrypted with it, and nothing is saved without it. Do not change it later: saved connections would have to be made again. |
 | `PUBLIC_API_URL` | This site's address, for example `https://with-cnc.vercel.app`. Platform callbacks, web form links and portal links use it. |
-| `CRON_SECRET` | Protects the daily run at `/api/crm/cron/automations`. It runs at 03:30 UTC (09:00 India time) and sends follow-up summaries, scheduled automations, queued messages and waiting conversion events. |
+| `CRON_SECRET` | **Set this.** Protects the daily run at `/api/crm/cron/automations`. Without it the address still works but anyone can trigger it (at most once per 10 minutes). It runs at 03:30 UTC (09:00 India time) and sends follow-up summaries, scheduled automations, queued messages and waiting conversion events. |
 
 ### Meta (Facebook / Instagram lead ads, campaigns, inbox, conversion tracking)
 
@@ -81,7 +83,8 @@ In the Meta app, do the following:
 
 | Setting | Notes |
 |---------|-------|
-| `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` | From the LinkedIn developer app |
+| `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` | From the LinkedIn developer app. The client secret also checks the signature on every LinkedIn lead webhook: a webhook without a valid signature is refused. |
+| `LINKEDIN_WEBHOOK_KEY` | Optional. Only if LinkedIn signs the webhooks with a different key than the client secret. |
 | `LINKEDIN_REDIRECT_URI` | Optional, default `{PUBLIC_API_URL}/api/crm/oauth/linkedin/callback` |
 | `LINKEDIN_ADS_API` | Set to `yes` only after LinkedIn approves the Advertising API. Before that, LinkedIn refuses the sign-in if the advertising permissions are requested. |
 

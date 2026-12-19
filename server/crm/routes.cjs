@@ -43,13 +43,21 @@ module.exports = function mountCrm(app, SB, mailer) {
   const nowIso = () => new Date().toISOString();
 
   const send = (res, e) => {
+    if (e instanceof CrmError && e.status >= 500 && e.code === 'internal_error' && !String((res.req && (res.req.originalUrl || res.req.url)) || '').startsWith('/api/crm/companies/')) {
+      console.warn('crm:', e.message);
+      return res.status(e.status).json({ code: e.code, message: 'Something went wrong. Please try again.' });
+    }
     if (e instanceof CrmError) return res.status(e.status).json({ code: e.code, message: e.message, details: e.details || undefined });
     const msg = e && e.message ? e.message : String(e);
     if (/crm_(social_connections|integration_logs|webhook_events|oauth_states|leads)|crm_role_for/i.test(msg) && /does not exist|schema cache|PGRST20[25]|42P01|42883/i.test(msg)) {
       return res.status(503).json({ code: 'setup_needed', message: 'Lead capture is not set up in the database yet (run the Leads CRM integrations SQL first).' });
     }
     console.warn('crm:', msg);
-    return res.status(500).json({ code: 'internal_error', message: msg || 'Something went wrong.' });
+    // database / internal wording only goes to signed-in company routes; public addresses (webhooks, forms, portal)
+    // get a plain message so table and column names never reach strangers
+    const path = String((res.req && (res.req.originalUrl || res.req.url)) || '');
+    const signedInRoute = path.startsWith('/api/crm/companies/');
+    return res.status(500).json({ code: 'internal_error', message: signedInRoute && msg ? msg : 'Something went wrong. Please try again.' });
   };
   const must = (r) => { if (r.error) throw r.error instanceof Error ? r.error : new Error(r.error.message || 'Database error.'); return r.data; };
 
@@ -117,6 +125,9 @@ module.exports = function mountCrm(app, SB, mailer) {
     try { await loadAppKeys(false); } catch (e) { console.warn('crm app keys:', e && e.message); }
     next();
   });
+
+  // a sign-in callback only goes ahead for the signed-in person who started it (registered before every callback)
+  require('./oauthHandoff.cjs')(app, { db, P, CrmError, caller, send });
 
   /** Signed-in person and whether they are a BI Super Admin (the only ones who may change app-wide keys). */
   async function signedIn(req) {
@@ -300,11 +311,12 @@ module.exports = function mountCrm(app, SB, mailer) {
   }
 
   /** Web address + (once) the signing secret for the company's own form. */
-  async function websiteFormDetails(companyId, userId) {
+  async function websiteFormDetails(companyId, userId, canManage) {
     const connection = await findConnection(companyId, 'website_form', 'id, settings');
     let secret = connection && connection.settings ? connection.settings.signing_secret : null;
     let fresh = false;
-    if (!connection) {
+    // the key is shown only once, so only someone who manages integrations may be the one to see it
+    if (!connection && canManage) {
       // first look at the form integration: mint a signing secret. It is shown once, then only as has_secret.
       secret = P.newSigningSecret();
       try {
@@ -326,16 +338,16 @@ module.exports = function mountCrm(app, SB, mailer) {
     };
   }
 
-  async function entryFor(companyId, name, userId) {
+  async function entryFor(companyId, name, userId, canManage) {
     const entry = await statusFor(companyId, name);
     if (name === 'google_ads') {
       entry.callback_url = P.redirectUri(name);
-      Object.assign(entry, await googleAds.webhookDetails(companyId));
+      Object.assign(entry, await googleAds.webhookDetails(companyId, canManage));
     } else if (P.OAUTH_PROVIDERS.includes(name)) {
       entry.callback_url = P.redirectUri(name);
       entry.webhook_url = P.webhookUrl(name);
     } else {
-      Object.assign(entry, await websiteFormDetails(companyId, userId));
+      Object.assign(entry, await websiteFormDetails(companyId, userId, canManage));
     }
     return entry;
   }
@@ -346,7 +358,8 @@ module.exports = function mountCrm(app, SB, mailer) {
     try {
       const me = await caller(req, READ_ROLES);
       const integrations = [];
-      for (const name of P.PROVIDER_NAMES) integrations.push(await entryFor(me.companyId, name, me.userId));
+      const canManage = MANAGE_ROLES.includes(me.role);
+      for (const name of P.PROVIDER_NAMES) integrations.push(await entryFor(me.companyId, name, me.userId, canManage));
       res.json({ integrations });
     } catch (e) { send(res, e); }
   });
@@ -355,7 +368,7 @@ module.exports = function mountCrm(app, SB, mailer) {
     try {
       const me = await caller(req, READ_ROLES);
       providerOr404(req.params.provider);
-      res.json(await entryFor(me.companyId, req.params.provider, me.userId));
+      res.json(await entryFor(me.companyId, req.params.provider, me.userId, MANAGE_ROLES.includes(me.role)));
     } catch (e) { send(res, e); }
   });
 
@@ -868,14 +881,14 @@ module.exports = function mountCrm(app, SB, mailer) {
       if (!db()) throw new CrmError(503, 'unavailable', 'The server is not connected to the database.');
       const raw = await rawBodyOf(req);
       const sig = req.headers['x-li-signature'] ? String(req.headers['x-li-signature']) : null;
-      // The original recorded X-Li-Signature without checking it. When LINKEDIN_WEBHOOK_KEY is set it is checked here
-      // (hex HMAC-SHA256 of the raw body, optionally prefixed "hmacsha256=").
-      const liKey = P.env('LINKEDIN_WEBHOOK_KEY');
-      if (liKey) {
-        const expected = crypto.createHmac('sha256', liKey).update(raw).digest('hex');
-        const got = String(sig || '').trim().replace(/^hmacsha256=/i, '');
-        if (!got || !P.safeEqual(expected, got)) throw new CrmError(403, 'invalid_signature', 'Signature verification failed.', { header: 'X-LI-Signature' });
-      }
+      // Always checked: LinkedIn signs every webhook with the app's client secret (X-Li-Signature, hex HMAC-SHA256 of
+      // the raw body, optionally prefixed "hmacsha256="). LINKEDIN_WEBHOOK_KEY overrides the key when set. Without a
+      // key nothing is accepted, so nobody can post made-up leads.
+      const liKey = P.env('LINKEDIN_WEBHOOK_KEY') || P.env('LINKEDIN_CLIENT_SECRET');
+      if (!liKey) throw new CrmError(503, 'integration_not_configured', 'LinkedIn is not configured on this server.');
+      const expected = crypto.createHmac('sha256', liKey).update(raw).digest('hex');
+      const got = String(sig || '').trim().replace(/^hmacsha256=/i, '');
+      if (!got || !P.safeEqual(expected, got)) throw new CrmError(403, 'invalid_signature', 'Signature verification failed.', { header: 'X-LI-Signature' });
       const payload = jsonFrom(raw, req);
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new CrmError(422, 'validation_error', 'The webhook body must be a JSON object.');
       // subscription challenge: acknowledge it so LinkedIn marks the address verified
@@ -968,10 +981,19 @@ module.exports = function mountCrm(app, SB, mailer) {
   // ------------------------------------------------------------------ automations (daily, Vercel cron)
   let automationOutbox = null; // set below, once the Additional Channels module is mounted
   let conversions = null;      // set below (conversion tracking)
+  let lastOpenCron = 0;        // when the cron last ran without CRON_SECRET
   app.get('/api/crm/cron/automations', async (req, res) => {
     try {
       const secret = String(process.env.CRON_SECRET || '');
-      if (secret && req.headers.authorization !== `Bearer ${secret}`) return res.status(401).json({ error: 'unauthorized' });
+      if (secret) {
+        if (!P.safeEqual(`Bearer ${secret}`, String(req.headers.authorization || ''))) return res.status(401).json({ error: 'unauthorized' });
+      } else {
+        // no CRON_SECRET in Vercel yet: still runs (so the daily job keeps working), but a stranger cannot fire it
+        // over and over; set CRON_SECRET to close it completely
+        if (Date.now() - lastOpenCron < 10 * 60_000) return res.status(429).json({ error: 'Ran a moment ago. Set CRON_SECRET in Vercel to protect this address.' });
+        lastOpenCron = Date.now();
+        console.warn('crm cron: CRON_SECRET is not set, so /api/crm/cron/automations is open (limited to once per 10 minutes).');
+      }
       if (!db()) return res.status(503).json({ error: 'The server is not connected to the database.' });
       // morning follow-up summary for every salesperson (independent of the automations below)
       let digest = { sent: 0 };
@@ -989,11 +1011,26 @@ module.exports = function mountCrm(app, SB, mailer) {
   });
 
   // ------------------------------------------------------------------ website form
+  const formHits = new Map(); // ip|company -> recent post times (per server instance: a speed bump, not a wall)
+  function formFlood(key) {
+    const now = Date.now();
+    const list = (formHits.get(key) || []).filter((t) => now - t < 10 * 60_000);
+    list.push(now);
+    formHits.set(key, list);
+    if (formHits.size > 5000) for (const k of [...formHits.keys()].slice(0, 1000)) formHits.delete(k);
+    return list.length > 20;
+  }
+  const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || '';
+  function sameSite(target, from) {
+    try { return !!from && new URL(String(target)).host === new URL(String(from)).host; } catch { return false; }
+  }
   app.post('/api/crm/webhooks/website-form/:companyId', async (req, res) => {
     try {
       if (!db()) throw new CrmError(503, 'unavailable', 'The server is not connected to the database.');
       const companyId = String(req.params.companyId || '');
       if (!UUID.test(companyId)) throw new CrmError(404, 'not_found', 'Unknown form address.');
+      // a speed bump against floods: at most 20 posts per address per company in 10 minutes
+      if (formFlood(`${clientIp(req)}|${companyId}`)) throw new CrmError(429, 'rate_limited', 'Too many submissions. Please wait a few minutes and try again.');
       const raw = await rawBodyOf(req);
       const payload = jsonFrom(raw, req);
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new CrmError(422, 'validation_error', 'The webhook body must be a JSON object.');
@@ -1035,7 +1072,9 @@ module.exports = function mountCrm(app, SB, mailer) {
       formRow._attribution = attribution({ campaign_id: utm.utm_id, location: locationOf(flat), utm });
       const r = await storeLead(formRow);
       const redirectTo = typeof payload._redirect === 'string' ? payload._redirect : (typeof payload.redirect === 'string' ? payload.redirect : '');
-      const goBack = /^https?:\/\//i.test(redirectTo) && String(req.headers['content-type'] || '').includes('application/x-www-form-urlencoded');
+      // only back to the site the form sits on (same host as the page that posted it), never anywhere a stranger names
+      const goBack = /^https?:\/\//i.test(redirectTo) && String(req.headers['content-type'] || '').includes('application/x-www-form-urlencoded')
+        && sameSite(redirectTo, req.headers.origin || req.headers.referer);
       if (r.outcome === 'duplicate') {
         if (goBack) return res.redirect(303, redirectTo);
         return res.json({ received: true, duplicate: true, message: 'That submission has already been recorded.' });

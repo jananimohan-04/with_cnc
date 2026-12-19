@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
@@ -154,6 +154,31 @@ export default function Integrations() {
   const resultStatus = searchParams.get("status");
   const resultMessage = searchParams.get("message");
   const resultAccount = searchParams.get("account");
+
+  // Back from a provider's sign-in page: the server only finishes the connection once this signed-in person confirms
+  // they started it (?oauth_confirm=<state>&oauth_q=<the provider's answer>). Someone else's link stops here.
+  const confirmState = searchParams.get("oauth_confirm");
+  const confirmAnswer = searchParams.get("oauth_q");
+  const confirming = useRef(false);
+  useEffect(() => {
+    if (!confirmState || confirming.current) return;
+    confirming.current = true;
+    const params = new URLSearchParams(searchParams);
+    params.delete("oauth_confirm");
+    params.delete("oauth_q");
+    // the provider's code leaves the address bar and history straight away
+    setSearchParams(params, { replace: true });
+    api.post<{ continue_url: string }>("/oauth/confirm", { state: confirmState, q: confirmAnswer ?? "" })
+      .then((r) => {
+        if (!r?.continue_url) throw new Error("The server did not return the next step.");
+        window.location.replace(r.continue_url);
+      })
+      .catch((error) => {
+        confirming.current = false;
+        toast.fromError(error, "The connection was not completed.");
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [confirmState]);
 
   useEffect(() => {
     if (!resultProvider) return;

@@ -208,6 +208,18 @@ function mountSocialPublisher(app, h) {
     return clean;
   }
 
+  /** fetch() that re-checks every redirect hop, so a public address cannot bounce the server into a private network. */
+  async function fetchPublic(url, init) {
+    let current = url;
+    for (let hop = 0; hop < 5; hop++) {
+      const r = await fetch(current, { ...init, redirect: 'manual' });
+      const next = r.status >= 300 && r.status < 400 ? r.headers.get('location') : null;
+      if (!next) return r;
+      current = await assertSafePublicHost(new URL(next, current).toString());
+    }
+    throw new CrmError(422, 'validation_error', 'The media address redirects too many times.');
+  }
+
   async function resolveMediaUrl(companyId, media) {
     if (!media || !media.kind) return { url: null, coverUrl: null };
     let coverUrl = null;
@@ -507,7 +519,7 @@ function mountSocialPublisher(app, h) {
     if (pull.ok && pullJson.success !== false) return;
 
     // 2) Fallback: fetch bytes and stream directly to rupload
-    const dl = await fetch(sourceUrl, { signal: AbortSignal.timeout(60000) });
+    const dl = await fetchPublic(sourceUrl, { signal: AbortSignal.timeout(60000) });
     if (!dl.ok) throw new CrmError(422, 'validation_error', 'The video file could not be read for upload.');
     const buf = Buffer.from(await dl.arrayBuffer());
     const bin = await fetch(uploadUrl, {
@@ -751,7 +763,7 @@ function mountSocialPublisher(app, h) {
       const init = await liCall('POST', 'images?action=initializeUpload', { initializeUploadRequest: { owner: authorUrn } });
       const v = init.json.value || {};
       if (!v.uploadUrl || !v.image) throw new CrmError(502, 'upstream_error', 'LinkedIn did not return an image upload URL.');
-      const dl = await fetch(mediaUrl, { signal: AbortSignal.timeout(30000) });
+      const dl = await fetchPublic(mediaUrl, { signal: AbortSignal.timeout(30000) });
       if (!dl.ok) throw new CrmError(422, 'validation_error', 'The image file could not be read for LinkedIn upload.');
       const put = await fetch(v.uploadUrl, {
         method: 'PUT',
@@ -762,7 +774,7 @@ function mountSocialPublisher(app, h) {
       if (!put.ok) throw new CrmError(502, 'upstream_error', `LinkedIn image upload failed (${put.status}).`);
       content = { media: { ...(input.title ? { title: input.title } : {}), id: v.image } };
     } else if (input.media.kind === 'video' && mediaUrl) {
-      const dl = await fetch(mediaUrl, { signal: AbortSignal.timeout(60000) });
+      const dl = await fetchPublic(mediaUrl, { signal: AbortSignal.timeout(60000) });
       if (!dl.ok) throw new CrmError(422, 'validation_error', 'The video file could not be read for LinkedIn upload.');
       const buf = Buffer.from(await dl.arrayBuffer());
       const init = await liCall('POST', 'videos?action=initializeUpload', {

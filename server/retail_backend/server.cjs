@@ -425,7 +425,7 @@ const ordersOf = cid => db.orders.filter(o => o.companyId === cid);
 const app = express();
 app.use(cors());
 /* Leads CRM webhooks (server/crm/routes.cjs) check an HMAC over the exact bytes the sender signed: keep them */
-const keepRawBody = (req, _res, buf) => { if (String(req.url || '').startsWith('/api/crm/webhooks/')) req.rawBody = Buffer.from(buf); };
+const keepRawBody = (req, _res, buf) => { const u = String(req.url || ''); if (u.startsWith('/api/crm/webhooks/') || u.startsWith('/api/crm/additional/webhooks/')) req.rawBody = Buffer.from(buf); };
 app.use(express.json({ limit: '10mb', verify: keepRawBody }));
 // Express 5 leaves req.body undefined when a request has no body (every GET); handlers read req.body.companyId, so give them an object.
 app.use((req, _res, next) => { if (req.body === undefined) req.body = {}; next(); });

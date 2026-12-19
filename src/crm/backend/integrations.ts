@@ -185,6 +185,15 @@ export const integrationRoutes: Route[] = [
     },
   },
   {
+    // the provider sent the browser back: the server checks this signed-in person started the sign-in, then hands
+    // back the callback address with a short ticket (server/crm/oauthHandoff.cjs)
+    method: 'POST', path: '/oauth/confirm',
+    handler: async (ctx, req) => {
+      const body = (req.body ?? {}) as { state?: unknown; q?: unknown };
+      return server(ctx, 'POST', '/oauth/confirm', { state: String(body.state ?? ''), q: String(body.q ?? '') });
+    },
+  },
+  {
     method: 'POST', path: '/integrations/:provider/disconnect',
     handler: async (ctx, req) => { manage(ctx); return server(ctx, 'POST', `/integrations/${encodeURIComponent(req.params.provider)}/disconnect`, {}); },
   },
