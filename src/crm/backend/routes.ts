@@ -15,6 +15,7 @@ import { crmSettingsRoutes } from './crmSettings';
 import { scoringRoutes } from './scoring';
 import { webFormRoutes } from './webForms';
 import { customerPortalRoutes } from './customerPortal';
+import { conversionRoutes } from './conversions';
 
 export const routes: Route[] = [
   ...accountRoutes,
@@ -32,4 +33,5 @@ export const routes: Route[] = [
   ...crmSettingsRoutes,
   ...webFormRoutes,
   ...customerPortalRoutes,
+  ...conversionRoutes,
 ];

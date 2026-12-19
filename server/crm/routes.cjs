@@ -967,6 +967,7 @@ module.exports = function mountCrm(app, SB, mailer) {
 
   // ------------------------------------------------------------------ automations (daily, Vercel cron)
   let automationOutbox = null; // set below, once the Additional Channels module is mounted
+  let conversions = null;      // set below (conversion tracking)
   app.get('/api/crm/cron/automations', async (req, res) => {
     try {
       const secret = String(process.env.CRON_SECRET || '');
@@ -979,8 +980,11 @@ module.exports = function mountCrm(app, SB, mailer) {
       // then send what the rules queued (WhatsApp templates / e-mails); a failure here never fails the cron
       let outbox = { sent: 0 };
       try { if (automationOutbox) outbox = await automationOutbox.runOutbox(null, 200); } catch (e) { outbox = { sent: 0, error: String((e && e.message) || e) }; }
-      if (error) return res.status(/does not exist|not find/i.test(error.message || '') ? 200 : 500).json({ ran: 0, error: error.message, digest, outbox });
-      res.json({ ran: data || 0, digest, outbox });
+      // and the conversion events still waiting (stage changes nobody's browser sent on); never fails the cron
+      let conv = { sent: 0 };
+      try { if (conversions) conv = await conversions.runQueue(null, 200); } catch (e) { conv = { sent: 0, error: String((e && e.message) || e) }; }
+      if (error) return res.status(/does not exist|not find/i.test(error.message || '') ? 200 : 500).json({ ran: 0, error: error.message, digest, outbox, conversions: conv });
+      res.json({ ran: data || 0, digest, outbox, conversions: conv });
     } catch (e) { send(res, e); }
   });
 
@@ -1053,6 +1057,8 @@ module.exports = function mountCrm(app, SB, mailer) {
   require('./webForms.cjs')(app, helpers);
   // the private page a lead gets from their salesperson (independent module, additive; not the ERP /portal)
   require('./customerPortal.cjs')(app, helpers);
+  // won leads reported back to Meta / Google Ads (independent module, additive; the ad adapters are not used)
+  conversions = require('./conversions.cjs')(app, helpers);
   const inbox = require('./inbox.cjs')(app, helpers);
 
   // ------------------------------------------------------------------ Additional Channels (independent module, additive)

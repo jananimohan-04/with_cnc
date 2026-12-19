@@ -10,6 +10,7 @@ import {
   dbError, fail, nowIso, pageResult, personMap, isMember, people, T, SOCIAL_LEAD_COLUMNS, socialHubReady, leadInterestReady,
   type Ctx, type Req, type Route,
 } from './core';
+import { nudgeConversions } from './conversions';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** A database row (crm_* tables are not in a generated Database type). */
@@ -491,6 +492,7 @@ async function validateAssignedTo(ctx: Ctx, userId: string | null | undefined): 
 /** update ... returning the lead row (or undefined when RLS / filters matched nothing). */
 async function updateLead(ctx: Ctx, leadId: string, values: Row): Promise<Row | undefined> {
   const rows = run(await ctx.db.from(T.leads).update(values).eq('id', leadId).eq('company_id', ctx.companyId).select(await leadCols(ctx))) as unknown as Row[] | null;
+  if (values.status && rows?.length) nudgeConversions(ctx); // a stage change may have queued a conversion
   return rows?.[0];
 }
 
@@ -1648,6 +1650,7 @@ async function bulkUpdate(ctx: Ctx, req: Req) {
   } else {
     run(await ctx.db.from(T.leads).update(values).eq('company_id', ctx.companyId).in('id', allowedIds));
     updated = allowedIds.length;
+    if (values.status && updated) nudgeConversions(ctx);
   }
 
   return { requested: leadIds.length, updated, skipped, errors: [] };

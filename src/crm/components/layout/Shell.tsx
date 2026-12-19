@@ -26,6 +26,7 @@ import {
   SquarePen,
   FileText,
   Globe,
+  Target,
 } from "lucide-react";
 import { useAuth } from "../../providers/AuthProvider";
 import { initials, hueFor } from "../../lib/format";
@@ -205,6 +206,7 @@ export function Sidebar({
     { to: "/crm/analytics", label: "Analytics & Reports", icon: BarChart3 },
     { to: "/crm/team", label: "Team Management", icon: ShieldCheck },
     { to: "/crm/integrations", label: "Integrations", icon: Plug },
+    { to: "/crm/conversions", label: "Conversion Tracking", icon: Target },
     { to: "/crm/notifications", label: "Notifications", icon: Bell },
     { to: "/crm/settings", label: "Settings", icon: Settings },
     { to: "/crm/audit-log", label: "Audit Log", icon: History },
@@ -213,7 +215,7 @@ export function Sidebar({
   // A viewer has no integration permissions at all — hide the entry rather
   // than show a page the role cannot read. (The route still guards itself.)
   const visible = items.filter(
-    (item) => (!["/crm/integrations", "/crm/web-forms"].includes(item.to) || can(role, PERMISSIONS.INTEGRATION_READ))
+    (item) => (!["/crm/integrations", "/crm/web-forms", "/crm/conversions"].includes(item.to) || can(role, PERMISSIONS.INTEGRATION_READ))
       && (item.to !== "/crm/audit-log" || can(role, PERMISSIONS.AUDIT_READ)),
   );
 
