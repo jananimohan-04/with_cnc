@@ -329,9 +329,13 @@ export function LibraryPage() {
           onError={fail} />
       )}
       {editing && (
-        <ContentModal companyId={companyId} content={editing === 'new' ? null : editing}
+        <ContentModal companyId={companyId} content={editing === 'new' ? null : editing} contents={contents} canCreateMedia={may.create}
           onClose={() => setEditing(null)}
-          onSaved={async (c, isNew) => { setEditing(null); ok(isNew ? `Content "${c.title}" created. Select images or videos and press "Add to content".` : 'Content saved.'); await loadContents(); }}
+          onSaved={async (c, isNew, added) => {
+            setEditing(null);
+            ok(`${isNew ? `Content "${c.title}" created` : 'Content saved'}${added ? ` with ${added} new file${added === 1 ? '' : 's'}` : ''}.`);
+            await refreshAll();
+          }}
           onError={fail} />
       )}
     </div>
@@ -586,44 +590,254 @@ function AddToContentModal({ companyId, files, contents, canCreate, onClose, onD
   );
 }
 
-// ---------------------------------------------------------------- create / edit a content
-function ContentModal({ companyId, content, onClose, onSaved, onError }: {
-  companyId: string; content: LibraryContent | null;
-  onClose: () => void; onSaved: (c: LibraryContent, isNew: boolean) => void; onError: (e: unknown) => void;
+// ---------------------------------------------------------------- create / edit a content, with its images and videos
+type Pending =
+  | { type: 'pick'; key: string; ref: FileRef; kind: MediaKind; name: string; url?: string }
+  | { type: 'local'; key: string; file: File; kind: MediaKind; name: string; url: string };
+
+function ContentModal({ companyId, content, contents, canCreateMedia, onClose, onSaved, onError }: {
+  companyId: string; content: LibraryContent | null; contents: LibraryContent[]; canCreateMedia: boolean;
+  onClose: () => void; onSaved: (c: LibraryContent, isNew: boolean, added: number) => void; onError: (e: unknown) => void;
 }) {
   const [draft, setDraft] = useState<ContentDraft>({ title: content?.title ?? '', description: content?.description ?? '', tags: content?.tags ?? [] });
   const [tagText, setTagText] = useState((content?.tags ?? []).join(', '));
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  // files already in the content (when editing), files to add, files to take out
+  const [current, setCurrent] = useState<MediaItem[]>([]);
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [removed, setRemoved] = useState<Set<string>>(new Set());
+  const [picking, setPicking] = useState(false);
+  const [problems, setProblems] = useState<string[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!content) return;
+    let off = false;
+    listMedia(companyId, { contentId: content.id }, 0, 200)
+      .then(async (r) => { if (off) return; setCurrent(r.items); const u = await urlsFor(r.items); if (!off) setUrls(u); })
+      .catch(onError);
+    return () => { off = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [companyId, content?.id]);
+
+  // local previews are freed when the window closes
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
+  useEffect(() => () => { for (const p of pendingRef.current) if (p.type === 'local') URL.revokeObjectURL(p.url); }, []);
+
+  const taken = new Set([...current.map(keyOf), ...pending.map((p) => p.key)]);
+
+  function addLocal(list: FileList | null) {
+    if (!list) return;
+    const bad: string[] = [];
+    const next: Pending[] = [];
+    for (const f of Array.from(list)) {
+      const problem = checkUpload(f);
+      if (problem) { bad.push(problem); continue; }
+      const key = `local/${f.name}/${f.size}/${f.lastModified}`;
+      if (taken.has(key)) continue;
+      next.push({ type: 'local', key, file: f, kind: f.type.startsWith('video/') ? 'video' : 'image', name: f.name, url: URL.createObjectURL(f) });
+    }
+    setProblems(bad);
+    setPending((p) => [...p, ...next]);
+  }
+
+  function addPicked(items: MediaItem[], pickedUrls: Record<string, string>) {
+    setPending((p) => [...p, ...items.filter((m) => !taken.has(keyOf(m))).map((m): Pending => ({
+      type: 'pick', key: keyOf(m), ref: { bucket: m.bucket, path: m.path }, kind: m.kind, name: m.file_name, url: pickedUrls[keyOf(m)],
+    }))]);
+    setPicking(false);
+  }
+
+  function dropPending(key: string) {
+    setPending((p) => {
+      const gone = p.find((x) => x.key === key);
+      if (gone?.type === 'local') URL.revokeObjectURL(gone.url);
+      return p.filter((x) => x.key !== key);
+    });
+  }
+
   async function save() {
-    setBusy(true);
     try {
+      setBusy('Saving…');
       const tags = [...new Set(tagText.split(',').map((t) => t.trim()).filter(Boolean))].slice(0, 30);
       const saved = await saveContent(companyId, { ...draft, tags }, content?.id);
-      onSaved(saved, !content);
-    } catch (e) { onError(e); setBusy(false); }
+      const toAdd: FileRef[] = pending.filter((p): p is Extract<Pending, { type: 'pick' }> => p.type === 'pick').map((p) => p.ref);
+      const locals = pending.filter((p): p is Extract<Pending, { type: 'local' }> => p.type === 'local');
+      const failed: string[] = [];
+      for (let i = 0; i < locals.length; i++) {
+        setBusy(`Uploading ${i + 1} of ${locals.length}…`);
+        try { toAdd.push(await uploadFile(companyId, locals[i].file)); } catch (e) { failed.push(e instanceof Error ? e.message : String(e)); }
+      }
+      if (toAdd.length) { setBusy('Adding to the content…'); await addToContent(companyId, saved.id, toAdd); }
+      if (removed.size) await removeFromContent(saved.id, current.filter((m) => removed.has(keyOf(m))));
+      if (failed.length) { setProblems(failed); setBusy(null); onError(new Error(`${failed.length} file${failed.length === 1 ? '' : 's'} could not be uploaded; the rest was saved.`)); return; }
+      onSaved(saved, !content, toAdd.length);
+    } catch (e) { onError(e); setBusy(null); }
   }
+
+  const shown: { key: string; kind: MediaKind; name: string; url?: string; note?: string; onRemove: () => void; faded?: boolean }[] = [
+    ...current.map((m) => ({
+      key: keyOf(m), kind: m.kind, name: m.file_name, url: urls[keyOf(m)], faded: removed.has(keyOf(m)),
+      note: removed.has(keyOf(m)) ? 'Will be taken out' : undefined,
+      onRemove: () => setRemoved((r) => { const n = new Set(r); if (n.has(keyOf(m))) n.delete(keyOf(m)); else n.add(keyOf(m)); return n; }),
+    })),
+    ...pending.map((p) => ({ key: p.key, kind: p.kind, name: p.name, url: p.url, note: p.type === 'local' ? 'New upload' : 'From Library', onRemove: () => dropPending(p.key) })),
+  ];
+  const dirty = !!(pending.length || removed.size || draft.title !== (content?.title ?? '') || draft.description !== (content?.description ?? ''));
+
   return (
-    <Modal open onClose={onClose} title={content ? 'Edit content' : 'New content'} size="md"
+    <>
+      <Modal open onClose={busy ? () => undefined : onClose} title={content ? 'Edit content' : 'New content'} size="lg" isDirty={dirty && !busy}
+        footer={(
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {busy && <span className="mr-auto text-sm text-slate-500">{busy}</span>}
+            <button type="button" className={secondary} disabled={!!busy} onClick={onClose}>Cancel</button>
+            <button type="button" className={primary} disabled={!!busy || !draft.title.trim()} onClick={save}>
+              {busy && <Loader2 size={16} className="animate-spin" />}{content ? 'Save' : 'Create'}
+            </button>
+          </div>
+        )}>
+        <div className="space-y-4">
+          <label className="block text-sm"><span className="mb-1 block font-medium text-slate-700">Name</span>
+            <input autoFocus className={field} value={draft.title} maxLength={200} placeholder="e.g. Diwali offer, Product brochure, Machine demo"
+              onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
+          </label>
+          <label className="block text-sm"><span className="mb-1 block font-medium text-slate-700">Description / text</span>
+            <textarea className={`${field} min-h-[100px]`} value={draft.description} maxLength={5000} placeholder="The text that goes with these images and videos (caption, post text, notes)"
+              onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
+          </label>
+          <label className="block text-sm"><span className="mb-1 block font-medium text-slate-700">Tags</span>
+            <input className={field} value={tagText} placeholder="Separate with commas, e.g. offer, 2026, machines" onChange={(e) => setTagText(e.target.value)} />
+          </label>
+
+          <div className="rounded-xl border border-slate-200 p-3">
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <span className="mr-auto text-sm font-medium text-slate-700">Images and videos ({shown.filter((s) => !s.faded).length})</span>
+              {canCreateMedia && (
+                <button type="button" className={secondary} disabled={!!busy} onClick={() => fileInput.current?.click()}><Upload size={16} />From computer</button>
+              )}
+              <button type="button" className={secondary} disabled={!!busy} onClick={() => setPicking(true)}><Images size={16} />From Library</button>
+              <input ref={fileInput} type="file" multiple accept="image/*,video/*" className="hidden" onChange={(e) => { addLocal(e.target.files); e.target.value = ''; }} />
+            </div>
+            {problems.length > 0 && <div className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{problems.map((p) => <p key={p}>{p}</p>)}</div>}
+            {shown.length ? (
+              <ul className="grid max-h-72 grid-cols-3 gap-2 overflow-auto sm:grid-cols-4 md:grid-cols-5">
+                {shown.map((s) => (
+                  <li key={s.key} className={`relative overflow-hidden rounded-lg border border-slate-200 ${s.faded ? 'opacity-40' : ''}`}>
+                    <Preview item={{ kind: s.kind }} url={s.url} className="aspect-square w-full" />
+                    <p className="truncate px-1.5 pt-1 text-[11px] text-slate-700" title={s.name}>{s.name}</p>
+                    <p className="truncate px-1.5 pb-1 text-[10px] text-slate-500">{s.note ?? 'In this content'}</p>
+                    <button type="button" aria-label={s.faded ? 'Keep' : 'Take out'} disabled={!!busy} onClick={s.onRemove}
+                      className="absolute right-1 top-1 rounded-full bg-white/90 p-1 text-slate-600 shadow hover:text-red-600">
+                      {s.faded ? <Plus size={12} /> : <X size={12} />}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="py-4 text-center text-sm text-slate-500">No images or videos yet. Add them from your computer or pick ones already in the Library.</p>
+            )}
+            <p className="mt-2 text-xs text-slate-500">Taking a file out of the content does not delete it from the Library. Up to {MAX_UPLOAD_BYTES / 1024 / 1024} MB a file.</p>
+          </div>
+        </div>
+      </Modal>
+      {picking && (
+        <MediaPicker companyId={companyId} contents={contents} taken={taken} onClose={() => setPicking(false)} onPick={addPicked} onError={onError} />
+      )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- pick files already in the Library
+function MediaPicker({ companyId, contents, taken, onClose, onPick, onError }: {
+  companyId: string; contents: LibraryContent[]; taken: Set<string>;
+  onClose: () => void; onPick: (items: MediaItem[], urls: Record<string, string>) => void; onError: (e: unknown) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const [applied, setApplied] = useState('');
+  const [kind, setKind] = useState<MediaKind | ''>('');
+  const [source, setSource] = useState<MediaSource | ''>('');
+  const [contentId, setContentId] = useState('');
+  const [items, setItems] = useState<MediaItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(false);
+  const [chosen, setChosen] = useState<Map<string, MediaItem>>(new Map());
+  const seq = useRef(0);
+  useEffect(() => { const t = setTimeout(() => setApplied(search), 350); return () => clearTimeout(t); }, [search]);
+
+  const load = useCallback(async (offset: number) => {
+    const my = ++seq.current;
+    setLoading(true);
+    try {
+      const r = await listMedia(companyId, { kind: kind || null, source: source || null, contentId: contentId || null, search: applied }, offset, PAGE);
+      if (my !== seq.current) return;
+      setItems((prev) => (offset ? [...prev, ...r.items] : r.items));
+      setTotal(r.total);
+      const u = await urlsFor(r.items);
+      if (my === seq.current) setUrls((prev) => ({ ...prev, ...u }));
+    } catch (e) { onError(e); } finally { if (my === seq.current) setLoading(false); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [companyId, kind, source, contentId, applied]);
+  useEffect(() => { void load(0); }, [load]);
+
+  const toggle = (m: MediaItem) => setChosen((prev) => {
+    const next = new Map(prev);
+    if (next.has(keyOf(m))) next.delete(keyOf(m)); else next.set(keyOf(m), m);
+    return next;
+  });
+
+  return (
+    <Modal open onClose={onClose} title="Choose from the Library" size="xl"
       footer={(
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <span className="mr-auto text-sm text-slate-500">{chosen.size} chosen</span>
           <button type="button" className={secondary} onClick={onClose}>Cancel</button>
-          <button type="button" className={primary} disabled={busy || !draft.title.trim()} onClick={save}>
-            {busy && <Loader2 size={16} className="animate-spin" />}{content ? 'Save' : 'Create'}
-          </button>
+          <button type="button" className={primary} disabled={!chosen.size} onClick={() => onPick([...chosen.values()], urls)}><Check size={16} />Add {chosen.size || ''}</button>
         </div>
       )}>
       <div className="space-y-3">
-        <label className="block text-sm"><span className="mb-1 block font-medium text-slate-700">Name</span>
-          <input autoFocus className={field} value={draft.title} maxLength={200} placeholder="e.g. Diwali offer, Product brochure, Machine demo"
-            onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
-        </label>
-        <label className="block text-sm"><span className="mb-1 block font-medium text-slate-700">Description / text</span>
-          <textarea className={`${field} min-h-[120px]`} value={draft.description} maxLength={5000} placeholder="The text that goes with these images and videos (caption, post text, notes)"
-            onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
-        </label>
-        <label className="block text-sm"><span className="mb-1 block font-medium text-slate-700">Tags</span>
-          <input className={field} value={tagText} placeholder="Separate with commas, e.g. offer, 2026, machines" onChange={(e) => setTagText(e.target.value)} />
-        </label>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_auto_auto_auto]">
+          <label className="relative">
+            <Search size={16} className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-slate-400" />
+            <input className={`${field} pl-9`} placeholder="Search by file name…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          </label>
+          <select className={field} value={kind} onChange={(e) => setKind(e.target.value as MediaKind | '')} aria-label="Type">
+            <option value="">Images and videos</option><option value="image">Images only</option><option value="video">Videos only</option>
+          </select>
+          <select className={field} value={source} onChange={(e) => setSource(e.target.value as MediaSource | '')} aria-label="Module">
+            <option value="">All modules</option>
+            {(Object.keys(SOURCE_LABELS) as MediaSource[]).map((s) => <option key={s} value={s}>{SOURCE_LABELS[s]}</option>)}
+          </select>
+          <select className={field} value={contentId} onChange={(e) => setContentId(e.target.value)} aria-label="Content">
+            <option value="">All contents</option>
+            {contents.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+          </select>
+        </div>
+        <ul className="grid max-h-[55vh] grid-cols-3 gap-2 overflow-auto sm:grid-cols-4 lg:grid-cols-6">
+          {items.map((m) => {
+            const k = keyOf(m);
+            const already = taken.has(k);
+            const isSel = chosen.has(k);
+            return (
+              <li key={k}>
+                <button type="button" disabled={already} onClick={() => toggle(m)}
+                  className={`relative block w-full overflow-hidden rounded-lg border text-left ${isSel ? 'border-brand-500 ring-2 ring-brand-500/40' : 'border-slate-200'} ${already ? 'opacity-40' : ''}`}>
+                  <Preview item={m} url={urls[k]} className="aspect-square w-full" />
+                  <p className="truncate px-1.5 py-1 text-[11px] text-slate-700" title={m.file_name}>{already ? 'Already added' : m.file_name}</p>
+                  <span className={`absolute left-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded border ${isSel ? 'border-brand-600 bg-brand-600 text-white' : 'border-white bg-white/90 text-transparent'}`}><Check size={12} /></span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {loading && <div className="flex justify-center text-slate-400"><Loader2 className="animate-spin" /></div>}
+        {!loading && !items.length && <p className="py-6 text-center text-sm text-slate-500">Nothing matches these filters.</p>}
+        {!loading && items.length < total && (
+          <div className="flex justify-center"><button type="button" className={secondary} onClick={() => load(items.length)}>Show more ({total - items.length} left)</button></div>
+        )}
       </div>
     </Modal>
   );
