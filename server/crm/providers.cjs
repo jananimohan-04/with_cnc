@@ -270,7 +270,15 @@ const linkedin = {
       client_id: env('LINKEDIN_CLIENT_ID'), client_secret: env('LINKEDIN_CLIENT_SECRET'),
     };
     if (verifier) form.code_verifier = verifier;
-    const body = await httpPostForm(LI_TOKEN, form);
+    let body;
+    try {
+      body = await httpPostForm(LI_TOKEN, form);
+    } catch (e) {
+      if (/client authentication|invalid_client/i.test(String(e && e.message))) {
+        throw new CrmError(502, 'invalid_client', 'LinkedIn did not accept the Client ID and Client Secret together. Open the app on linkedin.com/developers → Auth, copy the Primary Client Secret of the SAME app as the Client ID, paste it in Integrations → Set up → LinkedIn (step 3), save and connect again.');
+      }
+      throw e;
+    }
     if (!body.access_token) throw new CrmError(502, 'upstream_error', 'LinkedIn did not return an access token.');
     // the account's name is cosmetic: a failure here does not fail the handshake
     let accountId = null;

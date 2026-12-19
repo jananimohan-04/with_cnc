@@ -394,7 +394,10 @@ module.exports = function mountCrm(app, SB, mailer) {
       if (missing.length) throw new CrmError(503, 'integration_not_configured', `${p.label} is not configured on this server.`, { provider: name, missing });
 
       const redirect = P.redirectUri(name);
-      const pkce = name === 'linkedin' ? P.pkcePair() : null;
+      // no PKCE for LinkedIn: LinkedIn offers it only to approved native apps, and a web app that sends a
+      // code_verifier gets "Client authentication failed". The client secret, the single-use state and the sign-in
+      // hand-off (oauthHandoff.cjs) protect this flow.
+      const pkce = null;
       const state = P.newState();
       must(await db().from('crm_oauth_states').insert({
         company_id: me.companyId, provider: name, state, code_verifier: pkce ? pkce.verifier : null, redirect_uri: redirect,
