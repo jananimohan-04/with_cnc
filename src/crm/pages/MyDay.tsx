@@ -161,7 +161,7 @@ export default function MyDay() {
         )}
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         {/* ------------------------------------------------------------ follow-ups */}
         <Card>
           <CardHeader title="Follow-ups to do" subtitle="Overdue first, then the rest of today"
@@ -178,7 +178,7 @@ export default function MyDay() {
                     {f.late_day ? dayLabel(f.scheduled_at) : time(f.scheduled_at)}
                     <span className="block text-[10px] font-semibold uppercase">{f.overdue ? "overdue" : f.type}</span>
                   </span>
-                  <span className="min-w-0 flex-1">
+                  <span className="min-w-[10rem] flex-1">
                     <span className="block truncate text-sm font-semibold text-ink">{f.title}</span>
                     {f.lead ? (
                       <Link to={`/crm/leads/${f.lead.id}`} className="block truncate text-xs text-brand-700 hover:underline">

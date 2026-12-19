@@ -13,6 +13,8 @@ import {
   Upload,
   X,
   GitMerge,
+  MessageCircle,
+  Phone,
 } from "lucide-react";
 import { api } from "../lib/api";
 import { useAsync, useDebounced } from "../lib/hooks";
@@ -55,6 +57,7 @@ import { DuplicatesModal } from "../components/DuplicatesModal";
 import { MultiSelect } from "../components/ui/MultiSelect";
 import { CREATED_PRESETS, createdLabel, createdRange } from "../lib/dateRange";
 import { displayName, formatRelative, fromLocalInputValue, toLocalInputValue } from "../lib/format";
+import { whatsappNumber } from "../lib/contact";
 
 const VIEW_TABS = [
   { key: "active", label: "Active" },
@@ -826,7 +829,51 @@ export default function Leads() {
           />
         ) : (
           <>
-            <TableWrap className="crm-leads-table">
+            {/* phones: one card per lead (name, stage, next follow-up, call / WhatsApp); the table from sm up */}
+            <ul className="space-y-2 sm:hidden" aria-label="Leads">
+              {rows.map((lead) => {
+                const isOverdue = !!lead.next_follow_up_at && new Date(lead.next_follow_up_at) < new Date();
+                const isDuplicate = duplicateSet.has(lead.id);
+                const cameAgain = (lead.tags ?? []).includes("came again");
+                return (
+                  <li key={lead.id} className={`rounded-xl border bg-surface p-3 shadow-card ${isDuplicate ? "border-rose-300 bg-rose-50/60" : cameAgain ? "border-amber-300 bg-amber-50/60" : "border-line/90"}`}>
+                    <div className="flex items-start gap-2">
+                      <Link to={`/crm/leads/${lead.id}`} className="flex min-w-0 flex-1 items-start gap-2">
+                        <Avatar name={lead.full_name} email={lead.email} size="sm" />
+                        <span className="min-w-0">
+                          <span className="flex items-center gap-1.5">
+                            <span className="truncate text-sm font-semibold text-ink">{lead.full_name}</span>
+                            <ScoreChip score={scores.data?.scores?.[lead.id]} />
+                          </span>
+                          <span className="block truncate text-xs text-ink-3">
+                            {[lead.organization, SOURCE_LABELS[lead.source] ?? lead.source].filter(Boolean).join(" · ")}
+                          </span>
+                        </span>
+                      </Link>
+                      {lead.phone ? (
+                        <span className="flex shrink-0 items-center gap-1">
+                          <a href={`tel:${lead.phone.replace(/[^\d+]/g, "")}`} aria-label={`Call ${lead.full_name}`}
+                            className="grid size-9 place-items-center rounded-lg bg-brand-50 text-brand-700"><Phone className="size-4" /></a>
+                          <a href={`https://wa.me/${whatsappNumber(lead.phone)}`} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${lead.full_name}`}
+                            className="grid size-9 place-items-center rounded-lg bg-emerald-50 text-emerald-700"><MessageCircle className="size-4" /></a>
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <StatusBadge status={lead.status} />
+                      {isDuplicate ? <span className="rounded bg-rose-100 px-1.5 py-px font-bold uppercase text-rose-700">Duplicate</span> : null}
+                      {cameAgain ? <span className="rounded bg-amber-100 px-1.5 py-px font-bold uppercase text-amber-800">Came again</span> : null}
+                      <span className={`ml-auto ${isOverdue ? "font-semibold text-rose-600" : "text-ink-3"}`}>
+                        {lead.next_follow_up_at
+                          ? `${isOverdue ? "Overdue: " : "Next: "}${new Date(lead.next_follow_up_at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}`
+                          : `Added ${formatRelative(lead.created_at)}`}
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            <TableWrap className="crm-leads-table hidden sm:block">
               <thead>
                 <tr>
                   <Th className="w-10">
@@ -850,7 +897,7 @@ export default function Leads() {
                   <Th className="w-24 whitespace-nowrap" sortable active={sort === "priority"} desc={order === "desc"} onSort={() => onSortClick("priority")}>
                     Priority
                   </Th>
-                  <Th className="w-[20%] whitespace-nowrap">Source</Th>
+                  <Th className="w-40 whitespace-nowrap">Source</Th>
                   <Th className="w-40 whitespace-nowrap">Assigned to</Th>
                   <Th className="w-44 whitespace-nowrap" sortable active={sort === "next_follow_up_at"} desc={order === "desc"} onSort={() => onSortClick("next_follow_up_at")}>
                     Follow-up

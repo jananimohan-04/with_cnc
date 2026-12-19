@@ -252,7 +252,8 @@
 
 /* Leads list: fixed column widths (Lead takes the room left, long text is cut with ...) and the rows scroll inside
    the table, so the page header, filters and the page buttons stay on one screen without scrolling the page. */
-.crm-leads-table table { table-layout: fixed; }
+/* fixed columns need room: below this the table scrolls sideways instead of squeezing the Lead column away */
+.crm-leads-table table { table-layout: fixed; min-width: 1060px; }
 .crm-leads-table .overflow-x-auto { max-height: calc(100dvh - 300px); overflow-y: auto; }
 .crm-leads-table thead th { position: sticky; top: 0; z-index: 2; }
 /* Status / priority / assignee / follow-up changed right in the Leads table row */

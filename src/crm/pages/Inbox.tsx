@@ -5,7 +5,7 @@
 import { PageGuide } from "../components/ui/PageGuide";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { BarChart3, Link2, MessagesSquare, RefreshCw, Send, StickyNote, Unlink, UserPlus } from "lucide-react";
+import { ArrowLeft, BarChart3, Link2, MessagesSquare, RefreshCw, Send, StickyNote, Unlink, UserPlus } from "lucide-react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useAuth } from "../providers/AuthProvider";
@@ -164,9 +164,10 @@ export default function Inbox() {
         tip="Meta needs to approve messaging for Facebook and Instagram before those chats appear: see “What each platform allows”." />
       {social.data && !social.data.ready ? <NotReadyNotice /> : null}
 
-      <div className={`grid gap-4 ${open?.source === "social" ? "lg:grid-cols-[340px_minmax(0,1fr)_280px]" : "lg:grid-cols-[340px_minmax(0,1fr)]"}`}>
+      <div className={`grid grid-cols-1 gap-4 ${open?.source === "social" ? "lg:grid-cols-[340px_minmax(0,1fr)_280px]" : "lg:grid-cols-[340px_minmax(0,1fr)]"}`}>
         {/* ---------------------------------------------------------------- list */}
-        <Card className="flex max-h-[75vh] min-h-[540px] flex-col p-3">
+        {/* phones: the list, or the open chat with a way back; side by side from lg up */}
+        <Card className={`max-h-[75vh] min-h-[540px] flex-col p-3 ${open ? "hidden lg:flex" : "flex"}`}>
           <div className="space-y-2">
             <div className="flex gap-2">
               <Select className="h-9 min-w-0 flex-1 text-xs" value={platform} onChange={(e) => setPlatform(e.target.value)} aria-label="Platform">
@@ -222,7 +223,13 @@ export default function Inbox() {
         </Card>
 
         {/* ---------------------------------------------------------------- conversation */}
-        <Card className="flex max-h-[75vh] min-h-[540px] flex-col p-0">
+        <Card className={`max-h-[75vh] min-h-[540px] flex-col p-0 ${open ? "flex" : "hidden lg:flex"}`}>
+          {open ? (
+            <button type="button" onClick={() => setOpenKey(null)}
+              className="flex items-center gap-1.5 border-b border-line px-3 py-2 text-left text-sm font-semibold text-brand-700 lg:hidden">
+              <ArrowLeft className="size-4" aria-hidden /> All chats
+            </button>
+          ) : null}
           {open?.source === "channel" ? (
             <ThreadView key={open.key} conv={open.conv} people={people} members={memberList} canAssignOthers={canAssignOthers}
               onChanged={refetchAll} toastError={(e, m) => toast.fromError(e, m)} />

@@ -158,7 +158,7 @@ export default function Dashboard() {
         )}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* --------------------------------------------------------- recent leads */}
         <Card className="lg:col-span-2">
           <CardHeader

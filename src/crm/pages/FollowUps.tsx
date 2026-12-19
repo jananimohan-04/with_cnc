@@ -10,8 +10,12 @@ import {
   Plus,
   Search,
   Trash2,
+  CalendarPlus,
+  MessageCircle,
+  Phone,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { whatsappNumber } from "../lib/contact";
 import { useAsync, useDebounced, useToggle } from "../lib/hooks";
 import { useToast } from "../providers/ToastProvider";
 import { useAuth } from "../providers/AuthProvider";
@@ -322,7 +326,52 @@ export default function FollowUps() {
           />
         ) : (
           <>
-            <TableWrap>
+            {/* phones: one card per follow-up with the actions as big buttons; the table from sm up */}
+            <ul className="space-y-2 sm:hidden" aria-label="Follow-ups">
+              {rows.map((followUp) => {
+                const overdue = followUp.window === "overdue";
+                const touchable = mayTouchFollowUp(role, followUp, user?.id ?? null);
+                const editable = touchable && can(role, PERMISSIONS.FOLLOW_UP_CREATE) && followUp.status === "pending";
+                const phone = followUp.lead?.phone ?? null;
+                return (
+                  <li key={followUp.id} className={`rounded-xl border p-3 shadow-card ${overdue ? "border-rose-200 bg-rose-50/60" : "border-line/90 bg-surface"}`}>
+                    <div className="flex items-start gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className={`text-xs font-bold ${overdue ? "text-danger" : "text-ink-2"}`}>
+                          {formatDue(followUp.scheduled_at)} · {formatTime(followUp.scheduled_at)}
+                          <span className="ml-1.5 font-semibold text-ink-3">{TYPE_ICONS[followUp.type]}</span>
+                        </p>
+                        <p className="mt-0.5 text-sm font-semibold text-ink">{followUp.title}</p>
+                        <Link to={`/crm/leads/${followUp.lead_id}`} className="block truncate text-xs font-medium text-brand-700">
+                          {leadName(followUp)}{followUp.lead?.organization ? ` · ${followUp.lead.organization}` : ""}
+                        </Link>
+                        {followUp.status === "completed" ? (
+                          <Badge tone="success">Completed {formatDateTime(followUp.completed_at)}</Badge>
+                        ) : followUp.status === "cancelled" ? (
+                          <Badge tone="danger">Cancelled{followUp.cancel_reason ? ` · ${followUp.cancel_reason}` : ""}</Badge>
+                        ) : null}
+                      </div>
+                      {phone ? (
+                        <span className="flex shrink-0 items-center gap-1">
+                          <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} aria-label={`Call ${leadName(followUp)}`}
+                            className="grid size-9 place-items-center rounded-lg bg-brand-50 text-brand-700"><Phone className="size-4" /></a>
+                          <a href={`https://wa.me/${whatsappNumber(phone)}`} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${leadName(followUp)}`}
+                            className="grid size-9 place-items-center rounded-lg bg-emerald-50 text-emerald-700"><MessageCircle className="size-4" /></a>
+                        </span>
+                      ) : null}
+                    </div>
+                    {editable ? (
+                      <div className="mt-2 flex gap-2">
+                        <Button size="sm" variant="primary" className="flex-1" icon={<Check className="size-3.5" />} onClick={() => void act(followUp, "complete")}>Done</Button>
+                        <Button size="sm" variant="secondary" className="flex-1" icon={<CalendarPlus className="size-3.5" />} onClick={() => void act(followUp, "reschedule-next")}>Tomorrow</Button>
+                        <Button size="sm" variant="ghost" onClick={() => openEdit(followUp)} aria-label={`Edit ${followUp.title}`}><Pencil className="size-3.5" /></Button>
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+            <TableWrap className="hidden sm:block">
               <thead>
                 <tr>
                   <Th>When</Th>
