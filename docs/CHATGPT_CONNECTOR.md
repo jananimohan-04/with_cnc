@@ -25,23 +25,29 @@ No SQL is needed, and no new Vercel variable. The connector uses the existing `S
 
 ## Adding it in ChatGPT
 
-ChatGPT's menu names change from time to time. At the time of writing:
+**Which ChatGPT plans:** OpenAI allows custom connections like this one only for ChatGPT **Business** and
+**Enterprise / Edu** workspaces, on ChatGPT web (help.openai.com, "Connecting custom MCP servers in ChatGPT").
+On Business, only the workspace **admin or owner** can add it. A **Free** account does not have the option.
 
-1. ChatGPT → **Settings → Apps & Connectors**. Under **Advanced settings**, switch on **Developer mode**.
-   On Business / Enterprise plans, the workspace admin does this.
-2. **Create** (add a custom connector):
-   - Name: `Argus BI`
-   - MCP server URL: `https://with-cnc.vercel.app/api/mcp`
-   - Authentication: **OAuth**
-3. ChatGPT opens BI. Sign in, check the company shown, press **Allow**.
-4. In a chat, choose the Argus BI app (the **+** menu / Developer mode) and ask, for example:
+1. Open **chatgpt.com/plugins** (left menu **Plugins**). In the workspace admin settings it may also be under
+   **Apps → Create**.
+2. Press **+**, then **Add custom MCP server**.
+3. Name `Argus BI`, URL `https://with-cnc.vercel.app/api/mcp`, Authentication **OAuth**.
+4. Tick **I understand and want to continue**, then **Create as a plugin**. ChatGPT opens BI: sign in, check the
+   company shown, press **Allow**. ChatGPT then lists the 14 tools.
+5. Admins publish it for the workspace (Admin console → Plugins → Manage Legacy Apps → Drafts → Publish).
+   Members then switch it on under **Settings → Plugins**.
+6. In a new chat, type **@**, pick **Argus BI** and ask, for example:
    - "Give me today's business summary from Argus BI."
    - "Which customers have invoices more than 30 days overdue?"
    - "Show open enquiries for ABC Engineering."
    - "Which raw materials are below minimum stock?"
    - "List the Leads CRM leads whose follow-up is due."
 
-In Claude: **Settings → Connectors → Add custom connector**, with the same URL.
+**In Claude:** **Settings → Connectors → Add custom connector**, with the same URL.
+
+**Testing without ChatGPT:** run `npx @modelcontextprotocol/inspector@latest`, choose Streamable HTTP, and enter the
+URL. The Inspector also signs in through BI.
 
 ## The tools (all read-only)
 

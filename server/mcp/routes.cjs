@@ -290,6 +290,14 @@ const INSTRUCTIONS = 'Argus BI is a manufacturing ERP (CNC job shops): enquiries
 const ok = (id, result) => ({ jsonrpc: '2.0', id, result });
 const fail = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
 
+/* the logo and description ChatGPT / Claude show for the app (MCP 2025-11-25 "icons"; older clients ignore them) */
+const SITE = (process.env.PUBLIC_APP_URL || 'https://with-cnc.vercel.app').replace(/\/+$/, '');
+const ICONS = [
+  { src: `${SITE}/pwa-512.png`, mimeType: 'image/png', sizes: ['512x512'] },
+  { src: `${SITE}/pwa-192.png`, mimeType: 'image/png', sizes: ['192x192'] },
+];
+const DESCRIPTION = 'Ask about your Argus BI business data: enquiries, quotations, orders, delivery challans, invoices and overdue payments, stock, production, purchase orders, Leads CRM and calls. Read-only, with your own BI access.';
+
 async function handle(msg, p) {
   if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return fail(msg && msg.id, -32600, 'Invalid request');
   const isNote = msg.id === undefined || msg.id === null;
@@ -300,10 +308,10 @@ async function handle(msg, p) {
     case 'initialize': {
       const asked = str(params.protocolVersion);
       return ok(msg.id, { protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0], capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'argus-bi', title: 'Argus Business Intelligence', version: VERSION }, instructions: INSTRUCTIONS });
+        serverInfo: { name: 'argus-bi', title: 'Argus BI', version: VERSION, description: DESCRIPTION, websiteUrl: SITE, icons: ICONS }, instructions: INSTRUCTIONS });
     }
     case 'ping': return ok(msg.id, {});
-    case 'tools/list': return ok(msg.id, { tools: TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations })) });
+    case 'tools/list': return ok(msg.id, { tools: TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations, icons: ICONS })) });
     case 'tools/call': {
       const t = BY_NAME.get(str(params.name));
       if (!t) return fail(msg.id, -32602, `Unknown tool: ${str(params.name)}`);
@@ -326,7 +334,7 @@ module.exports = function registerMcp(app) {
   const protectedResource = (req, res) => {
     res.setHeader('Cache-Control', 'public, max-age=300');
     res.json({ resource: resourceUrl(req), authorization_servers: [`${SB_URL}/auth/v1`], bearer_methods_supported: ['header'],
-      scopes_supported: ['openid', 'email', 'profile'], resource_name: 'Argus Business Intelligence', resource_documentation: `${origin(req)}/` });
+      scopes_supported: ['openid', 'email', 'profile', 'offline_access'], resource_name: 'Argus Business Intelligence', resource_documentation: `${origin(req)}/` });
   };
   app.get('/.well-known/oauth-protected-resource', protectedResource);
   app.get('/.well-known/oauth-protected-resource/api/mcp', protectedResource);
