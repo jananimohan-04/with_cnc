@@ -88,6 +88,10 @@ export interface OrderQtySummary {
   batches: any[];
   deliveries: any[];
   invoices: any[];
+  /** Active DC lines linked to this order but for a product not on it: shown, not added into Delivered. */
+  otherDeliveries: any[];
+  /** Billable invoice lines linked to this order but for a product not on it: shown, not added into Invoiced. */
+  otherInvoices: any[];
 }
 
 export function summarizeSalesOrder(
@@ -105,7 +109,7 @@ export function summarizeSalesOrder(
   const deliveries = (allDeliveries || []).filter(
     (d) => (soId && sameText(d?.sales_order_id, soId)) || sameText(d?.sales_order_no, soNo),
   );
-  const activeDeliveries = deliveries.filter(isActiveDelivery);
+  const linkedActiveDeliveries = deliveries.filter(isActiveDelivery);
   const deliveryIds = new Set(deliveries.map((d) => String(d?.id)).filter(Boolean));
   const deliveryNos = new Set(deliveries.map((d) => String(d?.delivery_no || '')).filter(Boolean));
   const invoices = (allInvoices || []).filter(
@@ -117,37 +121,6 @@ export function summarizeSalesOrder(
   const batches = (allBatches || []).filter(
     (b) => sameText(b?.sales_order_no, soNo) || (soId && sameText(b?.sales_order_id, soId)),
   );
-
-  const ordered = num(so?.quantity);
-  const good = wos.reduce((s, w) => s + num(w?.completed), 0);
-  const woRejected = wos.reduce((s, w) => s + num(w?.rejected), 0);
-  const batchesTracked = batches.length > 0;
-  // Rejected is additive across both sources: legacy work-order rejections
-  // plus traceable batch rejections. (Batches written by current flows carry
-  // good-only or batch-only quantities, so nothing double-counts.)
-  const batchRejected = batches.reduce((s, b) => s + num(b?.rejected_qty), 0);
-  const rejected = woRejected + batchRejected;
-  const rework = batches.reduce((s, b) => s + num(b?.rework_qty), 0);
-  const grossProduced = batchesTracked
-    ? batches.reduce((s, b) => s + num(b?.gross_qty), 0)
-    : good + rejected;
-  const delivered = activeDeliveries.reduce((s, d) => s + num(d?.dispatch_qty ?? d?.quantity), 0);
-  // A challan line taken from the inventory register did not use up this order's own production.
-  const ownDeliveries = activeDeliveries.filter((d) => !d?.stock_item_id);
-  const ownDelivered = ownDeliveries.reduce((s, d) => s + num(d?.dispatch_qty ?? d?.quantity), 0);
-  const invoiced = invoices.filter(isBillableInvoice).reduce(
-    (s, i) => s + num(i?.quantity) * (String(i?.invoice_type) === 'Credit Note' ? -1 : 1),
-    0,
-  );
-
-  // Goods already dispatched were necessarily produced, even when no work order recorded them.
-  const remaining = Math.max(0, ordered - Math.max(good, delivered) - rejected);
-  // Good and rejected are separate records (a rejection entry carries no good pieces), so when they add up to
-  // more than the order, that many extra pieces were recorded: made beyond the order, or rejected pieces also
-  // left in Good. Shown, never hidden.
-  const excess = ordered > 0 ? Math.max(0, Math.max(good, delivered) + rejected - ordered) : 0;
-  const fgAvailable = Math.max(0, good - ownDelivered);
-  const invoiceable = Math.max(0, delivered - invoiced);
 
   // ---- per-product breakdown (single source for every card) ----
   const norm = (s: any) => String(s ?? '').trim().toLowerCase();
@@ -169,7 +142,7 @@ export function summarizeSalesOrder(
   if (orderedBy.size === 0 && String(so?.part_name ?? '').trim() !== '') {
     const name = String(so.part_name).trim();
     display.set(norm(name), name);
-    orderedBy.set(norm(name), ordered);
+    orderedBy.set(norm(name), num(so?.quantity));
   }
   // Work orders, deliveries and invoices often spell the product a little differently from the order line
   // (spacing, a slipped letter). Such a name is the same product, not a second one.
@@ -204,10 +177,66 @@ export function summarizeSalesOrder(
     }
     return k;
   };
+  // A line naming several products ("ADJUSTMENT BLOCK - 18-11-2026 13:12, ADJUSTMENT BLOCK") belongs to the
+  // first of them that is on the order.
+  const resolveLine = (k: string): string => {
+    const r = resolve(k);
+    if (!k || orderedBy.has(r)) return r;
+    for (const piece of k.split(',')) {
+      const rp = resolve(piece.trim());
+      if (rp && orderedBy.has(rp)) return rp;
+    }
+    return r;
+  };
+  // A DC or invoice line for a product that is not on this order (e.g. flat cutters sent on a DC that was
+  // linked to an adjustment-block order) is not this order's delivery: it is listed apart, never added in.
+  // A line with no product name, or an order with no product named, still counts.
+  const onOrder = (name: any): boolean => {
+    if (orderedBy.size === 0) return true;
+    const n = norm(name);
+    if (!n) return true;
+    return orderedBy.has(resolveLine(n));
+  };
+
+  const activeDeliveries = linkedActiveDeliveries.filter((d) => onOrder(d?.part_name));
+  const otherDeliveries = linkedActiveDeliveries.filter((d) => !onOrder(d?.part_name));
+  const orderInvoices = invoices.filter((i) => onOrder(i?.part_name));
+  const otherInvoices = invoices.filter((i) => isBillableInvoice(i) && !onOrder(i?.part_name));
+  const ordered = num(so?.quantity);
+  const good = wos.reduce((s, w) => s + num(w?.completed), 0);
+  const woRejected = wos.reduce((s, w) => s + num(w?.rejected), 0);
+  const batchesTracked = batches.length > 0;
+  // Rejected is additive across both sources: legacy work-order rejections
+  // plus traceable batch rejections. (Batches written by current flows carry
+  // good-only or batch-only quantities, so nothing double-counts.)
+  const batchRejected = batches.reduce((s, b) => s + num(b?.rejected_qty), 0);
+  const rejected = woRejected + batchRejected;
+  const rework = batches.reduce((s, b) => s + num(b?.rework_qty), 0);
+  const grossProduced = batchesTracked
+    ? batches.reduce((s, b) => s + num(b?.gross_qty), 0)
+    : good + rejected;
+  const delivered = activeDeliveries.reduce((s, d) => s + num(d?.dispatch_qty ?? d?.quantity), 0);
+  // A challan line taken from the inventory register did not use up this order's own production.
+  const ownDeliveries = activeDeliveries.filter((d) => !d?.stock_item_id);
+  const ownDelivered = ownDeliveries.reduce((s, d) => s + num(d?.dispatch_qty ?? d?.quantity), 0);
+  const invoiced = orderInvoices.filter(isBillableInvoice).reduce(
+    (s, i) => s + num(i?.quantity) * (String(i?.invoice_type) === 'Credit Note' ? -1 : 1),
+    0,
+  );
+
+  // Goods already dispatched were necessarily produced, even when no work order recorded them.
+  const remaining = Math.max(0, ordered - Math.max(good, delivered) - rejected);
+  // Good and rejected are separate records (a rejection entry carries no good pieces), so when they add up to
+  // more than the order, that many extra pieces were recorded: made beyond the order, or rejected pieces also
+  // left in Good. Shown, never hidden.
+  const excess = ordered > 0 ? Math.max(0, Math.max(good, delivered) + rejected - ordered) : 0;
+  const fgAvailable = Math.max(0, good - ownDelivered);
+  const invoiceable = Math.max(0, delivered - invoiced);
+
   const sumBy = (rows: any[], key: (r: any) => string, val: (r: any) => number) => {
     const m = new Map<string, number>();
     for (const r of rows || []) {
-      const k = resolve(key(r));
+      const k = resolveLine(key(r));
       if (!k) continue;
       if (!display.has(k)) display.set(k, String(r?.part_name ?? r?.product_name ?? r?.description ?? k));
       m.set(k, (m.get(k) ?? 0) + val(r));
@@ -236,8 +265,8 @@ export function summarizeSalesOrder(
       }
     }
   } catch { /* manual rejections stay zero */ }
-  const delBy = sumBy(activeDeliveries, (d) => norm(d?.part_name), (d) => num(d?.dispatch_qty ?? d?.quantity));
-  const ownDelBy = sumBy(ownDeliveries, (d) => norm(d?.part_name), (d) => num(d?.dispatch_qty ?? d?.quantity));
+  const delBy = sumBy(linkedActiveDeliveries, (d) => norm(d?.part_name), (d) => num(d?.dispatch_qty ?? d?.quantity));
+  const ownDelBy = sumBy(linkedActiveDeliveries.filter((d) => !d?.stock_item_id), (d) => norm(d?.part_name), (d) => num(d?.dispatch_qty ?? d?.quantity));
   const invBy = sumBy(
     invoices.filter(isBillableInvoice),
     (i) => norm(i?.part_name),
@@ -283,7 +312,9 @@ export function summarizeSalesOrder(
     products,
     batches: [...batches].sort((a, b) => String(a?.created_at ?? '').localeCompare(String(b?.created_at ?? ''))),
     deliveries: [...activeDeliveries].sort((a, b) => String(a?.delivery_date ?? a?.created_at ?? '').localeCompare(String(b?.delivery_date ?? b?.created_at ?? ''))),
-    invoices: [...invoices].sort((a, b) => String(a?.invoice_date ?? a?.created_at ?? '').localeCompare(String(b?.invoice_date ?? b?.created_at ?? ''))),
+    invoices: [...orderInvoices].sort((a, b) => String(a?.invoice_date ?? a?.created_at ?? '').localeCompare(String(b?.invoice_date ?? b?.created_at ?? ''))),
+    otherDeliveries,
+    otherInvoices,
   };
 }
 

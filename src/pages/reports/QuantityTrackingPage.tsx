@@ -49,8 +49,11 @@ function deliveryTiming(q: OrderQtySummary, due: string | null | undefined, toda
 const ddmmyyyy = (d: string) => (d ? d.split('-').reverse().join('-') : '');
 
 /** Hover text for a quantity cell: each document it adds up, then the total. */
-const docList = (head: string, rows: [string, number][]) =>
-  rows.length === 0 ? `${head}: none` : `${head}:\n${rows.map(([l, n]) => `${l}: ${n.toLocaleString('en-IN')}`).join('\n')}\nTotal: ${rows.reduce((a, [, n]) => a + n, 0).toLocaleString('en-IN')}`;
+const docList = (head: string, rows: [string, number][], others: [string, number][] = []) =>
+  (rows.length === 0 ? `${head}: none` : `${head}:\n${rows.map(([l, n]) => `${l}: ${n.toLocaleString('en-IN')}`).join('\n')}\nTotal: ${rows.reduce((a, [, n]) => a + n, 0).toLocaleString('en-IN')}`)
+  + (others.length === 0 ? '' : `\n\nNot counted (a product that is not on this order):\n${others.map(([l, n]) => `${l}: ${n.toLocaleString('en-IN')}`).join('\n')}`);
+const dcLine = (d: any): [string, number] => [`DC ${d.delivery_no || '-'} · ${String(d.delivery_date || d.created_at || '').slice(0, 10)}${d.part_name ? ` · ${d.part_name}` : ''}`, Number(d.dispatch_qty ?? d.quantity) || 0];
+const invLine = (i: any): [string, number] => [`${i.invoice_type === 'Credit Note' ? 'Credit note' : 'Invoice'} ${i.invoice_no || 'Draft'} · ${String(i.invoice_date || '').slice(0, 10)}${i.part_name ? ` · ${i.part_name}` : ''}`, (Number(i.quantity) || 0) * (i.invoice_type === 'Credit Note' ? -1 : 1)];
 
 export function QuantityTrackingPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [orders, setOrders] = useState<any[]>([]);
@@ -73,14 +76,16 @@ export function QuantityTrackingPage({ embedded = false }: { embedded?: boolean 
       setLoading(true); setError('');
       try {
         const soQ = (cols: string) => supabase.from('cnc_sales_orders').select(cols).order('created_at', { ascending: false }).limit(1000);
-        let so = await soQ('id,order_no,lead_no,order_date,delivery_date,customer,part_name,part_no,quantity,status');
+        // items: the order's product lines, so DC / invoice lines for other products are not added in.
+        let so = await soQ('id,order_no,lead_no,order_date,delivery_date,customer,part_name,part_no,quantity,status,items');
+        if (so.error) so = await soQ('id,order_no,lead_no,order_date,delivery_date,customer,part_name,part_no,quantity,status');
         if (so.error) so = await soQ('id,order_no,order_date,delivery_date,customer,part_name,part_no,quantity,status');
         if (so.error) so = await soQ('id,order_no,order_date,customer,part_name,part_no,quantity,status');
         const [wo, dc, inv, cu, bq] = await Promise.all([
           supabase.from('cnc_work_orders').select('*').limit(5000),
           // Every column: category (a cancelled DC) and stock_item_id (sent from the stock register) change what counts.
           supabase.from('cnc_deliveries').select('*').limit(5000),
-          supabase.from('cnc_invoices').select('id,invoice_no,invoice_type,invoice_date,sales_order_id,delivery_id,dc_no,quantity,cancelled').limit(5000),
+          supabase.from('cnc_invoices').select('id,invoice_no,invoice_type,invoice_date,sales_order_id,delivery_id,dc_no,part_name,quantity,cancelled').limit(5000),
           supabase.from('cnc_customers').select('id,name').order('name').limit(2000),
           supabase.from('cnc_production_batches').select('*').order('created_at', { ascending: false }).limit(5000),
         ]);
@@ -498,8 +503,8 @@ export function QuantityTrackingPage({ embedded = false }: { embedded?: boolean 
                       <td className="px-3 py-2 text-right tabular-nums font-semibold text-rose-600">{fmt(q.rejected)}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{fmt(q.remaining)}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{fmt(q.fgAvailable)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums cursor-help" title={docList('DCs counted', q.deliveries.map((d: any) => [`DC ${d.delivery_no || '-'} · ${String(d.delivery_date || d.created_at || '').slice(0, 10)}${d.part_name ? ` · ${d.part_name}` : ''}`, Number(d.dispatch_qty ?? d.quantity) || 0]))}>{fmt(q.delivered)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums cursor-help" title={docList('Invoices counted', q.invoices.filter(isBillableInvoice).map((i: any) => [`${i.invoice_type === 'Credit Note' ? 'Credit note' : 'Invoice'} ${i.invoice_no || 'Draft'} · ${String(i.invoice_date || '').slice(0, 10)}`, (Number(i.quantity) || 0) * (i.invoice_type === 'Credit Note' ? -1 : 1)]))}>{fmt(q.invoiced)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums cursor-help" title={docList('DCs counted', q.deliveries.map(dcLine), q.otherDeliveries.map(dcLine))}>{fmt(q.delivered)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums cursor-help" title={docList('Invoices counted', q.invoices.filter(isBillableInvoice).map(invLine), q.otherInvoices.map(invLine))}>{fmt(q.invoiced)}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{fmt(q.invoiceable)}</td>
                       {(() => {
                         const t = deliveryTiming(q, orders.find((x) => String(x.order_no) === q.soNo)?.delivery_date, todayISO());
