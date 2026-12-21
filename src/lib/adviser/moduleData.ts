@@ -69,6 +69,8 @@ export async function suiteFacts(can: (m: string) => boolean): Promise<string[]>
     withTimeout(rows('mind_maps', 'updated_at', 100)),
     withTimeout(attendance(), 8000),
   ]);
+  // Leads CRM, Library, Calls and the person's own BI Chat (own file, read alongside)
+  const more = await withTimeout(import('./moreFacts').then((m) => m.moreFacts(can)), 10000);
 
   if (retail && retail.length) {
     const total = retail.reduce((a, r) => a + num(r.total), 0);
@@ -97,6 +99,7 @@ export async function suiteFacts(can: (m: string) => boolean): Promise<string[]>
   if (maps && maps.length) {
     out.push(`MIND MAPS (${maps.length}): ${maps.slice(0, 20).map((m) => `${str(m.title)}${str(m.status) ? ` [${str(m.status)}]` : ''}`).join('; ')}.`);
   }
+  if (more) out.push(...more);
   return out;
 }
 
