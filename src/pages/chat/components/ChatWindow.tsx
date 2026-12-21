@@ -125,10 +125,14 @@ export function ChatWindow({
     .slice(0, 2)
     .toUpperCase();
 
-  // Scroll to bottom when new messages arrive
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length]);
+  // Scroll to bottom when new messages arrive: only the message list moves (scrollIntoView would also slide the whole
+  // chat page up inside its boxes, cutting off the top and leaving an empty band at the bottom)
+  const messagesBoxRef = useRef<HTMLDivElement>(null);
+  const toBottom = (smooth: boolean) => {
+    const box = messagesBoxRef.current;
+    if (box) box.scrollTo({ top: box.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+  };
+  useEffect(() => { toBottom(true); }, [messages.length]);
 
   // Pinned messages list
   const pinnedMessages = useMemo(() => {
@@ -368,7 +372,12 @@ export function ChatWindow({
       )}
 
       {/* Message History Stream */}
-      <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1.5 bg-[#f8fafc]">
+      <div
+        ref={messagesBoxRef}
+        // a picture that finishes loading near the bottom keeps the newest message in view
+        onLoadCapture={() => { const b = messagesBoxRef.current; if (b && b.scrollHeight - b.scrollTop - b.clientHeight < 400) toBottom(false); }}
+        className="flex-1 overflow-y-auto px-3 py-2 space-y-1.5 bg-[#f8fafc]"
+      >
         {displayedMessages.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center p-8 text-slate-400">
             <div className="w-14 h-14 rounded-2xl bg-orange-50 border border-orange-200 text-brand-600 flex items-center justify-center mb-3 shadow-xs">

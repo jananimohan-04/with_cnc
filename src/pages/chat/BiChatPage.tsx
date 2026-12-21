@@ -102,7 +102,14 @@ function useFillMain() {
     const ro = new ResizeObserver(fit);
     ro.observe(main);
     window.addEventListener('resize', fit);
-    return () => { ro.disconnect(); window.removeEventListener('resize', fit); };
+    // the page's boxes hide their overflow, but the browser can still scroll them (focusing a box, jumping to a message):
+    // put them back, so the top of the chat is never cut off with an empty band below
+    const unslide = (e: Event) => {
+      const t = e.target as HTMLElement;
+      if ((t === el || el.contains(t)) && getComputedStyle(t).overflowY === 'hidden' && (t.scrollTop || t.scrollLeft)) { t.scrollTop = 0; t.scrollLeft = 0; }
+    };
+    el.addEventListener('scroll', unslide, true);
+    return () => { ro.disconnect(); window.removeEventListener('resize', fit); el.removeEventListener('scroll', unslide, true); };
   }, []);
   return ref;
 }
