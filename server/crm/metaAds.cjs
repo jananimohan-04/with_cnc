@@ -389,11 +389,12 @@ function mountMetaAds(app, h) {
   function explain(e) {
     const code = Number(e && e.details && e.details.provider_code);
     const msg = String((e && e.message) || '');
+    // First: the Development-mode text itself says "No new permissions are needed", which the permission check below would misread.
+    if (/development mode/i.test(msg)) {
+      return new CrmError(409, 'meta_app_in_development', 'Meta will not run ads made by an app that is still in Development mode. Fix (one time, by the Meta app admin): open developers.facebook.com > My Apps > your app, fill in App settings > Basic (Privacy Policy URL, Terms URL, App icon, Category, Data deletion URL) and save, then switch "App Mode" at the top from Development to Live. After that, publish this draft again. No new permissions are needed for your own ad accounts.', e.details);
+    }
     if (code === 200 || code === 10 || /permission|ads_management|ads_read/i.test(msg)) {
       return new CrmError(403, 'permission_required', `Meta refused: ${msg}. The connection needs the ads_read / ads_management permissions (reconnect Facebook, and Meta app review for ads_management).`, e.details);
-    }
-    if (/development mode/i.test(String(e && e.message))) {
-      return new CrmError(409, 'meta_app_in_development', 'Meta will not run ads made by an app that is still in Development mode. Fix (one time, by the Meta app admin): open developers.facebook.com > My Apps > your app, fill in App settings > Basic (Privacy Policy URL, Terms URL, App icon, Category, Data deletion URL) and save, then switch "App Mode" at the top from Development to Live. After that, publish this draft again. No new permissions are needed for your own ad accounts.', e.details);
     }
     if (code === 190) return new CrmError(401, 'token_expired', 'The Meta sign-in has expired or was removed. Reconnect Facebook in Integrations.', e.details);
     if (/whatsapp phone number is not linked|not linked to your account/i.test(msg)) {
