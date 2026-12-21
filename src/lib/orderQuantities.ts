@@ -43,7 +43,7 @@ export const isActiveDelivery = (d: any) =>
   String(d?.category ?? '').trim().toUpperCase() !== 'CANCELLED';
 
 /** Invoice rows that count toward billed quantity. */
-const isBillableInvoice = (i: any) =>
+export const isBillableInvoice = (i: any) =>
   !i?.cancelled && !isNonSalesDoc(i?.invoice_type);
 
 const sameText = (a: any, b: any) =>
