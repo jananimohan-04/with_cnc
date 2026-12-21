@@ -71,6 +71,8 @@ export interface OrderQtySummary {
   rejected: number;
   rework: number;
   remaining: number;
+  /** Pieces recorded beyond the order: good (or delivered, if more) + rejected - ordered. */
+  excess: number;
   fgAvailable: number;
   delivered: number;
   invoiced: number;
@@ -140,6 +142,10 @@ export function summarizeSalesOrder(
 
   // Goods already dispatched were necessarily produced, even when no work order recorded them.
   const remaining = Math.max(0, ordered - Math.max(good, delivered) - rejected);
+  // Good and rejected are separate records (a rejection entry carries no good pieces), so when they add up to
+  // more than the order, that many extra pieces were recorded: made beyond the order, or rejected pieces also
+  // left in Good. Shown, never hidden.
+  const excess = ordered > 0 ? Math.max(0, Math.max(good, delivered) + rejected - ordered) : 0;
   const fgAvailable = Math.max(0, good - ownDelivered);
   const invoiceable = Math.max(0, delivered - invoiced);
 
@@ -266,6 +272,7 @@ export function summarizeSalesOrder(
     rejected,
     rework,
     remaining,
+    excess,
     fgAvailable,
     delivered,
     invoiced,

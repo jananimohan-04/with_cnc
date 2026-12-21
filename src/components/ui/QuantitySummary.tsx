@@ -81,6 +81,11 @@ export function QtyBreakdown({ q }: { q: OrderQtySummary }) {
             ))}
           </div>
         )}
+        {q.excess > 0 && (
+          <p className="text-[11px] text-amber-700 mt-1">
+            Good {fmt(Math.max(q.good, q.delivered))} + Rejected {fmt(q.rejected)} = {fmt(Math.max(q.good, q.delivered) + q.rejected)}: {fmt(q.excess)} more than the {fmt(q.ordered)} ordered. Either extra pieces were made, or rejected pieces are still counted in Good on the work order.
+          </p>
+        )}
         {!q.batchesTracked && q.good + q.rejected > 0 && (
           <p className="text-[11px] text-slate-400 mt-1">Per-batch traceability needs migration 20260929010000_production_batches.sql.</p>
         )}

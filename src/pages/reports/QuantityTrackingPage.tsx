@@ -157,10 +157,10 @@ export function QuantityTrackingPage({ embedded = false }: { embedded?: boolean 
   }, [batches, batchesAvailable, inDateRange]);
 
   const exportReport = () => exportCsv(`Order_Quantity_Tracking_${todayISO()}`, [
-    ['Company ID', 'Date', 'Company', 'Product', 'Status', 'Ordered Qty', 'Good Qty', 'Rejected Qty', 'Remaining to Produce', 'FG Available', 'Delivered Qty', 'Invoiced Qty', 'Invoiceable Qty', 'Delivery Date', 'Delivery vs Due', 'Progress %'],
+    ['Company ID', 'Date', 'Company', 'Product', 'Status', 'Ordered Qty', 'Good Qty', 'Rejected Qty', 'Over Order Qty', 'Remaining to Produce', 'FG Available', 'Delivered Qty', 'Invoiced Qty', 'Invoiceable Qty', 'Delivery Date', 'Delivery vs Due', 'Progress %'],
     ...filtered.map((q) => {
       const o = orders.find((x) => String(x.order_no) === q.soNo);
-      return [uniqueOf(q.soNo), o?.order_date || '', q.customer, q.product, o?.status || '', q.ordered, q.good, q.rejected, q.remaining, q.fgAvailable, q.delivered, q.invoiced, q.invoiceable, o?.delivery_date || '', deliveryTiming(q, o?.delivery_date, todayISO()).text, q.ordered > 0 ? Math.round((q.good / q.ordered) * 100) : 0];
+      return [uniqueOf(q.soNo), o?.order_date || '', q.customer, q.product, o?.status || '', q.ordered, q.good, q.rejected, q.excess, q.remaining, q.fgAvailable, q.delivered, q.invoiced, q.invoiceable, o?.delivery_date || '', deliveryTiming(q, o?.delivery_date, todayISO()).text, q.ordered > 0 ? Math.round((q.good / q.ordered) * 100) : 0];
     }),
     [],
     ['Rejection: Batch', 'Date', 'Company ID', 'Product', 'Rejected Qty', 'Rejection Type', 'Rejection Reason', 'Machine', 'Operator'],
@@ -479,7 +479,17 @@ export function QuantityTrackingPage({ embedded = false }: { embedded?: boolean 
                       <td className="px-3 py-2">{q.customer || '—'}</td>
                       <td className="px-3 py-2">{q.product || '—'}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{fmt(q.ordered)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums font-semibold text-emerald-700">{fmt(q.good)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums font-semibold text-emerald-700">
+                        {fmt(q.good)}
+                        {q.excess > 0 && (
+                          <div
+                            className="text-[10px] font-semibold text-amber-600 whitespace-nowrap cursor-help"
+                            title={`Good ${fmt(Math.max(q.good, q.delivered))} + Rejected ${fmt(q.rejected)} = ${fmt(Math.max(q.good, q.delivered) + q.rejected)}, which is ${fmt(q.excess)} more than the ${fmt(q.ordered)} ordered. Either ${fmt(q.excess)} extra piece(s) were made, or some rejected pieces are still counted in Good on the work order. Check the work order's completed quantity and the rejection entries.`}
+                          >
+                            +{fmt(q.excess)} over order
+                          </div>
+                        )}
+                      </td>
                       <td className="px-3 py-2 text-right tabular-nums font-semibold text-rose-600">{fmt(q.rejected)}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{fmt(q.remaining)}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{fmt(q.fgAvailable)}</td>
