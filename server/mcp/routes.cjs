@@ -164,13 +164,21 @@ function docTool(kind) {
     return { kind, total_matching: list.length, showing: Math.min(n, list.length), read_from_latest: all.length, items: list.slice(0, n), open_in_bi: d.page };
   });
 }
+/* why a signed-in person gets nothing, in words they can act on */
+const noAccess = (status) => ({
+  not_google: 'Argus BI has not recorded this app as approved yet. Open Argus BI once in the browser, signed in with Google, then ask again. (If it still fails, the administrator must run the SQL file 20270106000000_ai_app_links.sql.)',
+  not_registered: 'This e-mail is not a user of Argus BI. Ask your administrator to add you.',
+  inactive: 'Your Argus BI user is switched off. Ask your administrator.',
+  company_inactive: 'Your company is switched off in Argus BI. Ask your administrator.',
+  account_conflict: 'This e-mail is linked to another sign-in in Argus BI. Ask your administrator.',
+}[str(status)] || `This sign-in has no access to Argus BI (${str(status) || 'unknown'}). Ask your administrator.`);
 const denied = (what) => ({ error: `You do not have the right to view ${what} in Argus BI. Ask your administrator (Access Management).` });
 
 const TOOLS = [
   tool('whoami', 'Who am I in Argus BI', 'The signed-in person, their role, the company whose data the answers come from, and which BI menus they may view. Call this first when unsure what is allowed.', {}, async (p) => {
     const r = await rightsFor(p);
     const s = r.session || {};
-    if (!r.active) return { email: p.user.email, error: `This sign-in has no access to Argus BI (${str(s.status) || 'unknown'}). Ask your administrator.` };
+    if (!r.active) return { email: p.user.email, error: noAccess(s.status) };
     const menus = ['enquiries', 'quotations', 'sales-orders', 'delivery', 'invoices', 'inventory', 'production', 'purchase-orders', 'suppliers', 'companies', 'leads-crm', 'sim-calls', 'tele-crm']
       .filter((k) => r.can(k) || (k === 'quotations' && r.can('menu-quotations')) || (k === 'sales-orders' && r.can('menu-sales-orders')) || (k === 'invoices' && r.can('menu-invoices')) || (k === 'delivery' && r.can('menu-delivery')));
     return { name: r.me.full_name || (p.user.user_metadata && p.user.user_metadata.full_name) || null, email: p.user.email, role: r.role,
@@ -182,7 +190,7 @@ const TOOLS = [
 
   tool('business_summary', 'Business summary', 'Headline figures for today: enquiries, quotations and orders this month, invoiced / received / outstanding / overdue money, low stock, open work orders, Leads CRM pipeline. Only the parts the person may view. Read-only.', {}, async (p) => {
     const r = await rightsFor(p);
-    if (!r.active) return { error: 'This sign-in has no access to Argus BI. Ask your administrator.' };
+    if (!r.active) return { error: noAccess((r.session || {}).status) };
     const ym = todayIso().slice(0, 7);
     const out = { date: todayIso() };
     const jobs = [];

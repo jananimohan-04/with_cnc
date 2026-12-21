@@ -7,6 +7,7 @@ import { PortalApp } from './pages/portal/PortalApp';
 import { LoginScreen } from './components/LoginScreen';
 import { OAuthConsentPage } from './pages/oauth/OAuthConsent';
 import { pendingConsentUrl } from './pages/oauth/pendingConsent';
+import { syncAiAppLinksOnce } from './lib/aiAppLinks';
 import { AccessDenied } from './components/AccessDenied';
 import { AuthProvider, useAuth, type ErpRole } from './contexts/AuthContext';
 import { SavedProductsDatalist } from './lib/savedProducts';
@@ -485,6 +486,8 @@ function MainLayout() {
 
 function ErpGate() {
   const { status, biEnabled, platformsReady, isSuperAdmin } = useAuth();
+  // AI apps (ChatGPT, Claude) this person approved keep working: recorded from this Google sign-in, once per session
+  useEffect(() => { if (status === 'authorized') syncAiAppLinksOnce(); }, [status]);
 
   if (status === 'loading' || (status === 'authorized' && !platformsReady)) {
     return (

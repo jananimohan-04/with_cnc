@@ -8,6 +8,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { LoginScreen } from '@/components/LoginScreen';
 import { PENDING } from './pendingConsent';
+import { syncAiAppLinks } from '@/lib/aiAppLinks';
 
 type Details = { authorization_id: string; redirect_uri: string; scope: string; client: { name: string; uri: string; logo_uri: string }; user: { email: string } };
 
@@ -31,7 +32,7 @@ export function OAuthConsentPage() {
       const { data, error: err } = await supabase.auth.oauth.getAuthorizationDetails(id);
       if (gone) return;
       if (err || !data) { setError(err?.message || 'This request is no longer valid. Start the connection again from the AI app.'); return; }
-      if (!('authorization_id' in data)) { window.location.href = data.redirect_url; return; }   // allowed before: straight back to the app
+      if (!('authorization_id' in data)) { await syncAiAppLinks(); window.location.href = data.redirect_url; return; }   // allowed before: record it, straight back to the app
       setDetails(data as Details);
     })();
     return () => { gone = true; };
@@ -43,6 +44,12 @@ export function OAuthConsentPage() {
       ? await supabase.auth.oauth.approveAuthorization(id, { skipBrowserRedirect: true })
       : await supabase.auth.oauth.denyAuthorization(id, { skipBrowserRedirect: true });
     if (err || !data?.redirect_url) { setBusy(''); setError(err?.message || 'Could not send your answer. Try again from the AI app.'); return; }
+    // record the approval from this Google-signed-in session, so the database accepts the app's sign-in
+    if (allow && (await syncAiAppLinks()) === null) {
+      setBusy('');
+      setError('The app was allowed, but BI could not record it (the SQL file 20270106000000_ai_app_links.sql may not be run yet). Ask your administrator, then connect again.');
+      return;
+    }
     window.location.href = data.redirect_url;
   };
 
