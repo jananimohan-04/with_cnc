@@ -1,28 +1,34 @@
-// More of Argus BI for the Adviser's AI: Leads CRM, Library, Calls (SIM calls + Tele CRM) and the person's own BI Chat.
+// More of Argus BI for the Adviser's AI: Leads CRM, Library, Calls (SIM calls + Tele CRM) and the person's own BI Chat;
+// the rest of BI (Clarity, Routing, Accounts, WhatsApp, Mail, ...) is in opsFacts.ts, which uses the helpers here.
 // Everything is read with the signed-in person's own access (row-level security), so a part they cannot open is left out,
 // and only for the menus they may view. Facts are short summaries plus the latest few rows, never whole tables.
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- rows from many tables are read loosely */
 import { supabase } from '@/lib/supabase';
 
-type Row = Record<string, any>;
-const str = (v: unknown): string => (v == null ? '' : String(v).trim());
-const num = (v: unknown): number => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
-const money = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
-const day = (v: unknown) => str(v).slice(0, 10);
-const clip = (v: unknown, n: number) => { const s = str(v).replace(/\s+/g, ' '); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
-const countBy = (rows: Row[], f: (r: Row) => string, top = 8) => {
+export type Row = Record<string, any>;
+export const str = (v: unknown): string => (v == null ? '' : String(v).trim());
+export const num = (v: unknown): number => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+export const money = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+export const day = (v: unknown) => str(v).slice(0, 10);
+export const clip = (v: unknown, n: number) => { const s = str(v).replace(/\s+/g, ' '); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
+export const countBy = (rows: Row[], f: (r: Row) => string, top = 8) => {
   const m = new Map<string, number>();
   rows.forEach((r) => { const k = f(r) || 'not set'; m.set(k, (m.get(k) ?? 0) + 1); });
   return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, top).map(([k, n]) => `${k} ${n}`).join(', ');
 };
-const todayIso = () => new Date().toISOString().slice(0, 10);
-const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString();
+/** A date-time as "YYYY-MM-DD HH:MM" in India time. */
+export const when = (v: unknown): string => {
+  const t = new Date(str(v)); if (!str(v) || Number.isNaN(t.getTime())) return str(v).slice(0, 16).replace('T', ' ');
+  return t.toLocaleString('sv-SE', { timeZone: 'Asia/Kolkata', hour12: false }).slice(0, 16);
+};
+export const todayIso = () => new Date().toISOString().slice(0, 10);
+export const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString();
 
-function withTimeout<T>(p: Promise<T>, ms = 7000): Promise<T | null> {
+export function withTimeout<T>(p: Promise<T>, ms = 7000): Promise<T | null> {
   return Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
 }
-async function read(table: string, cols: string, order: string, lim: number, extra?: (q: any) => any): Promise<Row[] | null> {
+export async function read(table: string, cols: string, order: string, lim: number, extra?: (q: any) => any): Promise<Row[] | null> {
   try {
     let q: any = supabase.from(table as never).select(cols).order(order as never, { ascending: false }).limit(lim);
     if (extra) q = extra(q);
@@ -95,13 +101,16 @@ async function crmFacts(names: Map<string, string>): Promise<string[]> {
 }
 
 // ---------------------------------------------------------------- Library
-async function libraryFacts(): Promise<string[]> {
+async function libraryFacts(current: string): Promise<string[]> {
   const out: string[] = [];
   const contents = await read('library_contents_overview', 'title, description, tags, item_count, updated_at', 'updated_at', 200);
   let media: Row[] | null = null;
   try {
-    const { data: ids } = await supabase.rpc('erp_visible_company_ids' as never);
-    const companyId = Array.isArray(ids) && ids.length === 1 ? String(ids[0]) : null;
+    let companyId: string | null = current || null;
+    if (!companyId) {
+      const { data: ids } = await supabase.rpc('erp_visible_company_ids' as never);
+      companyId = Array.isArray(ids) && ids.length === 1 ? String(ids[0]) : null;
+    }
     if (companyId) {
       const r = await supabase.rpc('library_media' as never, { p_company: companyId, p_limit: 200, p_offset: 0 } as never);
       if (!r.error) media = (r.data ?? []) as Row[];
@@ -128,7 +137,7 @@ async function callFacts(can: (m: string) => boolean, names: Map<string, string>
       const today = calls.filter((c) => day(c.started_at) === todayIso());
       const talk = calls.reduce((a, c) => a + num(c.duration_sec), 0);
       out.push(`SIM CALLS (company phones, last 30 days): ${calls.length} calls, ${Math.round(talk / 60)} minutes talked; today ${today.length}. By type: ${countBy(calls, (c) => str(c.direction))}. By person: ${countBy(calls, (c) => who(c.user_id))}.`
-        + ` Missed recently: ${calls.filter((c) => str(c.direction) === 'missed').slice(0, 8).map((c) => `${str(c.contact_name) || str(c.number)} ${str(c.started_at).slice(0, 16).replace('T', ' ')}`).join('; ') || 'none'}.`);
+        + ` Missed recently: ${calls.filter((c) => str(c.direction) === 'missed').slice(0, 8).map((c) => `${str(c.contact_name) || str(c.number)} ${when(c.started_at)}`).join('; ') || 'none'}.`);
     }
   }
   if (can('tele-crm')) {
@@ -151,12 +160,17 @@ async function callFacts(can: (m: string) => boolean, names: Map<string, string>
 // ---------------------------------------------------------------- BI Chat: only the person's own chats
 // The database lets everyone in a company read every conversation, so the person's own ones are picked here through
 // bi_chat_participants: the AI never sees chats the person is not part of.
-async function myConversationIds(): Promise<string[]> {
+/** The signed-in person's company_users ids (one per company they belong to). */
+export async function myUserIds(): Promise<string[]> {
   const { data: auth } = await supabase.auth.getUser();
   const uid = auth?.user?.id;
   if (!uid) return [];
   const me = await read('company_users', 'id', 'id', 20, (q) => q.eq('auth_user_id', uid));
-  const myIds = (me ?? []).map((r) => String(r.id));
+  return (me ?? []).map((r) => String(r.id));
+}
+
+async function myConversationIds(): Promise<string[]> {
+  const myIds = await myUserIds();
   if (!myIds.length) return [];
   const parts = await read('bi_chat_participants', 'conversation_id', 'joined_at', 500, (q) => q.in('user_id', myIds));
   return [...new Set((parts ?? []).map((p) => String(p.conversation_id)))];
@@ -171,21 +185,22 @@ async function chatFacts(names: Map<string, string>): Promise<string[]> {
   const msgs = await read('bi_chat_messages', 'conversation_id, sender_id, content, type, created_at', 'created_at', 120,
     (q) => q.in('conversation_id', convos.map((c) => c.id)).eq('is_deleted', false).gte('created_at', daysAgo(7)));
   const titleOf = new Map(convos.map((c) => [String(c.id), str(c.title) || (str(c.type) === 'direct' ? 'direct chat' : 'group')]));
-  const out = [`BI CHAT (the asking person's own chats only, ${convos.length} recent): ${convos.slice(0, 12).map((c) => `${titleOf.get(String(c.id))} — last ${str(c.last_message_at).slice(0, 16).replace('T', ' ')}: "${clip(c.last_message_preview, 70)}"`).join('; ')}.`];
+  const out = [`BI CHAT (the asking person's own chats only, ${convos.length} recent): ${convos.slice(0, 12).map((c) => `${titleOf.get(String(c.id))} — last ${when(c.last_message_at)}: "${clip(c.last_message_preview, 70)}"`).join('; ')}.`];
   if (msgs && msgs.length) {
-    out.push(`BI CHAT MESSAGES (last 7 days, newest first, ${msgs.length}): ${msgs.slice(0, 40).filter((m) => str(m.content)).map((m) => `[${titleOf.get(String(m.conversation_id))}] ${names.get(str(m.sender_id)) || 'someone'} ${str(m.created_at).slice(5, 16).replace('T', ' ')}: ${clip(m.content, 140)}`).join(' | ')}.`);
+    out.push(`BI CHAT MESSAGES (last 7 days, newest first, ${msgs.length}): ${msgs.slice(0, 40).filter((m) => str(m.content)).map((m) => `[${titleOf.get(String(m.conversation_id))}] ${names.get(str(m.sender_id)) || 'someone'} ${when(m.created_at).slice(5)}: ${clip(m.content, 140)}`).join(' | ')}.`);
   }
   return out;
 }
 
-/** Leads CRM, Library, Calls and BI Chat facts for the menus this person may view. */
-export async function moreFacts(can: (m: string) => boolean): Promise<string[]> {
+/** Facts for Leads CRM, Library, Calls, BI Chat and (opsFacts.ts) the rest of BI, for the menus this person may view. */
+export async function moreFacts(can: (m: string) => boolean, companyId = ''): Promise<string[]> {
   const names = (await withTimeout(people(), 5000)) ?? new Map<string, string>();
   const parts = await Promise.all([
     can('leads-crm') ? withTimeout(crmFacts(names), 9000) : Promise.resolve(null),
-    can('library') ? withTimeout(libraryFacts(), 8000) : Promise.resolve(null),
+    can('library') ? withTimeout(libraryFacts(companyId), 8000) : Promise.resolve(null),
     can('sim-calls') || can('tele-crm') ? withTimeout(callFacts(can, names), 8000) : Promise.resolve(null),
     can('bi-chat') ? withTimeout(chatFacts(names), 7000) : Promise.resolve(null),
+    withTimeout(import('./opsFacts').then((m) => m.opsFacts(can, companyId, names)), 11000),
   ]);
   return parts.flatMap((p) => p ?? []);
 }

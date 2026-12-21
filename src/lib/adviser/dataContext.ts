@@ -68,13 +68,13 @@ function sumBy(rows: Row[], f: (r: Row) => string, v: (r: Row) => number, top = 
 }
 const inMonth = (rows: Row[], dateKeys: string[], ym: string) => rows.filter((r) => day(first(r, dateKeys)).startsWith(ym));
 
-async function build(can: (m: string) => boolean): Promise<string> {
+async function build(can: (m: string) => boolean, companyId = ''): Promise<string> {
   const { cur, prev, curName, prevName } = months();
   const wantInv = can('invoices') || can('menu-invoices');
   const wantBank = can('bank-entry') || can('petty-cash') || can('ledger');
   const wantProd = can('production') || can('scheduling') || can('machine-log');
   // the whole app (menus + page guides) and the other suites (Retail Store, AI Attendance, tasks...) load alongside
-  const extraP = Promise.all([appMap().catch(() => ''), suiteFacts(can).catch(() => [] as string[])]);
+  const extraP = Promise.all([appMap().catch(() => ''), suiteFacts(can, companyId).catch(() => [] as string[])]);
 
   const [
     enq, quo, so, inw, dc, inv,
@@ -225,7 +225,8 @@ async function build(can: (m: string) => boolean): Promise<string> {
       day(u.last_login_at) || 'never',
     ].join(' — ')).join('; ')}.`);
   }
-  out.push(...suites);
+  // each suite fact is kept short, so one busy module cannot push the others out
+  out.push(...suites.map((f) => (f.length > 3000 ? `${f.slice(0, 2999)}…` : f)));
   if (cust) {
     const reach = cust.filter((c) => /@/.test(str(c.email)) || /\d{6}/.test(str(c.phone).replace(/\D/g, '')));
     out.push(`CUSTOMERS (${cust.length} total, ${reach.length} with email/phone): ${reach.slice(0, 200).map((c) => `${str(c.name)} — ${str(first(c, ['contact', 'contact_person'])) || '-'} — ${str(c.email) || '-'} — ${str(c.phone) || '-'}`).join('; ')}`);
@@ -245,10 +246,13 @@ async function build(can: (m: string) => boolean): Promise<string> {
     monthly('Invoiced / billed (value)', liveInv, ['invoice_date', 'created_at'], (r) => num(r.total)),
     monthly('Payments received (value)', liveInv, ['invoice_date', 'created_at'], (r) => num(r.received)),
   ].filter(Boolean);
-  if (trend.length) out.push(`MONTH BY MONTH (last 6 months, oldest first):\n${trend.join('\n')}`);
-  if (report) out.push(`PROBLEMS AND HIGHLIGHTS FOUND:\n${reportToFacts(report)}`);
-  // the AI server takes up to 90,000 characters in all; the instructions use about 14,000 of them
-  return out.join('\n').slice(0, 74000);
+  const tail: string[] = [];
+  if (trend.length) tail.push(`MONTH BY MONTH (last 6 months, oldest first):\n${trend.join('\n')}`);
+  if (report) tail.push(`PROBLEMS AND HIGHLIGHTS FOUND:\n${reportToFacts(report)}`);
+  // the AI server takes up to 90,000 characters in all; the instructions use about 14,000 of them.
+  // The trends and problems found are always kept whole; if the rest is too long, its end is cut.
+  const end = tail.join('\n');
+  return `${out.join('\n').slice(0, Math.max(0, 74000 - end.length - 1))}\n${end}`;
 }
 
 let cache: { at: number; key: string; text: Promise<string> } | null = null;
@@ -256,7 +260,7 @@ let cache: { at: number; key: string; text: Promise<string> } | null = null;
 /** The figures as text for the AI (cached for two minutes per company). */
 export function businessData(can: (m: string) => boolean, companyKey = ''): Promise<string> {
   if (cache && cache.key === companyKey && Date.now() - cache.at < 120_000) return cache.text;
-  const text = build(can).catch(() => '');
+  const text = build(can, companyKey).catch(() => '');
   cache = { at: Date.now(), key: companyKey, text };
   return text;
 }

@@ -57,7 +57,7 @@ export async function appMap(): Promise<string> {
 }
 
 /** Live facts from the Retail Store, AI Attendance and the other suites. */
-export async function suiteFacts(can: (m: string) => boolean): Promise<string[]> {
+export async function suiteFacts(can: (m: string) => boolean, companyId = ''): Promise<string[]> {
   const out: string[] = [];
   const wantProd = can('production') || can('scheduling') || can('machine-log');
   const [retail, companies, tasks, plans, tickets, maps, att] = await Promise.all([
@@ -69,8 +69,8 @@ export async function suiteFacts(can: (m: string) => boolean): Promise<string[]>
     withTimeout(rows('mind_maps', 'updated_at', 100)),
     withTimeout(attendance(), 8000),
   ]);
-  // Leads CRM, Library, Calls and the person's own BI Chat (own file, read alongside)
-  const more = await withTimeout(import('./moreFacts').then((m) => m.moreFacts(can)), 10000);
+  // Leads CRM, Library, Calls, own BI Chat and the rest of BI: WhatsApp, Mail, Clarity, Accounts, ... (own files)
+  const more = await withTimeout(import('./moreFacts').then((m) => m.moreFacts(can, companyId)), 17000);
 
   if (retail && retail.length) {
     const total = retail.reduce((a, r) => a + num(r.total), 0);
