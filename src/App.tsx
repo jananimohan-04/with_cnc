@@ -5,6 +5,8 @@ import { useAiAccess } from './lib/aiAccess';
 import { BrowserRouter, Routes, Route, useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { PortalApp } from './pages/portal/PortalApp';
 import { LoginScreen } from './components/LoginScreen';
+import { OAuthConsentPage } from './pages/oauth/OAuthConsent';
+import { pendingConsentUrl } from './pages/oauth/pendingConsent';
 import { AccessDenied } from './components/AccessDenied';
 import { AuthProvider, useAuth, type ErpRole } from './contexts/AuthContext';
 import { SavedProductsDatalist } from './lib/savedProducts';
@@ -614,6 +616,13 @@ function AttendanceSubsystem() {
 
 function RootRoutes() {
   const location = useLocation();
+  // an AI app (ChatGPT, Claude) asking to connect to BI: the person's own consent page
+  if (location.pathname === '/oauth/consent') {
+    return <AuthProvider><OAuthConsentPage /></AuthProvider>;
+  }
+  // signed in through Google while an AI app was waiting: back to its consent page
+  const waiting = pendingConsentUrl();
+  if (waiting) return <Navigate to={waiting} replace />;
   if (isAttendanceRoute(location.pathname)) {
     return <AttendanceSubsystem />;
   }

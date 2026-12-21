@@ -25,6 +25,10 @@
       "destination": "https://raw.githubusercontent.com/jananimohan-04/with_cnc/main/public/downloads/latest.json"
     },
     {
+      "source": "/.well-known/(oauth-protected-resource|oauth-authorization-server)(.*)",
+      "destination": "/api/retail"
+    },
+    {
       "source": "/api/retail-sync/(.*)",
       "destination": "/api/retail-sync"
     },

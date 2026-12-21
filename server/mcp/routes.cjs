@@ -1,0 +1,370 @@
+/* Argus BI as an app in ChatGPT (and Claude): a Model Context Protocol (MCP) server at /api/mcp.
+   - Sign-in: Supabase Auth's OAuth 2.1 server. ChatGPT finds it through /.well-known/oauth-protected-resource, the person
+     signs in with their own BI login and approves on BI's page /oauth/consent. ChatGPT then sends that person's access token.
+   - Every read runs AS THAT PERSON (their token, the publishable key): the database's row-level security, their companies
+     and their menu rights (Access Management, "Full off" switches) apply exactly as in BI. Nothing uses the secret key.
+   - Version 1 is read-only: every tool only reads, and says so (readOnlyHint), so nothing in BI can be changed from ChatGPT.
+   - Stateless Streamable HTTP: each POST carries one JSON-RPC message (or a batch) and gets a JSON answer. */
+const { createClient } = require('@supabase/supabase-js');
+
+const SB_URL = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
+const SB_PUB = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
+const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+const VERSION = '1.0.0';
+
+/* ------------------------------------------------------------------ small helpers */
+const str = (v) => (v == null ? '' : String(v).trim());
+const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+const day = (v) => str(v).slice(0, 10);
+const first = (r, keys) => { for (const k of keys) if (r && r[k] != null && r[k] !== '') return r[k]; return undefined; };
+const clip = (v, n) => { const s = str(v).replace(/\s+/g, ' '); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
+const money = (n) => Math.round(num(n) * 100) / 100;
+/** a date-time as "YYYY-MM-DD HH:MM" in India time */
+const when = (v) => { const t = new Date(str(v)); return !str(v) || Number.isNaN(t.getTime()) ? str(v).slice(0, 16) : new Date(t.getTime() + 5.5 * 3600e3).toISOString().slice(0, 16).replace('T', ' '); };
+const todayIso = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);   // India date
+const lim = (v, d, max) => Math.max(1, Math.min(max, Math.floor(num(v) || d)));
+const CLOSED = /cancel|closed|lost|reject|declin|dropped|void|complete|delivered|invoiced/i;
+
+function origin(req) {
+  if (process.env.PUBLIC_APP_URL) return process.env.PUBLIC_APP_URL.replace(/\/+$/, '');
+  const proto = str(req.headers['x-forwarded-proto']).split(',')[0] || req.protocol || 'https';
+  return `${proto}://${str(req.headers['x-forwarded-host']).split(',')[0] || req.headers.host}`;
+}
+const resourceUrl = (req) => `${origin(req)}/api/mcp`;
+const metadataUrl = (req) => `${origin(req)}/.well-known/oauth-protected-resource/api/mcp`;
+
+/* ------------------------------------------------------------------ the signed-in person */
+async function personFor(token) {
+  if (!SB_URL || !SB_PUB || !token) return null;
+  const db = createClient(SB_URL, SB_PUB, { global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false, autoRefreshToken: false } });
+  const { data, error } = await db.auth.getUser(token);
+  if (error || !data || !data.user) return null;
+  return { db, user: data.user, token };
+}
+
+/* Which BI menus the person may view: the same rules as the BI app (src/config/permissions.ts effectiveMatrix + Full off). */
+const ADMIN_ONLY = ['admin-users', 'admin-user-admin', 'admin-access', 'admin-companies', 'settings', 'audit-logs', 'jd-build', 'email-integration'];
+async function rightsFor(p) {
+  if (p.rights) return p.rights;
+  const [perm, sess] = await Promise.all([p.db.rpc('erp_get_permissions'), p.db.rpc('erp_get_session')]);
+  const payload = (perm && perm.data) || {};
+  const session = (sess && sess.data) || {};
+  const me = session.user || {};
+  const active = session.status === 'authorized';   // inactive, not registered, company switched off ... see nothing
+  const role = payload.role || me.role || null;
+  const rows = Array.isArray(payload.permissions) ? payload.permissions : [];
+  const own = new Map(rows.map((r) => [r.module_key, !!r.can_view]));
+  let off = [];
+  try {
+    const companyId = (session.company && session.company.id) || me.active_company_id || me.company_id || null;
+    const r = await p.db.rpc('erp_get_disabled_modules', companyId ? { p_company_id: companyId } : {});
+    if (!r.error && Array.isArray(r.data)) off = r.data.filter((k) => typeof k === 'string');
+  } catch (_e) { off = []; }
+  const demo = payload.demo || null;
+  const pick = demo && Array.isArray(demo.modules) ? new Set(demo.modules) : null;
+  const can = (key) => {
+    if (!active) return false;
+    if (key === 'dashboard') return true;
+    if (off.includes(key)) return false;
+    if (demo && (role === 'COMPANY_ADMIN' || role === 'USER')) {
+      if (ADMIN_ONLY.includes(key)) return false;
+      if (pick) return pick.has(key);
+      return role === 'COMPANY_ADMIN' ? true : !!own.get(key);
+    }
+    if (role === 'SUPER_ADMIN' || role === 'COMPANY_ADMIN') return true;
+    if (role === 'SUPPORT') return !ADMIN_ONLY.includes(key);
+    return !!own.get(key);
+  };
+  p.rights = { role, session, me, active, can, any: (keys) => keys.some(can) };
+  return p.rights;
+}
+
+/* ------------------------------------------------------------------ reading */
+async function rows(p, table, order, limit, extra) {
+  let q = p.db.from(table).select('*').order(order, { ascending: false }).limit(limit);
+  if (extra) q = extra(q);
+  let r = await q;
+  if (r.error && /column|order/i.test(r.error.message || '')) r = await p.db.from(table).select('*').limit(limit);   // a table without that date column
+  if (r.error) throw new Error(`Could not read ${table}: ${r.error.message}`);
+  return r.data || [];
+}
+const matches = (r, q) => !q || JSON.stringify(r).toLowerCase().includes(String(q).toLowerCase());
+const inRange = (d, from, to) => (!from || d >= from) && (!to || (d && d <= to));
+
+/* the sales and production documents, each described once */
+const DOCS = {
+  enquiries: {
+    table: 'cnc_enquiries', modules: ['enquiries', 'sales-pipeline'], page: '/sales/in-house', title: 'Enquiries',
+    date: ['received_date', 'enquiry_date', 'created_at'],
+    map: (r) => ({ no: first(r, ['enquiry_no', 'lead_no']), date: day(first(r, ['received_date', 'enquiry_date', 'created_at'])), customer: first(r, ['customer', 'customer_name', 'company_name']),
+      product: first(r, ['part_name', 'product_name']), quantity: r.quantity, stage: first(r, ['pipeline_stage', 'status']), status: r.status, value: first(r, ['total_value', 'total_amount', 'amount', 'price']) }),
+  },
+  quotations: {
+    table: 'cnc_quotations', modules: ['quotations', 'menu-quotations', 'sales-pipeline'], page: '/sales/quotations', title: 'Quotations',
+    date: ['date', 'quote_date', 'created_at'],
+    map: (r) => ({ no: first(r, ['quote_no', 'quotation_no']), date: day(first(r, ['date', 'quote_date', 'created_at'])), customer: first(r, ['customer', 'customer_name', 'company_name']),
+      product: first(r, ['part_name', 'product_name']), value: money(first(r, ['total_value', 'grand_total', 'total', 'amount'])), status: first(r, ['status', 'pipeline_stage']), valid_until: day(first(r, ['valid_until', 'validity_date'])) }),
+  },
+  sales_orders: {
+    table: 'cnc_sales_orders', modules: ['sales-orders', 'menu-sales-orders', 'sales-pipeline'], page: '/sales/orders', title: 'Sales orders',
+    date: ['order_date', 'created_at'],
+    map: (r) => ({ no: first(r, ['so_no', 'order_no', 'sales_order_no']), date: day(first(r, ['order_date', 'created_at'])), customer: first(r, ['customer_name', 'customer', 'company_name']),
+      po_no: first(r, ['po_no', 'customer_po']), product: first(r, ['part_name', 'product_name']), value: money(first(r, ['total_value', 'grand_total', 'total_amount', 'total', 'amount', 'order_value'])),
+      delivery_date: day(first(r, ['delivery_date', 'due_date'])), status: first(r, ['status', 'pipeline_stage']) }),
+  },
+  deliveries: {
+    table: 'cnc_deliveries', modules: ['delivery', 'menu-delivery', 'sales-pipeline'], page: '/operations/delivery', title: 'Delivery challans',
+    date: ['delivery_date', 'created_at'],
+    map: (r) => ({ no: first(r, ['delivery_no', 'dc_no', 'challan_no']), date: day(first(r, ['delivery_date', 'created_at'])), customer: first(r, ['customer_name', 'customer', 'company_name']),
+      product: first(r, ['part_name', 'product_name']), quantity: first(r, ['quantity', 'qty']), status: r.status, invoiced: first(r, ['invoice_no', 'invoiced']) }),
+  },
+  purchase_orders: {
+    table: 'cnc_purchase_orders', modules: ['purchase-orders'], page: '/purchasing/orders', title: 'Purchase orders',
+    date: ['order_date', 'po_date', 'created_at'],
+    map: (r) => ({ no: first(r, ['po_no', 'order_no']), date: day(first(r, ['order_date', 'po_date', 'created_at'])), supplier: first(r, ['supplier_name', 'supplier', 'vendor']),
+      value: money(first(r, ['total_amount', 'total_value', 'total', 'amount'])), expected: day(first(r, ['expected_date', 'delivery_date'])), status: r.status }),
+  },
+  work_orders: {
+    table: 'cnc_work_orders', modules: ['production', 'scheduling', 'machine-log'], page: '/production/work-orders', title: 'Work orders',
+    date: ['start_date', 'created_at'],
+    map: (r) => ({ no: first(r, ['wo_no', 'work_order_no']), date: day(first(r, ['start_date', 'created_at'])), product: first(r, ['part_name', 'product_name']), customer: first(r, ['customer_name', 'customer']),
+      quantity: r.quantity, completed: r.completed, rejected: r.rejected, due: day(first(r, ['due_date', 'end_date'])), status: r.status, priority: r.priority }),
+  },
+  job_cards: {
+    table: 'cnc_job_cards', modules: ['production', 'scheduling', 'machine-log'], page: '/production/job-cards', title: 'Job cards',
+    date: ['created_at'],
+    map: (r) => ({ no: first(r, ['job_card_no', 'jc_no', 'card_no']), date: day(r.created_at), work_order: first(r, ['wo_no', 'work_order_no']), product: first(r, ['part_name', 'product_name']),
+      process: first(r, ['process_name', 'operation']), machine: first(r, ['machine', 'machine_name']), operator: first(r, ['operator', 'operator_name']), quantity: first(r, ['quantity', 'qty']), status: r.status }),
+  },
+};
+
+/* ------------------------------------------------------------------ the tools */
+const listArgs = {
+  query: { type: 'string', description: 'Words to look for (customer, number, product, ...). Leave out for the latest.' },
+  status: { type: 'string', description: 'Only this status or stage (part of the word is enough), e.g. "pending", "quotation".' },
+  open_only: { type: 'boolean', description: 'Leave out closed, cancelled, lost, completed and delivered ones.' },
+  from: { type: 'string', description: 'From this date (YYYY-MM-DD).' },
+  to: { type: 'string', description: 'Up to this date (YYYY-MM-DD).' },
+  limit: { type: 'number', description: 'How many to return (default 25, at most 100).' },
+};
+const RO = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const tool = (name, title, description, properties, run, extra = {}) => ({ name, title, description, inputSchema: { type: 'object', properties, additionalProperties: false, ...extra }, annotations: { title, ...RO }, run });
+
+function docTool(kind) {
+  const d = DOCS[kind];
+  return tool(`list_${kind}`, d.title, `${d.title} in Argus BI (page ${d.page}), newest first, with filters. Read-only.`, listArgs, async (p, a) => {
+    const r = await rightsFor(p);
+    if (!r.any(d.modules)) return denied(d.title);
+    const all = await rows(p, d.table, d.date[d.date.length - 1] === 'created_at' ? 'created_at' : d.date[0], 1000);
+    const list = all.map((x) => ({ raw: x, v: d.map(x) }))
+      .filter(({ raw, v }) => matches(raw, a.query) && (!a.status || str(v.status || v.stage).toLowerCase().includes(str(a.status).toLowerCase()))
+        && (!a.open_only || !CLOSED.test(str(v.status || v.stage))) && inRange(v.date, a.from, a.to))
+      .map(({ v }) => v);
+    const n = lim(a.limit, 25, 100);
+    return { kind, total_matching: list.length, showing: Math.min(n, list.length), read_from_latest: all.length, items: list.slice(0, n), open_in_bi: d.page };
+  });
+}
+const denied = (what) => ({ error: `You do not have the right to view ${what} in Argus BI. Ask your administrator (Access Management).` });
+
+const TOOLS = [
+  tool('whoami', 'Who am I in Argus BI', 'The signed-in person, their role, the company whose data the answers come from, and which BI menus they may view. Call this first when unsure what is allowed.', {}, async (p) => {
+    const r = await rightsFor(p);
+    const s = r.session || {};
+    if (!r.active) return { email: p.user.email, error: `This sign-in has no access to Argus BI (${str(s.status) || 'unknown'}). Ask your administrator.` };
+    const menus = ['enquiries', 'quotations', 'sales-orders', 'delivery', 'invoices', 'inventory', 'production', 'purchase-orders', 'suppliers', 'companies', 'leads-crm', 'sim-calls', 'tele-crm']
+      .filter((k) => r.can(k) || (k === 'quotations' && r.can('menu-quotations')) || (k === 'sales-orders' && r.can('menu-sales-orders')) || (k === 'invoices' && r.can('menu-invoices')) || (k === 'delivery' && r.can('menu-delivery')));
+    return { name: r.me.full_name || (p.user.user_metadata && p.user.user_metadata.full_name) || null, email: p.user.email, role: r.role,
+      company: (s.company && s.company.company_name) || null,
+      demo_company: s.demo && s.demo.active ? s.demo.company_name : undefined,
+      note: r.role === 'SUPER_ADMIN' && !r.me.active_company_id ? 'Super Admin with no company picked: answers include every company. Pick a company in BI (profile menu) to see one.' : undefined,
+      may_view: menus };
+  }),
+
+  tool('business_summary', 'Business summary', 'Headline figures for today: enquiries, quotations and orders this month, invoiced / received / outstanding / overdue money, low stock, open work orders, Leads CRM pipeline. Only the parts the person may view. Read-only.', {}, async (p) => {
+    const r = await rightsFor(p);
+    if (!r.active) return { error: 'This sign-in has no access to Argus BI. Ask your administrator.' };
+    const ym = todayIso().slice(0, 7);
+    const out = { date: todayIso() };
+    const jobs = [];
+    const month = (list, keys) => list.filter((x) => day(first(x, keys)).startsWith(ym));
+    if (r.any(DOCS.enquiries.modules)) jobs.push(rows(p, 'cnc_enquiries', 'created_at', 1000).then((l) => { out.enquiries = { this_month: month(l, DOCS.enquiries.date).length, open: l.filter((x) => !CLOSED.test(str(first(x, ['pipeline_stage', 'status'])))).length }; }));
+    if (r.any(DOCS.quotations.modules)) jobs.push(rows(p, 'cnc_quotations', 'created_at', 1000).then((l) => { const m = month(l, DOCS.quotations.date); out.quotations = { this_month: m.length, value_this_month: money(m.reduce((a, x) => a + num(first(x, ['total_value', 'grand_total', 'total', 'amount'])), 0)) }; }));
+    if (r.any(DOCS.sales_orders.modules)) jobs.push(rows(p, 'cnc_sales_orders', 'created_at', 1000).then((l) => { const m = month(l, DOCS.sales_orders.date); out.sales_orders = { this_month: m.length, value_this_month: money(m.reduce((a, x) => a + num(first(x, ['total_value', 'grand_total', 'total_amount', 'total', 'amount', 'order_value'])), 0)), open: l.filter((x) => !CLOSED.test(str(x.status))).length }; }));
+    if (r.any(['invoices', 'menu-invoices'])) jobs.push(p.db.rpc('erp_invoices_summary', {}).then(({ data, error }) => { if (!error && data) out.invoices = { total_invoices: data.total_invoices, invoiced: money(data.total_value), received: money(data.total_received), outstanding: money(data.outstanding), overdue_count: data.overdue_count, overdue_amount: money(data.overdue_amount), ageing: data.ageing, top_customers: data.top_customers }; }));
+    if (r.can('inventory')) jobs.push(rows(p, 'cnc_raw_materials', 'created_at', 2000).then((l) => { const low = l.filter((m) => num(m.min_stock) > 0 && num(m.stock_qty) <= num(m.min_stock)); out.stock = { materials: l.length, at_or_below_minimum: low.length, at_zero: l.filter((m) => num(m.stock_qty) <= 0).length, lowest: low.slice(0, 8).map((m) => ({ name: first(m, ['name', 'material_code']), in_stock: num(m.stock_qty), minimum: num(m.min_stock), unit: m.uom })) }; }));
+    if (r.any(DOCS.work_orders.modules)) jobs.push(rows(p, 'cnc_work_orders', 'created_at', 1000).then((l) => { const open = l.filter((w) => !/complete|closed|cancel/i.test(str(w.status))); out.production = { open_work_orders: open.length, late: open.filter((w) => { const due = day(first(w, ['due_date', 'end_date'])); return due && due < todayIso(); }).length }; }));
+    if (r.can('leads-crm')) jobs.push(rows(p, 'crm_leads', 'created_at', 2000, (q) => q.is('deleted_at', null)).then((l) => { const act = l.filter((x) => !x.archived_at); const open = act.filter((x) => !['converted', 'paid', 'lost'].includes(str(x.status))); out.leads = { total: act.length, new_this_month: act.filter((x) => str(x.created_at).startsWith(ym)).length, open: open.length, open_value: money(open.reduce((a, x) => a + num(x.expected_value), 0)), won: act.filter((x) => ['converted', 'paid'].includes(str(x.status))).length, lost: act.filter((x) => str(x.status) === 'lost').length }; }));
+    const done = await Promise.allSettled(jobs);
+    const failed = done.filter((d) => d.status === 'rejected').length;
+    if (failed) out.note = `${failed} part(s) could not be read just now.`;
+    return out;
+  }),
+
+  ...Object.keys(DOCS).map(docTool),
+
+  tool('list_invoices', 'Invoices', 'Commercial invoices in Argus BI (page /finance/invoices) with amount, received and balance. Use unpaid_only for money still to come in, overdue_only for past the due date. Read-only.', {
+    query: listArgs.query, unpaid_only: { type: 'boolean', description: 'Only invoices with a balance still to be received.' },
+    overdue_only: { type: 'boolean', description: 'Only unpaid invoices past their due date (30 days after the invoice date when no due date is set).' },
+    from: listArgs.from, to: listArgs.to, limit: listArgs.limit,
+  }, async (p, a) => {
+    const r = await rightsFor(p);
+    if (!r.any(['invoices', 'menu-invoices'])) return denied('invoices');
+    const { data, error } = await p.db.rpc('erp_invoices', { p_type: null, p_status: null, p_customer: null, p_search: a.query || null, p_from: a.from || null, p_to: a.to || null, p_page: 1, p_page_size: 1000 });
+    if (error) throw new Error(error.message);
+    const today = todayIso();
+    const dueOf = (x) => day(x.due_date) || (x.invoice_date ? new Date(new Date(day(x.invoice_date)).getTime() + 30 * 864e5).toISOString().slice(0, 10) : '');
+    let list = ((data && data.rows) || []).filter((x) => !x.cancelled && !/proforma|quotation/i.test(str(x.invoice_type)));
+    if (a.unpaid_only || a.overdue_only) list = list.filter((x) => num(x.balance) > 0.5);
+    if (a.overdue_only) list = list.filter((x) => dueOf(x) && dueOf(x) < today);
+    const n = lim(a.limit, 25, 100);
+    return { total_matching: list.length, balance_of_these: money(list.reduce((s, x) => s + num(x.balance), 0)), showing: Math.min(n, list.length),
+      items: list.slice(0, n).map((x) => ({ no: x.invoice_no, date: day(x.invoice_date), customer: x.customer_name, type: x.invoice_type, amount: money(first(x, ['total', 'amount'])), received: money(x.received), balance: money(x.balance), due: dueOf(x), days_past_due: dueOf(x) && dueOf(x) < today && num(x.balance) > 0.5 ? Math.round((new Date(today) - new Date(dueOf(x))) / 864e5) : 0, status: x.status })),
+      open_in_bi: '/finance/invoices' };
+  }),
+
+  tool('list_customers', 'Customers', 'Customers and companies in the All Company Library (page /sales/customers) with contact details. Read-only.', { query: listArgs.query, limit: listArgs.limit }, async (p, a) => {
+    const r = await rightsFor(p);
+    if (!r.any(['companies', 'enquiries', 'sales-pipeline'])) return denied('customers');
+    const list = (await rows(p, 'cnc_customers', 'name', 2000)).filter((x) => matches(x, a.query));
+    const n = lim(a.limit, 25, 100);
+    return { total_matching: list.length, items: list.slice(0, n).map((c) => ({ name: c.name, contact: first(c, ['contact', 'contact_person']), phone: first(c, ['mobile', 'phone']), email: c.email, city: first(c, ['city', 'location']), gst: first(c, ['gst', 'gstin', 'gst_no']), status: c.status })) };
+  }),
+
+  tool('list_stock', 'Stock (raw materials)', 'Raw material stock in Argus BI (page /inventory/stock): quantity in stock, minimum, unit. Use low_only for items at or below their minimum. Read-only.', {
+    query: listArgs.query, low_only: { type: 'boolean', description: 'Only items at or below their minimum stock.' }, limit: listArgs.limit,
+  }, async (p, a) => {
+    const r = await rightsFor(p);
+    if (!r.can('inventory')) return denied('stock');
+    let list = (await rows(p, 'cnc_raw_materials', 'created_at', 3000)).filter((x) => matches(x, a.query));
+    if (a.low_only) list = list.filter((m) => num(m.min_stock) > 0 && num(m.stock_qty) <= num(m.min_stock)).sort((x, y) => num(x.stock_qty) / num(x.min_stock) - num(y.stock_qty) / num(y.min_stock));
+    const n = lim(a.limit, 25, 100);
+    return { total_matching: list.length, items: list.slice(0, n).map((m) => ({ code: m.material_code, name: m.name, in_stock: num(m.stock_qty), minimum: num(m.min_stock), unit: m.uom, rate: first(m, ['unit_price', 'unit_cost', 'rate', 'cost']), category: m.category })), open_in_bi: '/inventory/stock' };
+  }),
+
+  tool('list_leads', 'Leads CRM leads', 'Leads in the Leads CRM (page /crm/leads): stage, source, campaign, salesperson, expected value, next follow-up. Read-only.', {
+    query: listArgs.query, status: { type: 'string', description: 'Only this stage, e.g. new, contacted, qualified, proposal, negotiation, converted, lost.' },
+    source: { type: 'string', description: 'Only this source, e.g. meta, google, website, whatsapp, manual.' },
+    follow_up_due: { type: 'boolean', description: 'Only open leads whose next follow-up time has passed.' }, from: listArgs.from, to: listArgs.to, limit: listArgs.limit,
+  }, async (p, a) => {
+    const r = await rightsFor(p);
+    if (!r.can('leads-crm')) return denied('the Leads CRM');
+    const now = new Date().toISOString();
+    let list = (await rows(p, 'crm_leads', 'created_at', 3000, (q) => q.is('deleted_at', null))).filter((x) => !x.archived_at && matches(x, a.query) && inRange(day(x.created_at), a.from, a.to));
+    if (a.status) list = list.filter((x) => str(x.status).toLowerCase().includes(str(a.status).toLowerCase()));
+    if (a.source) list = list.filter((x) => str(x.source).toLowerCase().includes(str(a.source).toLowerCase()));
+    if (a.follow_up_due) list = list.filter((x) => x.next_follow_up_at && str(x.next_follow_up_at) < now && !['converted', 'paid', 'lost'].includes(str(x.status)));
+    const names = new Map();
+    try { const u = await p.db.from('company_users').select('id, auth_user_id, full_name').limit(500); for (const x of u.data || []) { names.set(String(x.id), x.full_name); if (x.auth_user_id) names.set(String(x.auth_user_id), x.full_name); } } catch (_e) { /* names are optional */ }
+    const n = lim(a.limit, 25, 100);
+    return { total_matching: list.length, items: list.slice(0, n).map((l) => ({ name: l.full_name, organization: l.organization, phone: l.phone, email: l.email, source: l.source, campaign: l.campaign, stage: l.status, priority: l.priority,
+      salesperson: names.get(str(l.assigned_to)) || null, expected_value: l.expected_value, next_follow_up: l.next_follow_up_at ? when(l.next_follow_up_at) : null, created: day(l.created_at) })), open_in_bi: '/crm/leads' };
+  }),
+
+  tool('list_calls', 'Calls', 'Phone calls: company SIM calls (mobile app) and Tele CRM calls, newest first, for the last days given. Read-only.', {
+    days: { type: 'number', description: 'How many past days (default 7, at most 60).' }, query: { type: 'string', description: 'A number or contact name.' }, limit: listArgs.limit,
+  }, async (p, a) => {
+    const r = await rightsFor(p);
+    if (!r.any(['sim-calls', 'tele-crm'])) return denied('calls');
+    const since = new Date(Date.now() - lim(a.days, 7, 60) * 864e5).toISOString();
+    const out = { since: since.slice(0, 10) };
+    const n = lim(a.limit, 25, 100);
+    if (r.can('sim-calls')) {
+      const l = (await rows(p, 'sim_calls', 'started_at', 2000, (q) => q.gte('started_at', since))).filter((x) => matches({ n: x.number, c: x.contact_name }, a.query));
+      out.sim_calls = { total: l.length, by_type: l.reduce((m, x) => ({ ...m, [str(x.direction) || 'other']: (m[str(x.direction) || 'other'] || 0) + 1 }), {}),
+        items: l.slice(0, n).map((x) => ({ at: when(x.started_at), type: x.direction, number: x.number, contact: x.contact_name, seconds: x.duration_sec, summary: clip(x.transcript_summary, 200) || undefined })) };
+    }
+    if (r.can('tele-crm')) {
+      const l = (await rows(p, 'tele_calls', 'started_at', 2000, (q) => q.gte('started_at', since))).filter((x) => matches({ n: x.customer_number }, a.query));
+      out.tele_crm_calls = { total: l.length, items: l.slice(0, n).map((x) => ({ at: when(x.started_at), direction: x.direction, number: x.customer_number, result: x.status, seconds: x.duration_seconds })) };
+    }
+    return out;
+  }),
+];
+const BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
+
+const INSTRUCTIONS = 'Argus BI is a manufacturing ERP (CNC job shops): enquiries -> quotations -> sales orders -> inward -> production (work orders, job cards) -> delivery challans -> invoices, plus stock, purchasing, a Leads CRM and calls. '
+  + 'All tools are read-only and answer with the signed-in person\'s own access: if a tool says the person has no right to view something, say so; never guess figures. '
+  + 'Amounts are in Indian rupees (INR). Dates are YYYY-MM-DD and times are India time (IST). Start with business_summary for "how is business" questions, and whoami when unsure what the person may see.';
+
+/* ------------------------------------------------------------------ JSON-RPC */
+const ok = (id, result) => ({ jsonrpc: '2.0', id, result });
+const fail = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
+
+async function handle(msg, p) {
+  if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return fail(msg && msg.id, -32600, 'Invalid request');
+  const isNote = msg.id === undefined || msg.id === null;
+  const { method, params = {} } = msg;
+  if (method.startsWith('notifications/')) return null;
+  if (isNote) return null;
+  switch (method) {
+    case 'initialize': {
+      const asked = str(params.protocolVersion);
+      return ok(msg.id, { protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0], capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: 'argus-bi', title: 'Argus Business Intelligence', version: VERSION }, instructions: INSTRUCTIONS });
+    }
+    case 'ping': return ok(msg.id, {});
+    case 'tools/list': return ok(msg.id, { tools: TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations })) });
+    case 'tools/call': {
+      const t = BY_NAME.get(str(params.name));
+      if (!t) return fail(msg.id, -32602, `Unknown tool: ${str(params.name)}`);
+      try {
+        const result = await t.run(p, params.arguments || {});
+        const isError = !!(result && result.error);
+        return ok(msg.id, { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result, isError });
+      } catch (e) {
+        return ok(msg.id, { content: [{ type: 'text', text: `Argus BI could not answer: ${e.message}` }], isError: true });
+      }
+    }
+    case 'resources/list': return ok(msg.id, { resources: [] });
+    case 'prompts/list': return ok(msg.id, { prompts: [] });
+    default: return fail(msg.id, -32601, `Method not found: ${method}`);
+  }
+}
+
+module.exports = function registerMcp(app) {
+  /* where ChatGPT learns which sign-in server to use (RFC 9728), at both the path-specific and the root address */
+  const protectedResource = (req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json({ resource: resourceUrl(req), authorization_servers: [`${SB_URL}/auth/v1`], bearer_methods_supported: ['header'],
+      scopes_supported: ['openid', 'email', 'profile'], resource_name: 'Argus Business Intelligence', resource_documentation: `${origin(req)}/` });
+  };
+  app.get('/.well-known/oauth-protected-resource', protectedResource);
+  app.get('/.well-known/oauth-protected-resource/api/mcp', protectedResource);
+  /* older MCP clients look for the sign-in server's own description on this origin: hand them Supabase's */
+  const authServer = async (_req, res) => {
+    try {
+      const r = await fetch(`${SB_URL}/.well-known/oauth-authorization-server/auth/v1`);
+      if (!r.ok) return res.status(404).json({ error: 'The sign-in server for ChatGPT is not switched on yet (Supabase: Authentication > OAuth Server).' });
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.json(await r.json());
+    } catch (_e) { res.status(502).json({ error: 'Sign-in server unreachable' }); }
+  };
+  app.get('/.well-known/oauth-authorization-server', authServer);
+  app.get('/.well-known/oauth-authorization-server/api/mcp', authServer);
+
+  const challenge = (req, res, why) => {
+    res.setHeader('WWW-Authenticate', `Bearer resource_metadata="${metadataUrl(req)}"${why ? `, error="invalid_token", error_description="${why}"` : ''}`);
+    res.status(401).json({ error: why || 'Sign in to Argus BI first.' });
+  };
+
+  app.get('/api/mcp', (req, res) => { res.setHeader('Allow', 'POST'); res.status(405).json({ error: 'This connector answers POST requests (MCP Streamable HTTP).' }); });
+  app.delete('/api/mcp', (_req, res) => res.status(405).end());
+  app.post('/api/mcp', async (req, res) => {
+    if (!SB_URL || !SB_PUB) return res.status(503).json({ error: 'Argus BI is not connected to its database on this server.' });
+    const h = str(req.headers.authorization);
+    if (!h.toLowerCase().startsWith('bearer ')) return challenge(req, res);
+    const person = await personFor(h.slice(7).trim()).catch(() => null);
+    if (!person) return challenge(req, res, 'The sign-in has expired or is not valid.');
+    const body = req.body;
+    const batch = Array.isArray(body);
+    const msgs = batch ? body : [body];
+    const answers = (await Promise.all(msgs.map((m) => handle(m, person).catch((e) => fail(m && m.id, -32603, e.message))))).filter(Boolean);
+    if (!answers.length) return res.status(202).end();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(batch ? answers : answers[0]);
+  });
+};
+
+module.exports.TOOLS = TOOLS;
+module.exports.handle = handle;
+module.exports.rightsFor = rightsFor;

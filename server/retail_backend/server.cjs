@@ -429,6 +429,9 @@ const keepRawBody = (req, _res, buf) => { const u = String(req.url || ''); if (u
 app.use(express.json({ limit: '10mb', verify: keepRawBody }));
 // Express 5 leaves req.body undefined when a request has no body (every GET); handlers read req.body.companyId, so give them an object.
 app.use((req, _res, next) => { if (req.body === undefined) req.body = {}; next(); });
+/* Argus BI as an app in ChatGPT / Claude (MCP, /api/mcp): mounted before the Retail Store's own sign-in and storage steps;
+   it checks the person's BI sign-in itself and reads only with their own access (server/mcp/routes.cjs) */
+require('../mcp/routes.cjs')(app);
 app.use(express.urlencoded({ limit: '10mb', extended: true, verify: keepRawBody }));
 
 /* The Windows installer: always the NEWEST "Argus Business Intelligence" setup (read from the same latest.json the
