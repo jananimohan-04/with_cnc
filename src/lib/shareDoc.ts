@@ -138,7 +138,9 @@ export function quoteShareDoc(doc: QuoteDoc, seller: QuoteSeller | undefined, th
     const clientName = cl.name?.trim() || 'Client';
     for (const p of parts(cl.phone, /[,/;]+/)) if (!phones.includes(p)) phones.push(p);
     addMail(cl.email, clientName, 'Primary');
-    for (const cnt of Array.isArray(cl.contacts) ? cl.contacts : []) addMail(cnt.email, cnt.person || clientName, 'Contact');
+    // a client picked from the company library can carry its contact persons (not part of the QuoteClient type)
+    const contacts = (cl as { contacts?: { person?: string; email?: string }[] }).contacts;
+    for (const cnt of Array.isArray(contacts) ? contacts : []) addMail(cnt.email, cnt.person || clientName, 'Contact');
   }
   return {
     kind: 'Quotation',
@@ -164,7 +166,7 @@ export function quoteShareDoc(doc: QuoteDoc, seller: QuoteSeller | undefined, th
 /** A delivery challan or invoice as a ShareDoc. The texts name the document, its date and the items sent. */
 export function salesDocShareDoc(a: {
   kind: string; no: string; date: string; clientName: string; sellerName: string; sellerPhone?: string; sellerEmail?: string;
-  phones: string[]; emails: string[]; items: { name: string; qty: string | number; unit?: string }[]; total?: number;
+  phones: string[]; emails: (string | { email: string; person?: string })[]; items: { name: string; qty: string | number; unit?: string }[]; total?: number;
   getPdf: () => Promise<{ blob: Blob; filename: string }>;
 }): ShareDoc {
   const kindLower = a.kind.toLowerCase();
@@ -201,9 +203,12 @@ export function salesDocShareDoc(a: {
   ].join('\n');
   const seen = new Set<string>();
   const emails: ShareRecipient[] = [];
-  for (const em of a.emails.flatMap(e => parts(e, /[,;\s]+/))) {
-    const k = em.toLowerCase();
-    if (k.includes('@') && !seen.has(k)) { seen.add(k); emails.push({ email: em, label: client, dept: 'Primary' }); }
+  for (const e of a.emails) {
+    const person = typeof e === 'string' ? '' : (e.person || '').trim();
+    for (const em of parts(typeof e === 'string' ? e : e.email, /[,;\s]+/)) {
+      const k = em.toLowerCase();
+      if (k.includes('@') && !seen.has(k)) { seen.add(k); emails.push({ email: em, label: person || client, dept: emails.length ? 'Contact' : 'Primary' }); }
+    }
   }
   const phones: string[] = [];
   for (const p of a.phones.flatMap(x => parts(x, /[,/;]+/))) if (p.replace(/\D/g, '').length >= 10 && !phones.includes(p)) phones.push(p);

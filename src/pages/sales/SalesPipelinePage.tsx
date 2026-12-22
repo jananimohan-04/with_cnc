@@ -68,7 +68,7 @@ import type { QuoteSeller } from '@/lib/companyProfile';
 import { quoteFromDb, loadQuotes } from '@/lib/quotationStore';
 import { AddressPick } from '@/components/AddressPick';
 import { addAddress, looksLikeAddress } from '@/lib/companyAddresses';
-import { fillClientDetails } from '@/lib/quoteClients';
+import { fillClientDetails, partyContacts } from '@/lib/quoteClients';
 import { resolveSeller, syncProfileStore } from '@/lib/companyProfile';
 import { generateUniqueProjectNo } from '@/lib/projectNumber';
 import { loadDcStock, dcStockReady, DC_STOCK_MIGRATION, type DcStockOption } from '@/lib/dcStock';
@@ -4219,12 +4219,12 @@ export function SalesPipelinePage() {
     const input: any = await pipelineDocumentInput(isDc ? 'dc' : 'invoice');
     if (!input) return null;
     const clientName = String((isDc ? input.customerName : input.partyName) || '').trim();
-    const [clients, store] = await Promise.all([
-      fillClientDetails([{ key: 'c', name: clientName, email: '', phone: String(input.phoneNo || ''), address: '', gstin: '' }], company?.id),
+    // the customer's e-mails / phones from Add Company (every contact person), found by the company name
+    const [contacts, store] = await Promise.all([
+      partyContacts(clientName, company?.id),
       syncProfileStore(company?.id, { orgName: company?.company_name ?? '', email: authEmail ?? '' }),
     ]);
     const seller = resolveSeller(store, undefined);
-    const client = clients[0];
     return salesDocShareDoc({
       kind: isDc ? 'Delivery Challan' : tab === 'combined' ? 'Invoice & DC' : 'Invoice',
       no: String((isDc ? input.dcNo : input.docNo) || ''),
@@ -4232,8 +4232,8 @@ export function SalesPipelinePage() {
       clientName,
       sellerName: seller.name || company?.company_name || 'Argus Technologies',
       sellerPhone: seller.phones.find(Boolean), sellerEmail: seller.emails.find(Boolean),
-      phones: [String(input.phoneNo || ''), String(client?.phone || '')],
-      emails: [String(client?.email || '')],
+      phones: [String(input.phoneNo || ''), ...contacts.phones],
+      emails: contacts.emails,
       items: (Array.isArray(input.items) ? input.items : []).map((i: any) => ({ name: String(i.partName || i.description || ''), qty: i.qty, unit: i.unit })),
       total: isDc ? undefined : Number(input.grandTotal) || undefined,
       getPdf: async () => {

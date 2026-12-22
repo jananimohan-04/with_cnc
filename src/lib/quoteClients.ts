@@ -35,3 +35,46 @@ export async function fillClientDetails(clients: QuoteClient[], companyId: strin
 /** True when filling changed anything (so a caller can avoid a pointless state update). */
 export const clientsDiffer = (a: QuoteClient[], b: QuoteClient[]) =>
   a.length !== b.length || a.some((c, i) => c.address !== b[i].address || c.gstin !== b[i].gstin || c.phone !== b[i].phone || c.email !== b[i].email);
+
+// ------------------------------------------------------------------------------------------------ contacts of one company
+
+/** A company name without case, punctuation or "Pvt Ltd" style endings, so "Citadel Complete Solutions Pvt. Ltd." finds "CITADEL COMPLETE SOLUTIONS". */
+export const looseName = (s: string) => {
+  const words = s.toLowerCase().replace(/m\/s\.?/g, ' ').split(/[^a-z0-9]+/).filter(Boolean);
+  return words.filter(w => !['private', 'pvt', 'limited', 'ltd', 'llp', 'co', 'company', 'inc', 'the', 'ms'].includes(w)).join('');
+};
+
+export interface PartyContact { email: string; person: string }
+
+/**
+ * Every e-mail and phone saved for a company in Add Company (customers first, then suppliers), by company name.
+ * Several contacts are stored "a | b" in contact_person / phone / email; each e-mail keeps its contact person's name.
+ */
+export async function partyContacts(name: string, companyId: string | null | undefined): Promise<{ emails: PartyContact[]; phones: string[] }> {
+  const key = looseName(name || '');
+  const out = { emails: [] as PartyContact[], phones: [] as string[] };
+  if (!key) return out;
+  const seenMail = new Set<string>();
+  for (const table of ['cnc_customers', 'cnc_suppliers'] as const) {
+    try {
+      let q = supabase.from(table).select('*');
+      if (companyId) q = q.eq('company_id', companyId);
+      const { data, error } = await q;
+      if (error || !data) continue;
+      for (const r of data as Record<string, unknown>[]) {
+        if (looseName(str(r.name)) !== key) continue;
+        const persons = str(r.contact_person).split('|').map(s => s.trim());
+        str(r.email).split('|').forEach((cell, i) => {
+          for (const em of cell.split(/[,;\s]+/).map(s => s.trim()).filter(e => e.includes('@'))) {
+            const k = em.toLowerCase();
+            if (!seenMail.has(k)) { seenMail.add(k); out.emails.push({ email: em, person: persons[i] || '' }); }
+          }
+        });
+        for (const p of [r.phone, r.mobile].map(str).join('|').split(/[|,/;]+/).map(s => s.trim()).filter(Boolean)) {
+          if (!out.phones.includes(p)) out.phones.push(p);
+        }
+      }
+    } catch { /* that table is not there or not readable: go on with the other */ }
+  }
+  return out;
+}
