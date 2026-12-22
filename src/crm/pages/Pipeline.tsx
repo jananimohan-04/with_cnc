@@ -6,9 +6,10 @@ import { leadPeople, logBulkOnLeads } from "../lib/bulkSend";
 import { PipelineCalendar, PipelineList, StageCounts, ViewTabs, type PipelineView } from "../components/PipelineViews";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { demoDescription, demoHref, demoLabel, parseDemo, type DemoMode, type DemoWhere } from "../lib/demoWhere";
 import { Link } from "react-router-dom";
 import {
-  ArrowRight, CalendarClock, Contact, FileText, GitBranch, GripVertical, IndianRupee, Phone, Plus, RefreshCw, Search, Trophy, XCircle,
+  ArrowRight, CalendarClock, Contact, FileText, GitBranch, GripVertical, IndianRupee, Link2, MapPin, Phone, Plus, RefreshCw, Search, Trophy, Video, XCircle,
   type LucideIcon,
 } from "lucide-react";
 import { api } from "../lib/api";
@@ -107,8 +108,10 @@ const inrShort = (n: number) =>
   n >= 1e7 ? `₹${(n / 1e7).toFixed(n >= 1e8 ? 0 : 1)}Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(n >= 1e6 ? 0 : 1)}L` : inr(n);
 
 // ================================================================== one card
-function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd, onNext, onLost, onHover, onDocType, onDemoDate, onCall }: {
+function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd, onNext, onLost, onHover, onDocType, onDemoDate, onCall, where }: {
   lead: Lead;
+  /** where the planned demo happens (address or meeting link) */
+  where?: DemoWhere | null;
   stage: Stage;
   movable: boolean;
   busy: boolean;
@@ -169,6 +172,13 @@ function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd
           <CalendarClock className="size-3.5 shrink-0" aria-hidden />
           <span className="truncate">{lead.next_follow_up_at ? formatDateTime(lead.next_follow_up_at) : "Set demo date"}</span>
         </button>
+      ) : null}
+      {stage.key === "demo" && where ? (
+        <a href={demoHref(where)} target="_blank" rel="noreferrer" title={`${demoLabel(where)}: ${where.place}`} onClick={(e) => e.stopPropagation()}
+          className="mt-1 flex items-center gap-1.5 truncate rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-violet-800 ring-1 ring-violet-100 hover:ring-violet-300">
+          {where.mode === "online" ? <Video className="size-3.5 shrink-0" aria-hidden /> : <MapPin className="size-3.5 shrink-0" aria-hidden />}
+          <span className="truncate">{where.place}</span>
+        </a>
       ) : null}
 
       {stage.key === "docs" ? (
@@ -245,6 +255,8 @@ export default function Pipeline() {
   const [demo, setDemo] = useState<{ lead: Lead; index: number | null } | null>(null);
   const [demoAt, setDemoAt] = useState("");
   const [demoNote, setDemoNote] = useState("");
+  const [demoMode, setDemoMode] = useState<DemoMode | "">("");
+  const [demoPlace, setDemoPlace] = useState("");
   const [demoBusy, setDemoBusy] = useState(false);
   const dragLead = useRef<Lead | null>(null);
   const hoverId = useRef<string | null>(null);
@@ -262,6 +274,18 @@ export default function Pipeline() {
     const data = [first, ...rest].flatMap((r) => r.data).filter((l) => !seen.has(l.id) && Boolean(seen.add(l.id)));
     return { data, pagination: first.pagination };
   }, []);
+
+  // the planned demos: where each one happens (in person / online), for the cards and the calendar
+  const demos = useAsync<{ data: FollowUp[] }>(
+    (signal) => api.get("/follow-ups", { type: "demo", status: ["pending"], page: 1, page_size: 200 }, { signal }),
+    [],
+  );
+  const demoByLead = useMemo(() => {
+    const map = new Map<string, FollowUp>();
+    for (const f of demos.data?.data ?? []) if (!map.has(f.lead_id)) map.set(f.lead_id, f);
+    return map;
+  }, [demos.data]);
+  const whereOf = useCallback((lead: Lead) => parseDemo(demoByLead.get(lead.id)?.description).where, [demoByLead]);
 
   const columns = useMemo(() => {
     const map = new Map<StageKey, Lead[]>(ALL_STAGES.map((s) => [s.key, []]));
@@ -393,7 +417,11 @@ export default function Pipeline() {
   const openDemo = (lead: Lead, index: number | null) => {
     const current = index === null && lead.next_follow_up_at ? localInput(new Date(lead.next_follow_up_at)) : tomorrowAt11();
     setDemoAt(current);
-    setDemoNote("");
+    // changing a planned demo: start from its place and note
+    const planned = parseDemo(demoByLead.get(lead.id)?.description);
+    setDemoNote(planned.note);
+    setDemoMode(planned.where?.mode ?? "");
+    setDemoPlace(planned.where?.place ?? lead.location ?? "");
     setDemo({ lead, index });
   };
 
@@ -416,6 +444,9 @@ export default function Pipeline() {
     const { lead, index } = demo;
     const when = withDate ? new Date(demoAt) : null;
     if (when && Number.isNaN(when.getTime())) { toast.error("Choose the demo date and time."); return; }
+    if (when && !demoMode) { toast.error("Choose how the demo happens: in person or through a meeting."); return; }
+    if (when && !demoPlace.trim()) { toast.error(demoMode === "online" ? "Enter the meeting link." : "Enter the address of the place."); return; }
+    const description = demoMode ? demoDescription({ mode: demoMode, place: demoPlace }, demoNote) : demoNote.trim();
     setDemoBusy(true);
     try {
       if (index !== null && !(await saveMove(lead, "demo", STAGES[1], index))) return;
@@ -425,15 +456,16 @@ export default function Pipeline() {
         const existing = planned.data[0];
         if (existing) {
           await api.post(`/follow-ups/${existing.id}/reschedule`, { scheduled_at });
-          if (demoNote.trim()) await api.patch(`/follow-ups/${existing.id}`, { description: demoNote.trim() });
+          await api.patch(`/follow-ups/${existing.id}`, { description: description || null });
         } else {
           await api.post("/follow-ups", {
             lead_id: lead.id, type: "demo", title: `Demo for ${lead.full_name}`.slice(0, 300), scheduled_at,
-            description: demoNote.trim() || null,
+            description: description || null,
           });
         }
         putLead(await api.patch<Lead>(`/leads/${lead.id}`, { next_follow_up_at: scheduled_at }));
-        toast.success("Demo scheduled", `${lead.full_name} · ${formatDateTime(scheduled_at)}`);
+        toast.success("Demo scheduled", `${lead.full_name} · ${formatDateTime(scheduled_at)}${demoMode ? ` · ${demoMode === "online" ? "online meeting" : "in person"}` : ""}`);
+        void demos.refetch();
       }
       setDemo(null);
     } catch (error) {
@@ -568,7 +600,7 @@ export default function Pipeline() {
         <PipelineList leads={flatLeads} stageFor={(l) => stageOf(l.status)} valueOf={dealValue} onCall={callFromList}
           onBulk={(list, channel) => setBulkSend({ leads: list, channel })} />
       ) : view === "calendar" ? (
-        <PipelineCalendar leads={flatLeads} stageFor={(l) => stageOf(l.status)} />
+        <PipelineCalendar leads={flatLeads} stageFor={(l) => stageOf(l.status)} whereFor={whereOf} />
       ) : (
         <div className="grid grid-flow-col auto-cols-[minmax(235px,1fr)] gap-3 overflow-x-auto pb-1" aria-label={`Sales pipeline, ${totalOnBoard} leads`}>
           {shownStages.map((stage) => {
@@ -630,6 +662,7 @@ export default function Pipeline() {
                         }}
                         onDocType={(status) => void saveMove(lead, status, stage, fullIndex(stage.key, index))}
                         onDemoDate={() => openDemo(lead, null)}
+                        where={stage.key === "demo" ? whereOf(lead) : null}
                         onCall={() => void claimOnCall(role, lead).then((mine) => { if (mine) void board.refetch(); })}
                       />
                     </div>
@@ -681,8 +714,42 @@ export default function Pipeline() {
           <Field label="Demo date and time" htmlFor="demo-at">
             <Input id="demo-at" data-autofocus type="datetime-local" value={demoAt} onChange={(e) => setDemoAt(e.target.value)} />
           </Field>
-          <Field label="Note" htmlFor="demo-note" hint="It is also added to Follow-ups.">
-            <Input id="demo-note" value={demoNote} onChange={(e) => setDemoNote(e.target.value)} placeholder="e.g. online demo, show the planning module" />
+          <div>
+            <p className="mb-1.5 text-sm font-semibold text-ink">How is the demo?</p>
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="How is the demo">
+              {([
+                { mode: "in_person" as const, label: "In person", hint: "At a place", Icon: MapPin },
+                { mode: "online" as const, label: "Through a meeting", hint: "Online link", Icon: Video },
+              ]).map(({ mode, label, hint, Icon }) => (
+                <button key={mode} type="button" role="radio" aria-checked={demoMode === mode}
+                  onClick={() => { if (demoMode !== mode) { setDemoMode(mode); setDemoPlace(mode === "in_person" ? demo?.lead.location ?? "" : ""); } }}
+                  className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left ${demoMode === mode ? "border-violet-500 bg-violet-50 ring-2 ring-violet-500/20" : "border-line hover:bg-surface-2"}`}>
+                  <Icon className={`size-4 shrink-0 ${demoMode === mode ? "text-violet-700" : "text-ink-3"}`} aria-hidden />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-bold text-ink">{label}</span>
+                    <span className="block text-[11px] text-ink-3">{hint}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+          {demoMode === "in_person" ? (
+            <Field label="Address of the place" htmlFor="demo-place">
+              <textarea id="demo-place" rows={2} value={demoPlace} onChange={(e) => setDemoPlace(e.target.value)} maxLength={400}
+                placeholder="e.g. Argus office, 12 MG Road, Chennai 600001"
+                className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/12" />
+            </Field>
+          ) : demoMode === "online" ? (
+            <Field label="Meeting link" htmlFor="demo-place" hint="Google Meet, Zoom, Teams…">
+              <div className="relative">
+                <Link2 className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-ink-3" aria-hidden />
+                <Input id="demo-place" type="url" value={demoPlace} onChange={(e) => setDemoPlace(e.target.value)} maxLength={400}
+                  placeholder="https://meet.google.com/abc-defg-hij" className="pl-8" />
+              </div>
+            </Field>
+          ) : null}
+          <Field label="Note" htmlFor="demo-note" hint="It is also added to Follow-ups and the Calendar.">
+            <Input id="demo-note" value={demoNote} onChange={(e) => setDemoNote(e.target.value)} placeholder="e.g. show the planning module" />
           </Field>
         </div>
       </Modal>

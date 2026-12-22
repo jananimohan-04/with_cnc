@@ -2,7 +2,8 @@
 // same follow-ups as the Follow-ups page and the lead timeline; nothing is stored separately.
 import { useMemo, useState, type DragEvent } from "react";
 import { Link } from "react-router-dom";
-import { CalendarDays, Check, ChevronLeft, ChevronRight, ExternalLink, Pencil, Plus } from "lucide-react";
+import { CalendarDays, Check, ChevronLeft, ChevronRight, ExternalLink, MapPin, Pencil, Plus, Video } from "lucide-react";
+import { demoHref, demoLabel, parseDemo } from "../lib/demoWhere";
 import { api, listOf } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useAuth } from "../providers/AuthProvider";
@@ -149,6 +150,7 @@ export default function Calendar() {
     const done = f.status === "completed";
     const overdue = !done && new Date(f.scheduled_at) < new Date();
     const movable = !done && mayTouchFollowUp(role, f, user?.id);
+    const where = parseDemo(f.description).where;
     return (
       <button
         key={f.id}
@@ -157,12 +159,13 @@ export default function Calendar() {
         onDragStart={(e) => { e.dataTransfer.setData("text/plain", f.id); setDragging(f.id); }}
         onDragEnd={() => setDragging(null)}
         onClick={(e) => { e.stopPropagation(); setOpen(f); }}
-        title={`${formatTime(f.scheduled_at)} ${FOLLOW_UP_TYPE_LABELS[f.type]}: ${f.title} · ${f.lead?.full_name ?? ""}`}
+        title={`${formatTime(f.scheduled_at)} ${FOLLOW_UP_TYPE_LABELS[f.type]}: ${f.title} · ${f.lead?.full_name ?? ""}${where ? ` · ${demoLabel(where)}: ${where.place}` : ""}`}
         className={`flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-[11px] leading-tight text-white ${FOLLOW_UP_TYPE_COLORS[f.type]} ${
           done ? "opacity-50 line-through" : ""
         } ${overdue ? "ring-2 ring-red-500 ring-offset-1" : ""} ${movable ? "cursor-grab" : ""}`}
       >
         <span className="shrink-0 font-semibold tabular-nums">{formatTime(f.scheduled_at)}</span>
+        {where ? (where.mode === "online" ? <Video className="size-3 shrink-0" aria-label="Online meeting" /> : <MapPin className="size-3 shrink-0" aria-label="In person" />) : null}
         <span className="truncate">{compact ? f.lead?.full_name ?? f.title : `${f.title} · ${f.lead?.full_name ?? ""}`}</span>
       </button>
     );
@@ -310,7 +313,24 @@ export default function Calendar() {
             {open.lead?.organization ? <p className="text-ink-2">{open.lead.organization}</p> : null}
             {open.lead?.phone ? <p className="text-ink-2">Phone: <a className="text-brand-700 hover:underline" href={`tel:${open.lead.phone}`}>{open.lead.phone}</a></p> : null}
             {open.lead?.email ? <p className="text-ink-2">E-mail: <a className="text-brand-700 hover:underline" href={`mailto:${open.lead.email}`}>{open.lead.email}</a></p> : null}
-            {open.description ? <p className="whitespace-pre-wrap rounded-lg bg-surface-2 p-2 text-ink-2">{open.description}</p> : null}
+            {(() => {
+              const { where, note } = parseDemo(open.description);
+              return (
+                <>
+                  {where ? (
+                    <a href={demoHref(where)} target="_blank" rel="noreferrer"
+                      className="flex items-start gap-2 rounded-lg border border-violet-200 bg-violet-50 p-2 text-violet-900 hover:border-violet-400">
+                      {where.mode === "online" ? <Video className="mt-0.5 size-4 shrink-0" aria-hidden /> : <MapPin className="mt-0.5 size-4 shrink-0" aria-hidden />}
+                      <span className="min-w-0">
+                        <span className="block text-xs font-bold uppercase tracking-wide">{where.mode === "online" ? "Online meeting · join" : "In person · open in Maps"}</span>
+                        <span className="block break-words">{where.place}</span>
+                      </span>
+                    </a>
+                  ) : null}
+                  {note ? <p className="whitespace-pre-wrap rounded-lg bg-surface-2 p-2 text-ink-2">{note}</p> : null}
+                </>
+              );
+            })()}
             {open.completed_at ? <p className="text-xs text-ink-3">Done {formatDateTime(open.completed_at)}</p> : null}
           </div>
         ) : null}

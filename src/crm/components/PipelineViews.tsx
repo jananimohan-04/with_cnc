@@ -3,9 +3,10 @@
 
 import { useMemo, useState, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Download, Mail, MessageCircle, Phone, type LucideIcon } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Mail, MapPin, MessageCircle, Phone, Video, type LucideIcon } from "lucide-react";
 import { SOURCE_LABELS, type Lead } from "../lib/types";
 import { displayName, formatDateTime } from "../lib/format";
+import { demoHref, demoLabel, type DemoWhere } from "../lib/demoWhere";
 
 export interface StageInfo {
   key: string;
@@ -230,7 +231,12 @@ const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
 /** A month of leads on their next follow-up date (leads without one sit on the day they came in). */
-export function PipelineCalendar({ leads, stageFor }: { leads: Lead[]; stageFor: (lead: Lead) => StageInfo }) {
+export function PipelineCalendar({ leads, stageFor, whereFor }: {
+  leads: Lead[];
+  stageFor: (lead: Lead) => StageInfo;
+  /** where a planned demo happens (address or meeting link) */
+  whereFor?: (lead: Lead) => DemoWhere | null;
+}) {
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [openDay, setOpenDay] = useState<Date | null>(null);
 
@@ -254,9 +260,11 @@ export function PipelineCalendar({ leads, stageFor }: { leads: Lead[]; stageFor:
 
   const chip = (e: (typeof events)[number]) => {
     const st = stageFor(e.lead);
+    const where = e.followUp ? whereFor?.(e.lead) ?? null : null;
     return (
-      <Link key={e.lead.id} to={`/crm/leads/${e.lead.id}`} title={`${e.lead.full_name} · ${st.title}${e.followUp ? ` · follow-up ${formatDateTime(e.lead.next_follow_up_at!)}` : " · came in"}`}
+      <Link key={e.lead.id} to={`/crm/leads/${e.lead.id}`} title={`${e.lead.full_name} · ${st.title}${e.followUp ? ` · follow-up ${formatDateTime(e.lead.next_follow_up_at!)}` : " · came in"}${where ? ` · ${demoLabel(where)}: ${where.place}` : ""}`}
         className={`block truncate rounded border px-1 py-0.5 text-[10px] font-semibold ${st.card} ${e.followUp ? "" : "opacity-70"}`}>
+        {where ? (where.mode === "online" ? <Video className="mr-0.5 inline size-3 align-[-2px]" aria-label="Online meeting" /> : <MapPin className="mr-0.5 inline size-3 align-[-2px]" aria-label="In person" />) : null}
         {e.followUp ? e.date.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) + " " : ""}{e.lead.full_name}
       </Link>
     );
@@ -297,12 +305,24 @@ export function PipelineCalendar({ leads, stageFor }: { leads: Lead[]; stageFor:
           <h3 className="mb-2 text-xs font-extrabold uppercase tracking-wide text-ink-2">{openDay ? openDay.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }) : "Upcoming follow-ups"}</h3>
           <div className="space-y-1">
             {(openDay ? dayList : upcoming).length === 0 ? <p className="text-xs text-ink-3">{openDay ? "Nothing on this day." : "No follow-ups booked."}</p>
-              : (openDay ? dayList : upcoming).map((e) => (
-                <Link key={e.lead.id} to={`/crm/leads/${e.lead.id}`} className="block rounded-lg border border-line px-2 py-1.5 hover:bg-surface-2">
-                  <p className="truncate text-sm font-semibold text-ink">{e.lead.full_name}</p>
-                  <p className="truncate text-[11px] text-ink-3">{stageFor(e.lead).title} · {e.followUp ? formatDateTime(e.lead.next_follow_up_at!) : "came in"}</p>
-                </Link>
-              ))}
+              : (openDay ? dayList : upcoming).map((e) => {
+                const where = e.followUp ? whereFor?.(e.lead) ?? null : null;
+                return (
+                  <div key={e.lead.id} className="rounded-lg border border-line px-2 py-1.5 hover:bg-surface-2">
+                    <Link to={`/crm/leads/${e.lead.id}`} className="block">
+                      <p className="truncate text-sm font-semibold text-ink">{e.lead.full_name}</p>
+                      <p className="truncate text-[11px] text-ink-3">{stageFor(e.lead).title} · {e.followUp ? formatDateTime(e.lead.next_follow_up_at!) : "came in"}</p>
+                    </Link>
+                    {where ? (
+                      <a href={demoHref(where)} target="_blank" rel="noreferrer" title={`${demoLabel(where)}: ${where.place}`}
+                        className="mt-0.5 flex items-center gap-1 truncate text-[11px] font-semibold text-violet-700 hover:underline">
+                        {where.mode === "online" ? <Video className="size-3 shrink-0" aria-hidden /> : <MapPin className="size-3 shrink-0" aria-hidden />}
+                        <span className="truncate">{where.place}</span>
+                      </a>
+                    ) : null}
+                  </div>
+                );
+              })}
           </div>
           {openDay ? <button type="button" onClick={() => setOpenDay(null)} className="mt-2 text-xs font-bold text-brand-700 hover:underline">Show upcoming</button> : null}
         </div>
