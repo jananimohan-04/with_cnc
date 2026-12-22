@@ -1985,12 +1985,15 @@ async function leadSimCalls(ctx: Ctx, req: Req) {
   const lead = await getLead(ctx, req.params.lead_id);
   const digits = String(lead.phone ?? '').replace(/\D/g, '');
   if (digits.length < 6) return [];
-  const { data, error } = await ctx.db.from('sim_calls')
-    .select('id, number, contact_name, direction, started_at, duration_sec')
-    .eq('company_id', ctx.companyId).eq('number_key', digits.slice(-10))
-    .order('started_at', { ascending: false }).limit(10);
-  if (error) return [];
-  return (data as Row[] | null) ?? [];
+  // with the recording / transcript columns when those SIM Calls updates are in; the plain call list otherwise
+  const base = 'id, number, contact_name, direction, started_at, duration_sec, user_id';
+  for (const cols of [`${base}, recording_path, transcript_at`, `${base}, recording_path`, base]) {
+    const { data, error } = await ctx.db.from('sim_calls').select(cols)
+      .eq('company_id', ctx.companyId).eq('number_key', digits.slice(-10))
+      .order('started_at', { ascending: false }).limit(10);
+    if (!error) return (data as unknown as Row[] | null) ?? [];
+  }
+  return [];
 }
 
 // ====================================================================== merge duplicates

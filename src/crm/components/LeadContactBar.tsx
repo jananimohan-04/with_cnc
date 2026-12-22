@@ -1,5 +1,8 @@
-import { useState } from "react";
-import { CalendarClock, Mail, MessageCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, StickyNote } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useAuth as useBiAuth } from "@/contexts/AuthContext";
+import { simCallClick } from "@/lib/simcalls/placeCall";
+import { CallDetail } from "@/pages/simcalls/CallDetail";
+import { CalendarClock, FileText, Mail, MessageCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, PlayCircle, StickyNote } from "lucide-react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useToast } from "../providers/ToastProvider";
@@ -34,6 +37,9 @@ interface SimCall {
   direction: string;
   started_at: string;
   duration_sec: number | null;
+  user_id?: string | null;
+  recording_path?: string | null;
+  transcript_at?: string | null;
 }
 
 /** A local date-time input value `days` from today at `hour`:00. */
@@ -86,6 +92,18 @@ export function LeadContactBar({
     [lead.id, phone],
     { enabled: phone.replace(/\D/g, "").length >= 6 },
   );
+
+  // A call made from here goes out through the company SIM (Android app) and is saved in Calls with its recording;
+  // the phone sends it after the call, so the list is read again when the person comes back to this screen.
+  const { profile } = useBiAuth();
+  const [openCall, setOpenCall] = useState<SimCall | null>(null);
+  const refetchSim = sim.refetch;
+  useEffect(() => {
+    const again = () => { if (document.visibilityState === "visible") void refetchSim(); };
+    document.addEventListener("visibilitychange", again);
+    window.addEventListener("focus", again);
+    return () => { document.removeEventListener("visibilitychange", again); window.removeEventListener("focus", again); };
+  }, [refetchSim]);
 
   function start(channel: Channel | "follow_up") {
     setOutcome("reached");
@@ -210,7 +228,7 @@ export function LeadContactBar({
         {phone ? (
           <a
             href={`tel:${phone.replace(/[^\d+]/g, "")}`}
-            onClick={() => canLog && start("call")}
+            onClick={simCallClick(phone, () => { if (canLog) start("call"); })}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-gradient-to-r from-brand-600 to-brand-700 px-3 text-xs font-semibold text-white shadow-sm hover:from-brand-700 hover:to-brand-800"
           >
             <Phone className="size-3.5" aria-hidden /> Call
@@ -270,20 +288,35 @@ export function LeadContactBar({
             const Icon = c.direction === "incoming" ? PhoneIncoming : c.direction === "outgoing" ? PhoneOutgoing : PhoneMissed;
             const missed = !["incoming", "outgoing"].includes(c.direction);
             return (
-              <li
-                key={c.id}
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] ring-1 ${
-                  missed ? "bg-rose-50 text-rose-700 ring-rose-200" : "bg-surface-2 text-ink-2 ring-line"
-                }`}
-                title={new Date(c.started_at).toLocaleString()}
-              >
-                <Icon className="size-3" aria-hidden />
-                {c.direction} · {formatRelative(c.started_at)}
-                {!missed ? ` · ${duration(c.duration_sec)}` : ""}
+              <li key={c.id}>
+                <button
+                  type="button"
+                  onClick={() => setOpenCall(c)}
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] ring-1 hover:ring-brand-400 ${
+                    missed ? "bg-rose-50 text-rose-700 ring-rose-200" : "bg-surface-2 text-ink-2 ring-line"
+                  }`}
+                  title={`${new Date(c.started_at).toLocaleString()}. Open to play the recording and see the transcript`}
+                >
+                  <Icon className="size-3" aria-hidden />
+                  {c.direction} · {formatRelative(c.started_at)}
+                  {!missed ? ` · ${duration(c.duration_sec)}` : ""}
+                  {c.recording_path ? <PlayCircle className="size-3 text-brand-600" aria-label="Recorded" /> : null}
+                  {c.transcript_at ? <FileText className="size-3 text-emerald-600" aria-label="Transcribed" /> : null}
+                </button>
               </li>
             );
           })}
         </ul>
+      ) : null}
+
+      {openCall ? (
+        <CallDetail
+          call={{ ...openCall, contact_name: openCall.contact_name ?? "", duration_sec: openCall.duration_sec ?? 0, user_id: openCall.user_id ?? null, recording_path: openCall.recording_path ?? "" }}
+          title={lead.full_name || openCall.contact_name || openCall.number}
+          who=""
+          myId={profile?.id ?? null}
+          onClose={() => { setOpenCall(null); void refetchSim(); }}
+        />
       ) : null}
 
       {/* ------------------------------------------------------------ log a call */}

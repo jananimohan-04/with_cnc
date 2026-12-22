@@ -1,3 +1,4 @@
+import { simCallClick } from "@/lib/simcalls/placeCall";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -137,7 +138,7 @@ function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd
         {lead.organization ? <p className="truncate text-xs text-ink-2">{lead.organization}</p> : null}
       </Link>
       {lead.phone ? (
-        <a href={`tel:${lead.phone}`} className="mt-0.5 flex w-fit max-w-full items-center gap-1 truncate text-xs font-medium text-ink-2 hover:text-brand-600" title="Call">
+        <a href={`tel:${lead.phone}`} onClick={simCallClick(lead.phone)} className="mt-0.5 flex w-fit max-w-full items-center gap-1 truncate text-xs font-medium text-ink-2 hover:text-brand-600" title="Call">
           <Phone className="size-3 shrink-0" aria-hidden />{lead.phone}
         </a>
       ) : null}
