@@ -178,7 +178,11 @@ export function toIsoDate(s: string): string {
 
 // ---- Opening balance typed in the Add / Edit form of a company, supplier or product ----
 
-export interface OpeningInput { amount: string; type: string; date: string }
+export interface OpeningInput {
+  amount: string; type: string; date: string;
+  /** Set by "Change" on a posted balance: saving reverses the posted entry and posts this one in its place. */
+  replace?: boolean;
+}
 export interface ExistingOpening { id: string; status: OpeningStatus; amount: number; side: 'DR' | 'CR' | null; balance_type: string | null; opening_date: string }
 
 /** The open (not reversed) opening entry of one party: the Draft if there is one, otherwise the Posted one. */
@@ -197,15 +201,25 @@ export async function savePartyOpening(
   p: { partyId?: string; partyName: string; input: OpeningInput; existing: ExistingOpening | null },
 ): Promise<{ ok: boolean; message?: string }> {
   const amount = num(p.input.amount);
-  if (p.existing?.status === 'Posted') return { ok: true };
+  let existing = p.existing;
+  if (existing?.status === 'Posted') {
+    if (!p.input.replace) return { ok: true };
+    const unchanged = amount === num(existing.amount) && (p.input.type || '') === (existing.balance_type || '')
+      && (p.input.date || '') === String(existing.opening_date || '').slice(0, 10);
+    if (unchanged) return { ok: true };
+    // A posted balance is in the books: it is reversed (with its own reversing journal), never edited in place.
+    try { await openingApi.reverse(existing.id, 'Corrected in the company / supplier form'); }
+    catch (e) { return { ok: false, message: `The opening balance was not changed: ${(e as Error).message}` }; }
+    existing = null;
+  }
   if (!(amount > 0)) {
-    if (p.existing) { try { await openingApi.remove(p.existing.id); } catch (e) { return { ok: false, message: (e as Error).message }; } }
+    if (existing) { try { await openingApi.remove(existing.id); } catch (e) { return { ok: false, message: (e as Error).message }; } }
     return { ok: true };
   }
   let id: string;
   try {
     id = (await openingApi.save({
-      id: p.existing?.id, entry_type: kind, party_id: p.partyId, party_name: p.partyName,
+      id: existing?.id, entry_type: kind, party_id: p.partyId, party_name: p.partyName,
       balance_type: p.input.type, amount, opening_date: p.input.date,
     })).id;
   } catch (e) { return { ok: false, message: (e as Error).message }; }
