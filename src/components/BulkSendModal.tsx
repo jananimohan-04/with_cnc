@@ -8,7 +8,8 @@ import { createPortal } from 'react-dom';
 import { Loader2, Mail, MessageCircle, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { API_BASE } from '@/retail/api';
-import { waApi, type WaTemplate } from '@/lib/whatsapp';
+import { sendWhatsAppFile, waApi, waChatId, type WaTemplate } from '@/lib/whatsapp';
+import { blobBase64, linkLines, SHARE_INLINE_BYTES, type ShareFile } from '@/lib/shareMedia';
 
 export interface BulkPerson {
   /** the lead id or the company name: handed back in onDone */
@@ -30,8 +31,10 @@ async function authHeaders(): Promise<Record<string, string>> {
   return { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
 }
 
-export function BulkSendModal({ channel, people, companyId, senderName, canWhatsApp = true, onClose, onDone }: {
+export function BulkSendModal({ channel, people, companyId, senderName, canWhatsApp = true, files = [], onClose, onDone }: {
   channel: BulkChannel;
+  /** Library images / videos to send with the message (WhatsApp: as photos / videos; e-mail: attached). Big ones go as links. */
+  files?: ShareFile[];
   people: BulkPerson[];
   companyId: string | null | undefined;
   /** the company's name, for the e-mail sender and the default text */
@@ -99,7 +102,37 @@ export function BulkSendModal({ channel, people, companyId, senderName, canWhats
     return () => { live = false; window.clearInterval(t); };
   }, [run, companyId]);
 
+  // with files the broadcast API (text only) cannot be used: each person gets the photos / videos one after another
+  const sendWhatsAppFiles = async () => {
+    if (!confirm(`Send ${files.length} file${files.length === 1 ? '' : 's'} by WhatsApp to ${ready.length} ${ready.length === 1 ? 'person' : 'people'}? Keep this window open until it finishes (about ${delay} s between people).`)) return;
+    setBusy(true); setErr('');
+    const inline = files.filter(f => f.blob);
+    const failed: { name: string; why: string }[] = [];
+    const sentTo: BulkPerson[] = [];
+    setMailDone({ sent: 0, failed: [], total: ready.length, finished: false });
+    for (let i = 0; i < ready.length; i++) {
+      const p = ready[i];
+      try {
+        const chatId = waChatId(p.phone || '');
+        const msg = (fill(text, p.name).trim() + linkLines(files)).trim();
+        const captionFits = msg.length <= 1000;
+        if (msg && (!inline.length || !captionFits)) await waApi(companyId, 'send', { method: 'POST', body: { to: chatId, text: msg } });
+        for (let j = 0; j < inline.length; j++) {
+          const f = inline[j];
+          await sendWhatsAppFile(companyId, chatId, new File([f.blob!], f.name, { type: f.mime }), j === 0 && captionFits ? msg : '');
+        }
+        sentTo.push(p);
+      } catch (e) { failed.push({ name: p.name, why: e instanceof Error ? e.message : String(e) }); }
+      setMailDone({ sent: sentTo.length, failed: [...failed], total: ready.length, finished: false });
+      if (i < ready.length - 1) await new Promise(res => setTimeout(res, delay * 1000 * (0.8 + Math.random() * 0.4)));
+    }
+    setMailDone({ sent: sentTo.length, failed, total: ready.length, finished: true });
+    if (sentTo.length) await onDone?.(sentTo, 'whatsapp', text);
+    setBusy(false);
+  };
+
   const sendWhatsApp = async () => {
+    if (files.length) { await sendWhatsAppFiles(); return; }
     if (!text.trim()) { setErr('Type the message.'); return; }
     if (!confirm(`Send this WhatsApp message to ${ready.length} ${ready.length === 1 ? 'person' : 'people'}? It goes out slowly (about ${delay} s apart) to protect the number.`)) return;
     setBusy(true); setErr('');
@@ -122,13 +155,22 @@ export function BulkSendModal({ channel, people, companyId, senderName, canWhats
     const sentTo: BulkPerson[] = [];
     setMailDone({ sent: 0, failed: [], total: ready.length, finished: false });
     const headers = await authHeaders();
+    // files attached while they fit (about 3 MB together, the server's request limit); the rest go as links
+    const attach: { filename: string; base64: string; contentType: string }[] = [];
+    const linked: ShareFile[] = [];
+    let used = 0;
+    for (const f of files) {
+      if (f.blob && used + f.blob.size <= SHARE_INLINE_BYTES) { attach.push({ filename: f.name, base64: await blobBase64(f.blob), contentType: f.mime }); used += f.blob.size; }
+      else linked.push(f);
+    }
+    const links = linkLines(linked, true);
     for (const p of ready) {
       try {
         const r = await fetch(`${API_BASE}/api/quote/send-email`, {
           method: 'POST', headers,
           body: JSON.stringify({
-            orgName: senderName, companyName: senderName, to: mails(p), cc: [], subject: fill(subject, p.name), message: fill(text, p.name),
-            noAttachment: true, company_id: companyId, account_id: fromId || undefined,
+            orgName: senderName, companyName: senderName, to: mails(p), cc: [], subject: fill(subject, p.name), message: fill(text, p.name) + links,
+            noAttachment: true, files: attach, company_id: companyId, account_id: fromId || undefined,
           }),
         });
         const j = await r.json().catch(() => ({}));
@@ -166,6 +208,12 @@ export function BulkSendModal({ channel, people, companyId, senderName, canWhats
         </div>
 
         <div className="space-y-3 overflow-y-auto px-4 py-3">
+          {files.length > 0 && (
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-600">
+              <b>{files.length} file{files.length === 1 ? '' : 's'}</b> go with it: {files.map(f => f.name).join(', ')}
+              {files.some(f => !f.blob) && <div className="mt-0.5 text-amber-700">Too big to send as a file ({files.filter(f => !f.blob).map(f => f.name).join(', ')}): a download link (7 days) is added to the message instead.</div>}
+            </div>
+          )}
           <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto">
             {ready.map(p => (
               <span key={p.key} className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700" title={wa ? p.phone : mails(p).join(', ')}>{p.name}</span>

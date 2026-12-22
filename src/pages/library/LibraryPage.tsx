@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Images, Film, Image as ImageIcon, Upload, Plus, Search, Check, X, FolderPlus, FolderMinus, Trash2, Pencil,
-  Download, Layers, Loader2, Play, Tag,
+  Download, Layers, Loader2, Play, Tag, Share2,
 } from 'lucide-react';
+import { BulkSendModal, type BulkChannel, type BulkPerson } from '@/components/BulkSendModal';
+import { RecipientPicker } from '@/components/RecipientPicker';
+import { prepareShareFiles, type ShareFile } from '@/lib/shareMedia';
 import { useAuth } from '@/contexts/AuthContext';
 import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -71,6 +74,11 @@ export function LibraryPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<MediaItem | null>(null);
   const loadSeq = useRef(0);
+  // ---- share the selected files by WhatsApp / e-mail to companies and CRM leads
+  const [sharePick, setSharePick] = useState(false);
+  const [shareSend, setShareSend] = useState<{ channel: BulkChannel; people: BulkPerson[]; files: ShareFile[] } | null>(null);
+  const [sharePreparing, setSharePreparing] = useState(false);
+  const shareFiles = useRef<Promise<ShareFile[]> | null>(null);
 
   // ---- contents
   const [contents, setContents] = useState<LibraryContent[]>([]);
@@ -245,6 +253,10 @@ export function LibraryPage() {
               {(may.edit || may.create) && (
                 <button type="button" className={primary} disabled={busy} onClick={() => setAddOpen(true)}><FolderPlus size={16} />Add to content</button>
               )}
+              <button type="button" className={secondary} disabled={busy || sharePreparing}
+                onClick={() => { shareFiles.current = prepareShareFiles(selectedItems); shareFiles.current.catch(() => {}); setSharePick(true); }}>
+                {sharePreparing ? <Loader2 size={16} className="animate-spin" /> : <Share2 size={16} />}Share
+              </button>
               {contentId && may.edit && (
                 <button type="button" className={secondary} disabled={busy} onClick={removeSelectedFromContent}><FolderMinus size={16} />Remove from this content</button>
               )}
@@ -321,6 +333,23 @@ export function LibraryPage() {
         <UploadModal companyId={companyId} contents={contents} canCreateContent={may.create}
           onClose={() => setUploadOpen(false)}
           onDone={async (n, contentTitle) => { setUploadOpen(false); ok(`${n} file${n === 1 ? '' : 's'} uploaded${contentTitle ? ` and added to "${contentTitle}"` : ''}.`); await refreshAll(); }} />
+      )}
+      {sharePick && (
+        <RecipientPicker companyId={companyId} onClose={() => setSharePick(false)}
+          onPick={async (people, channel) => {
+            setSharePick(false); setSharePreparing(true);
+            try {
+              const files = await (shareFiles.current ?? prepareShareFiles(selectedItems));
+              if (!files.length) throw new Error('Could not open the selected files to share.');
+              setShareSend({ channel, people, files });
+            } catch (e) { fail(e); } finally { setSharePreparing(false); }
+          }} />
+      )}
+      {shareSend && (
+        <BulkSendModal channel={shareSend.channel} people={shareSend.people} files={shareSend.files} companyId={companyId}
+          senderName={company?.company_name || ''} canWhatsApp={canDo('whatsapp', 'create')}
+          onClose={() => setShareSend(null)}
+          onDone={(sentTo) => ok(`Shared with ${sentTo.length} ${sentTo.length === 1 ? 'recipient' : 'recipients'}.`)} />
       )}
       {addOpen && (
         <AddToContentModal companyId={companyId} files={selectedItems} contents={contents} canCreate={may.create}

@@ -1126,6 +1126,17 @@ app.post('/api/quote/send-email', async (req, res) => {
     const pdf = raw ? Buffer.from(raw, 'base64') : null;
     if (pdf && pdf.length > 8 * 1024 * 1024) return res.status(400).json({ ok: false, error: 'The quotation PDF is too big to send (more than 8 MB).' });
     const attachments = pdf ? [{ filename: /\.pdf$/i.test(filename) ? filename : filename + '.pdf', content: pdf, contentType: 'application/pdf' }] : [];
+    // files: Library images / videos shared by e-mail (each { filename, base64, contentType }), at most 8 MB together
+    let fileBytes = 0;
+    for (const f of Array.isArray(b.files) ? b.files.slice(0, 10) : []) {
+      const data = String((f && f.base64) || '').replace(/^data:[^,]*,/, '');
+      if (!data) continue;
+      const buf = Buffer.from(data, 'base64');
+      fileBytes += buf.length;
+      if (fileBytes > 8 * 1024 * 1024) return res.status(400).json({ ok: false, error: 'The attached files are too big together (more than 8 MB).' });
+      const name = String((f && f.filename) || 'file').replace(/[^a-zA-Z0-9._ -]/g, '_').slice(0, 150) || 'file';
+      attachments.push({ filename: name, content: buf, contentType: String((f && f.contentType) || 'application/octet-stream').slice(0, 100) });
+    }
 
     const now = Date.now();
     const hits = (adviserMailHits.get(a.user.id) || []).filter((t) => now - t < 3600000);
