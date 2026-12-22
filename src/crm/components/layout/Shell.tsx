@@ -405,8 +405,11 @@ export function Topbar({ onOpenMobile }: { onOpenMobile: () => void }) {
         <kbd className="ml-3 rounded-md border border-line bg-white px-1.5 py-0.5 font-mono text-[10px] text-ink-2 font-bold shadow-2xs">/</kbd>
       </button>
 
+      {/* A page can put its own items here, just before the bell (the Sales Pipeline shows its stage counts) */}
+      <div id="crm-topbar-slot" className="flex min-w-0 flex-1 items-center justify-end" />
+
       {/* Right controls */}
-      <div className="ml-auto flex items-center gap-3">
+      <div className="flex shrink-0 items-center gap-3">
         <NotificationBell />
 
         <CompanySwitcher />

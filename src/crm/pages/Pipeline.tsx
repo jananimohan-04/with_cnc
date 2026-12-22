@@ -2,6 +2,7 @@ import { simCallClick } from "@/lib/simcalls/placeCall";
 import { claimOnCall } from "../lib/claim";
 import { PipelineCalendar, PipelineList, StageCounts, ViewTabs, type PipelineView } from "../components/PipelineViews";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import {
   ArrowRight, CalendarClock, Contact, FileText, GitBranch, GripVertical, IndianRupee, Phone, Plus, RefreshCw, Search, Trophy, XCircle,
@@ -224,6 +225,9 @@ export default function Pipeline() {
   // Kanban Board / List View / Calendar, as on the BI Sales Pipeline; a stage tile narrows the list and calendar
   const [view, setView] = useState<PipelineView>("board");
   const [stagePick, setStagePick] = useState("");
+  // the stage counts sit in the top bar, before the bell (the page line has no room for them)
+  const [topbarSlot, setTopbarSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setTopbarSlot(document.getElementById("crm-topbar-slot")); }, []);
   const [search, setSearch] = useState("");
   const [owner, setOwner] = useState(""); // "" all, "me", "none", or a user id
   const [source, setSource] = useState("");
@@ -455,10 +459,15 @@ export default function Pipeline() {
       <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap">
         <h1 className="shrink-0 font-display text-lg font-extrabold text-ink">Sales Pipeline</h1>
         <ViewTabs view={view} onChange={setView} />
-        {board.data && board.data.data.length > 0 ? (
-          <StageCounts stages={ALL_STAGES} counts={stageCounts} values={stageValues} active={stagePick}
-            onPick={(key) => { setStagePick(key); if (key && view === "board") setView("list"); if (key === "lost") setShowLost(true); }} />
-        ) : <div className="flex-1" />}
+        {(() => {
+          if (!board.data || board.data.data.length === 0) return <div className="flex-1" />;
+          const counts = (
+            <StageCounts stages={ALL_STAGES} counts={stageCounts} values={stageValues} active={stagePick}
+              onPick={(key) => { setStagePick(key); if (key && view === "board") setView("list"); if (key === "lost") setShowLost(true); }} />
+          );
+          // top bar when there is one (desktop and phone alike); otherwise on this line as before
+          return topbarSlot ? <>{createPortal(counts, topbarSlot)}<div className="flex-1" /></> : counts;
+        })()}
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button variant={showLost ? "primary" : "secondary"} size="sm" onClick={() => setShowLost((v) => !v)} aria-pressed={showLost}>
             <XCircle className="size-4" aria-hidden />
