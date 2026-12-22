@@ -2,7 +2,7 @@
 // My notifications (each person, for themselves).
 import { useMemo, useState } from "react";
 import { BellRing, GitBranch, Radio, Save, Shuffle } from "lucide-react";
-import { api } from "../lib/api";
+import { api, listOf } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useAuth } from "../providers/AuthProvider";
 import { useToast } from "../providers/ToastProvider";
@@ -98,7 +98,7 @@ export function CrmSettingsPanels() {
   const all = useAsync<AllSettings>((signal) => api.get("/crm-settings", undefined, { signal }), [currentCompany?.id]);
   const members = useAsync<{ data: Member[] }>((signal) => api.get("/members", undefined, { signal }), [currentCompany?.id], { enabled: canEdit });
   const prefs = useAsync<{ ready: boolean; muted: string[] }>((signal) => api.get("/notification-prefs", undefined, { signal }), [currentCompany?.id]);
-  const people = useMemo(() => (members.data?.data ?? []).filter((m) => m.role !== "viewer"), [members.data]);
+  const people = useMemo(() => (listOf(members.data)).filter((m) => m.role !== "viewer"), [members.data]);
 
   const [assign, setAssign] = useState<Assignment | null>(null);
   const [savingAssign, setSavingAssign] = useState(false);

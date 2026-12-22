@@ -158,6 +158,12 @@ async function dispatch<T>(
   throw new ApiError(404, { code: "not_found", message: `Not available here: ${method.toUpperCase()} ${cleanPath}` } as ApiErrorBody);
 }
 
+/** A list answer as an array, whether it came bare (GET /members) or as { data: [...] }. */
+export function listOf<T>(value: T[] | { data?: T[] | null } | null | undefined): T[] {
+  if (Array.isArray(value)) return value;
+  return value?.data ?? [];
+}
+
 /** Convenience wrappers — same calls the pages make. */
 export const api = {
   get: <T>(path: string, query?: RequestOptions["query"], opts?: RequestOptions) =>

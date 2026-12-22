@@ -171,8 +171,10 @@ export const accountRoutes: Route[] = [
   // ------------------------------------------------------------------ team (BI people + their CRM role)
   {
     method: 'GET', path: '/members',
-    handler: async (ctx) => {
-      const list = (await people(ctx)).filter((p) => p.role);
+    handler: async (ctx, req) => {
+      // ?all=1: every BI user of the company, also those without CRM access yet (role null), for assigning leads
+      const all = ['1', 'true'].includes(String(req.query.get('all') ?? ''));
+      const list = (await people(ctx)).filter((p) => all || p.role);
       const { data } = await ctx.db.from('crm_members').select('user_id, created_at').eq('company_id', ctx.companyId);
       const joined = new Map(((data ?? []) as { user_id: string; created_at: string }[]).map((m) => [m.user_id, m.created_at]));
       return list.map((p) => memberOut(ctx, p, joined.get(p.id) ?? null));

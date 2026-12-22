@@ -14,7 +14,7 @@ import {
   StickyNote,
   Trash2,
 } from "lucide-react";
-import { api } from "../lib/api";
+import { api, listOf } from "../lib/api";
 import { useAsync, useToggle } from "../lib/hooks";
 import { useToast } from "../providers/ToastProvider";
 import { useAuth } from "../providers/AuthProvider";
@@ -363,7 +363,7 @@ export default function LeadDetail() {
 
   if (!record || !edit) return <PageLoader label="Loading lead" />;
 
-  const memberOptions = members.data?.data ?? [];
+  const memberOptions = listOf(members.data);
 
   return (
     <div className="w-full space-y-2">

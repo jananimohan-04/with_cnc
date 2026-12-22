@@ -3,6 +3,8 @@ import { claimOnCall } from "../lib/claim";
 import { BulkSendModal, type BulkChannel } from "@/components/BulkSendModal";
 import { useAuth as useBiAuth } from "@/contexts/AuthContext";
 import { leadPeople, logBulkOnLeads } from "../lib/bulkSend";
+import { LibraryPicker } from "@/components/LibraryPicker";
+import { prepareShareFiles, type ShareFile } from "@/lib/shareMedia";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -21,8 +23,10 @@ import {
   Mail,
   MessageCircle,
   Phone,
+  Share2,
+  UserCheck,
 } from "lucide-react";
-import { api } from "../lib/api";
+import { api, listOf } from "../lib/api";
 import { useAsync, useDebounced } from "../lib/hooks";
 import { ScoreChip, type LeadScore } from "../components/LeadInsights";
 import { describeError } from "../lib/hooks";
@@ -140,6 +144,7 @@ const EMPTY_NEW_LEAD: NewLeadDraft = {
  */
 export default function Leads() {
   const { role, user } = useAuth();
+  const isAssigner = role === "owner" || role === "admin";
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -147,6 +152,10 @@ export default function Leads() {
   const [bulkBusy, setBulkBusy] = useState(false);
   // bulk WhatsApp / e-mail to the ticked leads
   const [bulkSend, setBulkSend] = useState<BulkChannel | null>(null);
+  // Share: Library images / videos to the ticked leads
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryBusy, setLibraryBusy] = useState(false);
+  const [shareFiles, setShareFiles] = useState<ShareFile[]>([]);
   const bi = useBiAuth();
   const [bulkModal, setBulkModal] = useState<null | "assign" | "status" | "tag">(null);
   const [bulkAssignee, setBulkAssignee] = useState("");
@@ -256,10 +265,10 @@ export default function Leads() {
     return () => window.removeEventListener("crm:leads-synced", onSynced);
   }, [refetchLeads, refetchDup]);
 
-  const members = useAsync<{ data: { user_id: string; profile?: { full_name?: string | null; email?: string | null } | null; role: string }[] }>(
+  const members = useAsync<{ data: { user_id: string; profile?: { full_name?: string | null; email?: string | null } | null; role: string | null }[] }>(
     (signal) =>
-      api.get("/members", undefined, { signal }) as Promise<
-        { data: { user_id: string; profile?: { full_name?: string | null; email?: string | null } | null; role: string }[] }
+      api.get("/members", { all: "1" }, { signal }) as Promise<
+        { data: { user_id: string; profile?: { full_name?: string | null; email?: string | null } | null; role: string | null }[] }
       >,
     [],
     { enabled: canAny(role, PERMISSIONS.LEAD_BULK, PERMISSIONS.LEAD_UPDATE_ANY, PERMISSIONS.LEAD_UPDATE_OWN) },
@@ -426,13 +435,15 @@ export default function Leads() {
   }
 
   // ---- bulk actions -------------------------------------------------------
+  // only the CRM owner / admin (BI Super Admin, Company Admin) give leads to others; everyone else takes leads for themselves
   const bulkActions = [
     {
       key: "status",
       label: "Change status",
       allowed: canAny(role, PERMISSIONS.LEAD_UPDATE_ANY, PERMISSIONS.LEAD_UPDATE_OWN),
     },
-    { key: "assign", label: "Assign to…", allowed: can(role, PERMISSIONS.LEAD_UPDATE_ANY) },
+    { key: "assign", label: "Assign to…", allowed: isAssigner },
+    { key: "take", label: "Take for me", allowed: !isAssigner && canAny(role, PERMISSIONS.LEAD_UPDATE_ANY, PERMISSIONS.LEAD_UPDATE_OWN) },
     { key: "archive", label: "Archive", allowed: can(role, PERMISSIONS.LEAD_ARCHIVE) },
     { key: "unarchive", label: "Restore", allowed: can(role, PERMISSIONS.LEAD_ARCHIVE) },
     { key: "tag", label: "Add tag", allowed: can(role, PERMISSIONS.LEAD_BULK) },
@@ -491,7 +502,9 @@ export default function Leads() {
     }
   }
 
-  const memberOptions = members.data?.data ?? [];
+  const memberOptions = listOf(members.data);
+  const memberLabel = (m: (typeof memberOptions)[number]) =>
+    `${displayName(m.profile ?? null)}${m.user_id === user?.id ? " (me)" : ""} — ${m.role ?? "no CRM access yet (becomes tele-caller)"}`;
 
   return (
     <div className="w-full space-y-2">
@@ -781,6 +794,7 @@ export default function Leads() {
                 onClick={() => {
                   if (action.key === "status") setBulkModal("status");
                   else if (action.key === "assign") setBulkModal("assign");
+                  else if (action.key === "take") { if (user?.id) void runBulk("assign", { assigned_to: user.id }); }
                   else if (action.key === "tag") { setBulkTag(""); setBulkModal("tag"); }
                   else if (action.key === "delete") {
                     if (window.confirm(`Permanently delete ${selected.size} lead(s)? This cannot be undone.`))
@@ -796,11 +810,14 @@ export default function Leads() {
               </Button>
             ) : null,
           )}
+          <Button size="sm" variant="secondary" onClick={() => setLibraryOpen(true)} disabled={bulkBusy}>
+            <Share2 className="size-3.5 text-brand-600" aria-hidden /> Share
+          </Button>
           <div className="h-4 w-px bg-brand-200" aria-hidden />
-          <Button size="sm" variant="secondary" onClick={() => setBulkSend("whatsapp")} disabled={bulkBusy}>
+          <Button size="sm" variant="secondary" onClick={() => { setShareFiles([]); setBulkSend("whatsapp"); }} disabled={bulkBusy}>
             <MessageCircle className="size-3.5 text-emerald-600" aria-hidden /> WhatsApp
           </Button>
-          <Button size="sm" variant="secondary" onClick={() => setBulkSend("email")} disabled={bulkBusy}>
+          <Button size="sm" variant="secondary" onClick={() => { setShareFiles([]); setBulkSend("email"); }} disabled={bulkBusy}>
             <Mail className="size-3.5 text-blue-600" aria-hidden /> E-mail
           </Button>
           <Button variant="ghost" size="sm" className="ml-auto text-ink-3 hover:text-ink text-xs" onClick={() => setSelected(new Set())}>
@@ -808,14 +825,34 @@ export default function Leads() {
           </Button>
         </div>
       ) : null}
+      {libraryOpen ? (
+        <LibraryPicker
+          companyId={bi.company?.id}
+          busy={libraryBusy}
+          onClose={() => setLibraryOpen(false)}
+          onPick={async (items, channel) => {
+            setLibraryBusy(true);
+            try {
+              const files = await prepareShareFiles(items);
+              if (!files.length) throw new Error("Could not open the picked files.");
+              setShareFiles(files); setLibraryOpen(false); setBulkSend(channel);
+            } catch (error) {
+              toast.fromError(error, "Could not prepare the files.");
+            } finally {
+              setLibraryBusy(false);
+            }
+          }}
+        />
+      ) : null}
       {bulkSend ? (
         <BulkSendModal
           channel={bulkSend}
+          files={shareFiles}
           people={leadPeople(rows.filter((r) => selected.has(r.id)))}
           companyId={bi.company?.id}
           senderName={bi.company?.company_name || "our company"}
-          canWhatsApp={bi.canDo("whatsapp", "approve")}
-          onClose={() => setBulkSend(null)}
+          canWhatsApp={shareFiles.length ? bi.canDo("whatsapp", "create") : bi.canDo("whatsapp", "approve")}
+          onClose={() => { setBulkSend(null); setShareFiles([]); }}
           onDone={async (sentTo, channel, text) => { await logBulkOnLeads(sentTo, channel, text); void leads.refetch(); }}
         />
       ) : null}
@@ -1023,7 +1060,7 @@ export default function Leads() {
                         </span>
                       </Td>
                       <Td>
-                        {mayTouchLead(role, lead, user?.id ?? null) && memberOptions.length ? (
+                        {isAssigner && memberOptions.length ? (
                           <select
                             aria-label={`Assignee of ${lead.full_name}`}
                             value={lead.assigned_to ?? ""}
@@ -1034,10 +1071,20 @@ export default function Leads() {
                             <option value="">Unassigned</option>
                             {memberOptions.map((m) => (
                               <option key={m.user_id} value={m.user_id}>
-                                {m.profile?.full_name || m.profile?.email || m.user_id.slice(0, 8)}
+                                {(m.profile?.full_name || m.profile?.email || m.user_id.slice(0, 8)) + (m.user_id === user?.id ? " (me)" : "")}
                               </option>
                             ))}
                           </select>
+                        ) : !lead.assigned_to && user?.id && canAny(role, PERMISSIONS.LEAD_UPDATE_ANY, PERMISSIONS.LEAD_UPDATE_OWN) ? (
+                          <button
+                            type="button"
+                            disabled={savingCell === `${lead.id}:assigned_to`}
+                            onClick={() => void patchRow(lead, "assigned_to", { assigned_to: user.id })}
+                            className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-[11px] font-semibold text-ink-2 hover:bg-surface-2"
+                            title="Take this lead: it becomes yours"
+                          >
+                            <UserCheck className="size-3" aria-hidden /> Take
+                          </button>
                         ) : lead.assignee ? (
                           <span className="flex items-center gap-2">
                             <Avatar name={lead.assignee.full_name} email={lead.assignee.email} size="xs" />
@@ -1169,7 +1216,7 @@ export default function Leads() {
         open={bulkModal === "assign"}
         onClose={() => setBulkModal(null)}
         title={`Assign ${selected.size} lead(s)`}
-        description="Only active members of this company can be selected."
+        description="Every BI user of this company is listed. Someone without CRM access gets the tele-caller role, then sees only their own leads and the unassigned ones."
         footer={
           <>
             <Button variant="secondary" onClick={() => setBulkModal(null)} disabled={bulkBusy}>
@@ -1202,7 +1249,7 @@ export default function Leads() {
             <option value="__clear">Unassign</option>
             {memberOptions.map((member) => (
               <option key={member.user_id} value={member.user_id}>
-                {displayName(member.profile ?? null)} — {member.role}
+                {memberLabel(member)}
               </option>
             ))}
           </select>
@@ -1313,9 +1360,9 @@ export default function Leads() {
               onChange={(event) => setField("assigned_to", event.target.value)}
             >
               <option value="">Unassigned</option>
-              {memberOptions.map((member) => (
+              {memberOptions.filter((member) => isAssigner || member.user_id === user?.id).map((member) => (
                 <option key={member.user_id} value={member.user_id}>
-                  {displayName(member.profile ?? null)} — {member.role}
+                  {memberLabel(member)}
                 </option>
               ))}
             </Select>

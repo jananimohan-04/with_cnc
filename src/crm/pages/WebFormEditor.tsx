@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowDown, ArrowLeft, ArrowUp, Copy, ExternalLink, Plus, RefreshCw, Trash2 } from "lucide-react";
-import { api } from "../lib/api";
+import { api, listOf } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useAuth } from "../providers/AuthProvider";
 import { useToast } from "../providers/ToastProvider";
@@ -178,7 +178,7 @@ export default function WebFormEditor() {
     );
   }
 
-  const workers = (members.data?.data ?? []).filter((m) => m.role !== "viewer");
+  const workers = (listOf(members.data)).filter((m) => m.role !== "viewer");
   const embedScript = url ? `<script src="${url}/embed.js" async></script>` : "";
   const embedFrame = url ? `<iframe src="${url}?embed=1" style="width:100%;min-height:640px;border:0" title="${draft.name.replace(/"/g, "")}"></iframe>` : "";
 

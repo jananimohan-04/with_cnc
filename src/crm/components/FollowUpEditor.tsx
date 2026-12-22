@@ -1,6 +1,6 @@
 // The "Schedule a follow-up" / "Edit follow-up" form, shared by Follow-ups and Calendar.
 import { useState, type FormEvent } from "react";
-import { api } from "../lib/api";
+import { api, listOf } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useToast } from "../providers/ToastProvider";
 import { useAuth } from "../providers/AuthProvider";
@@ -173,7 +173,7 @@ export function FollowUpEditor({
             onChange={(event) => setDraft({ ...draft, assigned_to: event.target.value })}
           >
             <option value="">Me</option>
-            {(members.data?.data ?? []).map((member) => (
+            {(listOf(members.data)).map((member) => (
               <option key={member.user_id} value={member.user_id}>
                 {displayName(member.profile ?? null)} — {member.role}
               </option>

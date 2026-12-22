@@ -3,7 +3,7 @@
 import { useMemo, useState, type DragEvent } from "react";
 import { Link } from "react-router-dom";
 import { CalendarDays, Check, ChevronLeft, ChevronRight, ExternalLink, Pencil, Plus } from "lucide-react";
-import { api } from "../lib/api";
+import { api, listOf } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useAuth } from "../providers/AuthProvider";
 import { useToast } from "../providers/ToastProvider";
@@ -189,7 +189,7 @@ export default function Calendar() {
             <Select value={person} onChange={(e) => setPerson(e.target.value)} className="w-44" aria-label="Whose follow-ups">
               <option value="">Everyone I can see</option>
               <option value="me">Only mine</option>
-              {(members.data?.data ?? []).filter((m) => m.user_id !== user?.id).map((m) => (
+              {(listOf(members.data)).filter((m) => m.user_id !== user?.id).map((m) => (
                 <option key={m.user_id} value={m.user_id}>{displayName(m.profile ?? null)}</option>
               ))}
             </Select>

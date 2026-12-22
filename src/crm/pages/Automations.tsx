@@ -6,7 +6,7 @@
 import { PageGuide } from "../components/ui/PageGuide";
 import { useMemo, useState } from "react";
 import { History, Mail, Pencil, Plus, RotateCcw, Trash2, Workflow, X } from "lucide-react";
-import { api } from "../lib/api";
+import { api, listOf } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useAuth } from "../providers/AuthProvider";
 import { useToast } from "../providers/ToastProvider";
@@ -109,7 +109,7 @@ export default function Automations() {
     { enabled: usesWhatsapp && can(role, PERMISSIONS.INTEGRATION_MANAGE) },
   );
   const members = useAsync<{ data: Member[] }>((signal) => api.get("/members", undefined, { signal }), [currentCompany?.id], { enabled: canManage });
-  const people = useMemo(() => (members.data?.data ?? []).filter((m) => m.role !== "viewer"), [members.data]);
+  const people = useMemo(() => (listOf(members.data)).filter((m) => m.role !== "viewer"), [members.data]);
   const nameOf = (id?: string) => { const p = people.find((m) => m.user_id === id); return p?.profile?.full_name || p?.profile?.email || "Someone"; };
 
   const save = async () => {

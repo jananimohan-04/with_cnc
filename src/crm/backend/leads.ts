@@ -7,7 +7,7 @@
 
 import { can, PERMISSIONS, type Permission } from '../lib/permissions';
 import {
-  dbError, fail, nowIso, pageResult, personMap, isMember, people, T, SOCIAL_LEAD_COLUMNS, socialHubReady, leadInterestReady,
+  clearPeople, dbError, fail, nowIso, pageResult, personMap, isMember, people, T, SOCIAL_LEAD_COLUMNS, socialHubReady, leadInterestReady,
   type Ctx, type Req, type Route,
 } from './core';
 import { nudgeConversions } from './conversions';
@@ -481,6 +481,38 @@ async function assigneeResolver(ctx: Ctx): Promise<(raw: string) => string | und
     if (!k) return undefined;
     return byKey.get(k) ?? names.get(k) ?? undefined;
   };
+}
+
+/** Only the CRM owner / admin (BI Super Admin and Company Admin are CRM owners) give leads to other people. */
+const mayAssignOthers = (ctx: Ctx) => ctx.role === 'owner' || ctx.role === 'admin';
+
+/**
+ * Who may set this assignee: an admin anyone (a BI user without CRM access yet is given the tele-caller role first);
+ * anyone else only themselves, which is done as a claim (an unowned lead becomes theirs). 'self' = claim instead.
+ */
+async function assignGate(ctx: Ctx, userId: string | null | undefined): Promise<'admin' | 'self'> {
+  if (mayAssignOthers(ctx)) {
+    if (userId && !(await isMember(ctx, userId))) {
+      const { error } = await ctx.db.rpc('crm_set_role', { p_company_id: ctx.companyId, p_user: userId, p_role: 'salesperson' });
+      if (error) fail(422, 'validation_error', `Could not give this person CRM access: ${error.message}`, { assigned_to: userId });
+      clearPeople(ctx.companyId);
+    }
+    await validateAssignedTo(ctx, userId);
+    return 'admin';
+  }
+  if (userId && userId === ctx.userId) return 'self';
+  return fail(403, 'forbidden', 'Only an admin can assign leads to other people. You can take a lead for yourself.', { role: ctx.role });
+}
+
+/** An unowned lead becomes this person's (crm_claim_lead); true when it is theirs afterwards. */
+async function claimFor(ctx: Ctx, leadId: string): Promise<boolean> {
+  const { data, error } = await ctx.db.rpc('crm_claim_lead', { p_lead: leadId });
+  if (error) {
+    if (/crm_claim_lead/.test(error.message || '')) fail(422, 'validation_error', 'Taking leads needs its database update first (supabase/migrations/20270107000000_crm_lead_ownership.sql).');
+    fail(403, 'forbidden', error.message);
+  }
+  const d = (data ?? {}) as Row;
+  return d.claimed === true || d.owner === ctx.userId || d.assigned_to === ctx.userId;
 }
 
 async function validateAssignedTo(ctx: Ctx, userId: string | null | undefined): Promise<void> {
@@ -1637,7 +1669,17 @@ async function bulkUpdate(ctx: Ctx, req: Req) {
   const [anyPerm, ownPerm] = actionPermission[act];
   if (!can(ctx.role, anyPerm) && (ownPerm === null || !can(ctx.role, ownPerm))) need(ctx, anyPerm);
 
-  if (act === 'assign') await validateAssignedTo(ctx, assignedTo);
+  if (act === 'unassign' && !mayAssignOthers(ctx)) fail(403, 'forbidden', 'Only an admin can unassign leads.', { role: ctx.role });
+  if (act === 'assign' && (await assignGate(ctx, assignedTo)) === 'self') {
+    // "assign to me" by a tele-caller: each lead nobody owns becomes theirs; owned ones are skipped
+    let claimed = 0;
+    const missed: string[] = [];
+    for (const id of leadIds) {
+      if (await claimFor(ctx, id)) claimed++;
+      else missed.push(id);
+    }
+    return { requested: leadIds.length, updated: claimed, skipped: missed, errors: [] };
+  }
 
   const targets = run(await ctx.db.from(T.leads).select('id, assigned_to, created_by, status, tags')
     .eq('company_id', ctx.companyId).in('id', leadIds).is('deleted_at', null)) as unknown as Row[] | null ?? [];
@@ -1694,7 +1736,8 @@ async function createLead(ctx: Ctx, req: Req) {
     notes = `Interested in: ${body.interested_in}` + (notes ? `\n\n${notes}` : '');
     delete body.interested_in;
   }
-  if (body.assigned_to) await validateAssignedTo(ctx, body.assigned_to as string);
+  if (body.assigned_to) await assignGate(ctx, body.assigned_to as string); // a tele-caller may only put themselves
+
 
   body.company_id = ctx.companyId;
   body.created_by = ctx.userId;
@@ -1741,9 +1784,16 @@ async function patchLead(ctx: Ctx, req: Req) {
     fail(422, 'validation_error', 'Interested product / service needs its database update first (supabase/migrations/20261227000000_crm_lead_interest.sql).', { interested_in: 'Run the database update first.' });
   }
   const existing = await getLead(ctx, leadId);
-  checkCanTouch(ctx, existing);
+  if ('assigned_to' in body && (body.assigned_to ?? null) !== (existing.assigned_to ?? null)) {
+    if (!body.assigned_to) { if (!mayAssignOthers(ctx)) fail(403, 'forbidden', 'Only an admin can unassign a lead.', { role: ctx.role }); }
+    else if ((await assignGate(ctx, body.assigned_to as string)) === 'self') {
+      if (!(await claimFor(ctx, leadId))) fail(409, 'conflict', 'Someone else already has this lead.', { lead_id: leadId });
+      delete body.assigned_to;
+      if (!Object.keys(body).length) return leadResponse(ctx, await getLead(ctx, leadId), leadId);
+    }
+  } else delete body.assigned_to;
+  checkCanTouch(ctx, await getLead(ctx, leadId));
 
-  if (body.assigned_to) await validateAssignedTo(ctx, body.assigned_to as string);
   // keep the kanban column ordering sane when a lead changes status by edit
   if (body.status && body.status !== existing.status) body.sort_order = await nextSortOrder(ctx, body.status as string);
 
