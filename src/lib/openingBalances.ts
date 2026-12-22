@@ -95,6 +95,19 @@ export const openingApi = {
   reverse: (id: string, reason: string) => call<{ id: string; status: string }>('erp_opening_reverse', { p_id: id, p_reason: reason }),
 };
 
+/** Saves an opening entry and posts it in the same step: there are no drafts to post later. If posting is refused
+ *  (the database says why), a newly made entry is taken back out, so nothing half-done is left; an existing draft
+ *  being corrected stays as it was. */
+export async function saveAndPost(d: OpeningDraft): Promise<{ id: string; entry_no: string }> {
+  const res = await openingApi.save(d);
+  try { await openingApi.post([res.id]); }
+  catch (e) {
+    if (!d.id) { try { await openingApi.remove(res.id); } catch { /* stays as a draft; the error below still says why */ } }
+    throw e;
+  }
+  return res;
+}
+
 export const num = (v: unknown): number => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
@@ -195,7 +208,7 @@ export async function loadPartyOpening(kind: 'CUSTOMER' | 'SUPPLIER', partyId: s
   return rows.find(r => r.status === 'Draft') ?? rows[0];
 }
 
-/** Saves what was typed as a Draft opening entry and posts it. A failed post leaves the draft for the Opening Balances page. */
+/** Saves what was typed and posts it at once (saveAndPost). */
 export async function savePartyOpening(
   kind: 'CUSTOMER' | 'SUPPLIER',
   p: { partyId?: string; partyName: string; input: OpeningInput; existing: ExistingOpening | null },
@@ -216,13 +229,11 @@ export async function savePartyOpening(
     if (existing) { try { await openingApi.remove(existing.id); } catch (e) { return { ok: false, message: (e as Error).message }; } }
     return { ok: true };
   }
-  let id: string;
   try {
-    id = (await openingApi.save({
+    await saveAndPost({
       id: existing?.id, entry_type: kind, party_id: p.partyId, party_name: p.partyName,
       balance_type: p.input.type, amount, opening_date: p.input.date,
-    })).id;
-  } catch (e) { return { ok: false, message: (e as Error).message }; }
-  try { await openingApi.post([id]); return { ok: true }; }
-  catch (e) { return { ok: true, message: `Opening balance saved as a draft; it could not be posted yet (${(e as Error).message}). Post it from Opening Balances.` }; }
+    });
+    return { ok: true };
+  } catch (e) { return { ok: false, message: `The opening balance was not saved: ${(e as Error).message}` }; }
 }

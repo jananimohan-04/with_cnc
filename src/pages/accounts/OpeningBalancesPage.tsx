@@ -16,13 +16,13 @@ import { financeApi, type BankRow, type InvoiceRow } from '@/lib/finance';
 import { fromBank, fromInvoices, fromInwards, nameKey, type LedgerLine } from '@/lib/ledgerDashboard';
 import { supabase } from '@/lib/supabase';
 import {
-  num, openingApi, parseStockCsv, stockValue, toIsoDate,
+  num, openingApi, saveAndPost, parseStockCsv, stockValue, toIsoDate,
   type OpeningDraft, type OpeningEntry, type OpeningLookups, type OpeningPreview, type OpeningType,
 } from '@/lib/openingBalances';
 
 
 // Opening Balances: enter what the company already had when it started using the BI (bank balances, what customers owe,
-// what is owed to suppliers, stock in the warehouse). Draft -> Validate & Preview -> Post -> view in the ledger / stock.
+// what is owed to suppliers, stock in the warehouse). Saving posts at once (no drafts) -> view in the ledger / stock.
 // A posted entry is never edited or deleted; it is reversed (an audit trail is kept) and a corrected entry entered.
 
 type Tab = 'BANK' | 'PARTY' | 'STOCK';
@@ -134,7 +134,6 @@ export function OpeningBalancesPage() {
 
   const canManage = !!lookups?.can_manage;
   const shown = useMemo(() => rows.filter(e => (tab === 'PARTY' ? e.entry_type === 'CUSTOMER' || e.entry_type === 'SUPPLIER' : e.entry_type === tab)), [rows, tab]);
-  const drafts = shown.filter(e => e.status === 'Draft');
   const togglePick = (id: string) => setPicked(p => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const bankActivity = useMemo(() => {
@@ -294,10 +293,10 @@ export function OpeningBalancesPage() {
     setSheetImport({ ...sheetImport, busy: true });
     let saved = 0; const failed: string[] = [];
     for (const d of sheetImport.result.drafts) {
-      try { await openingApi.save(d); saved++; } catch (e) { failed.push(errText(e)); }
+      try { await saveAndPost(d); saved++; } catch (e) { failed.push(errText(e)); }
     }
     setSheetImport(null);
-    say(failed.length ? 'err' : 'ok', `${saved} opening draft${saved === 1 ? '' : 's'} saved${failed.length ? `, ${failed.length} failed: ${failed[0]}` : '. Check them, then post.'}`);
+    say(failed.length ? 'err' : 'ok', `${saved} opening${saved === 1 ? '' : 's'} saved and posted${failed.length ? `, ${failed.length} not saved: ${failed[0]}` : '.'}`);
     await load();
   };
 
@@ -659,12 +658,6 @@ export function OpeningBalancesPage() {
             <t.icon size={14} />{t.label}
           </button>
         ))}
-        {canManage && drafts.length > 0 && (
-          <div className="ml-auto flex items-center gap-2">
-            <span className="text-xs text-slate-500">{drafts.length} draft{drafts.length === 1 ? '' : 's'} waiting to be posted</span>
-            <Button variant="success" size="sm" icon={<CheckCircle2 size={14} />} onClick={() => openPreview(drafts.map(d => d.id))} disabled={previewBusy}>Validate, Preview &amp; Post all</Button>
-          </div>
-        )}
       </div>
 
       {error && (
@@ -759,11 +752,11 @@ export function OpeningBalancesPage() {
       </Card>
 
       {sheetImport && (
-        <Modal open onClose={() => !sheetImport.busy && setSheetImport(null)} title="Import openings" subtitle="Nothing is posted: rows are saved as drafts you can check first" size="md"
+        <Modal open onClose={() => !sheetImport.busy && setSheetImport(null)} title="Import openings" subtitle="Each row is saved and posted to the books" size="md"
           footer={<div className="flex items-center justify-end gap-2 w-full">
             <Button variant="secondary" onClick={() => setSheetImport(null)} disabled={sheetImport.busy}>Cancel</Button>
             <Button onClick={() => void confirmSheet()} disabled={sheetImport.busy || !sheetImport.result.drafts.length}>
-              {sheetImport.busy ? 'Saving…' : `Save ${sheetImport.result.drafts.length} draft${sheetImport.result.drafts.length === 1 ? '' : 's'}`}</Button></div>}>
+              {sheetImport.busy ? 'Saving…' : `Save & post ${sheetImport.result.drafts.length} opening${sheetImport.result.drafts.length === 1 ? '' : 's'}`}</Button></div>}>
           <div className="space-y-3 text-sm">
             <p><b>{sheetImport.result.creates}</b> new opening{sheetImport.result.creates === 1 ? '' : 's'} · <b>{sheetImport.result.updates}</b> draft{sheetImport.result.updates === 1 ? '' : 's'} updated{sheetImport.result.problems.length ? <> · <b className="text-red-600">{sheetImport.result.problems.length}</b> row{sheetImport.result.problems.length === 1 ? '' : 's'} skipped</> : null}</p>
             {sheetImport.result.problems.length > 0 && (
@@ -782,7 +775,7 @@ export function OpeningBalancesPage() {
           onClose={() => setForm(null)} onSaved={async (msg) => { setForm(null); say('ok', msg); await load(); }} />
       )}
       {bulk && lookups && (
-        <BulkStock rows={bulk} lookups={lookups} onClose={() => setBulk(null)} onSaved={async (n) => { setBulk(null); say('ok', `${n} opening stock draft${n === 1 ? '' : 's'} saved. Select them and post.`); await load(); }} />
+        <BulkStock rows={bulk} lookups={lookups} onClose={() => setBulk(null)} onSaved={async (n) => { setBulk(null); say('ok', `${n} opening stock entr${n === 1 ? 'y' : 'ies'} saved and posted.`); await load(); }} />
       )}
       {preview && (
         <PreviewModal data={preview} busy={previewBusy} canPost={canManage} onClose={() => setPreview(null)} onPost={doPost} />
@@ -925,7 +918,7 @@ function IconBtn({ label, onClick, children, danger, disabled }: { label: string
 }
 
 // ------------------------------------------------------------------------------------------------
-// Add / edit one draft
+// Add / edit one opening entry (saved and posted together)
 // ------------------------------------------------------------------------------------------------
 function EntryForm({ type: typeProp, entry, prefill, lookups, fyDefault, onClose, onSaved }: {
   type: OpeningType; entry?: OpeningEntry; prefill?: OpeningDraft; lookups: OpeningLookups; fyDefault: string; onClose: () => void; onSaved: (msg: string) => void | Promise<void>;
@@ -979,6 +972,9 @@ function EntryForm({ type: typeProp, entry, prefill, lookups, fyDefault, onClose
   // Debit = money out (overdraft, we owe the party). The server derives side (Dr/Cr) from balance_type.
   const moneyInType = type === 'BANK' ? 'Debit' : type === 'CUSTOMER' ? 'Receivable' : 'Debit Balance';
   const moneyOutType = type === 'BANK' ? 'Overdraft' : type === 'CUSTOMER' ? 'Credit Balance' : 'Payable';
+  // The two boxes say who owes whom, not "money in / money out", which read backwards for an opening balance.
+  const moneyOutLabel = type === 'BANK' ? 'Overdraft (we owe the bank)' : type === 'CUSTOMER' ? 'We owe them (Credit balance)' : 'We owe them (Payable)';
+  const moneyInLabel = type === 'BANK' ? 'Balance in the bank' : type === 'CUSTOMER' ? 'They owe us (Receivable)' : 'They owe us (Debit balance)';
   const bt = (f.balance_type || '').toLowerCase();
   const isMoneyIn = type === 'BANK' ? bt !== 'overdraft' && bt !== 'credit'
     : type === 'CUSTOMER' ? !bt.startsWith('credit')
@@ -998,10 +994,10 @@ function EntryForm({ type: typeProp, entry, prefill, lookups, fyDefault, onClose
   const sideFields = (
     <div className="sm:col-span-2 grid gap-x-4 sm:grid-cols-2">
       <div className={hasIn ? 'opacity-55' : ''}>
-        <FormField label="Debit (Money Out)" hint="Enter in one box — typing locks the other">
+        <FormField label={moneyOutLabel} hint="Enter in one box — typing locks the other">
           <div className="relative">
             <input
-              aria-label="Debit (Money Out)"
+              aria-label={moneyOutLabel}
               inputMode="decimal"
               placeholder="0.00"
               disabled={hasIn}
@@ -1024,10 +1020,10 @@ function EntryForm({ type: typeProp, entry, prefill, lookups, fyDefault, onClose
         </FormField>
       </div>
       <div className={hasOut ? 'opacity-55' : ''}>
-        <FormField label="Credit (Money In)">
+        <FormField label={moneyInLabel}>
           <div className="relative">
             <input
-              aria-label="Credit (Money In)"
+              aria-label={moneyInLabel}
               inputMode="decimal"
               placeholder="0.00"
               disabled={hasOut}
@@ -1053,21 +1049,21 @@ function EntryForm({ type: typeProp, entry, prefill, lookups, fyDefault, onClose
   );
 
   const save = async () => {
-    if (type !== 'STOCK' && num(f.amount) <= 0) { setErr('Enter the opening balance in the debit (money out) or credit (money in) box.'); return; }
+    if (type !== 'STOCK' && num(f.amount) <= 0) { setErr('Enter the opening balance in one of the two amount boxes.'); return; }
     setBusy(true); setErr('');
     try {
-      const res = await openingApi.save({ ...f, entry_type: type });
-      await onSaved(`${res.entry_no} saved as draft.`);
+      const res = await saveAndPost({ ...f, entry_type: type });
+      await onSaved(`${res.entry_no} saved and posted.`);
     } catch (e) { setErr(errText(e)); setBusy(false); }
   };
 
   const title = `${entry ? 'Edit' : 'Add'} ${type === 'BANK' ? 'bank opening balance' : type === 'STOCK' ? 'opening stock' : type === 'CUSTOMER' ? 'customer opening balance' : 'supplier opening balance'}`;
   return (
-    <Modal open onClose={onClose} title={title} subtitle={entry ? entry.entry_no : 'Saved as a draft; it counts only after it is posted'} size="lg" isDirty
+    <Modal open onClose={onClose} title={title} subtitle={entry ? entry.entry_no : 'Saved and posted to the books straight away'} size="lg" isDirty
       footer={<div className="flex items-center justify-end gap-2 w-full">
         {err && <span className="mr-auto text-xs font-semibold text-red-600">{err}</span>}
         <Button variant="secondary" onClick={onClose}>Cancel</Button>
-        <Button onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save Draft'}</Button></div>}>
+        <Button onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save'}</Button></div>}>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
         {type === 'STOCK' && <FormField label="Company"><input className={`${inputClass} bg-slate-50`} readOnly value={lookups.company?.company_name ?? ''} /></FormField>}
         <FormField label="Opening Date" required><input type="date" className={inputClass} value={f.opening_date ?? ''} max={todayISO()} onChange={e => set('opening_date', e.target.value)} /></FormField>
@@ -1151,7 +1147,7 @@ function BulkStock({ rows: initial, lookups, onClose, onSaved }: { rows: BulkRow
       if (!r.itemRef && !num(r.qty) && !r.cost) continue;   // an untouched row
       const [kind, ...idParts] = r.itemRef.split(':');
       try {
-        await openingApi.save({
+        await saveAndPost({
           entry_type: 'STOCK', opening_date: r.date || date, item_kind: kind as 'RAW' | 'PART', item_id: idParts.join(':'), warehouse_id: r.warehouse,
           qty: r.qty, unit_cost: r.cost, remarks: r.remarks, currency: 'INR',
         });
@@ -1164,10 +1160,10 @@ function BulkStock({ rows: initial, lookups, onClose, onSaved }: { rows: BulkRow
   };
 
   return (
-    <Modal open onClose={onClose} title="Bulk opening stock" subtitle="One row per product and warehouse. Rows are saved as drafts; post them afterwards." size="2xl" isDirty
+    <Modal open onClose={onClose} title="Bulk opening stock" subtitle="One row per product and warehouse. Each row is saved and posted." size="2xl" isDirty
       footer={<div className="flex items-center justify-between gap-2 w-full">
         <span className="text-sm font-semibold text-slate-600">Total value {money(total)}</span>
-        <div className="flex gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save as Drafts'}</Button></div></div>}>
+        <div className="flex gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save'}</Button></div></div>}>
       <div className="mb-3 flex items-center gap-2"><label className="text-xs font-semibold text-slate-600">Opening date for rows without one</label>
         <input type="date" className={`${inputClass} !w-44`} value={date} max={todayISO()} onChange={e => setDate(e.target.value)} /></div>
       <div className="overflow-x-auto">
