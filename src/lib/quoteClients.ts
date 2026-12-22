@@ -55,22 +55,28 @@ export async function partyContacts(name: string, companyId: string | null | und
   const out = { emails: [] as PartyContact[], phones: [] as string[] };
   if (!key) return out;
   const seenMail = new Set<string>();
-  for (const table of ['cnc_customers', 'cnc_suppliers'] as const) {
+  // Add Company keeps contacts on the customer / supplier, but a company entered as a lead keeps them on its enquiry
+  const sources = [
+    { table: 'cnc_customers', cols: '*', name: (r: Record<string, unknown>) => str(r.name) },
+    { table: 'cnc_suppliers', cols: '*', name: (r: Record<string, unknown>) => str(r.name) },
+    { table: 'cnc_enquiries', cols: 'customer, contact_person, phone, email', name: (r: Record<string, unknown>) => str(r.customer) },
+  ] as const;
+  for (const src of sources) {
     try {
-      let q = supabase.from(table).select('*');
+      let q = supabase.from(src.table).select(src.cols);
       if (companyId) q = q.eq('company_id', companyId);
       const { data, error } = await q;
       if (error || !data) continue;
-      for (const r of data as Record<string, unknown>[]) {
-        if (looseName(str(r.name)) !== key) continue;
-        const persons = str(r.contact_person).split('|').map(s => s.trim());
+      for (const r of data as unknown as Record<string, unknown>[]) {
+        if (looseName(src.name(r)) !== key) continue;
+        const persons = (str(r.contact_person) || str(r.contact)).split('|').map(s => s.trim());
         str(r.email).split('|').forEach((cell, i) => {
           for (const em of cell.split(/[,;\s]+/).map(s => s.trim()).filter(e => e.includes('@'))) {
             const k = em.toLowerCase();
             if (!seenMail.has(k)) { seenMail.add(k); out.emails.push({ email: em, person: persons[i] || '' }); }
           }
         });
-        for (const p of [r.phone, r.mobile].map(str).join('|').split(/[|,/;]+/).map(s => s.trim()).filter(Boolean)) {
+        for (const p of [r.phone, r.mobile].map(str).filter(Boolean).join('|').split(/[|,/;]+/).map(s => s.trim()).filter(Boolean)) {
           if (!out.phones.includes(p)) out.phones.push(p);
         }
       }

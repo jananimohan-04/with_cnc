@@ -24,6 +24,7 @@ import { supabase } from '@/lib/supabase';
 import { API_BASE } from '@/retail/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { blobToDataUrl, quoteShareDoc, type ShareDoc } from '@/lib/shareDoc';
+import { partyContacts } from '@/lib/quoteClients';
 
 interface EmailQuoteModalProps {
   open: boolean;
@@ -91,6 +92,22 @@ export function EmailQuoteModal({
     setMessage(sd.emailMessage);
     setErrorMsg(null);
   }, [open, sd, initialRecipients]);
+
+  // Every e-mail saved for the client (Add Company contacts, or the lead it came from) is added and ticked.
+  useEffect(() => {
+    if (!open || !sd.clientName) return;
+    let gone = false;
+    partyContacts(sd.clientName, company?.id).then(({ emails }) => {
+      if (gone || !emails.length) return;
+      setRecipients(prev => {
+        const have = new Set(prev.map(r => r.email.toLowerCase()));
+        const add = emails.filter(e => !have.has(e.email.toLowerCase()))
+          .map(e => ({ id: `rec-${e.email.toLowerCase()}`, email: e.email, label: e.person || sd.clientName, dept: prev.length ? 'Contact' : 'Primary', checked: true }));
+        return add.length ? [...prev, ...add] : prev;
+      });
+    }).catch(() => { /* no lookup: the e-mail can still be typed */ });
+    return () => { gone = true; };
+  }, [open, sd, company?.id]);
 
   // Live PDF preview builder
   useEffect(() => {

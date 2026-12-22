@@ -7,6 +7,7 @@ import { desktopToast } from '@/lib/desktop/toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { sendWhatsAppDocument, waApi } from '@/lib/whatsapp';
 import { quoteShareDoc, type ShareDoc } from '@/lib/shareDoc';
+import { partyContacts } from '@/lib/quoteClients';
 
 interface WhatsappQuoteModalProps {
   open: boolean;
@@ -33,7 +34,8 @@ export function WhatsappQuoteModal({
 }: WhatsappQuoteModalProps) {
   const sd = useMemo(() => share ?? quoteShareDoc(doc as QuoteDoc, seller, theme ?? 'orange', templateId ?? 'template-1'), [share, doc, seller, theme, templateId]);
   const kindLower = sd.kind.toLowerCase();
-  const allClientPhones = sd.phones;
+  const [savedPhones, setSavedPhones] = useState<string[]>([]);
+  const allClientPhones = useMemo(() => [...sd.phones, ...savedPhones.filter(p => !sd.phones.includes(p))], [sd.phones, savedPhones]);
   const primaryClientName = sd.clientName;
   const [phone, setPhone] = useState('');
   const [message, setMessage] = useState('');
@@ -58,6 +60,19 @@ export function WhatsappQuoteModal({
       .catch(() => { if (!gone) setWa({ ready: false, phone: '', linked: false }); });
     return () => { gone = true; };
   }, [open, mayDirect, company?.id]);
+
+  // The client's phones saved in Add Company (or on the lead it came from); the first fills the box if it is still empty.
+  useEffect(() => {
+    if (!open || !sd.clientName) { setSavedPhones([]); return; }
+    let gone = false;
+    partyContacts(sd.clientName, company?.id).then(({ phones }) => {
+      if (gone) return;
+      const ok = phones.filter(p => p.replace(/\D/g, '').length >= 10);
+      setSavedPhones(ok);
+      if (ok.length) setPhone(cur => cur || ok[0]);
+    }).catch(() => { /* the number can still be typed */ });
+    return () => { gone = true; };
+  }, [open, sd.clientName, company?.id]);
 
   const pdfBlobRef = useRef<Blob | null>(null);
   const phoneInputRef = useRef<HTMLInputElement | null>(null);
