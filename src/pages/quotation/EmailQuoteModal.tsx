@@ -17,71 +17,25 @@ import {
   Loader2,
   AlertCircle
 } from 'lucide-react';
-import { calcLine, calcTotals } from '@/lib/quotationCalc';
-import { buildQuotePdf, downloadQuotePdf, getQuotePdfFilename, type PdfThemeId, type QuoteDoc } from '@/lib/quotationDocument';
+import { type PdfThemeId, type QuoteDoc } from '@/lib/quotationDocument';
 import type { QuoteSeller } from '@/lib/companyProfile';
 import { desktopToast } from '@/lib/desktop/toast';
-import { formatINR } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
 import { API_BASE } from '@/retail/api';
 import { useAuth } from '@/contexts/AuthContext';
+import { blobToDataUrl, quoteShareDoc, type ShareDoc } from '@/lib/shareDoc';
 
 interface EmailQuoteModalProps {
   open: boolean;
   onClose: () => void;
-  doc: QuoteDoc;
+  /** A quotation (doc, seller, theme, templateId), or any other document as `share` (a DC, an invoice). */
+  doc?: QuoteDoc;
   seller?: QuoteSeller;
-  theme: PdfThemeId | string;
-  templateId: string;
+  theme?: PdfThemeId | string;
+  templateId?: string;
+  share?: ShareDoc;
   onOpenThemeModal?: () => void;
   onConfirmSend?: () => Promise<void> | void;
-}
-
-const dmy = (iso: string) => (iso ? iso.split('-').reverse().join('-') : new Date().toLocaleDateString('en-IN'));
-
-function buildDefaultEmailMessage(doc: QuoteDoc, seller?: QuoteSeller): string {
-  const activeLines = doc.lines.filter(l => calcLine(l).active);
-  const totals = calcTotals(doc.lines, doc.tax);
-  const orgDisplayName = seller?.name?.trim() || doc.sellerName?.trim() || 'Argus Technologies';
-  const orgPhone = (seller?.phones || []).map(p => p.trim()).find(Boolean) || '';
-  const orgEmail = (seller?.emails || []).map(p => p.trim()).find(Boolean) || '';
-  const primaryClient = doc.clients[0]?.name?.trim() || 'Valued Client';
-
-  let itemsSummary = '';
-  if (activeLines.length > 0) {
-    activeLines.slice(0, 6).forEach((l, idx) => {
-      const name = l.description.trim() || `Product ${idx + 1}`;
-      const qty = l.qty.trim() || '1';
-      itemsSummary += `  • ${name} (Qty: ${qty}${l.unit ? ` ${l.unit}` : ''})\n`;
-    });
-    if (activeLines.length > 6) {
-      itemsSummary += `  • ... and ${activeLines.length - 6} more item(s)\n`;
-    }
-  } else {
-    itemsSummary = '  • Metal fabrication and machining components.\n';
-  }
-
-  const grandTotalFormatted = formatINR(totals.total, { decimals: 'always' });
-
-  return [
-    `Dear ${primaryClient},`,
-    '',
-    `Please find attached our official quotation #${doc.quoteNo || 'DRAFT'} dated ${dmy(doc.date)} for your kind review.`,
-    '',
-    'Items Summary:',
-    itemsSummary.trimEnd(),
-    '',
-    `Total Amount (including applicable taxes): ${grandTotalFormatted}`,
-    doc.terms ? `Payment & Delivery Terms: ${doc.terms}` : '',
-    '',
-    'Kindly review the attached PDF document for comprehensive itemized pricing and terms.',
-    'Please feel free to reply directly to this email or reach us if you have any questions or require revisions.',
-    '',
-    'Best regards,',
-    orgDisplayName,
-    orgPhone ? `Contact: ${orgPhone}` : '',
-    orgEmail ? `Email: ${orgEmail}` : '',
-  ].filter(line => line !== undefined).join('\n');
 }
 
 export function EmailQuoteModal({
@@ -91,62 +45,21 @@ export function EmailQuoteModal({
   seller,
   theme,
   templateId,
+  share,
   onOpenThemeModal,
   onConfirmSend,
 }: EmailQuoteModalProps) {
-  // Aggregate initial client recipient emails
-  const initialRecipients = useMemo(() => {
-    const list: { id: string; email: string; label: string; dept?: string; checked: boolean }[] = [];
-    const seen = new Set<string>();
-
-    (doc.clients || []).forEach(cl => {
-      const clientName = cl.name?.trim() || 'Client';
-      
-      // Main client email(s)
-      if (cl.email) {
-        cl.email.split(/[,;\s]+/).map(e => e.trim()).filter(Boolean).forEach(em => {
-          const clean = em.toLowerCase();
-          if (clean.includes('@') && !seen.has(clean)) {
-            seen.add(clean);
-            list.push({
-              id: `rec-${clean}`,
-              email: em,
-              label: clientName,
-              dept: 'Primary',
-              checked: true,
-            });
-          }
-        });
-      }
-
-      // Additional contact emails
-      if (Array.isArray(cl.contacts)) {
-        cl.contacts.forEach(cnt => {
-          if (cnt.email) {
-            cnt.email.split(/[,;\s]+/).map(e => e.trim()).filter(Boolean).forEach(em => {
-              const clean = em.toLowerCase();
-              if (clean.includes('@') && !seen.has(clean)) {
-                seen.add(clean);
-                list.push({
-                  id: `rec-${clean}`,
-                  email: em,
-                  label: cnt.person || clientName,
-                  dept: 'Contact',
-                  checked: true,
-                });
-              }
-            });
-          }
-        });
-      }
-    });
-
-    return list;
-  }, [doc.clients]);
+  const sd = useMemo(() => share ?? quoteShareDoc(doc as QuoteDoc, seller, theme ?? 'orange', templateId ?? 'template-1'), [share, doc, seller, theme, templateId]);
+  const kindLower = sd.kind.toLowerCase();
+  // the customer's e-mail IDs, all ticked
+  const initialRecipients = useMemo(
+    () => sd.emails.map(r => ({ id: `rec-${r.email.toLowerCase()}`, email: r.email, label: r.label, dept: r.dept, checked: true })),
+    [sd.emails],
+  );
 
   const [recipients, setRecipients] = useState(initialRecipients);
   const [customTo, setCustomTo] = useState('');
-  const [cc, setCc] = useState(() => (seller?.emails && seller.emails[0]) || '');
+  const [cc, setCc] = useState(() => sd.ccEmail);
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [withWorkings, setWithWorkings] = useState(false);
@@ -162,23 +75,22 @@ export function EmailQuoteModal({
   const [fromId, setFromId] = useState('');
   const [ownMail, setOwnMail] = useState('');
 
-  const pdfDocRef = useRef<Awaited<ReturnType<typeof buildQuotePdf>> | null>(null);
   const pdfBlobRef = useRef<Blob | null>(null);
 
-  const orgDisplayName = seller?.name?.trim() || doc.sellerName?.trim() || 'Argus Technologies';
-  const primaryClient = doc.clients[0]?.name?.trim() || 'Valued Client';
-  const filename = getQuotePdfFilename(doc, withWorkings);
+  const orgDisplayName = sd.sellerName;
+  const primaryClient = sd.clientName || 'Valued Client';
+  const [filename, setFilename] = useState(`${sd.kind.replace(/\s+/g, '_')}.pdf`);
 
   // Sync state when modal opens
   useEffect(() => {
     if (!open) return;
     setRecipients(initialRecipients);
     setCustomTo('');
-    setCc((seller?.emails && seller.emails[0]) || '');
-    setSubject(`Quotation #${doc.quoteNo || 'DRAFT'} from ${orgDisplayName}`);
-    setMessage(buildDefaultEmailMessage(doc, seller));
+    setCc(sd.ccEmail);
+    setSubject(sd.emailSubject);
+    setMessage(sd.emailMessage);
     setErrorMsg(null);
-  }, [open, doc, seller, orgDisplayName, initialRecipients]);
+  }, [open, sd, initialRecipients]);
 
   // Live PDF preview builder
   useEffect(() => {
@@ -195,17 +107,11 @@ export function EmailQuoteModal({
 
     void (async () => {
       try {
-        const pdfDoc = await buildQuotePdf(
-          doc,
-          withWorkings,
-          (theme as PdfThemeId) || 'orange',
-          seller,
-          templateId || 'template-1',
-        );
+        const built = await sd.getPdf(withWorkings);
         if (cancelled) return;
-        pdfDocRef.current = pdfDoc;
-        const blob = pdfDoc.output('blob');
+        const blob = built.blob;
         pdfBlobRef.current = blob;
+        setFilename(built.filename);
         createdUrl = URL.createObjectURL(blob);
         setPdfUrl(createdUrl);
       } catch (e: any) {
@@ -220,7 +126,7 @@ export function EmailQuoteModal({
       cancelled = true;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [open, doc, withWorkings, theme, templateId, seller]);
+  }, [open, sd, withWorkings]);
 
   // Which mail ID it goes from: asked once each time the box opens
   useEffect(() => {
@@ -323,7 +229,7 @@ export function EmailQuoteModal({
     handleDownloadPdf();
     const mailtoUrl = `mailto:${encodeURIComponent(toList.join(','))}?cc=${encodeURIComponent(cc)}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}`;
     window.location.href = mailtoUrl;
-    desktopToast('success', 'Mail client opened', 'Quotation PDF has been downloaded for attachment.');
+    desktopToast('success', 'Mail client opened', `${sd.kind} PDF has been downloaded for attachment.`);
     if (onConfirmSend) void onConfirmSend();
     onClose();
   };
@@ -338,7 +244,7 @@ export function EmailQuoteModal({
     handleDownloadPdf();
     const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(toList.join(','))}&cc=${encodeURIComponent(cc)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}`;
     window.open(gmailUrl, '_blank');
-    desktopToast('success', 'Gmail opened', 'Quotation PDF downloaded so you can drag and drop it into Gmail.');
+    desktopToast('success', 'Gmail opened', `${sd.kind} PDF downloaded so you can drag and drop it into Gmail.`);
     if (onConfirmSend) void onConfirmSend();
     onClose();
   };
@@ -353,7 +259,7 @@ export function EmailQuoteModal({
     handleDownloadPdf();
     const outlookUrl = `https://outlook.office.com/mail/deeplink/compose?to=${encodeURIComponent(toList.join(','))}&cc=${encodeURIComponent(cc)}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}`;
     window.open(outlookUrl, '_blank');
-    desktopToast('success', 'Outlook opened', 'Quotation PDF downloaded so you can attach it to Outlook.');
+    desktopToast('success', 'Outlook opened', `${sd.kind} PDF downloaded so you can attach it to Outlook.`);
     if (onConfirmSend) void onConfirmSend();
     onClose();
   };
@@ -370,19 +276,10 @@ export function EmailQuoteModal({
     setSending(true);
     try {
       // Obtain PDF as base64
-      let pdfBase64 = '';
-      if (pdfDocRef.current) {
-        pdfBase64 = pdfDocRef.current.output('datauristring');
-      } else {
-        const freshDoc = await buildQuotePdf(
-          doc,
-          withWorkings,
-          (theme as PdfThemeId) || 'orange',
-          seller,
-          templateId || 'template-1',
-        );
-        pdfBase64 = freshDoc.output('datauristring');
-      }
+      let attachName = filename;
+      let blob = pdfBlobRef.current;
+      if (!blob) { const fresh = await sd.getPdf(withWorkings); blob = fresh.blob; attachName = fresh.filename; }
+      const pdfBase64 = await blobToDataUrl(blob);
 
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData?.session?.access_token || '';
@@ -401,7 +298,7 @@ export function EmailQuoteModal({
           subject,
           message,
           pdfBase64,
-          pdfFilename: filename,
+          pdfFilename: attachName,
           company_id: company?.id,
           account_id: fromId || undefined,
         }),
@@ -410,7 +307,7 @@ export function EmailQuoteModal({
       const data = await res.json().catch(() => ({}));
 
       if (res.ok && data.ok) {
-        desktopToast('success', 'Quotation Emailed', `Sent from ${data.from || 'your mail'} to ${toList.length} recipient${toList.length > 1 ? 's' : ''}, with the PDF attached.`);
+        desktopToast('success', `${sd.kind} Emailed`, `Sent from ${data.from || 'your mail'} to ${toList.length} recipient${toList.length > 1 ? 's' : ''}, with the PDF attached.`);
         if (onConfirmSend) await onConfirmSend();
         onClose();
         return;
@@ -427,7 +324,7 @@ export function EmailQuoteModal({
 
       setErrorMsg(
         data.error
-        || (res.status === 413 ? 'The quotation PDF is too large to send by e-mail. Try "Without Workings", or use Gmail / Outlook below.'
+        || (res.status === 413 ? `The ${kindLower} PDF is too large to send by e-mail.${sd.workings ? ' Try "Without Workings", or' : ''} Use Gmail / Outlook below.`
           : res.status === 401 ? 'Your sign-in has ended. Sign in again, then send.'
           : `The e-mail could not be sent (server answered ${res.status}). Use Gmail / Outlook below, or try again.`),
       );
@@ -459,13 +356,13 @@ export function EmailQuoteModal({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold text-slate-900">Email Quotation</h3>
+                <h3 className="text-base font-bold text-slate-900">Email {sd.kind}</h3>
                 <span className="text-xs px-2 py-0.5 rounded-full font-bold bg-blue-100 text-blue-700">
-                  #{doc.quoteNo || 'DRAFT'}
+                  #{sd.no || 'DRAFT'}
                 </span>
               </div>
               <p className="text-xs text-slate-500">
-                Review quotation details and preview the attached PDF before sending to {primaryClient}.
+                Review the {kindLower} and preview the attached PDF before sending to {primaryClient}.
               </p>
             </div>
           </div>
@@ -623,7 +520,7 @@ export function EmailQuoteModal({
                     type="text"
                     value={subject}
                     onChange={e => setSubject(e.target.value)}
-                    placeholder="Quotation from Argus Technologies"
+                    placeholder={`${sd.kind} from ${orgDisplayName}`}
                     className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-8 pr-3 text-xs font-medium text-slate-900 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-xs"
                   />
                   <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
@@ -680,7 +577,7 @@ export function EmailQuoteModal({
                   </div>
                 </div>
 
-                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer pt-1 border-t border-blue-100">
+                {sd.workings && <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer pt-1 border-t border-blue-100">
                   <input
                     type="checkbox"
                     checked={withWorkings}
@@ -688,7 +585,7 @@ export function EmailQuoteModal({
                     className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
                   />
                   <span>Include Detailed Workings (BOM, Machining, Bought-Out Hardware)</span>
-                </label>
+                </label>}
               </div>
 
               {/* Error Notice */}
@@ -725,13 +622,13 @@ export function EmailQuoteModal({
               {pdfLoading ? (
                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-900/20 backdrop-blur-xs text-white text-xs gap-2">
                   <Loader2 size={24} className="animate-spin text-white" />
-                  <span>Generating quotation PDF preview...</span>
+                  <span>Generating {kindLower} PDF preview...</span>
                 </div>
               ) : pdfUrl ? (
                 <iframe
                   src={`${pdfUrl}#navpanes=0&view=Fit`}
                   className="w-full h-full border-0"
-                  title="Quotation PDF Document"
+                  title={`${sd.kind} PDF Document`}
                 />
               ) : (
                 <div className="flex h-full items-center justify-center p-6 text-center text-xs text-slate-300">
@@ -745,7 +642,7 @@ export function EmailQuoteModal({
         {/* Modal Footer */}
         <div className="p-4 border-t border-slate-100 bg-white flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="text-[11px] text-slate-400">
-            Delivered securely with quotation PDF attached.
+            Delivered securely with the {kindLower} PDF attached.
           </div>
 
           <div className="flex flex-wrap items-center gap-2 ml-auto">

@@ -63,6 +63,7 @@ import { downloadBrandedDocument, viewBrandedDocument, downloadDeliveryChallan, 
 import { buildQuotePdf, downloadQuotePdf, exportQuoteCsv, type PdfThemeId, type QuoteDoc } from '@/lib/quotationDocument';
 import { WhatsappQuoteModal } from '../quotation/WhatsappQuoteModal';
 import { EmailQuoteModal } from '../quotation/EmailQuoteModal';
+import { salesDocShareDoc, type ShareDoc } from '@/lib/shareDoc';
 import type { QuoteSeller } from '@/lib/companyProfile';
 import { quoteFromDb, loadQuotes } from '@/lib/quotationStore';
 import { AddressPick } from '@/components/AddressPick';
@@ -4208,6 +4209,54 @@ export function SalesPipelinePage() {
     if (!name) return '';
     const { data } = await supabase.from('cnc_customers').select('phone').ilike('name', name).limit(1);
     return String((data && data[0] && (data[0] as { phone?: string }).phone) || '');
+  };
+  // "Send to Whatsapp" / "Send to Client" for a DC or invoice: the same windows as a quotation, with this document's PDF
+  // (the one being previewed: Invoice, DC, or both) and the customer's phone / e-mail from the company library.
+  const [docShare, setDocShare] = useState<{ kind: 'wa' | 'email'; share: ShareDoc } | null>(null);
+  const salesDocShare = async (): Promise<ShareDoc | null> => {
+    const tab = docKind === 'dc' ? 'dc' : (viewModalData?.dc ? invoiceDocTab : 'invoice');
+    const isDc = tab === 'dc';
+    const input: any = await pipelineDocumentInput(isDc ? 'dc' : 'invoice');
+    if (!input) return null;
+    const clientName = String((isDc ? input.customerName : input.partyName) || '').trim();
+    const [clients, store] = await Promise.all([
+      fillClientDetails([{ key: 'c', name: clientName, email: '', phone: String(input.phoneNo || ''), address: '', gstin: '' }], company?.id),
+      syncProfileStore(company?.id, { orgName: company?.company_name ?? '', email: authEmail ?? '' }),
+    ]);
+    const seller = resolveSeller(store, undefined);
+    const client = clients[0];
+    return salesDocShareDoc({
+      kind: isDc ? 'Delivery Challan' : tab === 'combined' ? 'Invoice & DC' : 'Invoice',
+      no: String((isDc ? input.dcNo : input.docNo) || ''),
+      date: String((isDc ? input.dcDate : input.invDate) || '').slice(0, 10),
+      clientName,
+      sellerName: seller.name || company?.company_name || 'Argus Technologies',
+      sellerPhone: seller.phones.find(Boolean), sellerEmail: seller.emails.find(Boolean),
+      phones: [String(input.phoneNo || ''), String(client?.phone || '')],
+      emails: [String(client?.email || '')],
+      items: (Array.isArray(input.items) ? input.items : []).map((i: any) => ({ name: String(i.partName || i.description || ''), qty: i.qty, unit: i.unit })),
+      total: isDc ? undefined : Number(input.grandTotal) || undefined,
+      getPdf: async () => {
+        const pdf = await previewWhatsAppPdf();
+        if (!pdf) throw new Error('The document could not be made.');
+        return pdf;
+      },
+    });
+  };
+  const openDocShare = async (kind: 'wa' | 'email') => {
+    try {
+      const share = await salesDocShare();
+      if (share) setDocShare({ kind, share });
+    } catch (err: any) { alert(`Could not complete: ${err?.message || err}`); }
+  };
+  const docShareButtons = () => {
+    const btn = 'inline-flex items-center gap-1.5 h-9 px-3 text-xs font-bold rounded-lg shadow-xs transition-all whitespace-nowrap cursor-pointer';
+    return (
+      <>
+        <button type="button" onClick={() => void openDocShare('wa')} className={`${btn} bg-[#25D366] hover:bg-[#20ba59] text-white`}><MessageCircle size={14} /> Send to Whatsapp</button>
+        <button type="button" onClick={() => void openDocShare('email')} className={`${btn} bg-blue-600 hover:bg-blue-700 text-white`}><Mail size={14} /> Send to Client</button>
+      </>
+    );
   };
   // built when the page draws (docKind is worked out further down)
   const previewWhatsAppButton = () => (
@@ -10890,7 +10939,9 @@ export function SalesPipelinePage() {
           revising a record that already exists. */}
 {quoteShare?.kind === 'wa' && <WhatsappQuoteModal open onClose={() => setQuoteShare(null)} doc={quoteShare.doc} seller={quoteShare.seller} theme={quoteShare.theme} templateId={quoteShare.templateId} />}
 {quoteShare?.kind === 'email' && <EmailQuoteModal open onClose={() => setQuoteShare(null)} doc={quoteShare.doc} seller={quoteShare.seller} theme={quoteShare.theme} templateId={quoteShare.templateId} />}
-<Modal open={!!viewModalTarget} onClose={closeViewModal} accent={viewModalTarget ? tint(viewModalTarget.stage) : undefined} title={`${stageDetailsTitle(viewModalTarget?.stage)} — Company ID: ${viewModalData?.order?.lead_no || viewModalData?.enquiry?.lead_no || viewModalData?.enquiry?.enquiry_no || viewModalTarget?.refNo}`} size="xl" width={docKind ? 1500 : 1040} maxWidth={docKind ? 1700 : 1280} tall={!!docKind} footer={<>{viewModalTarget?.stage === 'Invoice' && viewModalData?.dc && <><Button variant="secondary" onClick={() => void viewPipelineDocument('combined')}>View Invoice + DC</Button><Button variant="secondary" icon={<Download size={14}/>} onClick={() => void downloadPipelineDocument('combined')}>Download Invoice + DC</Button></>}{viewModalData?.dc && <><Button variant="secondary" onClick={() => void viewPipelineDocument('dc')}>View DC PDF</Button><Button variant="secondary" icon={<Download size={14}/>} onClick={() => void downloadPipelineDocument('dc')}>Download DC</Button></>}{viewModalData?.invoice && <><Button variant="secondary" onClick={() => void viewPipelineDocument('invoice')}>View Invoice PDF</Button><Button variant="secondary" icon={<Download size={14}/>} onClick={() => void downloadPipelineDocument('invoice')}>Download Invoice</Button></>}{viewModalTarget?.stage === 'Quotation' && viewModalData?.quotation && (<>{quotationActionButtons()}<Button variant="secondary" icon={<Eye size={14}/>} onClick={() => void openQuotationPdfInNewTab()}>View PDF</Button></>)}<Button variant={viewEditMode ? 'primary' : 'secondary'} onClick={() => { void (async () => {
+{docShare?.kind === 'wa' && <WhatsappQuoteModal open onClose={() => setDocShare(null)} share={docShare.share} />}
+{docShare?.kind === 'email' && <EmailQuoteModal open onClose={() => setDocShare(null)} share={docShare.share} />}
+<Modal open={!!viewModalTarget} onClose={closeViewModal} accent={viewModalTarget ? tint(viewModalTarget.stage) : undefined} title={`${stageDetailsTitle(viewModalTarget?.stage)} — Company ID: ${viewModalData?.order?.lead_no || viewModalData?.enquiry?.lead_no || viewModalData?.enquiry?.enquiry_no || viewModalTarget?.refNo}`} size="xl" width={docKind ? 1500 : 1040} maxWidth={docKind ? 1700 : 1280} tall={!!docKind} footer={<>{viewModalTarget?.stage === 'Invoice' && viewModalData?.dc && <><Button variant="secondary" onClick={() => void viewPipelineDocument('combined')}>View Invoice + DC</Button><Button variant="secondary" icon={<Download size={14}/>} onClick={() => void downloadPipelineDocument('combined')}>Download Invoice + DC</Button></>}{viewModalData?.dc && <><Button variant="secondary" onClick={() => void viewPipelineDocument('dc')}>View DC PDF</Button><Button variant="secondary" icon={<Download size={14}/>} onClick={() => void downloadPipelineDocument('dc')}>Download DC</Button></>}{viewModalData?.invoice && <><Button variant="secondary" onClick={() => void viewPipelineDocument('invoice')}>View Invoice PDF</Button><Button variant="secondary" icon={<Download size={14}/>} onClick={() => void downloadPipelineDocument('invoice')}>Download Invoice</Button></>}{(docKind === 'dc' || docKind === 'invoice') && (viewModalData?.dc || viewModalData?.invoice) && docShareButtons()}{viewModalTarget?.stage === 'Quotation' && viewModalData?.quotation && (<>{quotationActionButtons()}<Button variant="secondary" icon={<Eye size={14}/>} onClick={() => void openQuotationPdfInNewTab()}>View PDF</Button></>)}<Button variant={viewEditMode ? 'primary' : 'secondary'} onClick={() => { void (async () => {
                       if (viewEditMode && viewModalTarget?.stage === 'Sales Order' && soSaveRef.current) {
                         const ok = await soSaveRef.current();
                         if (!ok) return;

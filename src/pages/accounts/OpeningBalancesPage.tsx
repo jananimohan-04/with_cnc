@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, Boxes, CheckCircle2, Download, Eye, FilePlus2, Landmark, Pencil, Plus, Rows3, Search, Trash2, Undo2, Upload, Users, X } from 'lucide-react';
-import { Badge, Button, Card } from '@/components/ui/Card';
+import { AlertTriangle, Boxes, Download, Eye, FilePlus2, Landmark, Pencil, Plus, Rows3, Search, Trash2, Upload, Users, X } from 'lucide-react';
+import { Button, Card } from '@/components/ui/Card';
 import { EmptyState, LoadingState } from '@/components/ui/PageHeader';
 import { FormField, Modal, inputClass } from '@/components/ui/Modal';
 import { SortLabel, useSort } from '@/components/ui/SortHeader';
@@ -17,13 +17,13 @@ import { fromBank, fromInvoices, fromInwards, nameKey, type LedgerLine } from '@
 import { supabase } from '@/lib/supabase';
 import {
   num, openingApi, saveAndPost, parseStockCsv, stockValue, toIsoDate,
-  type OpeningDraft, type OpeningEntry, type OpeningLookups, type OpeningPreview, type OpeningType,
+  type OpeningDraft, type OpeningEntry, type OpeningLookups, type OpeningType,
 } from '@/lib/openingBalances';
 
 
 // Opening Balances: enter what the company already had when it started using the BI (bank balances, what customers owe,
 // what is owed to suppliers, stock in the warehouse). Saving posts at once (no drafts) -> view in the ledger / stock.
-// A posted entry is never edited or deleted; it is reversed (an audit trail is kept) and a corrected entry entered.
+// Editing or deleting a posted entry reverses it behind the scenes (the audit trail stays in the journal) and, on edit, posts the new figures.
 
 type Tab = 'BANK' | 'PARTY' | 'STOCK';
 
@@ -42,7 +42,6 @@ const MAX_ACTIVITY_ROWS = 10000;
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const money = (n: number) => formatINR(n, { decimals: 'always' });
 
-const statusVariant = (s: string) => (s === 'Posted' ? 'success' : s === 'Draft' ? 'warning' : 'neutral') as 'success' | 'warning' | 'neutral';
 
 type Toast = { kind: 'ok' | 'err'; text: string } | null;
 
@@ -61,16 +60,12 @@ export function OpeningBalancesPage() {
   const [tab, setTab] = useState<Tab>('BANK');
   const [fyId, setFyId] = useState('');
   const [search, setSearch] = useState('');
-  const [picked, setPicked] = useState<Set<string>>(new Set());
   // 'all' lists every bank / customer / supplier / item with its opening balance (blank if none); 'entries' is the plain list of entered openings
   const [view, setView] = useState<'all' | 'entries'>('all');
-  const [statusFilter, setStatusFilter] = useState<'' | 'none' | 'Draft' | 'Posted'>('');
+  const [statusFilter, setStatusFilter] = useState<'' | 'none'>('');
 
   const [form, setForm] = useState<{ type: OpeningType; entry?: OpeningEntry; prefill?: OpeningDraft } | null>(null);
   const [bulk, setBulk] = useState<BulkRow[] | null>(null);
-  const [preview, setPreview] = useState<OpeningPreview | null>(null);
-  const [previewBusy, setPreviewBusy] = useState(false);
-  const [reversing, setReversing] = useState<{ entry: OpeningEntry; afterReverse?: 'edit' } | null>(null);
   const [bankRows, setBankRows] = useState<BankRow[]>([]);
   const [partyLines, setPartyLines] = useState<LedgerLine[]>([]);
   const [activityLoading, setActivityLoading] = useState(false);
@@ -94,7 +89,6 @@ export function OpeningBalancesPage() {
     try {
       const [lk, list] = await Promise.all([openingApi.lookups(), openingApi.list({ search: view === 'entries' ? search : '', fyId })]);
       setLookups(lk); setRows(list.rows);
-      setPicked(new Set());
     } catch (e) { setError(errText(e)); }
     finally { setLoading(false); }
   }, [search, fyId, view]);
@@ -133,8 +127,7 @@ export function OpeningBalancesPage() {
   }, [companyId, loadActivity]);
 
   const canManage = !!lookups?.can_manage;
-  const shown = useMemo(() => rows.filter(e => (tab === 'PARTY' ? e.entry_type === 'CUSTOMER' || e.entry_type === 'SUPPLIER' : e.entry_type === tab)), [rows, tab]);
-  const togglePick = (id: string) => setPicked(p => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const shown = useMemo(() => rows.filter(e => e.status !== 'Reversed' && (tab === 'PARTY' ? e.entry_type === 'CUSTOMER' || e.entry_type === 'SUPPLIER' : e.entry_type === tab)), [rows, tab]);
 
   const bankActivity = useMemo(() => {
     const map = new Map<string, { debit: number; credit: number; rows: BankRow[] }>();
@@ -210,8 +203,7 @@ export function OpeningBalancesPage() {
         };
       });
     }
-    const stat = (m: MasterRow) => (!m.entries.length ? 'none' : m.entries.some(e => e.status === 'Draft') ? 'Draft' : 'Posted');
-    return out.filter(m => hit(m.name, m.code) && (!statusFilter || stat(m) === statusFilter));
+    return out.filter(m => hit(m.name, m.code) && (statusFilter !== 'none' || !m.entries.length));
   }, [lookups, rows, tab, search, statusFilter, bankActivity, partyActivity]);
 
   const addType: OpeningType = tab === 'BANK' ? 'BANK' : tab === 'STOCK' ? 'STOCK' : 'CUSTOMER';
@@ -223,36 +215,21 @@ export function OpeningBalancesPage() {
     setTabs(TABS.map(t => ({
       label: t.label,
       active: tab === t.id,
-      onClick: () => { setTab(t.id); setPicked(new Set()); clearFilters(); },
+      onClick: () => { setTab(t.id); clearFilters(); },
     })));
     setTabActions(null);
     return () => { setHeader(null); setTabs([]); setTabActions(null); };
   }, [setHeader, setTabs, setTabActions, tab, clearFilters]);
 
-  const openPreview = async (ids: string[]) => {
-    if (!ids.length) { say('err', 'Select at least one draft entry.'); return; }
-    setPreviewBusy(true);
-    try { setPreview(await openingApi.validate(ids)); }
-    catch (e) { say('err', errText(e)); }
-    finally { setPreviewBusy(false); }
-  };
-
-  const doPost = async () => {
-    if (!preview) return;
-    setPreviewBusy(true);
-    try {
-      const res = await openingApi.post(preview.entries.filter(e => e.status === 'Draft').map(e => e.id));
-      setPreview(null);
-      say('ok', `Posted ${res.posted} entr${res.posted === 1 ? 'y' : 'ies'}${res.skipped ? ` (${res.skipped} already posted)` : ''}.`);
-      await load();
-    } catch (e) { say('err', errText(e)); await load(); }
-    finally { setPreviewBusy(false); }
-  };
-
+  // A posted opening is taken out of the books with a reversing journal (kept for the audit trail, hidden here); a draft is simply deleted.
   const remove = async (e: OpeningEntry) => {
-    if (!window.confirm(`Delete draft ${e.entry_no}? This cannot be undone.`)) return;
-    try { await openingApi.remove(e.id); say('ok', 'Draft deleted.'); await load(); }
-    catch (err) { say('err', errText(err)); }
+    const name = e.entry_type === 'BANK' ? e.account_name : e.entry_type === 'STOCK' ? e.item_name : e.party_name;
+    if (!window.confirm(`Delete the opening ${e.entry_type === 'STOCK' ? `stock of ${name ?? ''}` : `balance of ${name ?? ''} (${money(e.amount)})`}?`)) return;
+    try {
+      if (e.status === 'Posted') await openingApi.reverse(e.id, 'Deleted on Opening Balances');
+      else await openingApi.remove(e.id);
+      say('ok', 'Opening deleted.'); await load();
+    } catch (err) { say('err', errText(err)); }
   };
 
   const viewIn = (e: OpeningEntry) => {
@@ -263,11 +240,11 @@ export function OpeningBalancesPage() {
 
   const exportRows = () => {
     exportCsv(`Opening_${tab === 'PARTY' ? 'COMPANIES' : tab}_${todayISO()}`, [
-      ['Entry No', 'Date', 'Type', 'Name', 'Code', 'Balance type', 'Invoice ref', 'Due date', 'Warehouse', 'Qty', 'Unit cost', 'Amount', 'Status', 'Remarks'],
+      ['Entry No', 'Date', 'Type', 'Name', 'Code', 'Balance type', 'Invoice ref', 'Due date', 'Warehouse', 'Qty', 'Unit cost', 'Amount', 'Remarks'],
       ...shown.map(e => [e.entry_no, e.opening_date, e.entry_type,
         e.entry_type === 'BANK' ? e.account_name : e.entry_type === 'STOCK' ? e.item_name : e.party_name,
         e.entry_type === 'STOCK' ? e.item_code : e.party_code, e.balance_type, e.invoice_ref, e.due_date, e.warehouse_name,
-        e.qty, e.unit_cost, e.amount, e.status, e.remarks]),
+        e.qty, e.unit_cost, e.amount, e.remarks]),
     ]);
   };
 
@@ -341,12 +318,10 @@ export function OpeningBalancesPage() {
     entries: m => m.entries.length,
     qty: m => m.qty,
     value: m => m.value,
-    status: m => masterStatus(m),
   });
 
   const masterOpts = useMemo(() => ({
     unit: uniqueOpts(master.map(m => m.unit)),
-    status: uniqueOpts(master.map(m => masterStatus(m))),
   }), [master]);
 
   const filteredMasterBase = useMemo(() => {
@@ -362,7 +337,6 @@ export function OpeningBalancesPage() {
       && matchText(m.entries.length ? String(m.entries.length) : '-', colFilters.entries)
       && matchText(m.entries.length ? `${m.qty} ${m.qty.toLocaleString('en-IN')}` : '-', colFilters.qty)
       && matchText(m.entries.length ? `${m.value} ${money(m.value)}` : '-', colFilters.value)
-      && eq('status', masterStatus(m))
     );
   }, [master, colFilters, hasColFilters]);
   const filteredMaster = masterSort.sortRows(filteredMasterBase);
@@ -383,14 +357,12 @@ export function OpeningBalancesPage() {
     amount: e => num(e.amount),
     debit: e => entryDebitCredit(e, tab).debit,
     credit: e => entryDebitCredit(e, tab).credit,
-    status: e => e.status,
   });
 
   const entryOpts = useMemo(() => ({
     account_name: uniqueOpts(shown.map(e => e.account_name)),
     balance_type: uniqueOpts(shown.map(e => e.balance_type)),
     warehouse_name: uniqueOpts(shown.map(e => e.warehouse_name ?? 'Item default')),
-    status: uniqueOpts(shown.map(e => e.status)),
   }), [shown]);
 
   const filteredEntriesBase = useMemo(() => {
@@ -414,13 +386,10 @@ export function OpeningBalancesPage() {
         && matchText(`${num(e.amount)} ${money(e.amount)}`, colFilters.amount)
         && matchMoney(dc.debit, colFilters.debit)
         && matchMoney(dc.credit, colFilters.credit)
-        && eq('status', e.status)
       );
     });
   }, [shown, colFilters, hasColFilters, tab]);
   const filteredEntries = entrySort.sortRows(filteredEntriesBase);
-  const visibleDrafts = filteredEntries.filter(e => e.status === 'Draft');
-  const allPicked = visibleDrafts.length > 0 && visibleDrafts.every(e => picked.has(e.id));
 
   const jumpToEntity = (m: MasterRow) => {
     setView('entries');
@@ -455,8 +424,8 @@ export function OpeningBalancesPage() {
     }
   };
 
-  const masterColSpan = 7;
-  const entryColSpan = (canManage ? 1 : 0) + (tab === 'BANK' ? 8 : tab === 'PARTY' ? 10 : 9);
+  const masterColSpan = 6;
+  const entryColSpan = (tab === 'BANK' ? 7 : tab === 'PARTY' ? 9 : 8);
 
   const summaryTotals = useMemo(() => filteredMaster.reduce(
     (acc, m) => ({
@@ -515,7 +484,6 @@ export function OpeningBalancesPage() {
                   {tab === 'BANK' && <HeadingCell label="Balance now" colKey="current" sort={masterSort} filterValue={colFilters.current ?? ''} onFilter={setColFilter} align="right" inputWidth="w-16" thClass={thR} />}
                   {tab === 'PARTY' && <HeadingCell label="Entries" colKey="entries" sort={masterSort} filterValue={colFilters.entries ?? ''} onFilter={setColFilter} align="right" inputWidth="w-12" thClass={thR} />}
                 </>)}
-                <HeadingCell label="Status" colKey="status" sort={masterSort} filterValue={colFilters.status ?? ''} onFilter={setColFilter} options={masterOpts.status} optionWidth="max-w-[88px]" thClass={th} />
                 <ActionsHead thClass={thR} hasFilters={hasColFilters} onClear={clearFilters} />
               </tr>
             </thead>
@@ -527,25 +495,11 @@ export function OpeningBalancesPage() {
                 </td></tr>
               )}
               {filteredMaster.map(m => {
-                const dr = m.entries.filter(e => e.status === 'Draft'); const po = m.entries.filter(e => e.status === 'Posted');
-                const status = !m.entries.length ? '' : dr.length ? 'Draft' : 'Posted';
+                const po = m.entries.filter(e => e.status === 'Posted');
                 const canAdd = canManage && (m.entries.length === 0 || tab === 'PARTY');
-                const onlyDraft = m.entries.length === 1 && dr.length === 1 ? dr[0] : null;
-                const onlyPosted = m.entries.length === 1 && po.length === 1 ? po[0] : null;
-                const onEdit = onlyDraft
-                  ? () => setForm({ type: m.type, entry: onlyDraft })
-                  : onlyPosted && canManage
-                    ? () => setReversing({ entry: onlyPosted, afterReverse: 'edit' })
-                    : m.entries.length > 1
-                      ? () => jumpToEntity(m)
-                      : null;
-                const onDelete = onlyDraft
-                  ? () => remove(onlyDraft)
-                  : onlyPosted && canManage
-                    ? () => setReversing({ entry: onlyPosted })
-                    : m.entries.length > 1
-                      ? () => jumpToEntity(m)
-                      : null;
+                const only = m.entries.length === 1 ? m.entries[0] : null;
+                const onEdit = !canManage ? null : only ? () => setForm({ type: only.entry_type, entry: only }) : m.entries.length > 1 ? () => jumpToEntity(m) : null;
+                const onDelete = !canManage ? null : only ? () => remove(only) : m.entries.length > 1 ? () => jumpToEntity(m) : null;
                 return (
                   <tr key={m.key} className="hover:bg-orange-50/40">
                     <td className={`${td} font-semibold`}>{m.name}{m.code && <span className="ml-1.5 text-[11px] font-normal text-slate-400">{m.code}</span>}<span className="ml-1.5 text-[10px] font-semibold uppercase text-slate-400">{m.sub}</span></td>
@@ -576,15 +530,13 @@ export function OpeningBalancesPage() {
                           ) : <span className="text-slate-300">-</span>}
                         </td>
                       )}</>)}
-                    <td className={td}>{status ? <Badge variant={statusVariant(status)} dot>{status}</Badge> : <span className="text-[11px] text-slate-400">No opening</span>}</td>
                     <td className={`${td} text-right whitespace-nowrap`}>
                       <div className="inline-flex items-center gap-1">
                         {canAdd && <button type="button" onClick={() => setForm({ type: m.type, prefill: m.prefill })} className="h-7 px-2 inline-flex items-center gap-1 rounded-md border border-orange-200 bg-orange-50 text-orange-700 text-[11px] font-bold hover:bg-orange-100"><Plus size={12} />Add opening</button>}
-                        {dr.length > 0 && canManage && <IconBtn label="Validate, preview & post" onClick={() => openPreview(dr.map(d => d.id))}><CheckCircle2 size={14} /></IconBtn>}
                         {m.txCount > 0 && <IconBtn label="View entered Debit & Credit entries" onClick={() => openDetail(m)}><Eye size={14} /></IconBtn>}
                         {m.txCount === 0 && po.length > 0 && <IconBtn label={tab === 'STOCK' ? 'View stock' : 'View ledger'} onClick={() => viewIn(po[0])}><Eye size={14} /></IconBtn>}
-                        {onEdit && <IconBtn label={onlyDraft ? 'Edit draft' : onlyPosted ? 'Edit posted entry' : 'Edit entries'} onClick={onEdit}><Pencil size={14} /></IconBtn>}
-                        {onDelete && <IconBtn label={onlyDraft ? 'Delete draft' : onlyPosted ? 'Delete (reverse) posted entry' : 'Delete / reverse entries'} danger onClick={onDelete}><Trash2 size={14} /></IconBtn>}
+                        {onEdit && <IconBtn label={only ? 'Edit opening' : 'Edit entries'} onClick={onEdit}><Pencil size={14} /></IconBtn>}
+                        {onDelete && <IconBtn label={only ? 'Delete opening' : 'Delete entries'} danger onClick={onDelete}><Trash2 size={14} /></IconBtn>}
                       </div>
                     </td>
                   </tr>
@@ -653,7 +605,7 @@ export function OpeningBalancesPage() {
 
       <div className="flex flex-wrap items-center gap-1.5">
         {TABS.map(t => (
-          <button key={t.id} type="button" onClick={() => { setTab(t.id); setPicked(new Set()); clearFilters(); }}
+          <button key={t.id} type="button" onClick={() => { setTab(t.id); clearFilters(); }}
             className={`lg:hidden inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-[13px] font-bold border transition ${tab === t.id ? 'bg-orange-600 text-white border-orange-600 shadow' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}>
             <t.icon size={14} />{t.label}
           </button>
@@ -666,14 +618,12 @@ export function OpeningBalancesPage() {
 
       <Card className="overflow-hidden">
         {view === 'all' ? masterView : loading && !rows.length ? <LoadingState message="Loading opening entries…" /> : !shown.length ? (
-          <EmptyState icon={<FilePlus2 size={28} />} title="No opening entries yet" message={`Use “${addLabel}” to enter the first one. Nothing counts in the books until it is posted.`} />
+          <EmptyState icon={<FilePlus2 size={28} />} title="No opening entries yet" message={`Use “${addLabel}” to enter the first one. It is posted to the books when you save.`} />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead className="bg-slate-50 border-b border-slate-200">
                 <tr>
-                  {canManage && <th className={`${th} w-8`}><input type="checkbox" aria-label="Select all drafts" checked={allPicked} disabled={!visibleDrafts.length}
-                    onChange={() => setPicked(allPicked ? new Set() : new Set(visibleDrafts.map(d => d.id)))} /></th>}
                   <HeadingCell label="Entry No" colKey="entry_no" sort={entrySort} filterValue={colFilters.entry_no ?? ''} onFilter={setColFilter} inputWidth="w-16" thClass={th} />
                   <HeadingCell label="Date" colKey="opening_date" sort={entrySort} filterValue={colFilters.opening_date ?? ''} onFilter={setColFilter} inputWidth="w-16" thClass={th} />
                   {tab === 'BANK' && (<>
@@ -697,7 +647,6 @@ export function OpeningBalancesPage() {
                     <HeadingCell label="Unit Cost" colKey="unit_cost" sort={entrySort} filterValue={colFilters.unit_cost ?? ''} onFilter={setColFilter} align="right" inputWidth="w-14" thClass={thR} />
                     <HeadingCell label="Value" colKey="amount" sort={entrySort} filterValue={colFilters.amount ?? ''} onFilter={setColFilter} align="right" inputWidth="w-16" thClass={thR} />
                   </>)}
-                  <HeadingCell label="Status" colKey="status" sort={entrySort} filterValue={colFilters.status ?? ''} onFilter={setColFilter} options={entryOpts.status} optionWidth="max-w-[78px]" thClass={th} />
                   <ActionsHead thClass={thR} hasFilters={hasColFilters} onClear={clearFilters} />
                 </tr>
               </thead>
@@ -712,7 +661,6 @@ export function OpeningBalancesPage() {
                   const dc = entryDebitCredit(e, tab);
                   return (
                   <tr key={e.id} className="hover:bg-orange-50/40">
-                    {canManage && <td className={td}>{e.status === 'Draft' && <input type="checkbox" aria-label={`Select ${e.entry_no}`} checked={picked.has(e.id)} onChange={() => togglePick(e.id)} />}</td>}
                     <td className={`${td} font-mono text-xs`}>{e.entry_no}</td>
                     <td className={`${td} whitespace-nowrap`}>{formatDate(e.opening_date)}</td>
                     {tab === 'BANK' && (<><td className={`${td} font-semibold`}>{e.account_name}</td><td className={`${td} text-slate-500`}>{e.remarks}</td>
@@ -726,20 +674,12 @@ export function OpeningBalancesPage() {
                       <td className={td}>{e.warehouse_name ?? <span className="text-slate-400">Item default</span>}</td>
                       <td className={tdR}>{num(e.qty).toLocaleString('en-IN')} <span className="text-[10px] text-slate-400">{e.unit}</span></td>
                       <td className={tdR}>{money(num(e.unit_cost))}</td><td className={`${tdR} font-semibold`}>{money(e.amount)}</td></>)}
-                    <td className={td}><Badge variant={statusVariant(e.status)} dot>{e.status}</Badge>{e.status === 'Reversed' && e.reverse_reason && <p className="text-[10px] text-slate-400 mt-0.5 max-w-[10rem] truncate" title={e.reverse_reason}>{e.reverse_reason}</p>}</td>
                     <td className={`${td} text-right whitespace-nowrap`}>
                       <div className="inline-flex items-center gap-1">
-                        {e.status === 'Draft' && <>
-                          <IconBtn label="Edit draft" onClick={() => setForm({ type: e.entry_type, entry: e })}><Pencil size={14} /></IconBtn>
-                          <IconBtn label="Validate & preview" onClick={() => openPreview([e.id])}><Eye size={14} /></IconBtn>
-                          <IconBtn label="Delete draft" danger onClick={() => remove(e)}><Trash2 size={14} /></IconBtn></>}
-                        {e.status !== 'Draft' && <IconBtn label={e.entry_type === 'STOCK' ? 'View stock' : 'View ledger'} onClick={() => viewIn(e)}><Eye size={14} /></IconBtn>}
-                        {e.status === 'Posted' && canManage && <>
-                          <IconBtn label="Edit posted entry (reverse & re-enter)" onClick={() => setReversing({ entry: e, afterReverse: 'edit' })}><Pencil size={14} /></IconBtn>
-                          <IconBtn label="Delete (reverse) posted entry" danger onClick={() => setReversing({ entry: e })}><Trash2 size={14} /></IconBtn></>}
-                        {e.status === 'Reversed' && canManage && <>
-                          <IconBtn label="Re-enter replacement opening" onClick={() => setForm({ type: e.entry_type, prefill: entryToDraft(e) })}><Pencil size={14} /></IconBtn>
-                          <IconBtn label="Already reversed" danger disabled onClick={() => {}}><Trash2 size={14} /></IconBtn></>}
+                        {e.status === 'Posted' && <IconBtn label={e.entry_type === 'STOCK' ? 'View stock' : 'View ledger'} onClick={() => viewIn(e)}><Eye size={14} /></IconBtn>}
+                        {canManage && <>
+                          <IconBtn label="Edit opening" onClick={() => setForm({ type: e.entry_type, entry: e })}><Pencil size={14} /></IconBtn>
+                          <IconBtn label="Delete opening" danger onClick={() => remove(e)}><Trash2 size={14} /></IconBtn></>}
                       </div>
                     </td>
                   </tr>
@@ -777,9 +717,6 @@ export function OpeningBalancesPage() {
       {bulk && lookups && (
         <BulkStock rows={bulk} lookups={lookups} onClose={() => setBulk(null)} onSaved={async (n) => { setBulk(null); say('ok', `${n} opening stock entr${n === 1 ? 'y' : 'ies'} saved and posted.`); await load(); }} />
       )}
-      {preview && (
-        <PreviewModal data={preview} busy={previewBusy} canPost={canManage} onClose={() => setPreview(null)} onPost={doPost} />
-      )}
       {ledgerDetail && (
         <LedgerDetailModal
           detail={ledgerDetail}
@@ -792,26 +729,8 @@ export function OpeningBalancesPage() {
           }}
         />
       )}
-      {reversing && (
-        <ReverseModal entry={reversing.entry} onClose={() => setReversing(null)}
-          onDone={async () => {
-            const target = reversing;
-            setReversing(null);
-            await load();
-            if (target.afterReverse === 'edit') {
-              say('ok', 'Original entry reversed. Save and post your updated opening.');
-              setForm({ type: target.entry.entry_type, prefill: entryToDraft(target.entry) });
-            } else {
-              say('ok', 'Entry reversed. You can now enter a corrected one.');
-            }
-          }} />
-      )}
     </div>
   );
-}
-
-function masterStatus(m: { entries: OpeningEntry[] }): string {
-  return m.entries.some(e => e.status === 'Draft') ? 'Draft' : m.entries.length ? 'Posted' : 'No opening';
 }
 
 /** Paginate through list RPCs up to MAX_ACTIVITY_ROWS without duplicating loops. */
@@ -851,15 +770,6 @@ function parseDisplayNumber(s: string): number {
   const cleaned = s.replace(/[^0-9.-]/g, '');
   const n = Number(cleaned);
   return Number.isFinite(n) ? (/\bCr\b/i.test(s) ? -n : n) : 0;
-}
-
-function entryToDraft(e: OpeningEntry): OpeningDraft {
-  return {
-    entry_type: e.entry_type, opening_date: e.opening_date, account_id: e.account_id ?? '', party_id: e.party_id ?? '', party_name: e.party_name ?? '',
-    party_code: e.party_code ?? '', balance_type: e.balance_type ?? '', invoice_ref: e.invoice_ref ?? '', due_date: e.due_date ?? '',
-    item_kind: e.item_kind ?? undefined, item_id: e.item_id ?? '', warehouse_id: e.warehouse_id ?? '', qty: e.qty ?? '', unit_cost: e.unit_cost ?? '',
-    amount: e.amount, currency: e.currency, remarks: e.remarks ?? '',
-  };
 }
 
 function HeadingCell<T>({ label, colKey, sort, filterValue, onFilter, options, align = 'left', placeholder, inputWidth = 'w-16', optionWidth = 'max-w-[78px]', thClass }: {
@@ -937,6 +847,7 @@ function EntryForm({ type: typeProp, entry, prefill, lookups, fyDefault, onClose
   useEffect(() => { if (prefill && !entry) setF(p => ({ ...p, ...prefill })); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [replaced, setReplaced] = useState(false);
   const set = (k: keyof OpeningDraft, v: string) => setF(p => ({ ...p, [k]: v }));
   // every company (customers and suppliers together, one entry per name); a company in both lists can be entered either way
   const companies = useMemo(() => {
@@ -1051,10 +962,19 @@ function EntryForm({ type: typeProp, entry, prefill, lookups, fyDefault, onClose
   const save = async () => {
     if (type !== 'STOCK' && num(f.amount) <= 0) { setErr('Enter the opening balance in one of the two amount boxes.'); return; }
     setBusy(true); setErr('');
+    // A posted opening is never changed in place: the old one is reversed (its own journal) and the new figures are posted.
+    let replacing = false;
     try {
-      const res = await saveAndPost({ ...f, entry_type: type });
+      if (entry?.status === 'Posted' && !replaced) {
+        await openingApi.reverse(entry.id, 'Edited on Opening Balances');
+        setReplaced(true); replacing = true;
+      }
+      const res = await saveAndPost({ ...f, id: entry?.status === 'Posted' ? undefined : f.id, entry_type: type });
       await onSaved(`${res.entry_no} saved and posted.`);
-    } catch (e) { setErr(errText(e)); setBusy(false); }
+    } catch (e) {
+      setErr(replacing || replaced ? `The old opening was taken out, the new one is not saved yet: ${errText(e)} Fix it and press Save again.` : errText(e));
+      setBusy(false);
+    }
   };
 
   const title = `${entry ? 'Edit' : 'Add'} ${type === 'BANK' ? 'bank opening balance' : type === 'STOCK' ? 'opening stock' : type === 'CUSTOMER' ? 'customer opening balance' : 'supplier opening balance'}`;
@@ -1119,7 +1039,6 @@ function EntryForm({ type: typeProp, entry, prefill, lookups, fyDefault, onClose
 
         {type === 'STOCK' && <FormField label="Currency"><select className={inputClass} value={f.currency ?? 'INR'} onChange={e => set('currency', e.target.value)}><option>INR</option></select></FormField>}
         {type === 'STOCK' && <div className="sm:col-span-2"><FormField label="Remarks"><textarea rows={2} className={inputClass} value={f.remarks ?? ''} onChange={e => set('remarks', e.target.value)} /></FormField></div>}
-        {type === 'STOCK' && <FormField label="Status"><input className={`${inputClass} bg-slate-50`} readOnly value={entry?.status ?? 'Draft'} /></FormField>}
       </div>
     </Modal>
   );
@@ -1196,64 +1115,6 @@ function BulkStock({ rows: initial, lookups, onClose, onSaved }: { rows: BulkRow
       </div>
       <div className="mt-2"><Button variant="secondary" size="sm" icon={<Plus size={14} />} onClick={() => setRows(rs => [...rs, newBulkRow()])}>Add row</Button></div>
       <p className="mt-3 text-[11px] text-slate-500">CSV columns: product (code or name), warehouse, quantity, unit cost, date, remarks. Columns are found by their heading, in any order.</p>
-    </Modal>
-  );
-}
-
-// ------------------------------------------------------------------------------------------------
-// Validate & preview, then post
-// ------------------------------------------------------------------------------------------------
-function PreviewModal({ data, busy, canPost, onClose, onPost }: { data: OpeningPreview; busy: boolean; canPost: boolean; onClose: () => void; onPost: () => void }) {
-  const postable = data.entries.filter(e => e.status === 'Draft');
-  const bad = data.entries.filter(e => e.issues.length).length;
-  return (
-    <Modal open onClose={onClose} title="Validate & preview" subtitle={bad ? `${bad} of ${data.entries.length} entries need fixing` : `${postable.length} entr${postable.length === 1 ? 'y' : 'ies'} ready to post`} size="xl"
-      footer={<div className="flex items-center justify-end gap-2 w-full">
-        {!canPost && <span className="mr-auto text-xs text-slate-500">Only administrators can post.</span>}
-        <Button variant="secondary" onClick={onClose}>Close</Button>
-        <Button variant="success" icon={<CheckCircle2 size={14} />} disabled={busy || !data.ok || !canPost} onClick={onPost}>{busy ? 'Posting…' : `Confirm & Post ${postable.length}`}</Button></div>}>
-      <p className="mb-3 text-xs text-slate-500">Posting writes the journal entries and stock movements in one step: if anything fails, nothing is posted. Posted entries cannot be edited, only reversed.</p>
-      <div className="space-y-3">
-        {data.entries.map(e => (
-          <div key={e.id} className={`rounded-lg border p-3 ${e.issues.length ? 'border-red-200 bg-red-50/50' : 'border-slate-200 bg-white'}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm font-bold text-slate-800">{e.label} <span className="ml-1 text-[11px] font-mono font-normal text-slate-400">{e.entry_no} · {e.entry_type}</span></p>
-              <p className="text-sm font-bold tabular-nums">{money(num(e.amount))}</p>
-            </div>
-            {e.issues.map(i => <p key={i} className="mt-1 text-xs font-semibold text-red-600">✕ {i}</p>)}
-            {e.warnings.map(w => <p key={w} className="mt-1 text-xs text-amber-700">⚠ {w}</p>)}
-            {!!e.lines.length && (
-              <table className="mt-2 w-full text-xs"><thead><tr className="text-slate-400"><th className="text-left font-semibold py-1">Account</th><th className="text-right font-semibold">Debit</th><th className="text-right font-semibold">Credit</th></tr></thead>
-                <tbody>{e.lines.map((l, i) => (
-                  <tr key={i} className="border-t border-slate-100"><td className="py-1">{l.account}{l.party && <span className="text-slate-400"> · {l.party}</span>}</td>
-                    <td className="text-right tabular-nums">{num(l.debit) ? money(num(l.debit)) : ''}</td><td className="text-right tabular-nums">{num(l.credit) ? money(num(l.credit)) : ''}</td></tr>))}</tbody></table>
-            )}
-          </div>
-        ))}
-      </div>
-    </Modal>
-  );
-}
-
-function ReverseModal({ entry, onClose, onDone }: { entry: OpeningEntry; onClose: () => void; onDone: () => void | Promise<void> }) {
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  const go = async () => {
-    setBusy(true); setErr('');
-    try { await openingApi.reverse(entry.id, reason); await onDone(); }
-    catch (e) { setErr(errText(e)); setBusy(false); }
-  };
-  return (
-    <Modal open onClose={onClose} title={`Reverse ${entry.entry_no}`} subtitle="Writes an opposite entry; the original stays for the audit trail" size="md"
-      footer={<div className="flex items-center justify-end gap-2 w-full">{err && <span className="mr-auto text-xs font-semibold text-red-600">{err}</span>}
-        <Button variant="secondary" onClick={onClose}>Cancel</Button>
-        <Button variant="danger" icon={<Undo2 size={14} />} disabled={busy || !reason.trim()} onClick={go}>{busy ? 'Reversing…' : 'Reverse entry'}</Button></div>}>
-      <p className="text-sm text-slate-600 mb-3">
-        {entry.entry_type === 'STOCK' ? `This takes ${num(entry.qty)} ${entry.unit ?? ''} of ${entry.item_name} back out of stock (it fails if that stock has already been used).`
-          : `This reverses the ${money(entry.amount)} opening balance of ${entry.party_name ?? entry.account_name}.`} Afterwards you can enter a corrected opening entry.
-      </p>
-      <FormField label="Reason" required><textarea rows={3} className={inputClass} value={reason} onChange={e => setReason(e.target.value)} placeholder="Why is this being reversed?" /></FormField>
     </Modal>
   );
 }

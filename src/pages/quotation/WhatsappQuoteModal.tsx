@@ -1,67 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, Download, FileText, MessageCircle, Paperclip, Phone, Send, Share2, X } from 'lucide-react';
-import { calcLine, calcTotals } from '@/lib/quotationCalc';
-import { buildQuotePdf, type PdfThemeId, type QuoteDoc } from '@/lib/quotationDocument';
+import { type PdfThemeId, type QuoteDoc } from '@/lib/quotationDocument';
 import type { QuoteSeller } from '@/lib/companyProfile';
 import { desktopToast } from '@/lib/desktop/toast';
-import { formatINR } from '@/lib/format';
 import { useAuth } from '@/contexts/AuthContext';
 import { sendWhatsAppDocument, waApi } from '@/lib/whatsapp';
+import { quoteShareDoc, type ShareDoc } from '@/lib/shareDoc';
 
 interface WhatsappQuoteModalProps {
   open: boolean;
   onClose: () => void;
-  doc: QuoteDoc;
+  /** A quotation (doc, seller, theme, templateId), or any other document as `share` (a DC, an invoice). */
+  doc?: QuoteDoc;
   seller?: QuoteSeller;
-  theme: PdfThemeId | string;
-  templateId: string;
+  theme?: PdfThemeId | string;
+  templateId?: string;
+  share?: ShareDoc;
   /** Called right before/after opening WhatsApp so the host can persist the quotation record. */
   onConfirmSend?: () => Promise<void> | void;
-}
-
-const dmy = (iso: string) => (iso ? iso.split('-').reverse().join('-') : new Date().toLocaleDateString('en-IN'));
-
-function buildDefaultWhatsappMessage(doc: QuoteDoc, seller?: QuoteSeller): string {
-  const activeLines = doc.lines.filter(l => calcLine(l).active);
-  const totals = calcTotals(doc.lines, doc.tax);
-  const orgDisplayName = seller?.name?.trim() || doc.sellerName?.trim() || 'Argus Technologies';
-  const orgPhone = (seller?.phones || []).map(p => p.trim()).find(Boolean) || '';
-  const primaryClient = doc.clients[0]?.name?.trim() || 'Valued Client';
-
-  let itemsSummaryText = '';
-  if (activeLines.length > 0) {
-    activeLines.slice(0, 5).forEach((l, idx) => {
-      const name = l.description.trim() || `Product ${idx + 1}`;
-      const qty = l.qty.trim() || '1';
-      itemsSummaryText += `${idx + 1}. *${name}* (Qty: ${qty}${l.unit ? ` ${l.unit}` : ''})\n`;
-    });
-    if (activeLines.length > 5) {
-      const extra = activeLines.length - 5;
-      itemsSummaryText += `... and ${extra} more item${extra > 1 ? 's' : ''}\n`;
-    }
-  } else {
-    itemsSummaryText = 'Quotation for metal fabrication and processing requirements.\n';
-  }
-
-  const grandTotalFormatted = formatINR(totals.total, { decimals: 'always' }).replace(/^₹\s*/, '');
-
-  return [
-    `*QUOTATION: #${doc.quoteNo || 'DRAFT'}*`,
-    `From: *${orgDisplayName}*`,
-    `To: *${primaryClient}*`,
-    `Date: *${dmy(doc.date)}*`,
-    '',
-    '*Items Summary:*',
-    itemsSummaryText.trimEnd(),
-    '',
-    `*Total Amount (After Tax): ₹ ${grandTotalFormatted}*`,
-    '',
-    'Please find our official quotation attached. Kindly review and let us know if you require any adjustments or further clarification.',
-    '',
-    'Best regards,',
-    `*${orgDisplayName}*${orgPhone ? `\nContact: ${orgPhone}` : ''}`,
-  ].join('\n');
 }
 
 export function WhatsappQuoteModal({
@@ -71,22 +28,13 @@ export function WhatsappQuoteModal({
   seller,
   theme,
   templateId,
+  share,
   onConfirmSend,
 }: WhatsappQuoteModalProps) {
-  const allClientPhones = useMemo(() => {
-    const out: string[] = [];
-    (doc.clients || []).forEach(cl => {
-      const raw = String(cl.phone || '').trim();
-      if (!raw) return;
-      raw.split(/[,/;]+/).forEach(part => {
-        const clean = part.trim();
-        if (clean && !out.includes(clean)) out.push(clean);
-      });
-    });
-    return out;
-  }, [doc.clients]);
-
-  const primaryClientName = doc.clients[0]?.name?.trim() || '';
+  const sd = useMemo(() => share ?? quoteShareDoc(doc as QuoteDoc, seller, theme ?? 'orange', templateId ?? 'template-1'), [share, doc, seller, theme, templateId]);
+  const kindLower = sd.kind.toLowerCase();
+  const allClientPhones = sd.phones;
+  const primaryClientName = sd.clientName;
   const [phone, setPhone] = useState('');
   const [message, setMessage] = useState('');
   const [withWorkings, setWithWorkings] = useState(false);
@@ -111,26 +59,30 @@ export function WhatsappQuoteModal({
     return () => { gone = true; };
   }, [open, mayDirect, company?.id]);
 
-  const pdfDocRef = useRef<Awaited<ReturnType<typeof buildQuotePdf>> | null>(null);
   const pdfBlobRef = useRef<Blob | null>(null);
   const phoneInputRef = useRef<HTMLInputElement | null>(null);
-
-  const pdfFilename = useMemo(() => {
-    const cleanClient = (primaryClientName || 'Client').replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32) || 'Client';
-    const cleanNo = (doc.quoteNo || 'Quotation').replace(/[^\w-]+/g, '_');
-    return `Quotation_${cleanClient}_${cleanNo}${withWorkings ? '_workings' : ''}.pdf`;
-  }, [primaryClientName, doc.quoteNo, withWorkings]);
+  const [pdfFilename, setPdfFilename] = useState(`${sd.kind.replace(/\s+/g, '_')}.pdf`);
+  /** Saves the PDF to the computer (to attach by hand). */
+  const savePdfFile = () => {
+    if (!pdfBlobRef.current) return false;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(pdfBlobRef.current);
+    a.download = pdfFilename;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    return true;
+  };
 
   // Reset phone & message whenever the modal opens
   useEffect(() => {
     if (!open) return;
     setPhone(allClientPhones[0] || '');
-    setMessage(buildDefaultWhatsappMessage(doc, seller));
+    setMessage(sd.waMessage);
     setWithWorkings(false);
     setCopied(false);
     setPhoneError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, doc.quoteNo]);
+  }, [open, sd.kind, sd.no]);
 
   // Generate live PDF blob + preview URL whenever modal opens or workings toggle changes
   useEffect(() => {
@@ -139,7 +91,6 @@ export function WhatsappQuoteModal({
         if (prev) URL.revokeObjectURL(prev);
         return null;
       });
-      pdfDocRef.current = null;
       pdfBlobRef.current = null;
       setPdfErr(null);
       setPdfLoading(false);
@@ -152,15 +103,15 @@ export function WhatsappQuoteModal({
 
     void (async () => {
       try {
-        const built = await buildQuotePdf(doc, withWorkings, theme, seller, templateId);
-        const blob = built.output('blob');
+        const built = await sd.getPdf(withWorkings);
+        const blob = built.blob;
         const url = URL.createObjectURL(blob);
         if (cancelled) {
           URL.revokeObjectURL(url);
           return;
         }
-        pdfDocRef.current = built;
         pdfBlobRef.current = blob;
+        setPdfFilename(built.filename);
         setPdfUrl(prev => {
           if (prev) URL.revokeObjectURL(prev);
           return url;
@@ -176,14 +127,13 @@ export function WhatsappQuoteModal({
     return () => {
       cancelled = true;
     };
-  }, [open, doc, withWorkings, theme, seller, templateId]);
+  }, [open, sd, withWorkings]);
 
   const handleDownloadPdf = () => {
-    if (!pdfDocRef.current) {
-      desktopToast('error', 'No quotation PDF generated yet.', undefined, 2500);
+    if (!savePdfFile()) {
+      desktopToast('error', `No ${kindLower} PDF generated yet.`, undefined, 2500);
       return;
     }
-    pdfDocRef.current.save(pdfFilename);
     desktopToast('success', `Saved ${pdfFilename}. Attach it to your WhatsApp chat!`, undefined, 3000);
   };
 
@@ -215,7 +165,7 @@ export function WhatsappQuoteModal({
     try {
       const file = new File([pdfBlobRef.current], pdfFilename, { type: 'application/pdf' });
       await navigator.share({
-        title: `Quotation ${doc.quoteNo}`,
+        title: `${sd.kind} ${sd.no}`.trim(),
         text: message.trim(),
         files: [file],
       });
@@ -236,16 +186,16 @@ export function WhatsappQuoteModal({
       phoneInputRef.current?.focus();
       return;
     }
-    if (!pdfBlobRef.current) { desktopToast('error', 'The quotation PDF is still being made. Try again in a moment.', undefined, 2500); return; }
+    if (!pdfBlobRef.current) { desktopToast('error', `The ${kindLower} PDF is still being made. Try again in a moment.`, undefined, 2500); return; }
     setPhoneError(null);
     setDirectSending(true);
     try {
       const text = message.trim();
       // a WhatsApp file caption holds about 1000 characters: a longer message goes first as its own text
       if (text.length > 1000) await waApi(company?.id, 'send', { method: 'POST', body: { to: phone, text } });
-      await sendWhatsAppDocument(company?.id, phone, pdfBlobRef.current, pdfFilename, text.length > 1000 ? `Quotation #${doc.quoteNo || ''}`.trim() : text);
+      await sendWhatsAppDocument(company?.id, phone, pdfBlobRef.current, pdfFilename, text.length > 1000 ? `${sd.kind} #${sd.no}`.trim() : text);
       if (onConfirmSend) await onConfirmSend();
-      desktopToast('success', `Quotation PDF sent on WhatsApp to ${phone.trim()}.`, undefined, 3500);
+      desktopToast('success', `${sd.kind} PDF sent on WhatsApp to ${phone.trim()}.`, undefined, 3500);
       onClose();
     } catch (err) {
       setPhoneError((err as Error)?.message || 'Could not send on WhatsApp.');
@@ -271,13 +221,7 @@ export function WhatsappQuoteModal({
       const whatsappUrl = `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(message.trim())}`;
 
       // Automatically download PDF so user can attach it directly to the opened WhatsApp chat
-      if (pdfDocRef.current) {
-        try {
-          pdfDocRef.current.save(pdfFilename);
-        } catch (e) {
-          console.warn('PDF auto-download warning:', e);
-        }
-      }
+      try { savePdfFile(); } catch (e) { console.warn('PDF auto-download warning:', e); }
 
       // Open WhatsApp chat in new tab
       window.open(whatsappUrl, '_blank', 'noopener');
@@ -289,7 +233,7 @@ export function WhatsappQuoteModal({
 
       desktopToast(
         'success',
-        'Opening WhatsApp chat and downloaded quotation PDF for easy attachment.',
+        `Opening WhatsApp chat and downloaded the ${kindLower} PDF for easy attachment.`,
         undefined,
         3500,
       );
@@ -308,7 +252,7 @@ export function WhatsappQuoteModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Send Quotation to WhatsApp"
+      aria-label={`Send ${sd.kind} to WhatsApp`}
       className="fixed inset-0 z-[95] flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-[2px]"
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
     >
@@ -321,12 +265,12 @@ export function WhatsappQuoteModal({
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-base font-bold text-slate-900">Send Quotation to WhatsApp</h3>
+                <h3 className="text-base font-bold text-slate-900">Send {sd.kind} to WhatsApp</h3>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase tracking-wider">
                   Instant Chat
                 </span>
               </div>
-              <p className="text-xs text-slate-500">Share official quotation details directly with the client on WhatsApp.</p>
+              <p className="text-xs text-slate-500">Share the {kindLower} directly with the client on WhatsApp.</p>
             </div>
           </div>
           <button
@@ -417,7 +361,7 @@ export function WhatsappQuoteModal({
                   <div>
                     <p className="font-bold">Sent from your company WhatsApp{wa.phone ? ` (+${wa.phone.replace(/\D/g, '')})` : ''}</p>
                     <p className="text-[11px] text-emerald-700 mt-0.5">
-                      <strong>&ldquo;Send PDF on WhatsApp&rdquo;</strong> sends the quotation PDF with this message straight into the client&rsquo;s chat. Nothing to attach.
+                      <strong>&ldquo;Send PDF on WhatsApp&rdquo;</strong> sends the {kindLower} PDF with this message straight into the client&rsquo;s chat. Nothing to attach.
                     </p>
                   </div>
                 </div>
@@ -425,7 +369,7 @@ export function WhatsappQuoteModal({
                 <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200/70 text-xs text-emerald-900 flex items-start gap-2.5">
                   <Paperclip size={16} className="text-emerald-600 shrink-0 mt-0.5" />
                   <div>
-                    <p className="font-bold">Attach Quotation PDF in WhatsApp</p>
+                    <p className="font-bold">Attach {sd.kind} PDF in WhatsApp</p>
                     <p className="text-[11px] text-emerald-700 mt-0.5">
                       Clicking <strong>&ldquo;Open in WhatsApp&rdquo;</strong> automatically downloads the PDF so you can attach it straight into the opened WhatsApp chat, or click <strong>&ldquo;Download PDF&rdquo;</strong> first.
                     </p>
@@ -445,10 +389,10 @@ export function WhatsappQuoteModal({
           <div className="lg:col-span-6 flex flex-col gap-2 min-h-[380px]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                <FileText size={15} className="text-emerald-500" /> Quotation PDF Preview
+                <FileText size={15} className="text-emerald-500" /> {sd.kind} PDF Preview
               </span>
               <div className="flex items-center gap-2">
-                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[10px]">
+                {sd.workings && <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[10px]">
                   <button
                     type="button"
                     onClick={() => setWithWorkings(false)}
@@ -463,7 +407,7 @@ export function WhatsappQuoteModal({
                   >
                     With Workings
                   </button>
-                </div>
+                </div>}
                 <button
                   type="button"
                   onClick={handleDownloadPdf}
@@ -477,7 +421,7 @@ export function WhatsappQuoteModal({
               {pdfLoading && (
                 <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-slate-50/90 gap-2 text-xs text-slate-600">
                   <div className="w-6 h-6 border-2 border-slate-200 border-t-emerald-500 rounded-full animate-spin" />
-                  <span>Generating Quotation PDF…</span>
+                  <span>Generating {sd.kind} PDF…</span>
                 </div>
               )}
               {pdfErr ? (
@@ -486,7 +430,7 @@ export function WhatsappQuoteModal({
                 <iframe
                   src={`${pdfUrl}#navpanes=0&view=FitH`}
                   className="w-full h-full border-none min-h-[340px]"
-                  title="Quotation PDF Preview"
+                  title={`${sd.kind} PDF Preview`}
                 />
               ) : null}
             </div>
