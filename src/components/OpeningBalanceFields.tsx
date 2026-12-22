@@ -13,8 +13,8 @@ export function OpeningBalanceFields({ kind, value, onChange, existing, classNam
   existing: ExistingOpening | null;
 }) {
   const options = kind === 'CUSTOMER'
-    ? [['Receivable', 'Receivable - they owe us'], ['Credit Balance', 'Credit balance - we owe them']]
-    : [['Payable', 'Payable - we owe them'], ['Debit Balance', 'Debit balance - they owe us']];
+    ? [['Receivable', 'They need to pay us'], ['Credit Balance', 'We need to pay them']]
+    : [['Payable', 'We need to pay them'], ['Debit Balance', 'They need to pay us']];
   const posted = existing?.status === 'Posted';
   const changing = posted && value.replace === true;
   return (

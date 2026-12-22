@@ -28,8 +28,8 @@ import {
 type Tab = 'BANK' | 'PARTY' | 'STOCK';
 
 const TABS: { id: Tab; label: string; icon: typeof Landmark }[] = [
-  { id: 'BANK', label: 'Bank Opening Balances', icon: Landmark },
   { id: 'PARTY', label: 'Companies', icon: Users },
+  { id: 'BANK', label: 'Bank Opening Balances', icon: Landmark },
   { id: 'STOCK', label: 'Inventory Opening Stock', icon: Boxes },
 ];
 
@@ -57,7 +57,7 @@ export function OpeningBalancesPage() {
   const [error, setError] = useState('');
   const [toast, setToast] = useState<Toast>(null);
 
-  const [tab, setTab] = useState<Tab>('BANK');
+  const [tab, setTab] = useState<Tab>('PARTY');
   const [fyId, setFyId] = useState('');
   const [search, setSearch] = useState('');
   // 'all' lists every bank / customer / supplier / item with its opening balance (blank if none); 'entries' is the plain list of entered openings
@@ -598,7 +598,8 @@ export function OpeningBalancesPage() {
             {tab === 'STOCK' && (
               <Button variant="secondary" size="sm" icon={<Rows3 size={14} />} onClick={() => setBulk([newBulkRow()])}>Bulk Entry</Button>
             )}
-            <Button size="sm" icon={<Plus size={14} />} onClick={() => setForm({ type: addType })}>{addLabel}</Button>
+            {/* Companies: each company's row has its own "Add opening" button, so no separate add button here */}
+            {tab !== 'PARTY' && <Button size="sm" icon={<Plus size={14} />} onClick={() => setForm({ type: addType })}>{addLabel}</Button>}
           </div>
         </div>
       </Card>
@@ -618,7 +619,7 @@ export function OpeningBalancesPage() {
 
       <Card className="overflow-hidden">
         {view === 'all' ? masterView : loading && !rows.length ? <LoadingState message="Loading opening entries…" /> : !shown.length ? (
-          <EmptyState icon={<FilePlus2 size={28} />} title="No opening entries yet" message={`Use “${addLabel}” to enter the first one. It is posted to the books when you save.`} />
+          <EmptyState icon={<FilePlus2 size={28} />} title="No opening entries yet" message={`${tab === 'PARTY' ? 'Use “Add opening” on a company in the full list' : `Use “${addLabel}”`} to enter the first one. It is posted to the books when you save.`} />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
@@ -637,8 +638,8 @@ export function OpeningBalancesPage() {
                     <HeadingCell label="Balance Type" colKey="balance_type" sort={entrySort} filterValue={colFilters.balance_type ?? ''} onFilter={setColFilter} options={entryOpts.balance_type} optionWidth="max-w-[78px]" thClass={th} />
                     <HeadingCell label="Invoice Ref" colKey="invoice_ref" sort={entrySort} filterValue={colFilters.invoice_ref ?? ''} onFilter={setColFilter} inputWidth="w-16" thClass={th} />
                     <HeadingCell label="Due" colKey="due_date" sort={entrySort} filterValue={colFilters.due_date ?? ''} onFilter={setColFilter} inputWidth="w-16" thClass={th} />
-                    <HeadingCell label="Debit" colKey="debit" sort={entrySort} filterValue={colFilters.debit ?? ''} onFilter={setColFilter} align="right" inputWidth="w-16" thClass={thR} />
-                    <HeadingCell label="Credit" colKey="credit" sort={entrySort} filterValue={colFilters.credit ?? ''} onFilter={setColFilter} align="right" inputWidth="w-16" thClass={thR} />
+                    <HeadingCell label="We need to pay them" colKey="debit" sort={entrySort} filterValue={colFilters.debit ?? ''} onFilter={setColFilter} align="right" inputWidth="w-16" thClass={thR} />
+                    <HeadingCell label="They need to pay us" colKey="credit" sort={entrySort} filterValue={colFilters.credit ?? ''} onFilter={setColFilter} align="right" inputWidth="w-16" thClass={thR} />
                   </>)}
                   {tab === 'STOCK' && (<>
                     <HeadingCell label="Product" colKey="item_name" sort={entrySort} filterValue={colFilters.item_name ?? ''} onFilter={setColFilter} inputWidth="w-24" thClass={th} />
@@ -884,8 +885,8 @@ function EntryForm({ type: typeProp, entry, prefill, lookups, fyDefault, onClose
   const moneyInType = type === 'BANK' ? 'Debit' : type === 'CUSTOMER' ? 'Receivable' : 'Debit Balance';
   const moneyOutType = type === 'BANK' ? 'Overdraft' : type === 'CUSTOMER' ? 'Credit Balance' : 'Payable';
   // The two boxes say who owes whom, not "money in / money out", which read backwards for an opening balance.
-  const moneyOutLabel = type === 'BANK' ? 'Overdraft (we owe the bank)' : type === 'CUSTOMER' ? 'We owe them (Credit balance)' : 'We owe them (Payable)';
-  const moneyInLabel = type === 'BANK' ? 'Balance in the bank' : type === 'CUSTOMER' ? 'They owe us (Receivable)' : 'They owe us (Debit balance)';
+  const moneyOutLabel = type === 'BANK' ? 'We need to pay the bank (Overdraft)' : 'We need to pay them';
+  const moneyInLabel = type === 'BANK' ? 'Money we have in the bank' : 'They need to pay us';
   const bt = (f.balance_type || '').toLowerCase();
   const isMoneyIn = type === 'BANK' ? bt !== 'overdraft' && bt !== 'credit'
     : type === 'CUSTOMER' ? !bt.startsWith('credit')
@@ -1006,7 +1007,7 @@ function EntryForm({ type: typeProp, entry, prefill, lookups, fyDefault, onClose
             <FormField label="Enter this balance as">
               <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden bg-white" role="group">
                 {(['CUSTOMER', 'SUPPLIER'] as const).map(t => (
-                  <button key={t} type="button" onClick={() => asType(t, company)} className={`h-9 px-3 text-[13px] font-semibold ${type === t ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>{t === 'CUSTOMER' ? 'Receivable (they owe us)' : 'Payable (we owe them)'}</button>
+                  <button key={t} type="button" onClick={() => asType(t, company)} className={`h-9 px-3 text-[13px] font-semibold ${type === t ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>{t === 'CUSTOMER' ? 'Customer' : 'Supplier'}</button>
                 ))}
               </div>
             </FormField>
