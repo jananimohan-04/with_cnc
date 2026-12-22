@@ -1119,11 +1119,13 @@ app.post('/api/quote/send-email', async (req, res) => {
     const subject = String(b.subject || ('Quotation from ' + (senderName || 'us'))).trim().slice(0, 300);
     const body = String(b.message || '').trim().slice(0, 30000) || 'Please find our quotation attached.';
     const filename = String(b.pdfFilename || 'Quotation.pdf').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 150);
+    // noAttachment: a plain message (bulk e-mail to companies / CRM leads); otherwise the document's PDF is required
     const raw = String(b.pdfBase64 || '').replace(/^data:[^,]*,/, '');
-    if (!raw) return res.status(400).json({ ok: false, error: 'The quotation PDF is missing. Wait for the preview, then send again.' });
-    const pdf = Buffer.from(raw, 'base64');
-    if (pdf.length > 8 * 1024 * 1024) return res.status(400).json({ ok: false, error: 'The quotation PDF is too big to send (more than 8 MB).' });
-    const attachments = [{ filename: /\.pdf$/i.test(filename) ? filename : filename + '.pdf', content: pdf, contentType: 'application/pdf' }];
+    if (!raw && b.noAttachment !== true) return res.status(400).json({ ok: false, error: 'The quotation PDF is missing. Wait for the preview, then send again.' });
+    if (b.noAttachment === true && !String(b.message || '').trim()) return res.status(400).json({ ok: false, error: 'Type the message.' });
+    const pdf = raw ? Buffer.from(raw, 'base64') : null;
+    if (pdf && pdf.length > 8 * 1024 * 1024) return res.status(400).json({ ok: false, error: 'The quotation PDF is too big to send (more than 8 MB).' });
+    const attachments = pdf ? [{ filename: /\.pdf$/i.test(filename) ? filename : filename + '.pdf', content: pdf, contentType: 'application/pdf' }] : [];
 
     const now = Date.now();
     const hits = (adviserMailHits.get(a.user.id) || []).filter((t) => now - t < 3600000);

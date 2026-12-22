@@ -1,5 +1,8 @@
 import { simCallClick } from "@/lib/simcalls/placeCall";
 import { claimOnCall } from "../lib/claim";
+import { BulkSendModal, type BulkChannel } from "@/components/BulkSendModal";
+import { useAuth as useBiAuth } from "@/contexts/AuthContext";
+import { leadPeople, logBulkOnLeads } from "../lib/bulkSend";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -15,6 +18,7 @@ import {
   Upload,
   X,
   GitMerge,
+  Mail,
   MessageCircle,
   Phone,
 } from "lucide-react";
@@ -141,6 +145,9 @@ export default function Leads() {
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  // bulk WhatsApp / e-mail to the ticked leads
+  const [bulkSend, setBulkSend] = useState<BulkChannel | null>(null);
+  const bi = useBiAuth();
   const [bulkModal, setBulkModal] = useState<null | "assign" | "status" | "tag">(null);
   const [bulkAssignee, setBulkAssignee] = useState("");
   const [bulkTag, setBulkTag] = useState("");
@@ -789,10 +796,28 @@ export default function Leads() {
               </Button>
             ) : null,
           )}
+          <div className="h-4 w-px bg-brand-200" aria-hidden />
+          <Button size="sm" variant="secondary" onClick={() => setBulkSend("whatsapp")} disabled={bulkBusy}>
+            <MessageCircle className="size-3.5 text-emerald-600" aria-hidden /> WhatsApp
+          </Button>
+          <Button size="sm" variant="secondary" onClick={() => setBulkSend("email")} disabled={bulkBusy}>
+            <Mail className="size-3.5 text-blue-600" aria-hidden /> E-mail
+          </Button>
           <Button variant="ghost" size="sm" className="ml-auto text-ink-3 hover:text-ink text-xs" onClick={() => setSelected(new Set())}>
             Deselect all
           </Button>
         </div>
+      ) : null}
+      {bulkSend ? (
+        <BulkSendModal
+          channel={bulkSend}
+          people={leadPeople(rows.filter((r) => selected.has(r.id)))}
+          companyId={bi.company?.id}
+          senderName={bi.company?.company_name || "our company"}
+          canWhatsApp={bi.canDo("whatsapp", "approve")}
+          onClose={() => setBulkSend(null)}
+          onDone={async (sentTo, channel, text) => { await logBulkOnLeads(sentTo, channel, text); void leads.refetch(); }}
+        />
       ) : null}
 
       {/* ---------------------------------------------------------------- table */}

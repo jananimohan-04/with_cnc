@@ -52,9 +52,19 @@ export interface PartyContact { email: string; person: string }
  */
 export async function partyContacts(name: string, companyId: string | null | undefined): Promise<{ emails: PartyContact[]; phones: string[] }> {
   const key = looseName(name || '');
-  const out = { emails: [] as PartyContact[], phones: [] as string[] };
-  if (!key) return out;
-  const seenMail = new Set<string>();
+  if (!key) return { emails: [], phones: [] };
+  return (await partyContactsMany([name], companyId)).get(key) ?? { emails: [], phones: [] };
+}
+
+/**
+ * The same for many companies at once (bulk WhatsApp / e-mail): the three lists are read once.
+ * The result is keyed by looseName(company name).
+ */
+export async function partyContactsMany(names: string[], companyId: string | null | undefined): Promise<Map<string, { emails: PartyContact[]; phones: string[] }>> {
+  const out = new Map<string, { emails: PartyContact[]; phones: string[] }>();
+  const seenMail = new Map<string, Set<string>>();
+  for (const n of names) { const k = looseName(n || ''); if (k && !out.has(k)) { out.set(k, { emails: [], phones: [] }); seenMail.set(k, new Set()); } }
+  if (!out.size) return out;
   // Add Company keeps contacts on the customer / supplier, but a company entered as a lead keeps them on its enquiry
   const sources = [
     { table: 'cnc_customers', cols: '*', name: (r: Record<string, unknown>) => str(r.name) },
@@ -68,16 +78,19 @@ export async function partyContacts(name: string, companyId: string | null | und
       const { data, error } = await q;
       if (error || !data) continue;
       for (const r of data as unknown as Record<string, unknown>[]) {
-        if (looseName(src.name(r)) !== key) continue;
+        const key = looseName(src.name(r));
+        const hit = out.get(key);
+        if (!hit) continue;
+        const seen = seenMail.get(key)!;
         const persons = (str(r.contact_person) || str(r.contact)).split('|').map(s => s.trim());
         str(r.email).split('|').forEach((cell, i) => {
           for (const em of cell.split(/[,;\s]+/).map(s => s.trim()).filter(e => e.includes('@'))) {
             const k = em.toLowerCase();
-            if (!seenMail.has(k)) { seenMail.add(k); out.emails.push({ email: em, person: persons[i] || '' }); }
+            if (!seen.has(k)) { seen.add(k); hit.emails.push({ email: em, person: persons[i] || '' }); }
           }
         });
         for (const p of [r.phone, r.mobile].map(str).filter(Boolean).join('|').split(/[|,/;]+/).map(s => s.trim()).filter(Boolean)) {
-          if (!out.phones.includes(p)) out.phones.push(p);
+          if (!hit.phones.includes(p)) hit.phones.push(p);
         }
       }
     } catch { /* that table is not there or not readable: go on with the other */ }

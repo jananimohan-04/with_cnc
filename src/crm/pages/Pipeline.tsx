@@ -1,5 +1,8 @@
 import { simCallClick } from "@/lib/simcalls/placeCall";
 import { claimOnCall } from "../lib/claim";
+import { BulkSendModal, type BulkChannel } from "@/components/BulkSendModal";
+import { useAuth as useBiAuth } from "@/contexts/AuthContext";
+import { leadPeople, logBulkOnLeads } from "../lib/bulkSend";
 import { PipelineCalendar, PipelineList, StageCounts, ViewTabs, type PipelineView } from "../components/PipelineViews";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -225,6 +228,9 @@ export default function Pipeline() {
   // Kanban Board / List View / Calendar, as on the BI Sales Pipeline; a stage tile narrows the list and calendar
   const [view, setView] = useState<PipelineView>("board");
   const [stagePick, setStagePick] = useState("");
+  // bulk WhatsApp / e-mail from the List view
+  const [bulkSend, setBulkSend] = useState<{ leads: Lead[]; channel: BulkChannel } | null>(null);
+  const bi = useBiAuth();
   // the stage counts sit in the top bar, before the bell (the page line has no room for them)
   const [topbarSlot, setTopbarSlot] = useState<HTMLElement | null>(null);
   useEffect(() => { setTopbarSlot(document.getElementById("crm-topbar-slot")); }, []);
@@ -559,7 +565,8 @@ export default function Pipeline() {
           />
         </Card>
       ) : view === "list" ? (
-        <PipelineList leads={flatLeads} stageFor={(l) => stageOf(l.status)} valueOf={dealValue} onCall={callFromList} />
+        <PipelineList leads={flatLeads} stageFor={(l) => stageOf(l.status)} valueOf={dealValue} onCall={callFromList}
+          onBulk={(list, channel) => setBulkSend({ leads: list, channel })} />
       ) : view === "calendar" ? (
         <PipelineCalendar leads={flatLeads} stageFor={(l) => stageOf(l.status)} />
       ) : (
@@ -642,6 +649,18 @@ export default function Pipeline() {
           })}
         </div>
       )}
+
+      {bulkSend ? (
+        <BulkSendModal
+          channel={bulkSend.channel}
+          people={leadPeople(bulkSend.leads)}
+          companyId={bi.company?.id}
+          senderName={bi.company?.company_name || "our company"}
+          canWhatsApp={bi.canDo("whatsapp", "approve")}
+          onClose={() => setBulkSend(null)}
+          onDone={async (sentTo, channel, text) => { await logBulkOnLeads(sentTo, channel, text); }}
+        />
+      ) : null}
 
       <Modal
         open={Boolean(demo)}

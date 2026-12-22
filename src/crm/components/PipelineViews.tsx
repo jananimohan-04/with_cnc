@@ -3,7 +3,7 @@
 
 import { useMemo, useState, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Download, Phone, type LucideIcon } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Mail, MessageCircle, Phone, type LucideIcon } from "lucide-react";
 import { SOURCE_LABELS, type Lead } from "../lib/types";
 import { displayName, formatDateTime } from "../lib/format";
 
@@ -80,14 +80,20 @@ export function StageCounts({ stages, counts, values, active, onPick }: {
 // ------------------------------------------------------------------------------------------- list
 type SortKey = "name" | "stage" | "source" | "owner" | "next" | "value" | "created";
 
-export function PipelineList({ leads, stageFor, valueOf, onCall }: {
+export function PipelineList({ leads, stageFor, valueOf, onCall, onBulk }: {
   leads: Lead[];
   stageFor: (lead: Lead) => StageInfo;
   valueOf: (lead: Lead) => number;
   onCall: (lead: Lead, event: MouseEvent) => void;
+  /** ticked leads: send them one WhatsApp message or e-mail */
+  onBulk?: (leads: Lead[], channel: "whatsapp" | "email") => void;
 }) {
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "created", desc: true });
   const [limit, setLimit] = useState(100);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const pickedLeads = leads.filter((l) => picked.has(l.id));
+  const allPicked = leads.length > 0 && leads.every((l) => picked.has(l.id));
+  const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const rows = useMemo(() => {
     const val = (l: Lead): string | number => {
@@ -137,8 +143,20 @@ export function PipelineList({ leads, stageFor, valueOf, onCall }: {
 
   return (
     <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-sm">
-      <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2">
         <p className="text-xs font-semibold text-ink-2">{rows.length.toLocaleString("en-IN")} lead{rows.length === 1 ? "" : "s"}</p>
+        {onBulk && pickedLeads.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="rounded-full bg-brand-600 px-2.5 py-0.5 text-xs font-semibold text-white">{pickedLeads.length} selected</span>
+            <button type="button" onClick={() => onBulk(pickedLeads, "whatsapp")} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs font-bold text-ink hover:bg-surface-2">
+              <MessageCircle className="size-3.5 text-emerald-600" aria-hidden /> WhatsApp
+            </button>
+            <button type="button" onClick={() => onBulk(pickedLeads, "email")} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs font-bold text-ink hover:bg-surface-2">
+              <Mail className="size-3.5 text-blue-600" aria-hidden /> E-mail
+            </button>
+            <button type="button" onClick={() => setPicked(new Set())} className="h-8 px-2 text-xs font-semibold text-ink-3 hover:text-ink">Clear</button>
+          </div>
+        ) : null}
         <button type="button" onClick={exportRows} disabled={!rows.length}
           className="no-glass inline-flex h-8 items-center gap-1.5 rounded-lg border border-teal-600 !bg-teal-500 px-2.5 text-xs font-bold text-white shadow-sm hover:!bg-teal-600 disabled:opacity-50">
           <Download className="size-3.5" aria-hidden /> Export CSV
@@ -148,6 +166,12 @@ export function PipelineList({ leads, stageFor, valueOf, onCall }: {
         <table className="w-full text-sm">
           <thead className="bg-slate-900 text-white">
             <tr>
+              {onBulk ? (
+                <th className="w-8 px-3 py-2">
+                  <input type="checkbox" aria-label="Select all leads" checked={allPicked}
+                    onChange={() => setPicked(allPicked ? new Set() : new Set(leads.map((l) => l.id)))} />
+                </th>
+              ) : null}
               {head("name", "Lead")}
               <th className="px-3 py-2 text-left text-[11px] font-bold uppercase tracking-wide">Phone</th>
               {head("stage", "Stage")}
@@ -160,12 +184,15 @@ export function PipelineList({ leads, stageFor, valueOf, onCall }: {
           </thead>
           <tbody className="divide-y divide-line">
             {rows.length === 0 ? (
-              <tr><td colSpan={8} className="px-3 py-10 text-center text-sm text-ink-2">No leads match.</td></tr>
+              <tr><td colSpan={onBulk ? 9 : 8} className="px-3 py-10 text-center text-sm text-ink-2">No leads match.</td></tr>
             ) : rows.slice(0, limit).map((l) => {
               const st = stageFor(l);
               const overdue = l.next_follow_up_at && new Date(l.next_follow_up_at) < new Date();
               return (
-                <tr key={l.id} className="hover:bg-surface-2">
+                <tr key={l.id} className={`hover:bg-surface-2 ${picked.has(l.id) ? "bg-brand-50/60" : ""}`}>
+                  {onBulk ? (
+                    <td className="px-3 py-2"><input type="checkbox" aria-label={`Select ${l.full_name}`} checked={picked.has(l.id)} onChange={() => toggle(l.id)} /></td>
+                  ) : null}
                   <td className="px-3 py-2">
                     <Link to={`/crm/leads/${l.id}`} className="font-semibold text-ink hover:text-brand-600">{l.full_name}</Link>
                     {l.organization ? <p className="max-w-[16rem] truncate text-xs text-ink-3">{l.organization}</p> : null}

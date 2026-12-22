@@ -1,7 +1,9 @@
 import { useState, useEffect, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { supabase } from '@/lib/supabase';
-import { Eye, Edit, ArrowRightCircle, FileText, Trash2 } from 'lucide-react';
+import { Eye, Edit, ArrowRightCircle, FileText, Trash2, Mail, MessageCircle } from 'lucide-react';
+import { BulkSendModal, type BulkChannel, type BulkPerson } from '@/components/BulkSendModal';
+import { looseName, partyContactsMany } from '@/lib/quoteClients';
 import { PageHeader, DateSelector } from '@/components/ui/PageHeader';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Badge, Button, statusToVariant } from '@/components/ui/Card';
@@ -28,7 +30,11 @@ async function uploadLeadProductFile(companyId: string | undefined | null, file:
 }
 
 export function LeadsPage({ hideHeader = false, toolbarLeft }: { hideHeader?: boolean; toolbarLeft?: ReactNode } = {}) {
-  const { profile, company } = useAuth();
+  const { profile, company, canDo } = useAuth();
+  // ticked companies: one WhatsApp message or e-mail to all of them (every saved contact of each company)
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [bulkSend, setBulkSend] = useState<{ channel: BulkChannel; people: BulkPerson[] } | null>(null);
+  const [bulkLoading, setBulkLoading] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   // Editing a master-only company row (no enquiry): updates cnc_customers only.
@@ -747,7 +753,41 @@ export function LeadsPage({ hideHeader = false, toolbarLeft }: { hideHeader?: bo
     }
   };
 
+  const togglePick = (name: string) => setPicked(p => { const n = new Set(p); if (n.has(name)) n.delete(name); else n.add(name); return n; });
+  const openBulk = async (channel: BulkChannel) => {
+    const rows = (displayLeads as { company?: string; phone?: string; email?: string }[]).filter(r => picked.has(String(r.company || '')));
+    if (!rows.length) return;
+    setBulkLoading(true);
+    try {
+      const found = await partyContactsMany(rows.map(r => String(r.company || '')), company?.id);
+      const people: BulkPerson[] = rows.map(r => {
+        const c = found.get(looseName(String(r.company || '')));
+        const ownPhones = String(r.phone || '').split(/[|,/;]+/).map(s => s.trim()).filter(Boolean);
+        const ownMails = String(r.email || '').split(/[|,;\s]+/).map(s => s.trim()).filter(e => e.includes('@'));
+        const phones = [...(c?.phones ?? []), ...ownPhones].filter(p => p.replace(/\D/g, '').length >= 10);
+        return { key: String(r.company), name: String(r.company), phone: phones[0], emails: [...(c?.emails.map(e => e.email) ?? []), ...ownMails] };
+      });
+      setBulkSend({ channel, people });
+    } finally { setBulkLoading(false); }
+  };
+  const bulkBar = (
+    <div className="flex items-center gap-1.5 shrink-0">
+      <button type="button" onClick={() => setPicked(picked.size ? new Set() : new Set((displayLeads as { company?: string; phone?: string; email?: string }[]).map(r => String(r.company || '')).filter(Boolean)))}
+        className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50 whitespace-nowrap">
+        {picked.size ? `Clear (${picked.size})` : 'Select all'}
+      </button>
+      {picked.size > 0 && (<>
+        <button type="button" disabled={bulkLoading} onClick={() => void openBulk('whatsapp')} className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-50 whitespace-nowrap"><MessageCircle size={14} /> WhatsApp</button>
+        <button type="button" disabled={bulkLoading} onClick={() => void openBulk('email')} className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap"><Mail size={14} /> E-mail</button>
+      </>)}
+    </div>
+  );
+
   const columns: Column<any>[] = [
+    { key: 'pick', label: '', width: '36px', filterable: false, render: (r) => (
+      <input type="checkbox" aria-label={`Select ${r.company}`} checked={picked.has(String(r.company || ''))}
+        onClick={e => e.stopPropagation()} onChange={() => togglePick(String(r.company || ''))} />
+    ) },
     { key: 'leadNo', label: 'Company ID', sortable: true, render: (r) => <span className="font-mono text-xs text-slate-500">{r.leadNo}</span> },
     { key: 'company', label: 'Company', sortable: true, render: (r) => <span className="font-semibold text-slate-800">{r.company}</span> },
     { key: 'city', label: 'Address', render: (r) => <span className="text-sm text-slate-600">{r.city || '—'}</span> },
@@ -785,8 +825,13 @@ export function LeadsPage({ hideHeader = false, toolbarLeft }: { hideHeader?: bo
     <div className="p-4 lg:p-6 bg-grid min-h-full">
       {!hideHeader && <PageHeader title="All Company Library" description="Manage all incoming enquiries and convert qualified companies to companies" actions={<div className="flex items-center gap-2">{dbError && <Badge variant="error">DB Disconnected</Badge>}{loading && <Badge variant="neutral">Syncing...</Badge>}</div>} />}
 
-      <DataTable data={displayLeads} columns={columns} searchKeys={['company', 'leadNo', 'city', 'gst']} onAdd={() => { setEditId(null); setMasterEditId(null); setFormData(resetForm()); setOpening(emptyOpening()); setExistingOpening(null); setShowAdd(true); }} addLabel="New Company" inlineAdd toolbarLeft={toolbarLeft} toolbarDate={<DateSelector />} filterOptions={[{ label: 'New', value: 'New' }, { label: 'Converted', value: 'Converted' }, { label: 'Lost', value: 'Lost' }]} />
+      <DataTable data={displayLeads} columns={columns} searchKeys={['company', 'leadNo', 'city', 'gst']} onAdd={() => { setEditId(null); setMasterEditId(null); setFormData(resetForm()); setOpening(emptyOpening()); setExistingOpening(null); setShowAdd(true); }} addLabel="New Company" inlineAdd toolbarLeft={<div className="flex items-center gap-2">{toolbarLeft}{bulkBar}</div>} toolbarDate={<DateSelector />} filterOptions={[{ label: 'New', value: 'New' }, { label: 'Converted', value: 'Converted' }, { label: 'Lost', value: 'Lost' }]} />
 
+      {bulkSend && (
+        <BulkSendModal channel={bulkSend.channel} people={bulkSend.people} companyId={company?.id}
+          senderName={company?.company_name || 'our company'} canWhatsApp={canDo('whatsapp', 'approve')}
+          onClose={() => setBulkSend(null)} />
+      )}
       <Modal open={showAdd} onClose={() => setShowAdd(false)} title={editId || masterEditId ? "Edit Company" : "Add New Company"} size="sm" footer={<><Button variant="secondary" onClick={() => setShowAdd(false)}>Cancel</Button><Button onClick={handleSave}>Save Company</Button></>}>
         <div className="grid grid-cols-3 gap-3">
           {editId && (
