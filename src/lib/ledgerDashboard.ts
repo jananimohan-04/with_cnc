@@ -79,9 +79,10 @@ export function fromInvoices(rows: InvoiceRow[]): LedgerLine[] {
   });
 }
 
-/** Inward categories that are bills from a supplier. Material received from a customer (CUSTOMER DC, NO DC, NEW PART ...)
- *  is not something we owe anyone, so it carries no amount. */
-const PURCHASE_CATEGORIES = new Set(['GOODS PURCHASE', 'SERVICE PURCHASE']);
+/** Inward categories that are bills we owe: purchases from a supplier, and company expenses (rent, EB bill ...) owed to
+ *  whoever is paid for them. Material received from a customer (CUSTOMER DC, NO DC, NEW PART ...) is not something we
+ *  owe anyone, so it carries no amount. */
+const PURCHASE_CATEGORIES = new Set(['GOODS PURCHASE', 'SERVICE PURCHASE', 'EXPENSES']);
 export const isPurchaseInward = (category: unknown) => PURCHASE_CATEGORIES.has(String(category ?? '').trim().toUpperCase());
 
 /** A purchase inward is what we owe the supplier: a credit on the supplier's ledger. */
