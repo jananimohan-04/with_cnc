@@ -6,6 +6,7 @@ import { leadPeople, logBulkOnLeads } from "../lib/bulkSend";
 import { LibraryPicker } from "@/components/LibraryPicker";
 import { prepareShareFiles, type ShareFile } from "@/lib/shareMedia";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Archive,
@@ -60,7 +61,7 @@ import {
   Textarea,
 } from "../components/ui/primitives";
 import { Avatar } from "../components/layout/Shell";
-import { Pagination, PageHeader, TableWrap, Td, Th } from "../components/ui/pagebits";
+import { Pagination, TableWrap, Td, Th } from "../components/ui/pagebits";
 import { Modal } from "../components/ui/Modal";
 import { GoogleSheetsModal } from "../components/GoogleSheetsModal";
 import { DuplicatesModal } from "../components/DuplicatesModal";
@@ -152,6 +153,8 @@ export default function Leads() {
   const [bulkBusy, setBulkBusy] = useState(false);
   // bulk WhatsApp / e-mail to the ticked leads
   const [bulkSend, setBulkSend] = useState<BulkChannel | null>(null);
+  const [topbarSlot, setTopbarSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setTopbarSlot(document.getElementById("crm-topbar-slot")); }, []);
   // Share: Library images / videos to the ticked leads
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryBusy, setLibraryBusy] = useState(false);
@@ -508,17 +511,18 @@ export default function Leads() {
 
   return (
     <div className="w-full space-y-2">
-      <PageHeader
-        title="Leads"
-        subtitle={
-          pagination
-            ? `${pagination.total} lead${pagination.total === 1 ? "" : "s"} in this view`
-            : "Loading…"
-        }
-        actions={
-          <>
+      {(() => {
+        // title, count and buttons on one line in the top bar, before the bell (like the Sales Pipeline)
+        const titleLine = (
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <h1 className="shrink-0 whitespace-nowrap font-display text-lg font-extrabold text-ink">Leads</h1>
+            <span className="shrink-0 whitespace-nowrap text-xs text-ink-3">
+              {pagination ? `${pagination.total} in this view` : "Loading…"}
+            </span>
+            <div className="ml-auto flex min-w-0 items-center gap-1.5 overflow-x-auto">
             {duplicateSet.size > 0 ? (
               <Button
+                size="sm"
                 variant="secondary"
                 onClick={() => setDupOpen(true)}
                 icon={<GitMerge className="size-4 text-rose-600" aria-hidden />}
@@ -528,6 +532,7 @@ export default function Leads() {
               </Button>
             ) : null}
             <Button
+              size="sm"
               variant="secondary"
               onClick={() => void exportCsv()}
               loading={exporting}
@@ -536,27 +541,29 @@ export default function Leads() {
               Export CSV
             </Button>
             {can(role, PERMISSIONS.LEAD_IMPORT) ? (
-              <Button variant="secondary" onClick={() => setSheetsOpen(true)} icon={<Sheet className="size-4" aria-hidden />}>
+              <Button size="sm" variant="secondary" onClick={() => setSheetsOpen(true)} icon={<Sheet className="size-4" aria-hidden />}>
                 Google Sheets
               </Button>
             ) : null}
             {can(role, PERMISSIONS.LEAD_IMPORT) ? (
               <Link to="/crm/leads/import">
-                <Button variant="secondary" icon={<Upload className="size-4" aria-hidden />}>
+                <Button size="sm" variant="secondary" icon={<Upload className="size-4" aria-hidden />}>
                   Import CSV
                 </Button>
               </Link>
             ) : null}
             {can(role, PERMISSIONS.LEAD_CREATE) ? (
               <Link to="/crm/leads?new=1">
-                <Button variant="primary" icon={<Plus className="size-4" aria-hidden />}>
+                <Button size="sm" variant="primary" icon={<Plus className="size-4" aria-hidden />}>
                   New lead
                 </Button>
               </Link>
             ) : null}
-          </>
-        }
-      />
+            </div>
+          </div>
+        );
+        return topbarSlot ? createPortal(titleLine, topbarSlot) : titleLine;
+      })()}
 
       <DuplicatesModal open={dupOpen} onClose={() => setDupOpen(false)} />
       <GoogleSheetsModal open={sheetsOpen} onClose={() => setSheetsOpen(false)} onSynced={() => { void leads.refetch(); void dupIds.refetch(); }} />
