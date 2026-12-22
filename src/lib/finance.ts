@@ -51,6 +51,8 @@ export const financeApi={
  addBankEntry:(entry:Record<string,unknown>)=>call<{id:string;txn_no:string}>('erp_add_bank_entry',{p_entry:entry}),
  bankTransfer:(a:{from:string;to:string;amount:string;date:string;mode:string;reference:string;description:string})=>call<{txn_no:string;transfer_group:string}>('erp_bank_transfer',{p_from_account:a.from,p_to_account:a.to,p_amount:a.amount,p_date:a.date,p_mode:a.mode,p_reference:a.reference,p_description:a.description}),
  bankSetStatus:(id:string,status:string)=>call<void>('erp_bank_set_status',{p_id:id,p_status:status}),
+ // Bank rows are changed only through erp_update_bank_entry: the table itself is closed to direct writes, so a
+ // direct update could only ever say "permission denied" and hide the real reason. That reason is shown instead.
  updateBankEntry:async(id:string,entry:Record<string,unknown>)=>{
   try{
    return await call<{id:string;ok:boolean}>('erp_update_bank_entry',{p_id:id,p_entry:entry});
@@ -58,9 +60,10 @@ export const financeApi={
    if(entry.status && Object.keys(entry).length===1){
     return await call<void>('erp_bank_set_status',{p_id:id,p_status:entry.status as string});
    }
-   const {data,error}=await supabase.from('cnc_bank_transactions').update(entry).eq('id',id).select();
-   if(error)throw new Error(error.message||(rpcErr instanceof Error?rpcErr.message:String(rpcErr)));
-   return data;
+   const m=rpcErr instanceof Error?rpcErr.message:String(rpcErr);
+   if(/kind_check|check constraint.*kind/i.test(m))throw new Error('This type cannot be saved yet: ask your administrator to run the Bank Entry types update (20270108000000_bank_entry_custom_types.sql).');
+   if(/erp_update_bank_entry|could not find the function/i.test(m))throw new Error('Editing bank transactions is not set up yet: ask your administrator to run 20261110050000_erp_update_bank_entry.sql.');
+   throw rpcErr instanceof Error?rpcErr:new Error(m);
   }
  },
  deleteBankEntry:async(id:string)=>{
