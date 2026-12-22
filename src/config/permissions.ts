@@ -23,6 +23,73 @@ export interface ModuleDef {
   /** An app of its own (Retail Store, AI Attendance). A company gets it with the platform switch in Company Management,
    *  so it is not repeated in the company form or the saved packages; here it is given or taken per user. */
   platform?: 'retail' | 'attendance';
+  /** A menu inside its `parent` (the parent is the heading): shown under it, off whenever the heading is off. */
+  sub?: boolean;
+}
+
+/** The menus inside a heading. `path` is where the menu opens (with a leading slash). */
+export interface SubMenu { key: string; label: string; path: string }
+
+/** AI Attendance: its own left menu (src/modules/ai-attendance/components/layout/AttendanceSidebar.tsx). */
+export const ATTENDANCE_MENUS: SubMenu[] = [
+  { key: 'att-dashboard', label: 'Dashboard', path: '/attendance' },
+  { key: 'att-employees', label: 'Employee Details', path: '/attendance/employees' },
+  { key: 'att-leaves', label: 'Leave & Permission', path: '/attendance/leaves' },
+  { key: 'att-live-report', label: 'Live Report', path: '/attendance/live-report' },
+  { key: 'att-attendance-report', label: 'Attendance Report', path: '/attendance/attendance-report' },
+  { key: 'att-manual-entry', label: 'Manual Entry', path: '/attendance/manual-entry' },
+  { key: 'att-payment-entry', label: 'Payment Entry (and advances, balances)', path: '/attendance/payment-entry' },
+  { key: 'att-payslip', label: 'Payslip Preview', path: '/attendance/monthly-payslip' },
+  { key: 'att-salary-report', label: 'Salary Report', path: '/attendance/salary-report' },
+  { key: 'att-company-profile', label: 'Company Profile (shifts, branches, geofence)', path: '/attendance/settings' },
+  { key: 'att-support', label: 'Support & Help', path: '/attendance/support' },
+];
+
+/** The CRM's own left menu (src/crm/components/layout/Shell.tsx). What a person may do inside still follows their CRM role. */
+export const CRM_MENUS: SubMenu[] = [
+  { key: 'crm-dashboard', label: 'Dashboard', path: '/crm' },
+  { key: 'crm-my-day', label: 'My Day', path: '/crm/my-day' },
+  { key: 'crm-leads', label: 'Leads', path: '/crm/leads' },
+  { key: 'crm-pipeline', label: 'Sales Pipeline', path: '/crm/pipeline' },
+  { key: 'crm-campaigns', label: 'Campaign Manager', path: '/crm/campaigns' },
+  { key: 'crm-posts', label: 'Create Post', path: '/crm/posts' },
+  { key: 'crm-web-forms', label: 'Web Forms', path: '/crm/web-forms' },
+  { key: 'crm-inbox', label: 'Inbox', path: '/crm/inbox' },
+  { key: 'crm-customer-portal', label: 'Customer Portal', path: '/crm/customer-portal' },
+  { key: 'crm-automations', label: 'Automations', path: '/crm/automations' },
+  { key: 'crm-follow-ups', label: 'Follow-ups', path: '/crm/follow-ups' },
+  { key: 'crm-calendar', label: 'Calendar', path: '/crm/calendar' },
+  { key: 'crm-analytics', label: 'Analytics & Reports', path: '/crm/analytics' },
+  { key: 'crm-call-reports', label: 'Call Reports', path: '/crm/call-reports' },
+  { key: 'crm-team', label: 'Team Management', path: '/crm/team' },
+  { key: 'crm-integrations', label: 'Integrations', path: '/crm/integrations' },
+  { key: 'crm-conversions', label: 'Conversion Tracking', path: '/crm/conversions' },
+  { key: 'crm-notifications', label: 'Notifications', path: '/crm/notifications' },
+  { key: 'crm-settings', label: 'Settings', path: '/crm/settings' },
+  { key: 'crm-audit-log', label: 'Audit Log', path: '/crm/audit-log' },
+];
+
+/** The report pages (the tabs of Reports). */
+export const REPORT_MENUS: SubMenu[] = [
+  { key: 'report-production', label: 'Overview & Production', path: '/reports/production' },
+  { key: 'report-sales', label: 'Sales', path: '/reports/sales' },
+  { key: 'report-inventory', label: 'Inventory', path: '/reports/inventory' },
+  { key: 'report-machine', label: 'Machine Utilization', path: '/reports/machine-utilization' },
+  { key: 'report-cost', label: 'Profitability (cost analysis)', path: '/reports/cost-analysis' },
+  { key: 'report-quality', label: 'Custom Reports (quality)', path: '/reports/quality' },
+  { key: 'report-order-tracking', label: 'Order Quantity Tracking', path: '/reports/order-tracking' },
+  { key: 'report-pipeline', label: 'Pipeline Report', path: '/reports/pipeline-report' },
+];
+
+/** The menu inside a heading that a path belongs to (the longest matching path wins; "/crm" only matches itself). */
+export function subMenuForPath(menus: SubMenu[], pathname: string): SubMenu | undefined {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  let best: SubMenu | undefined;
+  for (const m of menus) {
+    const hit = clean === m.path || (clean.startsWith(m.path + '/') && m.path.split('/').length > 2);
+    if (hit && (!best || m.path.length > best.path.length)) best = m;
+  }
+  return best;
 }
 
 export const PERM_CATEGORIES = [
@@ -50,7 +117,7 @@ export const MODULE_CATALOG: ModuleDef[] = [
   { key: 'product-blueprint', label: 'Product Routing (the plan for making each product)', category: 'Overview', actions: [...VCED], pages: ['product-blueprint'], defaultOn: true },
   { key: 'mind-map', label: 'Mind Map', category: 'Overview', actions: [...VCEDX], pages: ['mind-map', 'mind-map/workspace', 'mind-map/create', 'mind-map/editor', 'mind-map/bi'], defaultOn: true },
   { key: 'library', label: 'Library (every image and video, and contents)', category: 'Overview', actions: [...VCED], pages: ['library'] },
-  { key: 'reports', label: 'Reports', category: 'Overview', actions: ['view', 'export'], pages: ['reports/production', 'reports/order-tracking', 'reports/sales', 'reports/inventory', 'reports/quality', 'reports/machine-utilization', 'reports/cost-analysis', 'reports/pipeline-report'] },
+  { key: 'reports', label: 'Reports', category: 'Overview', actions: ['view', 'export'], pages: [] },
 
   { key: 'sales-pipeline', label: 'Sales Pipelines', category: 'Sales', actions: [...VCED], pages: ['sales/pipeline', 'sales/in-house'] },
   { key: 'site-visit-sales', label: 'Site Visit Sales', category: 'Sales', actions: [...VCED], pages: ['sales/site-visits'], parent: 'sales-pipeline' },
@@ -122,6 +189,51 @@ export const MODULE_CATALOG: ModuleDef[] = [
   { key: 'onsite-support', label: 'Support Receiver (view all raised queries & resolve)', category: 'Administration', actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'], pages: ['support/receive', 'support/onsite'], parent: 'support' },
 ];
 
+// the menus inside AI Attendance, CRM and Reports: a row each, under their heading
+const subRows = (parent: string, category: string, menus: SubMenu[], actions: PermAction[], pageOf: (m: SubMenu) => string[]): ModuleDef[] =>
+  menus.map((m) => ({ key: m.key, label: m.label, category, actions: [...actions], pages: pageOf(m), parent, sub: true }));
+MODULE_CATALOG.push(
+  ...subRows('reports', 'Overview', REPORT_MENUS, ['view', 'export'], (m) => [m.path.slice(1)]),
+  ...subRows('leads-crm', 'Sales', CRM_MENUS, ['view'], () => []),
+  ...subRows('ai-attendance', 'Administration', ATTENDANCE_MENUS, ['view'], () => []),
+);
+
+/** The menus inside a heading, in their order. */
+export const subModulesOf = (parent: string): ModuleDef[] => MODULE_CATALOG.filter((m) => m.sub && m.parent === parent);
+
+/**
+ * A saved menu list (a package made before the inside menus existed) with the inside menus filled in: a heading that has
+ * none of its inside menus in the list gets all of them, so applying an old package gives what it gave before.
+ */
+export function withSubMenus(keys: Iterable<string>): string[] {
+  const set = new Set(keys);
+  for (const heading of new Set(MODULE_CATALOG.filter((m) => m.sub && m.parent).map((m) => m.parent as string))) {
+    const subs = subModulesOf(heading).map((m) => m.key);
+    const platformHeading = MODULE_CATALOG.find((m) => m.key === heading)?.platform;
+    // AI Attendance is given by its platform switch, so its inside menus follow nothing in the list
+    if ((set.has(heading) || platformHeading) && !subs.some((k) => set.has(k))) subs.forEach((k) => set.add(k));
+  }
+  return [...set];
+}
+
+/** Every module in catalogue order with the inside menus right after their heading (for lists and forms). */
+export function withSubsAfterHeading(list: ModuleDef[]): ModuleDef[] {
+  const subs = list.filter((m) => m.sub);
+  const out: ModuleDef[] = [];
+  const placed = new Set<string>();
+  for (const m of list) {
+    if (m.sub) continue;
+    out.push(m);
+    for (const c of subs) if (c.parent === m.key) { out.push(c); placed.add(c.key); }
+  }
+  for (const c of subs) if (!placed.has(c.key)) out.push(c); // heading not in the list (AI Attendance in the company form)
+  return out;
+}
+
+/** The label of a module's heading (for inside menus). */
+export const headingLabel = (m: ModuleDef): string | null =>
+  m.sub && m.parent ? (MODULE_CATALOG.find((d) => d.key === m.parent)?.label.replace(/\s*\(.*$/, '') ?? null) : null;
+
 /** The rows shown in Access Management: one per menu entry. */
 export const VISIBLE_MODULES = MODULE_CATALOG.filter((m) => !m.hidden);
 
@@ -161,6 +273,9 @@ export const SUPPORT_BLOCKED_MODULES = ['admin-users', 'admin-access', 'admin-co
 export type ActionFlags = Record<PermAction, boolean>;
 export type PermMatrix = Record<string, ActionFlags>;
 
+const limitTo = (f: ActionFlags, actions: PermAction[]): ActionFlags =>
+  ({ view: f.view, create: f.create && actions.includes('create'), edit: f.edit && actions.includes('edit'), delete: f.delete && actions.includes('delete'), approve: f.approve && actions.includes('approve'), export: f.export && actions.includes('export') });
+
 const emptyFlags = (): ActionFlags => ({ view: false, create: false, edit: false, delete: false, approve: false, export: false });
 const fullFlags = (): ActionFlags => ({ view: true, create: true, edit: true, delete: true, approve: true, export: true });
 
@@ -180,11 +295,17 @@ export function rowsToMatrix(rows: { module_key: string; can_view: boolean; can_
       delete: !!r.can_delete, approve: !!r.can_approve, export: !!r.can_export,
     };
   });
-  // A menu entry that was never saved on its own follows the module it shares data with (so nobody loses access on upgrade).
   const have = new Set((rows ?? []).map((r) => r.module_key));
-  MODULE_CATALOG.forEach((d) => { if (d.parent && (d.hidden || !have.has(d.key)) && m[d.parent]) m[d.key] = { ...m[d.parent] }; });
-  // The AI assistants are on until they are switched off for this user.
+  // The AI assistants (and the other "on until switched off" menus) are on until they are switched off for this user.
   MODULE_CATALOG.forEach((d) => { if (d.defaultOn && !have.has(d.key)) m[d.key] = { ...emptyFlags(), view: true }; });
+  // A menu entry that was never saved on its own follows the module it shares data with (so nobody loses access on upgrade);
+  // a menu inside a heading follows the heading the same way, limited to the actions it has.
+  MODULE_CATALOG.forEach((d) => {
+    if (!d.parent || !(d.hidden || !have.has(d.key)) || !m[d.parent]) return;
+    m[d.key] = d.sub ? limitTo(m[d.parent], d.actions) : { ...m[d.parent] };
+  });
+  // a menu inside a heading is off whenever its heading is off
+  MODULE_CATALOG.forEach((d) => { if (d.sub && d.parent && !m[d.parent]?.view) m[d.key] = emptyFlags(); });
   return m;
 }
 

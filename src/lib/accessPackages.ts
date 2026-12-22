@@ -1,4 +1,4 @@
-import { COMPANY_MODULES, PERM_CATEGORIES, type ModuleDef } from '@/config/permissions';
+import { COMPANY_MODULES, PERM_CATEGORIES, withSubsAfterHeading, type ModuleDef } from '@/config/permissions';
 import { api as retailApi } from '@/retail/api';
 import { MENU_CATALOG } from '@/retail/menuCatalog';
 
@@ -44,7 +44,7 @@ export const RETAIL_COMPANY_CATEGORY_IDS: readonly string[] = [
 export function getAvailableBiCategories(globalDisabledBi: Set<string>): BiCategoryGroup[] {
   return PERM_CATEGORIES.map((cat) => ({
     category: cat,
-    modules: COMPANY_MODULES.filter((m) => m.category === cat && !globalDisabledBi.has(m.key)),
+    modules: withSubsAfterHeading(COMPANY_MODULES.filter((m) => m.category === cat && !globalDisabledBi.has(m.key))),
   })).filter((g) => g.modules.length > 0);
 }
 

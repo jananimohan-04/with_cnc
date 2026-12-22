@@ -9,7 +9,7 @@ import { FormField, inputClass } from '@/components/ui/Modal';
 import { supabase } from '@/lib/supabase';
 import { fetchDisabledModules } from '@/lib/moduleSwitches';
 import { api as retailApi } from '@/retail/api';
-import { COMPANY_MODULES } from '@/config/permissions';
+import { COMPANY_MODULES, headingLabel, subModulesOf, withSubMenus } from '@/config/permissions';
 import {
   deleteAccessPackage,
   fetchAccessPackages,
@@ -107,7 +107,10 @@ export function CompanyMenuSelector({
   const toggleBi = (key: string) => {
     setSelectedBi((prev) => {
       const next = new Set(prev);
-      if (next.has(key)) next.delete(key); else next.add(key);
+      const on = !next.has(key);
+      if (on) next.add(key); else next.delete(key);
+      // a heading takes its inside menus with it (AI Attendance, CRM, Reports)
+      subModulesOf(key).forEach((c) => { if (on) next.add(c.key); else next.delete(c.key); });
       return next;
     });
   };
@@ -332,11 +335,12 @@ export function CompanyMenuSelector({
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-2 bg-slate-50/30">
                       {catGroup.modules.map((m) => {
                         const checked = selectedBi.has(m.key);
+                        const heading = headingLabel(m);
                         return (
                           <div
                             key={m.key}
                             onClick={() => toggleBi(m.key)}
-                            className={`flex items-start gap-2 p-2 rounded-md border cursor-pointer select-none transition-all ${
+                            className={`flex items-start gap-2 p-2 rounded-md border cursor-pointer select-none transition-all ${heading ? 'border-dashed' : ''} ${
                               checked ? 'border-brand-200 bg-brand-50/40 hover:bg-brand-50/70' : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-400'
                             }`}
                           >
@@ -351,7 +355,7 @@ export function CompanyMenuSelector({
                                 {m.label}
                               </span>
                               <span className="text-[10px] text-slate-400 line-clamp-1">
-                                {m.pages?.[0] ? `/${m.pages[0]}` : m.category}
+                                {heading ? `Inside ${heading}` : m.pages?.[0] ? `/${m.pages[0]}` : m.category}
                               </span>
                             </div>
                           </div>
@@ -504,7 +508,7 @@ export function AccessPackagesPanel({ companies, onPackagesChanged }: { companie
         setRetailOn(first.retail_enabled);
         setAttendanceOn(first.attendance_enabled);
         setSupportOpen(first.support_open);
-        setSelectedBi(new Set(first.bi_modules.filter((k) => !gBi.has(k))));
+        setSelectedBi(new Set(withSubMenus(first.bi_modules).filter((k) => !gBi.has(k))));
         setSelectedRetail(new Set(first.retail_menus.filter((k) => !gRetail.has(k))));
       } else if (pkgs.length === 0) {
         startNew(gBi, gRetail);
@@ -527,7 +531,7 @@ export function AccessPackagesPanel({ companies, onPackagesChanged }: { companie
     setRetailOn(pkg.retail_enabled);
     setAttendanceOn(pkg.attendance_enabled);
     setSupportOpen(pkg.support_open);
-    setSelectedBi(new Set(pkg.bi_modules.filter((k) => !globalDisabledBi.has(k))));
+    setSelectedBi(new Set(withSubMenus(pkg.bi_modules).filter((k) => !globalDisabledBi.has(k))));
     setSelectedRetail(new Set(pkg.retail_menus.filter((k) => !globalDisabledRetail.has(k))));
     setError(null);
     setNotice(null);

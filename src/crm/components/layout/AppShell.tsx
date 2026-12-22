@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../providers/AuthProvider";
 import { Sidebar, Topbar } from "./Shell";
@@ -7,6 +7,20 @@ import { Building2 } from "lucide-react";
 import { api } from "../../lib/api";
 import { can, PERMISSIONS } from "../../lib/permissions";
 import { useCompanyLabels } from "../../lib/companyLabels";
+import { useAuth as useBiAuth } from "@/contexts/AuthContext";
+import { CRM_MENUS, subMenuForPath } from "@/config/permissions";
+
+/** Each CRM menu can be given on its own (BI > Access Management, under CRM): a menu not given opens the first one that is. */
+function CrmMenuGate({ children }: { children: ReactNode }) {
+  const { canView, permissions } = useBiAuth();
+  const { pathname } = useLocation();
+  if (permissions === null) return <>{children}</>;
+  const menu = subMenuForPath(CRM_MENUS, pathname);
+  if (!menu || canView(menu.key)) return <>{children}</>;
+  const other = CRM_MENUS.find((m) => canView(m.key));
+  if (other) return <Navigate to={other.path} replace />;
+  return <EmptyState icon={<Building2 className="size-6" />} title="No CRM menu is given to you" description="Ask your administrator to give you a CRM menu in Access Management." />;
+}
 
 const SIDEBAR_KEY = "argus.crm_menu_pinned"; // closed (arrow on the edge) unless pinned, as in BI
 
@@ -147,7 +161,7 @@ export function AppShell() {
       >
         <Topbar onOpenMobile={() => setMobileOpen(true)} />
         <main id="main-content" className="min-w-0 flex-1 px-3 py-3 sm:px-4">
-          {labels.ready ? <Outlet key={labels.version} /> : <PageLoader />}
+          {labels.ready ? <CrmMenuGate><Outlet key={labels.version} /></CrmMenuGate> : <PageLoader />}
         </main>
       </div>
     </div>

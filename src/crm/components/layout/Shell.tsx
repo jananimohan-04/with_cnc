@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   BarChart3,
+  FileAudio,
   Bell,
   Sun,
   CalendarClock,
@@ -28,6 +29,8 @@ import {
   Target,
 } from "lucide-react";
 import { useAuth } from "../../providers/AuthProvider";
+import { useAuth as useBiAuth } from "@/contexts/AuthContext";
+import { CRM_MENUS } from "@/config/permissions";
 import { initials, hueFor } from "../../lib/format";
 import { ROLE_LABELS } from "../../lib/types";
 import { can, PERMISSIONS } from "../../lib/permissions";
@@ -183,6 +186,7 @@ export function Sidebar({
   onMobileClose: () => void;
 }) {
   const { profile, user, role, signOut } = useAuth();
+  const bi = useBiAuth();
   const navigate = useNavigate();
   // As in BI: when it is not pinned the menu is hidden, with only a small arrow on the edge. The mouse on the arrow
   // (or a tap) opens it over the page; it closes again when the mouse leaves.
@@ -203,6 +207,7 @@ export function Sidebar({
     { to: "/crm/follow-ups", label: "Follow-ups", icon: CalendarClock },
     { to: "/crm/calendar", label: "Calendar", icon: CalendarDays },
     { to: "/crm/analytics", label: "Analytics & Reports", icon: BarChart3 },
+    { to: "/crm/call-reports", label: "Call Reports", icon: FileAudio },
     { to: "/crm/team", label: "Team Management", icon: ShieldCheck },
     { to: "/crm/integrations", label: "Integrations", icon: Plug },
     { to: "/crm/conversions", label: "Conversion Tracking", icon: Target },
@@ -213,9 +218,12 @@ export function Sidebar({
 
   // A viewer has no integration permissions at all — hide the entry rather
   // than show a page the role cannot read. (The route still guards itself.)
+  // the menus given in BI (Access Management, under CRM) and allowed by the CRM role
+  const menuKey = new Map(CRM_MENUS.map((m) => [m.path, m.key]));
   const visible = items.filter(
     (item) => (!["/crm/integrations", "/crm/web-forms", "/crm/conversions"].includes(item.to) || can(role, PERMISSIONS.INTEGRATION_READ))
-      && (item.to !== "/crm/audit-log" || can(role, PERMISSIONS.AUDIT_READ)),
+      && (item.to !== "/crm/audit-log" || can(role, PERMISSIONS.AUDIT_READ))
+      && (bi.permissions === null || !menuKey.has(item.to) || bi.canView(menuKey.get(item.to)!)),
   );
 
   const name = profile?.full_name || user?.email || "Account";

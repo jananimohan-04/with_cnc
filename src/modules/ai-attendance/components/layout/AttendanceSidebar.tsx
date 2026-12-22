@@ -1,5 +1,7 @@
 import React from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '@/contexts/AuthContext';
+import { ATTENDANCE_MENUS } from '@/config/permissions';
 import {
   LayoutDashboard,
   Users,
@@ -26,7 +28,9 @@ export const AttendanceSidebar: React.FC<SidebarProps> = ({ collapsed = false })
   const location = useLocation();
   const navigate = useNavigate();
 
-  const navItems = [
+  const { canView, permissions } = useAuth();
+  const menuKey = new Map(ATTENDANCE_MENUS.map((m) => [m.path, m.key]));
+  const allNavItems = [
     { label: 'Dashboard', path: '/attendance', icon: LayoutDashboard },
     { label: 'Employee Details', path: '/attendance/employees', icon: Users },
     { label: 'Leave & Permission', path: '/attendance/leaves', icon: CalendarCheck, badge: undefined },
@@ -39,6 +43,8 @@ export const AttendanceSidebar: React.FC<SidebarProps> = ({ collapsed = false })
     { label: 'Company Profile', path: '/attendance/settings', icon: Building2 },
     { label: 'Support & Help', path: '/attendance/support', icon: HelpCircle },
   ];
+  // only the menus given to this person (BI > Access Management, under AI Attendance)
+  const navItems = allNavItems.filter((item) => permissions === null || canView(menuKey.get(item.path) ?? 'ai-attendance'));
 
   const handleLogout = () => {
     navigate('/dashboard');

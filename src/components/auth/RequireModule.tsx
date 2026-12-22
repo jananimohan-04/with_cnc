@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
+import { Navigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
-import { PAGE_MODULE } from '@/config/permissions';
+import { MODULE_CATALOG, PAGE_MODULE, subModulesOf } from '@/config/permissions';
 
 // Route-level module guard: same effective permissions as the sidebar/KPIs.
 // Unmapped pages keep the previous behaviour (authorized users may open them).
@@ -22,6 +23,12 @@ export function RequireModule({ module, action = 'view', children }: {
     );
   }
   const allowed = action === 'view' ? canView(module) : canDo(module, action);
+  if (!allowed && action === 'view') {
+    // a menu inside a heading (a report tab ...) that is not given: open the first one of that heading that is
+    const def = MODULE_CATALOG.find((d) => d.key === module);
+    const other = def?.sub && def.parent ? subModulesOf(def.parent).find((d) => d.key !== module && d.pages.length && canView(d.key)) : undefined;
+    if (other) return <Navigate to={`/${other.pages[0]}`} replace />;
+  }
   if (!allowed) {
     return (
       <div className="p-4 lg:p-6 bg-grid min-h-full">

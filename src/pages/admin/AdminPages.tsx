@@ -6,7 +6,7 @@ import { fetchUserJdMap, saveUserJd, getUserJdId } from '@/lib/userJd';
 import { JobDescriptionModal, JobDescriptionViewModal, JobDescriptionFormFields, toDraft, fromDraft, type JdDraft } from '@/components/admin/JobDescriptionModal';
 import { CompanyMenuSelector, AccessPackagesPanel } from '@/components/admin/CompanyMenuSelector';
 import { SupportAccessLog } from './SupportAccessLog';
-import { ATTENDANCE_LINKED_MODULES, NEVER_OFF, RETAIL_LINKED_MODULES, fetchDisabledModules, setModuleOff } from '@/lib/moduleSwitches';
+import { ATTENDANCE_LINKED_MODULES, NEVER_OFF, RETAIL_LINKED_MODULES, fetchDisabledModules, fetchPlanOff, setModuleOff } from '@/lib/moduleSwitches';
 import { fetchAccessPackages, saveAccessPackage, getAvailableRetailCategories, RETAIL_COMPANY_CATEGORY_IDS, type AccessPackage } from '@/lib/accessPackages';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { DataTable, type Column } from '@/components/ui/DataTable';
@@ -23,7 +23,7 @@ import { DocumentProfilePage } from '@/pages/quotation/CompanyProfilePage';
 import { ProfilesCreatedPanel } from '@/pages/admin/ProfilesCreatedPanel';
 import { RetailRolesPanel } from '@/pages/admin/RetailRolesPanel';
 import {
-  ADMIN_RESERVED_MODULES, COMPANY_MODULES, MODULE_CATALOG, PERM_CATEGORIES, PLATFORM_MODULE_KEYS, SUPPORT_BLOCKED_MODULES, VISIBLE_MODULES,
+  ADMIN_RESERVED_MODULES, COMPANY_MODULES, MODULE_CATALOG, subModulesOf, withSubMenus, withSubsAfterHeading, PERM_CATEGORIES, PLATFORM_MODULE_KEYS, SUPPORT_BLOCKED_MODULES, VISIBLE_MODULES,
   emptyMatrix, fullMatrix, matrixToPayload, rowsToMatrix,
   type PermAction, type PermMatrix,
 } from '@/config/permissions';
@@ -454,6 +454,11 @@ export function UsersPage({ embeddedCompanyId, people }: { embeddedCompanyId?: s
 
     setSaving(false);
     setShowForm(false);
+    // a new user starts with no menus: open their menus right away (only the menus their company has are offered)
+    if (!form.id && savedUserId && form.role === 'USER'
+      && confirm(`${form.full_name || form.email} is saved.\n\nChoose the menus this person may use now? (Only the menus of their company are offered.)`)) {
+      navigate(`/admin/access?user=${savedUserId}${targetCompanyId ? `&company=${targetCompanyId}` : ''}`);
+    }
   };
 
   // Permanent: removes the BI user and their Google sign-in (erp_delete_user enforces who may do this).
@@ -1217,7 +1222,7 @@ export function CompaniesPage() {
     setRetailOn(pkg.retail_enabled);
     setAttendanceOn(pkg.attendance_enabled);
     setSupportOpen(pkg.support_open);
-    const biAllowed = pkg.bi_modules.filter((k) => !gBi.has(k));
+    const biAllowed = withSubMenus(pkg.bi_modules).filter((k) => !gBi.has(k));
     const retailAllowed = pkg.retail_menus.filter((k) => !gRetail.has(k));
     setSelectedBi(new Set(biAllowed));
     setSelectedRetail(new Set(retailAllowed));
@@ -2340,12 +2345,29 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
     });
     return () => { live = false; };
   }, [isSuperAdmin, retailEnabled, attendanceEnabled, companyId]);
+  // the menus the Super Admin did not give this company (Company Management): never given to its users
+  const [planOff, setPlanOff] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    let live = true;
+    void fetchPlanOff(companyId).then((keys) => { if (live) setPlanOff(new Set(keys)); });
+    return () => { live = false; };
+  }, [companyId]);
+  const notInPlan = useCallback((key: string) => {
+    if (planOff.has(key)) return true;
+    const parent = MODULE_CATALOG.find((d) => d.key === key)?.parent;
+    return !!parent && planOff.has(parent) && !!MODULE_CATALOG.find((d) => d.key === key)?.sub;
+  }, [planOff]);
   const platformOff = useCallback((key: string): string | null => {
-    if (!target.retail && RETAIL_LINKED_MODULES.includes(key)) return 'Retail Store';
-    if (!target.attendance && ATTENDANCE_LINKED_MODULES.includes(key)) return 'AI Attendance';
+    if (!target.retail && RETAIL_LINKED_MODULES.includes(key)) return 'Retail Store is off for this company';
+    if (!target.attendance && ATTENDANCE_LINKED_MODULES.includes(key)) return 'AI Attendance is off for this company';
+    if (notInPlan(key)) return 'Not in this company\'s menus (Company Management)';
     return null;
-  }, [target]);
-  const activeModules = VISIBLE_MODULES;
+  }, [target, notInPlan]);
+  // a Company Admin sees only the menus their company has; the inside menus sit right under their heading
+  const activeModules = useMemo(
+    () => withSubsAfterHeading(isSuperAdmin ? VISIBLE_MODULES : VISIBLE_MODULES.filter((m) => !notInPlan(m.key))),
+    [isSuperAdmin, notInPlan],
+  );
   const [find, setFind] = useState('');
   const findText = find.trim().toLowerCase();
   const [matrix, setMatrix] = useState<PermMatrix>(emptyMatrix);
@@ -2441,7 +2463,7 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
   const applyPackageViews = (pkgId: string) => {
     const pkg = packages.find((p) => p.id === pkgId);
     if (!pkg || isSuperTarget) return;
-    const modSet = new Set(pkg.bi_modules);
+    const modSet = new Set(withSubMenus(pkg.bi_modules));
     setMatrix((prev) => {
       const next = { ...prev };
       activeModules.forEach((m) => {
@@ -2469,6 +2491,13 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
       } else if (Object.entries(patch).some(([a, v]) => a !== 'view' && v)) {
         next[key] = { ...next[key], view: true };
       }
+      // a heading takes its inside menus with it: off = all off; switched on = all on (untick the ones not wanted)
+      const subs = subModulesOf(key);
+      if (subs.length && patch.view === false) subs.forEach((c) => { next[c.key] = { view: false, create: false, edit: false, delete: false, approve: false, export: false }; });
+      if (subs.length && patch.view === true && !prev[key]?.view) subs.forEach((c) => { if (!platformOff(c.key)) next[c.key] = { ...next[c.key], view: true }; });
+      // an inside menu switched on switches its heading on
+      const def = MODULE_CATALOG.find((d) => d.key === key);
+      if (def?.sub && def.parent && next[key].view && !next[def.parent]?.view) next[def.parent] = { ...next[def.parent], view: true };
       return next;
     });
   };
@@ -2544,7 +2573,10 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
         const renderCategoryCard = (cat: string) => {
           const mods = activeModules.filter((m) => m.category === cat);
           // the search only narrows the rows that are shown; the counts and Select All stay about the whole category
-          const shown = findText && !cat.toLowerCase().includes(findText) ? mods.filter((m) => m.label.toLowerCase().includes(findText)) : mods;
+          // the inside menus of a heading show only while the heading is on (and always when searching)
+          const shown = (findText && !cat.toLowerCase().includes(findText) ? mods.filter((m) => m.label.toLowerCase().includes(findText)) : mods)
+            .filter((m) => !m.sub || !m.parent || !!findText || (matrix[m.parent]?.view && !fullOff.has(m.parent)));
+          const heads = mods.filter((m) => !m.sub);
           if (shown.length === 0) return null;
           const isCollapsed = collapsed.has(cat) && !findText;
           const selectable = isSuperTarget ? [] : mods.filter((m) => !lockedForCaller(m.key) && !platformOff(m.key));
@@ -2575,7 +2607,7 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
                   {isCollapsed ? <ChevronRight size={14} className="text-slate-400 shrink-0" /> : <ChevronDown size={14} className="text-slate-400 shrink-0" />}
                   <span className={`text-xs font-bold ${theme.headerText} uppercase tracking-wider truncate`}>{cat}</span>
                   {cat === 'Sales Pipeline Columns' && <span className="ml-1 text-[10px] font-medium normal-case text-slate-500">· the columns inside Sales Pipelines</span>}
-                  <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${theme.badgeBg} ${theme.badgeText} shrink-0`}>{viewOn}/{mods.length}</span>
+                  <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${theme.badgeBg} ${theme.badgeText} shrink-0`}>{heads.filter((m) => selectable.includes(m) && matrix[m.key]?.view).length}/{heads.length}</span>
                 </button>
                 <TriCheckbox checked={allOn} indeterminate={someOn} disabled={selectable.length === 0}
                   label="Select All" accentClass={theme.accent}
@@ -2618,7 +2650,7 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
                     // A module that is fully off has no rights for anybody, so its row is shown switched off and locked.
                     const f = isOff ? emptyFlags0 : matrix[m.key];
                     return (
-                      <div key={m.key} className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 py-1.5 ${theme.rowHover} transition-colors`}>
+                      <div key={m.key} className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-1 py-1.5 ${m.sub ? 'pl-9 pr-3 bg-slate-50/60' : 'px-3'} ${theme.rowHover} transition-colors`}>
                         <label className="flex items-center gap-2 min-w-[9.5rem] cursor-pointer">
                           <button type="button" role="switch" aria-checked={f.view} disabled={locked || isSuperTarget || isOff} aria-label={m.label}
                             onClick={() => setModule(m.key, { view: !f.view })}
@@ -2626,9 +2658,11 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
                             style={{ height: '18px', width: '32px' }}>
                             <span className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white shadow transition-all ${f.view ? 'left-[15px]' : 'left-0.5'}`} />
                           </button>
-                          <span className="text-xs font-semibold text-slate-800 truncate">{m.label}</span>
+                          <span className={`truncate ${m.sub ? 'text-[11px] font-medium text-slate-700' : 'text-xs font-semibold text-slate-800'}`}>{m.sub ? `↳ ${m.label}` : m.label}</span>
+                          {!m.sub && subModulesOf(m.key).length > 0 && f.view && <span className="text-[10px] text-slate-400 whitespace-nowrap">{subModulesOf(m.key).filter((c) => matrix[c.key]?.view).length}/{subModulesOf(m.key).length} menus inside</span>}
                           {locked && <Lock size={12} className="text-slate-400 shrink-0" />}
-                          {byCompany && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 whitespace-nowrap" title={`${byCompany} is switched off for this company. Switch it on in Company Management to use this menu.`}>{byCompany} is off for this company</span>}
+                          {byCompany && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 whitespace-nowrap" title={`${byCompany}. Switch it on in Company Management to use this menu.`}>{byCompany}</span>}
+                          {m.key === 'retail-store' && !byCompany && <span className="text-[10px] text-slate-400 whitespace-nowrap" title="Which Retail Store menus each person sees is set inside the Retail Store, on its Access page">menus inside: Retail Store › Access</span>}
                           {!byCompany && fullOff.has(m.key) && <span className="rounded-full bg-red-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-red-700 whitespace-nowrap" data-testid="off-badge">Off for everyone</span>}
                           {PIPELINE_ONLY[m.key] && <span className="text-[10px] text-slate-400 whitespace-nowrap" title="No sidebar entry — this permission controls the Sales Pipeline column, KPI tile and list access">via Sales Pipeline</span>}
                         </label>

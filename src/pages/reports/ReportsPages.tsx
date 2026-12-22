@@ -8,6 +8,7 @@ import { supabase } from '@/lib/supabase';
 import { exportCsv } from '@/lib/reportExport';
 import { formatINR, todayISO } from '@/lib/format';
 import { useAuth } from '@/contexts/AuthContext';
+import { moduleForPage } from '@/components/auth/RequireModule';
 import { useGlobalDateFilter } from '@/contexts/DateRangeContext';
 import { intersectRange } from '@/lib/globalDate';
 import { useHeaderKpis } from '@/contexts/HeaderKpiContext';
@@ -19,12 +20,13 @@ type ReportData = {
   customers: any[]; inventory: any; pnl: any;
 };
 const sections: Section[] = ['Overview', 'Sales', 'Production', 'Inventory', 'Machine Utilization', 'Profitability', 'Custom Reports'];
+const SECTION_PATH: Record<Section, string> = { Overview: '/reports/production', Sales: '/reports/sales', Production: '/reports/production', Inventory: '/reports/inventory', 'Machine Utilization': '/reports/machine-utilization', Profitability: '/reports/cost-analysis', 'Custom Reports': '/reports/quality' };
 const monthStart = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-01`; };
 const money = (n: number | string | null | undefined) => formatINR(n ?? 0, { decimals: 'auto' });
 const isOpen = (s: string | null | undefined) => !['Completed','Delivered','Cancelled','Closed','Dispatched'].includes(String(s || ''));
 
 function ReportsPage({ initialSection = 'Overview' as Section }) {
-  const { company } = useAuth();
+  const { company, canView } = useAuth();
   const navigate = useNavigate();
   const [section, setSection] = useState<Section>(initialSection);
   const [from, setFrom] = useState(monthStart());
@@ -196,7 +198,7 @@ function ReportsPage({ initialSection = 'Overview' as Section }) {
         <Button onClick={()=>void load()} disabled={loading}>{loading?'Generating…':'Generate Report'}</Button>
       </div></Card>
     </div>
-    <div className="flex gap-1 overflow-x-auto border-b">{sections.map(s=><button key={s} onClick={()=>{setSection(s);const path:Record<Section,string>={Overview:'/reports/production',Sales:'/reports/sales',Production:'/reports/production',Inventory:'/reports/inventory','Machine Utilization':'/reports/machine-utilization',Profitability:'/reports/cost-analysis','Custom Reports':'/reports/quality'};navigate(path[s]);}} className={'px-3 py-1 text-xs font-semibold border-b-2 whitespace-nowrap '+(section===s?'border-brand-600 text-brand-700':'border-transparent text-slate-500')}>{s}</button>)}</div>
+    <div className="flex gap-1 overflow-x-auto border-b">{sections.filter(s=>canView(moduleForPage(SECTION_PATH[s].slice(1)) ?? 'reports')).map(s=><button key={s} onClick={()=>{setSection(s);navigate(SECTION_PATH[s]);}} className={'px-3 py-1 text-xs font-semibold border-b-2 whitespace-nowrap '+(section===s?'border-brand-600 text-brand-700':'border-transparent text-slate-500')}>{s}</button>)}</div>
     {loading ? <Card className="p-6 text-center text-sm text-slate-500"><BarChart3 className="inline mr-2" size={18}/>Generating report from current Argus BI records…</Card> : <>
       <div className="grid grid-cols-2 xl:grid-cols-5 gap-1.5">
         <Metric title="Total Sales" value={money(salesTotal)} icon={<TrendingUp size={18}/>} tone="blue" note="Posted invoice totals in range"/>
