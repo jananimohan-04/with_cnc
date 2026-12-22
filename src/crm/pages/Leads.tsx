@@ -1,4 +1,5 @@
 import { simCallClick } from "@/lib/simcalls/placeCall";
+import { claimOnCall } from "../lib/claim";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -853,7 +854,7 @@ export default function Leads() {
                       </Link>
                       {lead.phone ? (
                         <span className="flex shrink-0 items-center gap-1">
-                          <a href={`tel:${lead.phone.replace(/[^\d+]/g, "")}`} onClick={simCallClick(lead.phone)} aria-label={`Call ${lead.full_name}`}
+                          <a href={`tel:${lead.phone.replace(/[^\d+]/g, "")}`} onClick={(e) => { void claimOnCall(role, lead); simCallClick(lead.phone ?? "")(e); }} aria-label={`Call ${lead.full_name}`}
                             className="grid size-9 place-items-center rounded-lg bg-brand-50 text-brand-700"><Phone className="size-4" /></a>
                           <a href={`https://wa.me/${whatsappNumber(lead.phone)}`} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${lead.full_name}`}
                             className="grid size-9 place-items-center rounded-lg bg-emerald-50 text-emerald-700"><MessageCircle className="size-4" /></a>

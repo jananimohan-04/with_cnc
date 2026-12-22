@@ -1937,8 +1937,13 @@ async function logContact(ctx: Ctx, req: Req) {
     ? vDateTime(c, 'next_follow_up_at', b.next_follow_up_at) : null;
   c.done();
   need(ctx, PERMISSIONS.NOTE_CREATE);
-  const lead = await getLead(ctx, leadId);
+  let lead = await getLead(ctx, leadId);
   const ch = channel as ContactChannel;
+  // a tele-caller logging a call on a lead nobody owns takes it
+  if (ch === 'call' && !lead.assigned_to && ctx.role === 'salesperson') {
+    const { error: claimError } = await ctx.db.rpc('crm_claim_lead', { p_lead: leadId });
+    if (!claimError) lead = await getLead(ctx, leadId);
+  }
   const note = typeof rawNote === 'string' ? rawNote.trim() : '';
   const metadata: Row = { channel: ch };
   if (outcome) metadata.outcome = outcome;
@@ -1976,6 +1981,19 @@ async function logContact(ctx: Ctx, req: Req) {
     }
   }
   return { ok: true, recorded_as: recordedAs, follow_up_booked: followUpBooked };
+}
+
+/**
+ * POST /leads/:lead_id/claim: a Sales Executive (tele-caller) who calls a lead nobody owns takes it, and from then on
+ * the other tele-callers no longer see it (20270107000000_crm_lead_ownership.sql). Other roles never claim by calling.
+ * Before that database update the call simply goes ahead without claiming.
+ */
+async function claimLead(ctx: Ctx, req: Req) {
+  need(ctx, PERMISSIONS.LEAD_UPDATE_ANY, PERMISSIONS.LEAD_UPDATE_OWN);
+  if (ctx.role !== 'salesperson') return { claimed: false, reason: 'role' };
+  const { data, error } = await ctx.db.rpc('crm_claim_lead', { p_lead: req.params.lead_id });
+  if (error) return { claimed: false, reason: /crm_claim_lead/.test(error.message || '') ? 'not_set_up' : error.message };
+  return data as Row;
 }
 
 /** Calls from the BI SIM Calls module for this lead's number (last 10 digits). Read-only; empty when SIM Calls is
@@ -2106,6 +2124,7 @@ export const leadRoutes: Route[] = [
   { method: 'GET', path: '/leads/:lead_id/notes', handler: listNotes },
   { method: 'POST', path: '/leads/:lead_id/notes', handler: createNote },
   { method: 'POST', path: '/leads/:lead_id/contact', handler: logContact },
+  { method: 'POST', path: '/leads/:lead_id/claim', handler: claimLead },
   { method: 'GET', path: '/leads/:lead_id/sim-calls', handler: leadSimCalls },
   { method: 'POST', path: '/leads/:lead_id/merge', handler: mergeLead },
   { method: 'PATCH', path: '/leads/:lead_id/notes/:note_id', handler: updateNote },

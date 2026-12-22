@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useAuth as useBiAuth } from "@/contexts/AuthContext";
 import { simCallClick } from "@/lib/simcalls/placeCall";
+import { claimOnCall } from "../lib/claim";
+import { useAuth } from "../providers/AuthProvider";
 import { CallDetail } from "@/pages/simcalls/CallDetail";
 import { CalendarClock, FileText, Mail, MessageCircle, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, PlayCircle, StickyNote } from "lucide-react";
 import { api } from "../lib/api";
@@ -96,6 +98,7 @@ export function LeadContactBar({
   // A call made from here goes out through the company SIM (Android app) and is saved in Calls with its recording;
   // the phone sends it after the call, so the list is read again when the person comes back to this screen.
   const { profile } = useBiAuth();
+  const { role } = useAuth();
   const [openCall, setOpenCall] = useState<SimCall | null>(null);
   const refetchSim = sim.refetch;
   useEffect(() => {
@@ -228,7 +231,11 @@ export function LeadContactBar({
         {phone ? (
           <a
             href={`tel:${phone.replace(/[^\d+]/g, "")}`}
-            onClick={simCallClick(phone, () => { if (canLog) start("call"); })}
+            onClick={(e) => {
+              // a tele-caller calling a lead nobody owns takes it (the lead page then shows them as the owner)
+              void claimOnCall(role, lead).then((mine) => { if (mine) onLogged(); });
+              simCallClick(phone, () => { if (canLog) start("call"); })(e);
+            }}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-gradient-to-r from-brand-600 to-brand-700 px-3 text-xs font-semibold text-white shadow-sm hover:from-brand-700 hover:to-brand-800"
           >
             <Phone className="size-3.5" aria-hidden /> Call

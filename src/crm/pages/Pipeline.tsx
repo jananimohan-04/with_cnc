@@ -1,4 +1,6 @@
 import { simCallClick } from "@/lib/simcalls/placeCall";
+import { claimOnCall } from "../lib/claim";
+import { PipelineCalendar, PipelineList, StageCounts, ViewTabs, type PipelineView } from "../components/PipelineViews";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -101,7 +103,7 @@ const inrShort = (n: number) =>
   n >= 1e7 ? `₹${(n / 1e7).toFixed(n >= 1e8 ? 0 : 1)}Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(n >= 1e6 ? 0 : 1)}L` : inr(n);
 
 // ================================================================== one card
-function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd, onNext, onLost, onHover, onDocType, onDemoDate }: {
+function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd, onNext, onLost, onHover, onDocType, onDemoDate, onCall }: {
   lead: Lead;
   stage: Stage;
   movable: boolean;
@@ -115,6 +117,8 @@ function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd
   onHover: (over: boolean) => void;
   onDocType: (status: LeadStatus) => void;
   onDemoDate: () => void;
+  /** The phone number was tapped (a tele-caller takes an unowned lead by calling it). */
+  onCall?: () => void;
 }) {
   const overdue = lead.next_follow_up_at && new Date(lead.next_follow_up_at) < new Date();
   const next = stage.next ? STAGES.find((s) => s.key === stage.next) : undefined;
@@ -138,7 +142,7 @@ function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd
         {lead.organization ? <p className="truncate text-xs text-ink-2">{lead.organization}</p> : null}
       </Link>
       {lead.phone ? (
-        <a href={`tel:${lead.phone}`} onClick={simCallClick(lead.phone)} className="mt-0.5 flex w-fit max-w-full items-center gap-1 truncate text-xs font-medium text-ink-2 hover:text-brand-600" title="Call">
+        <a href={`tel:${lead.phone}`} onClick={(e) => { onCall?.(); simCallClick(lead.phone ?? "")(e); }} className="mt-0.5 flex w-fit max-w-full items-center gap-1 truncate text-xs font-medium text-ink-2 hover:text-brand-600" title="Call">
           <Phone className="size-3 shrink-0" aria-hidden />{lead.phone}
         </a>
       ) : null}
@@ -217,6 +221,9 @@ export default function Pipeline() {
   const toast = useToast();
 
   const [showLost, setShowLost] = useState(false);
+  // Kanban Board / List View / Calendar, as on the BI Sales Pipeline; a stage tile narrows the list and calendar
+  const [view, setView] = useState<PipelineView>("board");
+  const [stagePick, setStagePick] = useState("");
   const [search, setSearch] = useState("");
   const [owner, setOwner] = useState(""); // "" all, "me", "none", or a user id
   const [source, setSource] = useState("");
@@ -285,6 +292,16 @@ export default function Pipeline() {
   const lostList = shown.get("lost") ?? [];
 
   const lostCount = columns.get("lost")?.length ?? 0;
+  const stageCounts = useMemo(() => Object.fromEntries(ALL_STAGES.map((s) => [s.key, shown.get(s.key)?.length ?? 0])), [shown]);
+  const stageValues = useMemo(() => Object.fromEntries(ALL_STAGES.map((s) => [s.key, (shown.get(s.key) ?? []).reduce((n, l) => n + dealValue(l), 0)])), [shown]);
+  /** The leads of the List and Calendar views: the filters above, the picked stage (Lost only with Show Lost or when picked). */
+  const flatLeads = useMemo(() => ALL_STAGES
+    .filter((s) => (stagePick ? s.key === stagePick : s.key !== "lost" || showLost))
+    .flatMap((s) => shown.get(s.key) ?? []), [shown, stagePick, showLost]);
+  const callFromList = (lead: Lead, event: React.MouseEvent) => {
+    void claimOnCall(role, lead).then((mine) => { if (mine) void board.refetch(); });
+    simCallClick(lead.phone ?? "")(event);
+  };
   const shownStages = showLost ? ALL_STAGES : STAGES;
   const totalOnBoard = shownStages.reduce((n, s) => n + (shown.get(s.key)?.length ?? 0), 0);
 
@@ -435,7 +452,10 @@ export default function Pipeline() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="font-display text-lg font-extrabold text-ink">Sales Pipeline</h1>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="font-display text-lg font-extrabold text-ink">Sales Pipeline</h1>
+          <ViewTabs view={view} onChange={setView} />
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant={showLost ? "primary" : "secondary"} size="sm" onClick={() => setShowLost((v) => !v)} aria-pressed={showLost}>
             <XCircle className="size-4" aria-hidden />
@@ -452,6 +472,11 @@ export default function Pipeline() {
           ) : null}
         </div>
       </div>
+
+      {board.data && board.data.data.length > 0 ? (
+        <StageCounts stages={ALL_STAGES} counts={stageCounts} values={stageValues} active={stagePick}
+          onPick={(key) => { setStagePick(key); if (key && view === "board") setView("list"); if (key === "lost") setShowLost(true); }} />
+      ) : null}
 
       {board.data && board.data.data.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -515,6 +540,10 @@ export default function Pipeline() {
             action={<Link to="/crm/leads"><Button variant="outline" size="sm">Open Leads</Button></Link>}
           />
         </Card>
+      ) : view === "list" ? (
+        <PipelineList leads={flatLeads} stageFor={(l) => stageOf(l.status)} valueOf={dealValue} onCall={callFromList} />
+      ) : view === "calendar" ? (
+        <PipelineCalendar leads={flatLeads} stageFor={(l) => stageOf(l.status)} />
       ) : (
         <div className="grid grid-flow-col auto-cols-[minmax(235px,1fr)] gap-3 overflow-x-auto pb-1" aria-label={`Sales pipeline, ${totalOnBoard} leads`}>
           {shownStages.map((stage) => {
@@ -576,6 +605,7 @@ export default function Pipeline() {
                         }}
                         onDocType={(status) => void saveMove(lead, status, stage, fullIndex(stage.key, index))}
                         onDemoDate={() => openDemo(lead, null)}
+                        onCall={() => void claimOnCall(role, lead).then((mine) => { if (mine) void board.refetch(); })}
                       />
                     </div>
                   ))}
