@@ -20,7 +20,6 @@ import {
   LogOut,
   PanelLeft,
   Plug,
-  Search,
   Settings,
   ShieldCheck,
   SquarePen,
@@ -392,17 +391,6 @@ export function Topbar({ onOpenMobile }: { onOpenMobile: () => void }) {
         className="rounded-xl p-2 text-ink-2 hover:bg-slate-100 transition lg:hidden cursor-pointer"
       >
         <PanelLeft className="size-5" aria-hidden />
-      </button>
-
-      {/* Global Quick Search Shortcut */}
-      <button
-        type="button"
-        onClick={() => navigate("/crm/leads")}
-        className="hidden items-center gap-2.5 rounded-xl border border-line bg-slate-50/80 px-3.5 py-1.5 text-xs font-medium text-ink-3 transition hover:bg-white hover:border-line-strong hover:text-ink shadow-2xs sm:flex cursor-pointer"
-      >
-        <Search className="size-3.5" aria-hidden />
-        Search leads & contacts…
-        <kbd className="ml-3 rounded-md border border-line bg-white px-1.5 py-0.5 font-mono text-[10px] text-ink-2 font-bold shadow-2xs">/</kbd>
       </button>
 
       {/* A page can put its own items here, just before the bell (the Sales Pipeline shows its stage counts) */}
