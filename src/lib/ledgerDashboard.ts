@@ -203,8 +203,12 @@ export interface Statement { rows: StatementRow[]; opening: number; debit: numbe
 /** Party statement: everything before `from` is rolled into the opening balance, the rest runs chronologically. */
 export function statementFor(lines: LedgerLine[], party: string, from?: string, to?: string): Statement {
   const mine = lines.filter(l => nameKey(l.party) === nameKey(party));
-  const opening = r2(mine.filter(l => from && l.date && l.date < from).reduce((n, l) => n + l.debit - l.credit, 0));
-  const inRange = mine.filter(l => (!from || !l.date || l.date >= from) && (!to || !l.date || l.date <= to))
+  // The opening row is everything before From, plus the opening balance entered for the party (Opening Balances page):
+  // with no From date, or one on or before the opening date, that entry is still the starting point, not a line below it.
+  const broughtForward = (l: LedgerLine) => (!!from && !!l.date && l.date < from)
+    || (l.source === 'Opening' && (!from || !l.date || l.date <= from));
+  const opening = r2(mine.filter(broughtForward).reduce((n, l) => n + l.debit - l.credit, 0));
+  const inRange = mine.filter(l => !broughtForward(l) && (!from || !l.date || l.date >= from) && (!to || !l.date || l.date <= to))
     .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   let bal = opening, debit = 0, credit = 0;
   const rows = inRange.map(l => { bal = r2(bal + l.debit - l.credit); debit = r2(debit + l.debit); credit = r2(credit + l.credit); return { ...l, balance: bal }; });
