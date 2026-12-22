@@ -451,12 +451,15 @@ export default function Pipeline() {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="font-display text-lg font-extrabold text-ink">Sales Pipeline</h1>
-          <ViewTabs view={view} onChange={setView} />
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+      {/* title, view switch, the stage counts and the buttons share one line (it wraps only on narrow screens) */}
+      <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap">
+        <h1 className="shrink-0 font-display text-lg font-extrabold text-ink">Sales Pipeline</h1>
+        <ViewTabs view={view} onChange={setView} />
+        {board.data && board.data.data.length > 0 ? (
+          <StageCounts stages={ALL_STAGES} counts={stageCounts} values={stageValues} active={stagePick}
+            onPick={(key) => { setStagePick(key); if (key && view === "board") setView("list"); if (key === "lost") setShowLost(true); }} />
+        ) : <div className="flex-1" />}
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button variant={showLost ? "primary" : "secondary"} size="sm" onClick={() => setShowLost((v) => !v)} aria-pressed={showLost}>
             <XCircle className="size-4" aria-hidden />
             {showLost ? "Hide Lost" : `Show Lost${lostCount ? ` (${lostCount})` : ""}`}
@@ -472,11 +475,6 @@ export default function Pipeline() {
           ) : null}
         </div>
       </div>
-
-      {board.data && board.data.data.length > 0 ? (
-        <StageCounts stages={ALL_STAGES} counts={stageCounts} values={stageValues} active={stagePick}
-          onPick={(key) => { setStagePick(key); if (key && view === "board") setView("list"); if (key === "lost") setShowLost(true); }} />
-      ) : null}
 
       {board.data && board.data.data.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2">

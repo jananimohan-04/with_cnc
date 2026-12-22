@@ -39,7 +39,10 @@ export function ViewTabs({ view, onChange }: { view: PipelineView; onChange: (v:
 }
 
 // ------------------------------------------------------------------------------------------- counts
-/** One tile per stage: how many leads and their value. A click shows that stage in the List view (again: all). */
+/** Short names so every count fits on the title line (the full name is in the tooltip). */
+const SHORT: Record<string, string> = { demo: "Demo", docs: "Quote / Inv", paid: "Paid" };
+
+/** One small count per stage (in the title line): how many leads, value on hover. A click shows that stage in the List view. */
 export function StageCounts({ stages, counts, values, active, onPick }: {
   stages: StageInfo[];
   counts: Record<string, number>;
@@ -48,27 +51,24 @@ export function StageCounts({ stages, counts, values, active, onPick }: {
   onPick: (key: string) => void;
 }) {
   const total = stages.reduce((n, s) => n + (counts[s.key] ?? 0), 0);
+  const pill = "no-glass flex shrink-0 items-center gap-1.5 rounded-lg border !bg-white py-1 pl-1 pr-2.5 text-left shadow-sm transition hover:shadow-md";
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7" aria-label="Leads in each stage">
-      <button type="button" onClick={() => onPick("")}
-        className={`no-glass flex items-center gap-2.5 rounded-xl border-2 !bg-white px-3 py-2 text-left shadow-sm transition hover:shadow-md ${active === "" ? "border-slate-700 ring-2 ring-slate-300" : "border-slate-200"}`}>
-        <span className="min-w-0">
-          <span className="block text-[11px] font-bold uppercase tracking-wide text-ink-2">All leads</span>
-          <span className="block text-xl font-black text-ink">{total.toLocaleString("en-IN")}</span>
-        </span>
+    <div className="scroll-thin flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5" aria-label="Leads in each stage">
+      <button type="button" onClick={() => onPick("")} title="All leads"
+        className={`${pill} pl-2.5 ${active === "" ? "border-slate-700 ring-2 ring-slate-300" : "border-slate-200"}`}>
+        <span className="text-[11px] font-bold uppercase text-ink-2">All</span>
+        <span className="text-sm font-black text-ink">{total.toLocaleString("en-IN")}</span>
       </button>
       {stages.map((s) => {
         const Icon = s.icon;
         const on = active === s.key;
         return (
-          <button key={s.key} type="button" onClick={() => onPick(on ? "" : s.key)} title={`Show ${s.title} in the list`}
-            className={`no-glass flex items-center gap-2.5 rounded-xl border-2 !bg-white px-3 py-2 text-left shadow-sm transition hover:shadow-md ${on ? "border-brand-500 ring-2 ring-brand-300" : "border-slate-200"}`}>
-            <span className={`grid size-9 shrink-0 place-items-center rounded-lg bg-gradient-to-br text-white ${s.tile}`}><Icon className="size-4" aria-hidden /></span>
-            <span className="min-w-0">
-              <span className="block truncate text-[11px] font-bold uppercase tracking-wide text-ink-2">{s.title}</span>
-              <span className="block text-xl font-black leading-tight text-ink">{(counts[s.key] ?? 0).toLocaleString("en-IN")}</span>
-              {values[s.key] ? <span className="block truncate text-[11px] font-semibold text-ink-3">{inr(values[s.key])}</span> : null}
-            </span>
+          <button key={s.key} type="button" onClick={() => onPick(on ? "" : s.key)}
+            title={`${s.title}: ${counts[s.key] ?? 0} lead${counts[s.key] === 1 ? "" : "s"}${values[s.key] ? `, ${inr(values[s.key])}` : ""}. Click to show them in the list`}
+            className={`${pill} ${on ? "border-brand-500 ring-2 ring-brand-300" : "border-slate-200"}`}>
+            <span className={`grid size-6 shrink-0 place-items-center rounded-md bg-gradient-to-br text-white ${s.tile}`}><Icon className="size-3.5" aria-hidden /></span>
+            <span className="whitespace-nowrap text-[11px] font-bold uppercase text-ink-2">{SHORT[s.key] ?? s.title}</span>
+            <span className="text-sm font-black text-ink">{(counts[s.key] ?? 0).toLocaleString("en-IN")}</span>
           </button>
         );
       })}
