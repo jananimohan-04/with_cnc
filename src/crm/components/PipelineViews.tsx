@@ -22,13 +22,14 @@ export type PipelineView = "board" | "list" | "calendar";
 const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 
 // ------------------------------------------------------------------------------------------- view switch
-export function ViewTabs({ view, onChange }: { view: PipelineView; onChange: (v: PipelineView) => void }) {
+/** `compact`: the smaller size used in the top bar. */
+export function ViewTabs({ view, onChange, compact = false }: { view: PipelineView; onChange: (v: PipelineView) => void; compact?: boolean }) {
   const tabs: [PipelineView, string][] = [["board", "Kanban Board"], ["list", "List View"], ["calendar", "Calendar"]];
   return (
-    <div className="no-glass flex shrink-0 rounded-lg border border-indigo-300 !bg-indigo-100 p-0.5 shadow-sm sm:p-1" role="tablist" aria-label="Pipeline view">
+    <div className={`no-glass flex shrink-0 rounded-lg border border-indigo-300 !bg-indigo-100 p-0.5 shadow-sm ${compact ? "" : "sm:p-1"}`} role="tablist" aria-label="Pipeline view">
       {tabs.map(([key, label]) => (
         <button key={key} type="button" role="tab" aria-selected={view === key} onClick={() => onChange(key)}
-          className={`rounded-md px-2.5 py-1 text-xs font-bold transition-all sm:px-4 sm:py-1.5 sm:text-sm ${
+          className={`whitespace-nowrap rounded-md font-bold transition-all ${compact ? "px-2.5 py-1 text-xs" : "px-2.5 py-1 text-xs sm:px-4 sm:py-1.5 sm:text-sm"} ${
             view === key ? "bg-brand-600 text-white shadow-md shadow-brand-500/30 ring-2 ring-brand-500/40" : "text-indigo-800 hover:bg-indigo-200 hover:text-indigo-950"
           }`}>
           {label}

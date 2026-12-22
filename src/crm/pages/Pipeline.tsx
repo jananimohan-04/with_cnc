@@ -447,27 +447,7 @@ export default function Pipeline() {
     if (canMove && lead) moveTo(lead, target, fullIndex(target.key, index));
   };
 
-  if (board.error && !board.data) {
-    return (
-      <ErrorState title="Couldn't load the board" description={board.errorMessage} onRetry={() => void board.refetch()} />
-    );
-  }
-
-  return (
-    <div className="space-y-3">
-      {/* title, view switch, the stage counts and the buttons share one line (it wraps only on narrow screens) */}
-      <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap">
-        <h1 className="shrink-0 font-display text-lg font-extrabold text-ink">Sales Pipeline</h1>
-        <ViewTabs view={view} onChange={setView} />
-        {(() => {
-          if (!board.data || board.data.data.length === 0) return <div className="flex-1" />;
-          const counts = (
-            <StageCounts stages={ALL_STAGES} counts={stageCounts} values={stageValues} active={stagePick}
-              onPick={(key) => { setStagePick(key); if (key && view === "board") setView("list"); if (key === "lost") setShowLost(true); }} />
-          );
-          // top bar when there is one (desktop and phone alike); otherwise on this line as before
-          return topbarSlot ? <>{createPortal(counts, topbarSlot)}<div className="flex-1" /></> : counts;
-        })()}
+  const pageButtons = (
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button variant={showLost ? "primary" : "secondary"} size="sm" onClick={() => setShowLost((v) => !v)} aria-pressed={showLost}>
             <XCircle className="size-4" aria-hidden />
@@ -483,7 +463,37 @@ export default function Pipeline() {
             </Link>
           ) : null}
         </div>
-      </div>
+  );
+
+  if (board.error && !board.data) {
+    return (
+      <ErrorState title="Couldn't load the board" description={board.errorMessage} onRetry={() => void board.refetch()} />
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      {(() => {
+        const hasLeads = Boolean(board.data && board.data.data.length > 0);
+        // title, view switch and stage counts: one line in the top bar, before the bell (on this page when there is no top bar)
+        const titleLine = (
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <h1 className="shrink-0 whitespace-nowrap font-display text-lg font-extrabold text-ink">Sales Pipeline</h1>
+            <ViewTabs view={view} onChange={setView} compact />
+            {hasLeads ? (
+              <StageCounts stages={ALL_STAGES} counts={stageCounts} values={stageValues} active={stagePick}
+                onPick={(key) => { setStagePick(key); if (key && view === "board") setView("list"); if (key === "lost") setShowLost(true); }} />
+            ) : null}
+          </div>
+        );
+        return (
+          <>
+            {topbarSlot ? createPortal(titleLine, topbarSlot) : titleLine}
+            {/* with leads the buttons sit at the end of the filter line below; on an empty board they need their own line */}
+            {hasLeads ? null : <div className="flex justify-end">{pageButtons}</div>}
+          </>
+        );
+      })()}
 
       {board.data && board.data.data.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -521,6 +531,7 @@ export default function Pipeline() {
               Lost <b>{lostList.length}</b>
             </span>
           </div>
+          {pageButtons}
         </div>
       ) : null}
 
