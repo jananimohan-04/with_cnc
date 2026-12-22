@@ -15,6 +15,7 @@ const LeadDetail = lazy(() => import("./pages/LeadDetail"));
 const Pipeline = lazy(() => import("./pages/Pipeline"));
 const FollowUps = lazy(() => import("./pages/FollowUps"));
 const MyDay = lazy(() => import("./pages/MyDay"));
+const CallReports = lazy(() => import("./pages/CallReports"));
 const Calendar = lazy(() => import("./pages/Calendar"));
 const Team = lazy(() => import("./pages/Team"));
 const Integrations = lazy(() => import("./pages/Integrations"));
@@ -98,6 +99,16 @@ export function CrmApp() {
             <Lazy>
               <RequirePermission anyOf={[PERMISSIONS.LEAD_READ]}>
                 <Pipeline />
+              </RequirePermission>
+            </Lazy>
+          }
+        />
+        <Route
+          path="call-reports"
+          element={
+            <Lazy>
+              <RequirePermission anyOf={[PERMISSIONS.LEAD_READ]}>
+                <CallReports />
               </RequirePermission>
             </Lazy>
           }

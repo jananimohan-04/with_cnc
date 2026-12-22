@@ -67,6 +67,10 @@
       "schedule": "45 20 * * *"
     },
     {
+      "path": "/api/simcalls/cron/daily-report",
+      "schedule": "30 15 * * *"
+    },
+    {
       "path": "/api/crm/cron/automations",
       "schedule": "30 3 * * *"
     }

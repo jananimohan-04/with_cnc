@@ -9,6 +9,8 @@
  *   POST /api/simcalls/recording/finish   { token, callId, startedAt }             -> attaches it to the call
  *   POST /api/simcalls/transcribe         { callId, again? }  (signed-in BI user)       -> { transcript, summary }
  *                                         turns the recording of a call the person can open into text
+ *   POST /api/simcalls/daily-report       { date?, scope?, again? } (signed-in BI user)  -> the day's call report
+ *   GET  /api/simcalls/cron/daily-report                                          makes today's report (CRON_SECRET)
  *   GET  /api/simcalls/cron/retention                                             deletes recordings past the
  *                                                                                  company's "keep N days" (CRON_SECRET)
  *
@@ -510,6 +512,224 @@ module.exports = function mountSimCalls(app, SB, deps = {}) {
       }
       if (!english) return fail(res, new Error('The transcript could not be translated. Try again in a minute.'), 502);
       res.json({ ok: true, english });
+    } catch (e) { fail(res, e); }
+  });
+
+  // ---------------------------------------------------------------- daily call report (CRM > Call Reports)
+  // What the tele-callers talked about on one day, short and easy to read: made from the call transcripts.
+  // Calls with a recording but no transcript yet are turned into text first (as many as time allows).
+  // The whole-company report is for managers (SIM Calls "Approve", or administrators); everyone else gets the
+  // report of their own calls. Saved in sim_call_reports and made again every night (cron) and on request.
+  const IST_MS = 5.5 * 3600000;
+  const istDate = (d = new Date()) => new Date(d.getTime() + IST_MS).toISOString().slice(0, 10);
+  const dayRange = (date) => {
+    const from = new Date(`${date}T00:00:00+05:30`);
+    return [from.toISOString(), new Date(from.getTime() + 86400000).toISOString()];
+  };
+  const ZERO = '00000000-0000-0000-0000-000000000000';
+
+  /** Turns one recorded call into text (quick services only) and saves it. True when it now has a transcript. */
+  async function autoTranscribe(call) {
+    try {
+      if (!call.recording_path || (!geminiKey() && !groqKey())) return false;
+      const ext = String(call.recording_path.split('.').pop() || '').toLowerCase();
+      if (!TEXT_EXT.has(ext)) return false;
+      const { data: blob, error } = await db().storage.from(BUCKET).download(call.recording_path);
+      if (error || !blob || blob.size > (geminiKey() ? 14 * 1024 * 1024 : TEXT_MAX_BYTES)) return false;
+      const audio = await blob.arrayBuffer();
+      let result = null;
+      if (geminiKey()) { result = await geminiTranscribe(audio, ext); if (!result.ok) result = null; }
+      if (!result && groqKey()) { result = await groqTranscribe(audio, ext, 'auto'); if (!result.ok) result = null; }
+      if (!result) return false;
+      // no speech: saved as a dash so it is not tried again every time
+      const transcript = result.transcript || '-';
+      await db().from('sim_calls').update({ transcript, transcript_summary: result.summary || '', transcript_at: new Date().toISOString() }).eq('id', call.id);
+      call.transcript = transcript; call.transcript_summary = result.summary || '';
+      return true;
+    } catch (e) { console.error('[simcalls] auto transcribe failed', e.message); return false; }
+  }
+
+  async function askReport(prompt) {
+    const RULES = 'You write a short daily report for a sales manager about the phone calls their tele-callers made today. '
+      + 'Calls can be in Tamil, Hindi or English; write the report in simple English. Use only what is in the calls. '
+      + 'Reply with JSON only: {"overview": "2 or 3 plain sentences about the day", '
+      + '"callers": [{"name": "", "summary": "1 or 2 sentences: how their day went"}], '
+      + '"interested": [{"customer": "", "phone": "", "what": "what they want, prices or quantities", "caller": ""}], '
+      + '"follow_ups": [{"customer": "", "phone": "", "when": "as said, or empty", "what": "", "caller": ""}], '
+      + '"issues": ["complaints, problems or lost deals, short"], '
+      + '"tips": ["at most 3 short suggestions for tomorrow"]}. Keep every text short. Leave a list empty when there is nothing.';
+    const parse = (t) => { const m = String(t || '').match(/\{[\s\S]*\}/); try { return m ? JSON.parse(m[0]) : null; } catch (_e) { return null; } };
+    if (groqKey()) {
+      const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${groqKey()}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').trim(), ...(/gpt-oss/i.test(String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b')) ? { reasoning_effort: 'low' } : {}),
+          temperature: 0.2, max_tokens: 4000, response_format: { type: 'json_object' },
+          messages: [{ role: 'system', content: RULES }, { role: 'user', content: prompt }],
+        }),
+      });
+      const j = await r.json().catch(() => ({}));
+      const out = parse(j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content);
+      if (out) return out;
+      if (!geminiKey()) { const e = new Error(String((j.error && j.error.message) || 'The report could not be written.')); e.status = r.status; throw e; }
+    }
+    if (geminiKey()) {
+      const model = String(process.env.GEMINI_TRANSCRIBE_MODEL || 'gemini-3.5-flash-lite').trim();
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey() },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: RULES + '\n\n' + prompt }] }], generationConfig: { temperature: 0.2, responseMimeType: 'application/json' } }),
+      });
+      const j = await r.json().catch(() => ({}));
+      const out = parse(((((j.candidates || [])[0] || {}).content || {}).parts || []).map((p) => p.text || '').join(''));
+      if (out) return out;
+      const e = new Error(String((j.error && j.error.message) || 'The report could not be written.')); e.status = r.status; throw e;
+    }
+    throw new Error('Reports are not switched on yet: the AI service key is missing. Ask your administrator.');
+  }
+
+  /**
+   * Makes (and saves) the report of one day. scopeUser = a company_users id for "my calls", null for the whole company.
+   * budgetMs: how long may be spent turning recordings into text first.
+   */
+  async function buildDailyReport(companyId, date, scopeUser, budgetMs, by) {
+    const started = Date.now();
+    const [from, to] = dayRange(date);
+    let q = db().from('sim_calls').select('id, user_id, number, number_key, contact_name, direction, started_at, duration_sec, recording_path, transcript, transcript_summary')
+      .eq('company_id', companyId).gte('started_at', from).lt('started_at', to).order('started_at').limit(400);
+    if (scopeUser) q = q.eq('user_id', scopeUser);
+    const { data: calls, error } = await q;
+    if (error) {
+      if (/transcript/.test(error.message)) throw new Error('Transcripts are not set up yet. Ask your administrator to run the SIM Calls transcripts update.');
+      throw error;
+    }
+    const list = calls || [];
+    // the recordings not turned into text yet, newest first, while time allows
+    for (const c of [...list].reverse()) {
+      if (Date.now() - started > budgetMs) break;
+      if (!c.transcript && c.recording_path) await autoTranscribe(c);
+    }
+
+    const userIds = [...new Set(list.map((c) => c.user_id).filter(Boolean))];
+    const keys = [...new Set(list.map((c) => c.number_key).filter(Boolean))];
+    const [{ data: people }, leadsRes] = await Promise.all([
+      userIds.length ? db().from('company_users').select('id, full_name, email').in('id', userIds) : { data: [] },
+      keys.length ? db().from('crm_leads').select('id, full_name, organization, phone').eq('company_id', companyId).is('deleted_at', null).limit(5000) : { data: [] },
+    ]);
+    const nameOf = new Map((people || []).map((p) => [p.id, p.full_name || p.email || 'Caller']));
+    const leadOf = new Map();
+    for (const l of (leadsRes && leadsRes.data) || []) {
+      const k = String(l.phone || '').replace(/\D/g, '').slice(-10);
+      if (k && keys.includes(k) && !leadOf.has(k)) leadOf.set(k, l);
+    }
+
+    const talked = list.filter((c) => c.direction !== 'missed' && c.direction !== 'rejected' && c.duration_sec > 0);
+    const withText = list.filter((c) => c.transcript && c.transcript !== '-');
+    const byCaller = new Map();
+    for (const c of list) {
+      const k = c.user_id || 'unknown';
+      const s = byCaller.get(k) || { name: nameOf.get(c.user_id) || 'Unknown caller', calls: 0, talked: 0, minutes: 0, missed: 0, transcribed: 0 };
+      s.calls += 1;
+      if (c.direction === 'missed' || c.direction === 'rejected') s.missed += 1;
+      else if (c.duration_sec > 0) { s.talked += 1; s.minutes += c.duration_sec / 60; }
+      if (c.transcript && c.transcript !== '-') s.transcribed += 1;
+      byCaller.set(k, s);
+    }
+    const stats = {
+      calls: list.length, talked: talked.length, missed: list.filter((c) => c.direction === 'missed' || c.direction === 'rejected').length,
+      minutes: Math.round(talked.reduce((n, c) => n + c.duration_sec, 0) / 60), transcribed: withText.length,
+      recorded: list.filter((c) => c.recording_path).length,
+      callers: [...byCaller.values()].map((s) => ({ ...s, minutes: Math.round(s.minutes) })).sort((a, b) => b.calls - a.calls),
+    };
+
+    let ai = null;
+    if (withText.length) {
+      const lines = withText.map((c) => {
+        const lead = leadOf.get(c.number_key);
+        const who = (lead && (lead.full_name || lead.organization)) || c.contact_name || 'Unknown';
+        const head = `Caller: ${nameOf.get(c.user_id) || 'Unknown'} | Customer: ${who} | Phone: ${c.number} | ${c.direction} | ${Math.round(c.duration_sec / 60)} min | ${new Date(new Date(c.started_at).getTime() + IST_MS).toISOString().slice(11, 16)}`;
+        const body = c.transcript_summary && c.transcript_summary.length > 40 ? c.transcript_summary : String(c.transcript).slice(0, 1500);
+        return `${head}\n${body}`;
+      });
+      // the busiest days are cut to what the model can read; the numbers above still count every call
+      let prompt = '';
+      for (const l of lines) { if (prompt.length + l.length > 60000) break; prompt += l + '\n\n'; }
+      ai = await askReport(`Date: ${date}\nCalls with text: ${withText.length} of ${list.length}\n\n${prompt}`);
+    }
+    const arr = (v) => (Array.isArray(v) ? v : []);
+    const report = {
+      date, stats,
+      overview: ai ? String(ai.overview || '') : (list.length ? 'No call has been turned into text yet, so only the numbers are shown.' : 'No calls on this day.'),
+      callers: ai ? arr(ai.callers).slice(0, 30) : [],
+      interested: ai ? arr(ai.interested).slice(0, 40) : [],
+      follow_ups: ai ? arr(ai.follow_ups).slice(0, 40) : [],
+      issues: ai ? arr(ai.issues).map(String).slice(0, 20) : [],
+      tips: ai ? arr(ai.tips).map(String).slice(0, 3) : [],
+      pending: list.filter((c) => !c.transcript && c.recording_path).length,
+    };
+    const row = { company_id: companyId, report_date: date, scope_user: scopeUser || ZERO, report, calls: list.length, transcribed: withText.length, generated_at: new Date().toISOString(), generated_by: by || null };
+    const { error: saveErr } = await db().from('sim_call_reports').upsert(row, { onConflict: 'company_id,report_date,scope_user' });
+    if (saveErr && !/sim_call_reports/.test(saveErr.message)) throw saveErr;
+    return { ...row, saved: !saveErr };
+  }
+
+  app.post('/api/simcalls/daily-report', async (req, res) => {
+    try {
+      if (!db() || !SB_URL || !SB_PUB) return fail(res, new Error('Not available'), 503);
+      const h = String(req.headers.authorization || '');
+      const token = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
+      const user = token ? await SB.authUserFromToken(token) : null;
+      if (!user) return fail(res, new Error('Your BI session has ended. Sign in again.'), 401);
+      const { data: meRows } = await db().from('company_users').select('id, role, company_id, active_company_id').eq('auth_user_id', user.id).eq('status', 'Active').limit(1);
+      const me = meRows && meRows[0];
+      if (!me) return fail(res, new Error('You cannot open call reports.'), 403);
+      const companyId = me.role === 'SUPER_ADMIN' || me.role === 'SUPPORT' ? me.active_company_id : me.company_id;
+      if (!companyId) return fail(res, new Error('Choose a company in the top bar first.'), 400);
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body && req.body.date)) ? String(req.body.date) : istDate();
+      // the database decides who may see every caller's calls (SIM Calls "Approve"); the rest see their own
+      const asUser = createClient(SB_URL, SB_PUB, { global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false } });
+      const { data: manager } = await asUser.rpc('sim_is_manager');
+      const wantsMine = String(req.body && req.body.scope) === 'mine';
+      const everyone = (!!manager || me.role === 'SUPER_ADMIN' || me.role === 'COMPANY_ADMIN') && !wantsMine;
+      const scopeUser = everyone ? null : me.id;
+      const again = !!(req.body && req.body.again);
+      if (!again) {
+        const { data: saved, error } = await db().from('sim_call_reports').select('*').eq('company_id', companyId).eq('report_date', date).eq('scope_user', scopeUser || ZERO).maybeSingle();
+        if (error && /sim_call_reports/.test(error.message)) return fail(res, new Error('Call reports are not set up yet. Ask your administrator to run the call reports update (20270110000000_sim_call_reports.sql).'), 503);
+        // today's report is made again when it is more than an hour old (calls keep coming in during the day)
+        const stale = saved && date === istDate() && Date.now() - new Date(saved.generated_at).getTime() > 3600000;
+        if (saved && !stale) return res.json({ ok: true, everyone, manager: !!manager || me.role !== 'USER', ...saved });
+        // an old day with no report saved: nothing more will come in, so it is made once
+      }
+      const made = await buildDailyReport(companyId, date, scopeUser, 35000, me.id);
+      res.json({ ok: true, everyone, manager: !!manager || me.role !== 'USER', ...made });
+    } catch (e) {
+      console.error('[simcalls] daily report failed', e.status, e.message);
+      fail(res, new Error(e.status ? reason(e.status, e.message, '').replace('recording could not be turned into text', 'report could not be written') : e.message), e.status ? 502 : 500);
+    }
+  });
+
+  // every night: the whole-company report of the day for each company that had calls
+  app.get('/api/simcalls/cron/daily-report', async (req, res) => {
+    const secret = String(process.env.CRON_SECRET || '');
+    if (!secret || String(req.headers.authorization || '') !== `Bearer ${secret}`) return res.status(401).json({ ok: false });
+    if (!db()) return res.status(503).json({ ok: false });
+    const started = Date.now();
+    try {
+      const date = istDate();
+      const [from, to] = dayRange(date);
+      const { data: rows, error } = await db().from('sim_calls').select('company_id').gte('started_at', from).lt('started_at', to).limit(5000);
+      if (error) throw error;
+      const companies = [...new Set((rows || []).map((r) => r.company_id).filter(Boolean))];
+      const done = [];
+      for (const companyId of companies) {
+        const left = 55000 - (Date.now() - started);
+        if (left < 12000) break;
+        try { await buildDailyReport(companyId, date, null, Math.max(0, left - 15000), null); done.push(companyId); }
+        catch (e) { console.error('[simcalls] nightly report failed', companyId, e.message); }
+      }
+      res.json({ ok: true, date, companies: companies.length, made: done.length });
     } catch (e) { fail(res, e); }
   });
 
