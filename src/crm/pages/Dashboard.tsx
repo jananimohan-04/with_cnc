@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
@@ -31,7 +33,7 @@ import {
 } from "../lib/format";
 import { useAuth } from "../providers/AuthProvider";
 import { can, PERMISSIONS } from "../lib/permissions";
-import { PageHeader, StatCard } from "../components/ui/pagebits";
+import { StatCard } from "../components/ui/pagebits";
 import { SocialOverview } from "../components/SocialOverview";
 
 /**
@@ -43,6 +45,8 @@ import { SocialOverview } from "../components/SocialOverview";
  */
 export default function Dashboard() {
   const { currentCompany, role } = useAuth();
+  const [topbarSlot, setTopbarSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setTopbarSlot(document.getElementById("crm-topbar-slot")); }, []);
 
   const overview = useAsync<AnalyticsOverview>(
     (signal) => api.get<AnalyticsOverview>("/analytics/overview", { days: 30 }, { signal }),
@@ -88,23 +92,27 @@ export default function Dashboard() {
 
   return (
     <div className="w-full space-y-7 animate-in">
-      <PageHeader
-        title={`Welcome back${currentCompany ? `, ${currentCompany.name}` : ""}`}
-        subtitle={
-          loading
-            ? "Loading workspace analytics…"
-            : "Real-time metrics for the last 30 days — computed directly from your database."
-        }
-        actions={
-          can(role, PERMISSIONS.LEAD_CREATE) ? (
-            <Link to="/crm/leads?new=1">
-              <Button variant="primary" icon={<Plus className="size-4" aria-hidden />}>
-                New lead
-              </Button>
-            </Link>
-          ) : null
-        }
-      />
+      {(() => {
+        // welcome line and New lead on one line in the top bar, before the bell (like Leads and the Sales Pipeline)
+        const titleLine = (
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <div className="min-w-0">
+              <h1 className="truncate font-display text-lg font-extrabold text-ink">{`Welcome back${currentCompany ? `, ${currentCompany.name}` : ""}`}</h1>
+              <p className="truncate text-xs text-ink-3">
+                {loading ? "Loading workspace analytics…" : "Real-time metrics for the last 30 days — computed directly from your database."}
+              </p>
+            </div>
+            {can(role, PERMISSIONS.LEAD_CREATE) ? (
+              <Link to="/crm/leads?new=1" className="ml-auto shrink-0">
+                <Button size="sm" variant="primary" icon={<Plus className="size-4" aria-hidden />}>
+                  New lead
+                </Button>
+              </Link>
+            ) : null}
+          </div>
+        );
+        return topbarSlot ? createPortal(titleLine, topbarSlot) : titleLine;
+      })()}
 
       {/* --------------------------------------------------------- SocialHub: marketing to sales */}
       <SocialOverview companyId={currentCompany?.id} />
