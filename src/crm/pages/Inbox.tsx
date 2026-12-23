@@ -4,6 +4,7 @@
 // platform's own rules (Meta's 24-hour window, WhatsApp templates…). Channel analytics stays on /crm/channel-inbox.
 import { PageGuide } from "../components/ui/PageGuide";
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, BarChart3, Link2, MessagesSquare, RefreshCw, Send, StickyNote, Unlink, UserPlus } from "lucide-react";
 import { api } from "../lib/api";
@@ -11,7 +12,6 @@ import { useAsync } from "../lib/hooks";
 import { useAuth } from "../providers/AuthProvider";
 import { useToast } from "../providers/ToastProvider";
 import { can, PERMISSIONS } from "../lib/permissions";
-import { PageHeader } from "../components/ui/pagebits";
 import { Badge, Button, Card, CardHeader, EmptyState, Input, Select, Textarea } from "../components/ui/primitives";
 import { NotReadyNotice, PlatformBadge } from "../components/socialhub";
 import { LeadLinkPicker } from "../components/LeadLinkPicker";
@@ -53,6 +53,8 @@ const SUPPORT: { platform: string; state: "planned" | "unsupported"; text: strin
 export default function Inbox() {
   const { currentCompany, role, user } = useAuth();
   const toast = useToast();
+  const [topbarSlot, setTopbarSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setTopbarSlot(document.getElementById("crm-topbar-slot")); }, []);
   const canReply = can(role, PERMISSIONS.INBOX_REPLY);
   const canSync = can(role, PERMISSIONS.INTEGRATION_READ);
   const [platform, setPlatform] = useState("");
@@ -140,20 +142,26 @@ export default function Inbox() {
 
   return (
     <div className="w-full space-y-4 animate-in">
-      <PageHeader
-        title="Inbox"
-        subtitle={`Every customer conversation in one list: Facebook, Instagram, WhatsApp, Telegram, Arattai, X, Threads, Bluesky and Mastodon.${unreadTotal ? ` ${unreadTotal} unread.` : ""}`}
-        actions={
-          <div className="flex flex-wrap gap-2">
-            {canSync ? (
-              <Link to="/crm/channel-inbox">
-                <Button variant="secondary" icon={<BarChart3 className="size-4" />}>Channel analytics</Button>
-              </Link>
-            ) : null}
-            {canSync ? <Button variant="secondary" icon={<RefreshCw className={`size-4 ${syncing ? "animate-spin" : ""}`} />} loading={syncing} onClick={() => void syncChats(false)}>Sync Facebook & Instagram</Button> : null}
+      {(() => {
+        // title, guide link and buttons on one line in the top bar, before the bell (like Leads and the Dashboard)
+        const titleLine = (
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <h1 className="shrink-0 whitespace-nowrap font-display text-lg font-extrabold text-ink"
+              title="Every customer conversation in one list: Facebook, Instagram, WhatsApp, Telegram, Arattai, X, Threads, Bluesky and Mastodon.">Inbox</h1>
+            {unreadTotal ? <Badge tone="info">{unreadTotal} unread</Badge> : null}
+            <span id="crm-guide-slot" className="flex min-w-0 items-center" />
+            <div className="ml-auto flex shrink-0 items-center gap-1.5">
+              {canSync ? (
+                <Link to="/crm/channel-inbox">
+                  <Button size="sm" variant="secondary" icon={<BarChart3 className="size-4" />}>Channel analytics</Button>
+                </Link>
+              ) : null}
+              {canSync ? <Button size="sm" variant="secondary" icon={<RefreshCw className={`size-4 ${syncing ? "animate-spin" : ""}`} />} loading={syncing} onClick={() => void syncChats(false)}>Sync Facebook & Instagram</Button> : null}
+            </div>
           </div>
-        }
-      />
+        );
+        return topbarSlot ? createPortal(titleLine, topbarSlot) : titleLine;
+      })()}
       <PageGuide id="social-inbox"
         intro="All customer chats in one place, each one next to its lead."
         steps={[

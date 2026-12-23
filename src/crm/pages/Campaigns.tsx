@@ -2,7 +2,8 @@
 // Nothing here is typed in or invented: a campaign appears once its platform has reported it (or as a draft made
 // here). Publishing, pausing and budget changes go through the platform's own API and are confirmed by it first.
 import { targetingShort } from "../lib/targeting";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { Facebook, Linkedin, Megaphone, Plug, Plus, RefreshCw, Trash2, Youtube } from "lucide-react";
 import { api } from "../lib/api";
@@ -10,7 +11,6 @@ import { useAsync } from "../lib/hooks";
 import { useAuth } from "../providers/AuthProvider";
 import { can, PERMISSIONS } from "../lib/permissions";
 import type { ProviderStatus } from "../lib/types";
-import { PageHeader } from "../components/ui/pagebits";
 import { Badge, Button, Card, CardHeader, EmptyState, ErrorState, TableSkeleton } from "../components/ui/primitives";
 import { NotReadyNotice, PlatformBadge, money } from "../components/socialhub";
 import { useToast } from "../providers/ToastProvider";
@@ -51,6 +51,8 @@ const TABS = [
 export default function Campaigns() {
   const { currentCompany, role } = useAuth();
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("meta");
+  const [topbarSlot, setTopbarSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setTopbarSlot(document.getElementById("crm-topbar-slot")); }, []);
   const camp = useAsync<{ ready: boolean; data: CampaignRow[]; accounts: AdAccount[] }>(
     (signal) => api.get("/campaigns", undefined, { signal }),
     [currentCompany?.id],
@@ -158,20 +160,25 @@ export default function Campaigns() {
 
   return (
     <div className="w-full space-y-5 animate-in">
-      <PageHeader
-        title="Campaign Manager"
-        subtitle="Campaigns, ad sets and spend as reported by each ad platform, next to the leads and sales they brought in."
-      />
+      {(() => {
+        // title and the platform tabs on one line in the top bar, before the bell (like Leads and the Dashboard)
+        const titleLine = (
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <h1 className="shrink-0 whitespace-nowrap font-display text-lg font-extrabold text-ink"
+              title="Campaigns, ad sets and spend as reported by each ad platform, next to the leads and sales they brought in.">Campaign Manager</h1>
+            <div className="ml-auto flex min-w-0 items-center gap-1.5 overflow-x-auto">
+              {TABS.map((t) => (
+                <button key={t.key} type="button" onClick={() => setTab(t.key)} aria-pressed={tab === t.key}
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold ring-1 ring-inset transition ${tab === t.key ? "bg-ink text-white ring-ink" : "bg-surface text-ink-2 ring-line hover:bg-slate-50"}`}>
+                  <t.icon className="size-3.5" aria-hidden /> {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+        return topbarSlot ? createPortal(titleLine, topbarSlot) : titleLine;
+      })()}
       {camp.data && !camp.data.ready ? <NotReadyNotice /> : null}
-
-      <div className="flex flex-wrap gap-2">
-        {TABS.map((t) => (
-          <button key={t.key} type="button" onClick={() => setTab(t.key)}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ring-1 ring-inset transition ${tab === t.key ? "bg-ink text-white ring-ink" : "bg-surface text-ink-2 ring-line hover:bg-slate-50"}`}>
-            <t.icon className="size-4" aria-hidden /> {t.label}
-          </button>
-        ))}
-      </div>
 
       <div>
         <Card>

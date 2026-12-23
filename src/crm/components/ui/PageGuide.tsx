@@ -1,27 +1,39 @@
 // "How to use this page": a short, numbered guide under a page title, with buttons to where you start.
-// Open until the person hides it (remembered in this browser); "How to use this page" brings it back.
-import { useState, type ReactNode } from "react";
+// Closed at first: "How to use this page" opens it, and it stays open until hidden again (remembered in this browser).
+// When the page has put a #crm-guide-slot in its top-bar line, the closed link sits there, on that one line.
+import { useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { ArrowRight, HelpCircle, X } from "lucide-react";
 
 export interface GuideStep { text: ReactNode; to?: string; action?: string }
 
 export function PageGuide({ id, intro, steps, tip }: { id: string; intro: ReactNode; steps: GuideStep[]; tip?: ReactNode }) {
-  const storeKey = `crm-guide-hidden:${id}`;
+  const storeKey = `crm-guide-open:${id}`;
   const [hidden, setHidden] = useState(() => {
-    try { return localStorage.getItem(storeKey) === "1"; } catch { return false; }
+    try { return localStorage.getItem(storeKey) !== "1"; } catch { return true; }
   });
   const toggle = (v: boolean) => {
     setHidden(v);
-    try { if (v) localStorage.setItem(storeKey, "1"); else localStorage.removeItem(storeKey); } catch { /* private mode */ }
+    try { if (v) localStorage.removeItem(storeKey); else localStorage.setItem(storeKey, "1"); } catch { /* private mode */ }
   };
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    // the top-bar line is drawn just after the page, so wait for its slot to appear (and notice when it goes)
+    const find = () => setSlot(document.getElementById("crm-guide-slot"));
+    find();
+    const watch = new MutationObserver(find);
+    watch.observe(document.body, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  }, []);
 
   if (hidden) {
-    return (
-      <button type="button" onClick={() => toggle(false)} className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-700 hover:underline">
+    const link = (
+      <button type="button" onClick={() => toggle(false)} className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-brand-700 hover:underline">
         <HelpCircle className="size-3.5" aria-hidden /> How to use this page
       </button>
     );
+    return slot ? createPortal(link, slot) : link;
   }
   return (
     <div className="relative rounded-2xl bg-brand-50/60 p-4 ring-1 ring-brand-200/70">

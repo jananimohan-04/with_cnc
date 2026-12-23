@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
@@ -27,7 +28,6 @@ import { useAuth } from "../providers/AuthProvider";
 import { useToast } from "../providers/ToastProvider";
 import { MediaLibraryPicker, MetaAdPreview, type PickedCreativeMedia } from "../components/MetaWizardParts";
 import { PageGuide } from "../components/ui/PageGuide";
-import { PageHeader } from "../components/ui/pagebits";
 import { Badge, Button, Card, CardHeader, EmptyState, Field, Input, Select, Textarea } from "../components/ui/primitives";
 import { CHANNEL_LOOK, type ChannelKey } from "../integrations/additional/registry";
 
@@ -158,6 +158,8 @@ function defaultDateTimeLocal(): string {
 export default function SocialPublisher() {
   const { role, companyId } = useAuth();
   const toast = useToast();
+  const [topbarSlot, setTopbarSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setTopbarSlot(document.getElementById("crm-topbar-slot")); }, []);
   const canManage = can(role, PERMISSIONS.CAMPAIGN_MANAGE);
 
   const [postKind, setPostKind] = useState<PostFormat>("post");
@@ -423,26 +425,26 @@ export default function SocialPublisher() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Create Post"
-        subtitle="Create and publish posts, photos, videos, Reels, and Stories across all connected social channels from Argus CRM."
-        badge={<Badge tone={connectedCount > 0 ? "success" : "warning"}>{connectedCount} connected</Badge>}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Link to="/crm/integrations">
-              <Button size="sm" variant="secondary">Manage Channels</Button>
-            </Link>
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={<RefreshCw className={`size-4 ${data.loading ? "animate-spin" : ""}`} />}
-              onClick={() => void data.refetch()}
-            >
-              Refresh
-            </Button>
+      {(() => {
+        // title, connected count and buttons on one line in the top bar, before the bell (like Leads and the Dashboard)
+        const titleLine = (
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <h1 className="shrink-0 whitespace-nowrap font-display text-lg font-extrabold text-ink"
+              title="Create and publish posts, photos, videos, Reels, and Stories across all connected social channels from Argus CRM.">Create Post</h1>
+            <Badge tone={connectedCount > 0 ? "success" : "warning"}>{connectedCount} connected</Badge>
+            <span id="crm-guide-slot" className="flex min-w-0 items-center" />
+            <div className="ml-auto flex shrink-0 items-center gap-1.5">
+              <Link to="/crm/integrations">
+                <Button size="sm" variant="secondary">Manage Channels</Button>
+              </Link>
+              <Button size="sm" variant="secondary" icon={<RefreshCw className={`size-4 ${data.loading ? "animate-spin" : ""}`} />} onClick={() => void data.refetch()}>
+                Refresh
+              </Button>
+            </div>
           </div>
-        }
-      />
+        );
+        return topbarSlot ? createPortal(titleLine, topbarSlot) : titleLine;
+      })()}
 
       <PageGuide
         id="crm-create-post"
