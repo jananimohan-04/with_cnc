@@ -12,7 +12,6 @@ import type { ProviderStatus } from "../lib/types";
 import { PageHeader } from "../components/ui/pagebits";
 import { Badge, Button, Card, CardHeader, EmptyState, ErrorState, TableSkeleton } from "../components/ui/primitives";
 import { NotReadyNotice, PlatformBadge, money } from "../components/socialhub";
-import { formatRelative } from "../lib/format";
 import { useToast } from "../providers/ToastProvider";
 import { MetaCampaignWizard, type WizardDraft } from "../components/MetaCampaignWizard";
 import { GoogleCampaignWizard, type GoogleDraft } from "../components/GoogleCampaignWizard";
@@ -46,36 +45,6 @@ const TABS = [
   { key: "linkedin", label: "LinkedIn", providers: ["linkedin"], icon: Linkedin },
   { key: "google_ads", label: "YouTube / Google Ads", providers: ["google_ads"], icon: Youtube },
 ] as const;
-
-const CAPABILITY: Record<string, { title: string; points: string[] }> = {
-  meta: {
-    title: "Meta Marketing API",
-    points: [
-      "Campaigns, ad sets, ads and their daily spend are read from the connected ad account.",
-      "Sync reads them with the ads_read permission; creating, pausing and changing budgets needs ads_management (Meta app review).",
-      "New campaigns are created paused unless you choose to start them; pausing and budget changes are confirmed by Meta first.",
-      "A campaign is shown as published only after Meta returns its campaign id and status.",
-    ],
-  },
-  linkedin: {
-    title: "LinkedIn Marketing API",
-    points: [
-      "Leads arrive from Lead Gen Forms through the Lead Sync webhook once LinkedIn is connected.",
-      "Campaigns and daily cost, impressions, clicks and lead-form opens need LinkedIn's Advertising API approved for your app; then tick it in the LinkedIn setup and reconnect.",
-      "Pause / resume and daily budgets are sent to LinkedIn and shown once LinkedIn confirms. New campaigns (single image ad, lead generation, website visits or awareness) can be made here; they start paused unless you choose otherwise.",
-      "LinkedIn campaigns use their own structure (campaign groups, campaigns, creatives), not Meta's.",
-    ],
-  },
-  google_ads: {
-    title: "Google Ads API",
-    points: [
-      "Campaigns, ad groups and daily cost, clicks and conversions are read from the chosen Google Ads account (YouTube campaigns included).",
-      "Needs a developer token with Basic access for real accounts; a new token only works with test accounts.",
-      "Pause / resume and daily budget changes are sent to Google and shown once Google confirms. New Search campaigns (keywords, responsive search ad, places, languages) can be made here in one step: Google creates all of it or nothing.",
-      "Lead form assets deliver leads by webhook (address and key on the Integrations card); website leads are attributed with UTM tags.",
-    ],
-  },
-};
 
 export default function Campaigns() {
   const { currentCompany, role } = useAuth();
@@ -167,12 +136,7 @@ export default function Campaigns() {
     } catch (e) { toast.fromError(e, "Meta sync failed"); }
     finally { setSyncing(false); }
   }
-  async function selectAccount(externalId: string) {
-    setBusy(true);
-    try { await api.post("/meta/ad-accounts/select", { ad_account_id: externalId }); toast.success("Ad account chosen. Sync to load its campaigns."); await camp.refetch(); }
-    catch (e) { toast.fromError(e, "Could not choose the ad account"); }
-    finally { setBusy(false); }
-  }
+
   /** A platform campaign opens its detail; a draft opens the wizard of its platform (for those who may edit drafts). */
   function openRow(c: CampaignRow) {
     if (c.external_id || !canManage) { setDetail(c.id); return; }
@@ -207,8 +171,8 @@ export default function Campaigns() {
         ))}
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+      <div>
+        <Card>
           <CardHeader
             title="Campaigns"
             subtitle={rows.length ? `${rows.length} campaign${rows.length === 1 ? "" : "s"}` : undefined}
@@ -333,49 +297,6 @@ export default function Campaigns() {
           )}
         </Card>
 
-        <div className="space-y-5">
-          <Card>
-            <CardHeader title="Connection" />
-            <div className="space-y-2.5 p-5 text-sm">
-              {!canSeeIntegrations ? <p className="text-ink-3">Ask a manager or admin to check the platform connection.</p>
-                : conn.length ? conn.map((s) => (
-                  <div key={s.provider} className="flex items-center justify-between gap-2">
-                    <PlatformBadge platform={s.provider} />
-                    <Badge tone={s.status === "connected" ? "success" : s.status === "error" || s.status === "expired" ? "danger" : s.status === "awaiting_approval" ? "warning" : "neutral"}>
-                      {s.status.replace(/_/g, " ")}
-                    </Badge>
-                  </div>
-                )) : <p className="text-ink-3">{integ.loading ? "Checking…" : "Not connected"}</p>}
-              {conn.find((s) => s.last_sync_at) ? <p className="text-[11px] text-ink-3">Last sync {formatRelative(conn.find((s) => s.last_sync_at)!.last_sync_at)}</p> : null}
-            </div>
-          </Card>
-          <Card>
-            <CardHeader title="Ad accounts" />
-            <div className="space-y-2 p-5 text-sm">
-              {accounts.length ? accounts.map((a) => (
-                <div key={a.id} className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold text-ink">{a.name || a.external_id}</p>
-                    <p className="text-[11px] text-ink-3">{a.kind.replace(/_/g, " ")} · {a.external_id}{a.currency ? ` · ${a.currency}` : ""}</p>
-                  </div>
-                  {a.is_selected ? <Badge tone="success">In use</Badge>
-                    : a.provider === "facebook" && a.kind === "ad_account" && canManage ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => void selectAccount(a.external_id)}>Use</Button>
-                    : a.provider === "linkedin" && canManage ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => void selectLinkedin(a.external_id)}>Use</Button>
-                    : a.provider === "google_ads" && a.kind === "customer" && canManage && !(a as AdAccount & { raw?: { manager?: boolean } }).raw?.manager ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => void selectGoogle(a.external_id)}>Use</Button> : null}
-                </div>
-              )) : <p className="text-ink-3">None found yet. They are listed after the platform is connected and synced.</p>}
-            </div>
-          </Card>
-          {tab === "meta" && !canPublish && canManage ? (
-            <p className="rounded-xl bg-slate-50 p-3 text-xs text-ink-2">You can sync and prepare drafts. Publishing, pausing and budget changes on Meta are for owners and admins.</p>
-          ) : null}
-          <Card>
-            <CardHeader title={CAPABILITY[tab].title} subtitle="What works and what it needs" />
-            <ul className="list-disc space-y-1.5 px-9 py-4 text-xs text-ink-2">
-              {CAPABILITY[tab].points.map((p) => <li key={p}>{p}</li>)}
-            </ul>
-          </Card>
-        </div>
       </div>
 
       <GoogleCampaignWizard open={gWizard.open} initial={gWizard.initial} onClose={() => setGWizard({ open: false, initial: null })} onDone={() => void camp.refetch()}
