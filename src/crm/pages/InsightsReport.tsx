@@ -51,6 +51,7 @@ export function InsightsReport() {
   return (
     <div className="space-y-3">
       <PageHeader
+        inline
         title="Insights"
         subtitle="From your own leads and their history: nothing here is estimated from outside data. Leads created in the chosen period."
         actions={

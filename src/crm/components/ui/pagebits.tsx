@@ -1,20 +1,44 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { BRIGHT, type BrightColor } from "./bright";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from "lucide-react";
 
 /** Shared page-level furniture: headings, stat tiles, filter bars, tables. */
 
+/**
+ * The page title line. Inside the CRM it sits in the top bar, before the bell, on one line: title, badge, a short
+ * subtitle (the whole text on hover), the "How to use this page" link and the buttons. `inline` keeps it in the page
+ * (for a heading inside a tab of another page).
+ */
 export function PageHeader({
   title,
   subtitle,
   actions,
   badge,
+  inline = false,
 }: {
   title: ReactNode;
   subtitle?: ReactNode;
   actions?: ReactNode;
   badge?: ReactNode;
+  inline?: boolean;
 }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { if (!inline) setSlot(document.getElementById("crm-topbar-slot")); }, [inline]);
+
+  if (slot) {
+    const hover = typeof subtitle === "string" ? subtitle : undefined;
+    return createPortal(
+      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+        <h1 className="shrink-0 whitespace-nowrap font-display text-lg font-extrabold tracking-tight text-ink" title={hover}>{title}</h1>
+        {badge ? <div className="shrink-0">{badge}</div> : null}
+        {subtitle ? <p className="hidden min-w-0 truncate text-xs text-ink-3 xl:block" title={hover}>{subtitle}</p> : null}
+        <span id="crm-guide-slot" className="flex shrink-0 items-center" />
+        {actions ? <div className="ml-auto flex min-w-0 items-center gap-1.5 overflow-x-auto scrollbar-none [&>*]:shrink-0 [&_button]:whitespace-nowrap">{actions}</div> : null}
+      </div>,
+      slot,
+    );
+  }
   return (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
       <div className="min-w-0">
