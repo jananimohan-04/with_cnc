@@ -99,24 +99,20 @@ export function Sidebar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [overlayOpen]);
 
-  // Two columns of about the same height without section headings.
-  // The split keeps the menu order (left column first, then the right one).
-  const sectionHeight = (sec: (typeof visibleSections)[number]) => Math.max(1, sec.items.length);
+  // Two columns of the same height without section headings, split by item (not by whole section), so a long
+  // section such as Finance cannot push the last items below the screen. The order stays: left column first.
+  type NavItem = (typeof visibleSections)[number]['items'][number];
   const balancedColumns = (() => {
-    const secs = visibleSections;
-    const hs = secs.map(sectionHeight);
-    const total = hs.reduce((x, y) => x + y, 0);
-    const maxOf = (mask: number) => { let l = 0; hs.forEach((h, i) => { if (mask & (1 << i)) l += h; }); return Math.max(l, total - l); };
-    let bestK = Math.ceil(secs.length / 2);
-    let orderedMax = Infinity;
-    for (let k = 1; k <= secs.length; k++) {
-      const m = (1 << k) - 1;
-      if (maxOf(m) < orderedMax - 0.01) {
-        orderedMax = maxOf(m);
-        bestK = k;
-      }
+    const flat: { item: NavItem; gap: boolean }[] = [];
+    visibleSections.forEach((sec) => sec.items.forEach((item, k) => flat.push({ item, gap: k === 0 && flat.length > 0 })));
+    const weight = (from: number, to: number) => flat.slice(from, to).reduce((t, x, n) => t + 1 + (x.gap && n > 0 ? 0.4 : 0), 0);
+    let best = Math.ceil(flat.length / 2);
+    let bestMax = Infinity;
+    for (let k = 1; k < flat.length; k++) {
+      const m = Math.max(weight(0, k), weight(k, flat.length));
+      if (m < bestMax - 0.01) { bestMax = m; best = k; }
     }
-    return [secs.slice(0, bestK), secs.slice(bestK)];
+    return [flat.slice(0, best), flat.slice(best).map((x, n) => (n === 0 ? { ...x, gap: false } : x))];
   })();
 
   const renderSection = (section: (typeof visibleSections)[number]) => {
@@ -124,12 +120,19 @@ export function Sidebar({
     return (
       <div key={section.label} className="min-w-0">
         <div className="flex flex-col gap-px">
-          {section.items.map((item) => {
+          {section.items.map((item) => renderItem(item))}
+        </div>
+      </div>
+    );
+  };
+
+  const renderItem = (item: NavItem, gap = false) => {
             const active = isItemActive(item.page);
             return (
               <button
                 key={item.page}
                 data-nav-item
+                style={gap ? { marginTop: 6 } : undefined}
                 data-active={active ? '1' : undefined}
                 onClick={() => {
                   onNavigate(item.page);
@@ -148,16 +151,12 @@ export function Sidebar({
                   <div className={`absolute ${isRight ? 'right-0 rounded-l-full' : 'left-0 rounded-r-full'} top-1/2 -translate-y-1/2 w-1 h-3.5 bg-white shadow-sm`} />
                 )}
                 {!collapsed && (
-                  <span className="text-[13px] leading-tight text-left py-0.5 font-medium truncate">
+                  <span className="text-[13px] leading-tight text-left py-px font-medium truncate">
                     {item.label}
                   </span>
                 )}
               </button>
             );
-          })}
-        </div>
-      </div>
-    );
   };
 
   // Slide-in when the menu position changes to left/right (skipped while pinned
@@ -221,7 +220,7 @@ export function Sidebar({
           {/* Wide menu: two balanced columns in menu order, so there are no gaps and no scrolling */}
           <div className="hidden lg:flex items-start gap-x-2">
             {balancedColumns.map((col, i) => (
-              <div key={i} className="flex min-w-0 flex-1 flex-col gap-y-1.5">{col.map(renderSection)}</div>
+              <div key={i} className="flex min-w-0 flex-1 flex-col gap-px">{col.map((x) => renderItem(x.item, x.gap))}</div>
             ))}
           </div>
         </div>
