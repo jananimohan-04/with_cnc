@@ -1,10 +1,10 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { Activity, ChevronDown, ChevronRight, LogIn, RefreshCcw, Repeat, Search, ShieldCheck, Trash2, UserCog, FilePlus2, FilePen } from 'lucide-react';
+import { Activity, ChevronDown, ChevronRight, LogIn, RefreshCcw, Repeat, Search, ShieldCheck, Trash2, UserCog, FilePlus2, FilePen, Bot, Eye, Ban } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
 /**
  * System & Security Audit: sign-ins, company switches, user / role / access changes and add-change-delete of the main
- * business records. Rows are written by the database itself (trigger erp_audit_row, migration 20261213000000), so they
+ * business records, and every action taken from the Argus BI app in ChatGPT / Claude (category 'ai'). Rows are written by the database itself (trigger erp_audit_row, migration 20261213000000), so they
  * cannot be edited or removed from the app.
  */
 
@@ -20,7 +20,7 @@ interface AuditEvent {
   record_id: string | null;
   record_label: string | null;
   summary: string | null;
-  changes: Record<string, { from: unknown; to: unknown }> | null;
+  changes: Record<string, unknown> | null;
 }
 
 const ENTITY: Record<string, string> = {
@@ -45,6 +45,9 @@ const ACTION: Record<string, { label: string; tone: string; Icon: typeof Activit
   insert: { label: 'Added', tone: 'bg-teal-500/15 text-teal-300 border-teal-500/30', Icon: FilePlus2 },
   update: { label: 'Changed', tone: 'bg-blue-500/15 text-blue-300 border-blue-500/30', Icon: FilePen },
   delete: { label: 'Deleted', tone: 'bg-rose-500/15 text-rose-300 border-rose-500/30', Icon: Trash2 },
+  ai_view: { label: 'Viewed', tone: 'bg-slate-500/15 text-slate-300 border-slate-500/30', Icon: Eye },
+  ai_function: { label: 'Ran function', tone: 'bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/30', Icon: Bot },
+  ai_denied: { label: 'Not allowed', tone: 'bg-orange-500/15 text-orange-300 border-orange-500/30', Icon: Ban },
 };
 
 const GROUPS = [
@@ -52,6 +55,7 @@ const GROUPS = [
   { id: 'auth', label: 'Sign-ins & switches' },
   { id: 'admin', label: 'Users & access' },
   { id: 'record', label: 'Records' },
+  { id: 'ai', label: 'AI app (ChatGPT)' },
   { id: 'delete', label: 'Deletions' },
 ] as const;
 
@@ -106,6 +110,7 @@ export function SystemAuditTab({ companyId }: { companyId?: string }) {
     logins: rows.filter((r) => r.action === 'login').length,
     admin: rows.filter((r) => r.category === 'admin').length,
     records: rows.filter((r) => r.category === 'record').length,
+    ai: rows.filter((r) => r.category === 'ai').length,
     deletes: rows.filter((r) => r.action === 'delete' || r.action === 'user_removed').length,
   }), [rows]);
 
@@ -130,6 +135,7 @@ export function SystemAuditTab({ companyId }: { companyId?: string }) {
           { label: 'Sign-ins', value: counts.logins, tone: 'text-emerald-300' },
           { label: 'User & access changes', value: counts.admin, tone: 'text-amber-300' },
           { label: 'Record changes', value: counts.records, tone: 'text-blue-300' },
+          { label: 'AI app actions', value: counts.ai, tone: 'text-fuchsia-300' },
           { label: 'Deletions', value: counts.deletes, tone: 'text-rose-300' },
         ].map((c) => (
           <div key={c.label} className="flex items-center gap-1.5 bg-slate-950/60 border border-slate-800 rounded-md px-2 py-0.5" title={`${c.label} in the period`}>
@@ -182,7 +188,8 @@ export function SystemAuditTab({ companyId }: { companyId?: string }) {
               <tbody>
                 {shown.map((r) => {
                   const a = ACTION[r.action] ?? ACTION.update;
-                  const fields = r.changes ? Object.entries(r.changes) : [];
+                  const isAi = r.category === 'ai';
+                  const fields = r.changes ? Object.entries(r.changes).filter(([, v]) => v != null) : [];
                   const isOpen = open === r.id;
                   return (
                     <Fragment key={r.id}>
@@ -205,13 +212,14 @@ export function SystemAuditTab({ companyId }: { companyId?: string }) {
                           <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${a.tone}`}>
                             <a.Icon size={12} /> {a.label}
                           </span>
+                          {isAi && <span className="ml-1 inline-flex items-center gap-0.5 text-[10px] font-bold text-fuchsia-300"><Bot size={11} /> AI</span>}
                         </td>
                         <td className="px-2.5 py-1">
                           <div className="text-white">{r.summary}</div>
                           {r.entity && <div className="text-[11px] text-slate-400">{ENTITY[r.entity] ?? r.entity}</div>}
                         </td>
                         <td className="px-2.5 py-1 text-xs text-slate-400">
-                          {fields.length ? `${fields.length} field${fields.length > 1 ? 's' : ''} changed` : '—'}
+                          {isAi ? (fields.length ? 'Request' : '—') : fields.length ? `${fields.length} field${fields.length > 1 ? 's' : ''} changed` : '—'}
                         </td>
                       </tr>
                       {isOpen && (
@@ -219,14 +227,25 @@ export function SystemAuditTab({ companyId }: { companyId?: string }) {
                           <td />
                           <td colSpan={5} className="px-4 py-2">
                             <div className="grid gap-1 text-xs">
-                              {fields.map(([k, v]) => (
-                                <div key={k} className="flex flex-wrap gap-2">
-                                  <span className="font-semibold text-slate-300 min-w-[140px]">{k.replace(/_/g, ' ')}</span>
-                                  <span className="text-rose-300 line-through">{show(v?.from)}</span>
-                                  <span className="text-slate-500">→</span>
-                                  <span className="text-emerald-300">{show(v?.to)}</span>
-                                </div>
-                              ))}
+                              {fields.map(([k, raw]) => {
+                                if (isAi) {
+                                  return (
+                                    <div key={k} className="flex flex-wrap gap-2">
+                                      <span className="font-semibold text-slate-300 min-w-[140px]">{k.replace(/_/g, ' ')}</span>
+                                      <span className="text-slate-200 break-all">{typeof raw === 'object' ? JSON.stringify(raw).slice(0, 1500) : String(raw)}</span>
+                                    </div>
+                                  );
+                                }
+                                const v = raw as { from?: unknown; to?: unknown } | null;
+                                return (
+                                  <div key={k} className="flex flex-wrap gap-2">
+                                    <span className="font-semibold text-slate-300 min-w-[140px]">{k.replace(/_/g, ' ')}</span>
+                                    <span className="text-rose-300 line-through">{show(v?.from)}</span>
+                                    <span className="text-slate-500">→</span>
+                                    <span className="text-emerald-300">{show(v?.to)}</span>
+                                  </div>
+                                );
+                              })}
                             </div>
                           </td>
                         </tr>

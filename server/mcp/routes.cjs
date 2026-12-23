@@ -3,8 +3,9 @@
      signs in with their own BI login and approves on BI's page /oauth/consent. ChatGPT then sends that person's access token.
    - Every read runs AS THAT PERSON (their token, the publishable key): the database's row-level security, their companies
      and their menu rights (Access Management, "Full off" switches) apply exactly as in BI. Nothing uses the secret key.
-   - The menu tools below only read, and say so (readOnlyHint). Super Admins and Company Admins also get the data tools in
-     dataTools.cjs (find, add, change, delete rows, run BI functions), still as themselves, so row security applies.
+   - The menu tools below only read, and say so (readOnlyHint). The data tools in dataTools.cjs find, add, change and delete
+     rows within the person's switched-on menus and their Create / Edit / Delete rights.
+   - Every tool call is written to the Audit Log under the person's name (erp_log_ai_event, category 'ai').
    - Stateless Streamable HTTP: each POST carries one JSON-RPC message (or a batch) and gets a JSON answer. */
 const { createClient } = require('@supabase/supabase-js');
 
@@ -55,6 +56,14 @@ async function rightsFor(p) {
   const role = payload.role || me.role || null;
   const rows = Array.isArray(payload.permissions) ? payload.permissions : [];
   const own = new Map(rows.map((r) => [r.module_key, !!r.can_view]));
+  const flags = new Map(rows.map((r) => [r.module_key, r]));
+  /* a menu inside a heading (crm-*, att-*, report-*) that was never saved on its own follows its heading, as in BI */
+  const HEADING = [[/^crm-/, 'leads-crm'], [/^att-/, 'ai-attendance'], [/^report-/, 'reports']];
+  const rowOf = (key) => {
+    if (flags.has(key)) return flags.get(key);
+    const h = HEADING.find(([re]) => re.test(key));
+    return h ? flags.get(h[1]) : undefined;
+  };
   let off = [];
   try {
     const companyId = (session.company && session.company.id) || me.active_company_id || me.company_id || null;
@@ -74,9 +83,20 @@ async function rightsFor(p) {
     }
     if (role === 'SUPER_ADMIN' || role === 'COMPANY_ADMIN') return true;
     if (role === 'SUPPORT') return !ADMIN_ONLY.includes(key);
-    return !!own.get(key);
+    const head = HEADING.find(([re]) => re.test(key));
+    if (head && !can(head[1])) return false;   // a heading switched off takes its inside menus with it
+    const row = rowOf(key);
+    return !!(row && row.can_view);
   };
-  p.rights = { role, session, me, active, can, any: (keys) => keys.some(can) };
+  /* view / create / edit / delete of one menu, as Access Management sets it; admins may do all in the menus they have */
+  const may = (key, action) => {
+    if (!can(key)) return false;
+    if (action === 'view') return true;
+    if (role === 'SUPER_ADMIN' || role === 'COMPANY_ADMIN' || role === 'SUPPORT') return true;
+    const row = rowOf(key);
+    return !!(row && row[`can_${action}`]);
+  };
+  p.rights = { role, session, me, active, can, may, any: (keys) => keys.some(can) };
   return p.rights;
 }
 
@@ -294,9 +314,38 @@ const BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
 
 const INSTRUCTIONS = 'Argus BI is a manufacturing ERP (CNC job shops): enquiries -> quotations -> sales orders -> inward -> production (work orders, job cards) -> delivery challans -> invoices, plus stock, purchasing, a Leads CRM and calls. '
   + 'Every tool answers with the signed-in person\'s own access: if a tool says the person has no right to something, say so; never guess figures. '
-  + 'Super Admins and Company Admins also have data tools: list_tables (find table and column names first), query_rows (find anything, e.g. a contact person\'s e-mail: search cnc_customers, suppliers, crm_leads and contact tables), insert_rows, update_rows, delete_rows and call_function. '
+  + 'Data tools: list_tables (first: the tables of the person\'s switched-on menus and what they may do in each), query_rows (find anything, e.g. a contact person\'s e-mail in cnc_customers, cnc_suppliers or crm_leads), insert_rows, update_rows, delete_rows; call_function for Super Admins and Company Admins. Everything is recorded in the BI Audit Log under the person\'s name. '
   + 'Before adding, changing or deleting, say exactly which rows and values, and use precise filters (an id when possible). '
   + 'Amounts are in Indian rupees (INR). Dates are YYYY-MM-DD and times are India time (IST). Start with business_summary for "how is business" questions, and whoami when unsure what the person may see.';
+
+/* ------------------------------------------------------------------ Audit Log: every tool call, under the person's name */
+const QUIET = new Set(['whoami', 'list_tables']);
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+function auditOf(p, name, a, result) {
+  if (QUIET.has(name)) return null;
+  const who = p.client || 'AI app';
+  const res = result || {};
+  const table = str(a.table) || (name.startsWith('list_') ? name.slice(5) : name);
+  const look = [a.search || a.query ? `search "${clip(a.search || a.query, 60)}"` : '', Array.isArray(a.filters) && a.filters.length ? a.filters.map((f) => `${f.column} ${f.op || 'eq'} ${clip(JSON.stringify(f.value), 40)}`).join(', ') : ''].filter(Boolean).join('; ');
+  const ids = (list) => (Array.isArray(list) ? list.slice(0, 25).map((x) => (x && (x.id ?? x.no ?? x.name)) ?? null).filter((x) => x != null) : undefined);
+  let action = 'ai_view';
+  let summary;
+  if (res.denied) { action = 'ai_denied'; summary = `${who}: not allowed: ${clip(res.error, 200)}`; }
+  else if (name === 'insert_rows') { action = 'insert'; summary = `${who}: added ${plural(num(res.added), 'row')} to ${table}`; }
+  else if (name === 'update_rows') { action = 'update'; summary = `${who}: changed ${plural(num(res.changed), 'row')} in ${table}${look ? ` (${look})` : ''}: ${clip(JSON.stringify(a.values || {}), 160)}`; }
+  else if (name === 'delete_rows') { action = 'delete'; summary = `${who}: deleted ${plural(num(res.deleted), 'row')} from ${table}${look ? ` (${look})` : ''}`; }
+  else if (name === 'call_function') { action = 'ai_function'; summary = `${who}: ran ${str(a.name)}`; }
+  else summary = `${who}: looked at ${table}${look ? ` (${look})` : ''}${res.total_matching != null ? `, ${plural(num(res.total_matching), 'match')}` : ''}`;
+  if (res.error && !res.denied) summary += ` (not done: ${clip(res.error, 120)})`;
+  let details = { tool: name, arguments: a, rows: ids(res.rows || res.items) };
+  if (JSON.stringify(details).length > 6000) details = { tool: name, arguments: { note: 'too long to keep', text: clip(JSON.stringify(a), 3000) }, rows: details.rows };
+  return { action, entity: str(a.table) || name, summary: clip(summary, 590), details };
+}
+async function audit(p, name, a, result) {
+  const e = auditOf(p, name, a, result);
+  if (!e) return;
+  try { await p.db.rpc('erp_log_ai_event', { p_action: e.action, p_entity: e.entity, p_summary: e.summary, p_details: e.details }); } catch (_e) { /* logging must never stop the answer */ }
+}
 
 /* ------------------------------------------------------------------ JSON-RPC */
 const ok = (id, result) => ({ jsonrpc: '2.0', id, result });
@@ -308,7 +357,7 @@ const ICONS = [
   { src: `${SITE}/pwa-512.png`, mimeType: 'image/png', sizes: ['512x512'] },
   { src: `${SITE}/pwa-192.png`, mimeType: 'image/png', sizes: ['192x192'] },
 ];
-const DESCRIPTION = 'Ask about your Argus BI business data: enquiries, quotations, orders, delivery challans, invoices and overdue payments, stock, production, purchase orders, Leads CRM and calls. Admins can also find, add, change and delete records. Always with your own BI access.';
+const DESCRIPTION = 'Ask about your Argus BI business data: enquiries, quotations, orders, delivery challans, invoices and overdue payments, stock, production, purchase orders, Leads CRM and calls. Find, add, change and delete records within your own menus and rights; every action is in the BI Audit Log.';
 
 async function handle(msg, p) {
   if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return fail(msg && msg.id, -32600, 'Invalid request');
@@ -329,9 +378,11 @@ async function handle(msg, p) {
       if (!t) return fail(msg.id, -32602, `Unknown tool: ${str(params.name)}`);
       try {
         const result = await t.run(p, params.arguments || {});
+        await audit(p, t.name, params.arguments || {}, result);
         const isError = !!(result && result.error);
         return ok(msg.id, { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result, isError });
       } catch (e) {
+        await audit(p, t.name, params.arguments || {}, { error: e.message });
         return ok(msg.id, { content: [{ type: 'text', text: `Argus BI could not answer: ${e.message}` }], isError: true });
       }
     }
@@ -375,6 +426,8 @@ module.exports = function registerMcp(app) {
     if (!h.toLowerCase().startsWith('bearer ')) return challenge(req, res);
     const person = await personFor(h.slice(7).trim()).catch(() => null);
     if (!person) return challenge(req, res, 'The sign-in has expired or is not valid.');
+    const ua = str(req.headers['user-agent']).toLowerCase();
+    person.client = /openai|chatgpt/.test(ua) ? 'ChatGPT' : /claude|anthropic/.test(ua) ? 'Claude' : 'AI app';
     const body = req.body;
     const batch = Array.isArray(body);
     const msgs = batch ? body : [body];

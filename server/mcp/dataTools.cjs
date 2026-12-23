@@ -1,13 +1,14 @@
-/* Argus BI app in ChatGPT / Claude: full data tools for Super Admins and Company Admins.
+/* Argus BI app in ChatGPT / Claude: data tools (find, add, change, delete rows; run BI functions).
    - Every call runs AS THE SIGNED-IN PERSON (their own token and the publishable key, never the secret key), so the
-     database's row-level security and company separation apply exactly as in BI. A Company Admin reaches only their
-     own company's rows; nothing here can reach another company.
-   - Only SUPER_ADMIN and COMPANY_ADMIN get these tools: they can already see and change everything of their company
-     in BI. Other users keep the menu-checked tools in routes.cjs, so a user never sees a menu they do not have.
+     database's row-level security and company separation apply exactly as in BI.
+   - Each table belongs to BI menus (TABLE_MENUS). A person may read a table only when one of its menus is switched on
+     for them, and add / change / delete only when Access Management gives them Create / Edit / Delete on that menu.
+     Tables of no menu (users, companies, settings, ...) and database functions are for Super Admins and Company
+     Admins only. Menus the Super Admin left out of the company are closed for everyone, admins included.
    - Adding, changing and deleting are marked as such (readOnlyHint false, destructiveHint), so ChatGPT asks the person to
      confirm before it runs them. Change and delete need a filter, and touching more than 25 rows needs the exact count.
    - Secrets are never shown or written: tables and columns that hold tokens, keys or passwords are left out.
-   - Writes go through the database like a write from BI, so the Audit Log triggers record who changed what. */
+   - Every call is written to the Audit Log under the person's name (routes.cjs → erp_log_ai_event). */
 
 const NAME = /^[a-z_][a-z0-9_]{0,62}$/i;
 const SECRET_TABLE = /token|secret|oauth|credential|api_key|apikey|password|webhook_key|_keys?$|vault/i;
@@ -16,6 +17,58 @@ const BIG_CHANGE = 25;
 const OPS = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'like', 'ilike', 'is', 'in', 'contains'];
 
 const str = (v) => (v == null ? '' : String(v).trim());
+
+/* Which BI menus each table belongs to: [table pattern, any of these menus, and (optional) this heading too]. */
+const SALES = ['sales-pipeline'];
+const TABLE_MENUS = [
+  [/^cnc_enquiries$|^cnc_pipeline_comments$|^pipeline_trash/, ['enquiries', ...SALES]],
+  [/^cnc_quotations$/, ['quotations', 'menu-quotations', ...SALES]],
+  [/^cnc_sales_orders$/, ['sales-orders', 'menu-sales-orders', ...SALES]],
+  [/^cnc_deliveries$|^cnc_dc_/, ['delivery', 'menu-delivery', ...SALES]],
+  [/^cnc_invoices?(_items)?$/, ['invoices', 'menu-invoices']],
+  [/^cnc_inwards$/, ['inward']],
+  [/^cnc_customers$/, ['companies', 'enquiries', ...SALES]],
+  [/^cnc_suppliers$|^cnc_purchase_history$/, ['suppliers', 'purchase-orders']],
+  [/^cnc_purchase_orders?(_items)?$|^cnc_purchase_order_items$/, ['purchase-orders']],
+  [/^cnc_material_requests$/, ['purchase-requisitions']],
+  [/^cnc_goods_receipts?(_items)?$|^cnc_goods_receipt_items$/, ['grn']],
+  [/^cnc_raw_materials$|^cnc_stock_movements$|^cnc_warehouse|^inventory_/, ['inventory', 'stock-adjustment']],
+  [/^cnc_work_orders?$|^cnc_work_order_operations$|^cnc_job_cards$|^cnc_production_batches$|^cnc_operation_plans$|^planned_workings$|^cnc_scheduled_tasks$/, ['production', 'scheduling']],
+  [/^cnc_machines$/, ['machine-log', 'maintenance', 'production']],
+  [/^cnc_processes$/, ['process-master']],
+  [/^cnc_parts$|^cnc_part_routing|^cnc_routing$|^cnc_bom$|^cnc_drawing_versions$/, ['engineering', 'production']],
+  [/^cnc_costing_sheets$|^process_costing$/, ['project-costing']],
+  [/^product_costing$/, ['product-costing']],
+  [/^cnc_bank_transactions$|^cnc_bank_settings$/, ['bank-entry']],
+  [/^journal_entr|^chart_of_accounts$/, ['ledger']],
+  [/^cnc_opening_entries$/, ['opening-balances']],
+  [/^crm_leads$|^crm_lead_notes$|^crm_lead_activities$|^crm_csv_imports$/, ['crm-leads', 'crm-pipeline'], 'leads-crm'],
+  [/^crm_follow_ups$/, ['crm-follow-ups', 'crm-leads'], 'leads-crm'],
+  [/^crm_campaigns$|^crm_ad_|^crm_ads$|^crm_campaign_metrics_daily$|^crm_lead_forms$/, ['crm-campaigns'], 'leads-crm'],
+  [/^crm_web_forms$/, ['crm-web-forms'], 'leads-crm'],
+  [/^crm_conversations$|^crm_messages$/, ['crm-inbox'], 'leads-crm'],
+  [/^crm_portal_/, ['crm-customer-portal'], 'leads-crm'],
+  [/^crm_automation_/, ['crm-automations'], 'leads-crm'],
+  [/^crm_conversion_/, ['crm-conversions'], 'leads-crm'],
+  [/^crm_notifications$/, ['crm-notifications'], 'leads-crm'],
+  [/^tele_/, ['tele-crm']],
+  [/^sim_calls$|^sim_call_shares$/, ['sim-calls']],
+  [/^bi_attendance_(employees|records|leaves)$/, ['ai-attendance']],
+  [/^clarity_/, ['clarity']],
+  [/^mind_map/, ['mind-map']],
+  [/^library_/, ['library']],
+  [/^product_plans$/, ['product-roadmap', 'product-blueprint']],
+  [/^sales_site_visits$/, ['site-visit-sales']],
+  [/^digital_store/, ['digital-store']],
+  [/^retail_store_orders$/, ['retail-orders']],
+  [/^support_tickets$|^support_ticket_(comments|attachments)$/, ['support']],
+];
+const menusOf = (table) => {
+  const m = TABLE_MENUS.find(([re]) => re.test(table));
+  return m ? { any: m[1], heading: m[2] || null } : null;
+};
+const ACTION_WORD = { view: 'view', create: 'add', edit: 'change', delete: 'delete' };
+const isAdmin = (r) => r.role === 'SUPER_ADMIN' || r.role === 'COMPANY_ADMIN';
 
 module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
   const RW = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
@@ -26,14 +79,24 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
     annotations: { title, ...annotations }, run,
   });
 
-  /** Only Super Admins and Company Admins; returns an error object for anyone else. */
-  async function admin(p) {
+  /** Whether the person may do this to this table (view / create / edit / delete); an error object when not. */
+  function allowed(r, table, action) {
+    const m = menusOf(table);
+    if (!m) return isAdmin(r);
+    if (m.heading && !r.can(m.heading)) return false;
+    return m.any.some((k) => r.may(k, action));
+  }
+  async function gate(p, table, action) {
     const r = await rightsFor(p);
     if (!r.active) return { error: 'This sign-in has no access to Argus BI. Ask your administrator.' };
-    if (r.role !== 'SUPER_ADMIN' && r.role !== 'COMPANY_ADMIN') {
-      return { error: 'Direct data access is for Super Admins and Company Admins. Use the other Argus BI tools (enquiries, invoices, leads, ...), which follow your menu rights.' };
+    if (table === null) {
+      return isAdmin(r) ? null : { denied: true, error: 'Running BI functions directly is for Super Admins and Company Admins. Use the table tools, which follow your menu rights.' };
     }
-    return null;
+    if (allowed(r, table, action)) return null;
+    const m = menusOf(table);
+    return { denied: true, error: m
+      ? `You do not have the right to ${ACTION_WORD[action]} in this menu (${m.any.join(' / ')}). Ask your administrator (Access Management).`
+      : 'This table is for Super Admins and Company Admins only.' };
   }
 
   /** The tables, views and functions the person's sign-in can reach, with columns (from the database's own API description). */
@@ -137,28 +200,30 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
   const searchArg = { type: 'string', description: 'Words to look for in any text column of the table (name, e-mail, notes, ...).' };
 
   return [
-    tool('list_tables', 'List data tables', 'Every Argus BI table and database function the signed-in admin can reach, with their columns. Call this before the other data tools to find the right table and column names. Super Admins and Company Admins only.', {
+    tool('list_tables', 'List data tables', 'The Argus BI tables the signed-in person may use (only those of their switched-on menus), their columns, and what they may do in each (view, add, change, delete). Call this before the other data tools to find the right table and column names.', {
       contains: { type: 'string', description: 'Only tables whose name contains this, e.g. "customer", "invoice", "contact", "supplier".' },
     }, async (p, a) => {
-      const no = await admin(p); if (no) return no;
+      const r = await rightsFor(p);
+      if (!r.active) return { error: 'This sign-in has no access to Argus BI. Ask your administrator.' };
       const s = await schema(p);
       const want = str(a.contains).toLowerCase();
-      const names = Object.keys(s.tables).filter((t) => !want || t.toLowerCase().includes(want)).sort();
+      const names = Object.keys(s.tables).filter((t) => (!want || t.toLowerCase().includes(want)) && allowed(r, t, 'view')).sort();
       return {
-        tables: names.map((t) => ({ table: t, columns: Object.entries(s.tables[t].columns).map(([c, d]) => `${c}${d.key ? ' (key)' : ''}: ${d.type}`), required: s.tables[t].required })),
-        functions: want ? s.functions.filter((f) => f.toLowerCase().includes(want)) : s.functions,
-        note: 'Rows are limited to what your sign-in may see (your company). Columns holding secrets are not listed.',
+        tables: names.map((t) => ({ table: t, columns: Object.entries(s.tables[t].columns).map(([c, d]) => `${c}${d.key ? ' (key)' : ''}: ${d.type}`), required: s.tables[t].required,
+          you_may: ['view', 'create', 'edit', 'delete'].filter((x) => allowed(r, t, x)).map((x) => ACTION_WORD[x]) })),
+        functions: isAdmin(r) ? (want ? s.functions.filter((f) => f.toLowerCase().includes(want)) : s.functions) : [],
+        note: 'Only the tables of your switched-on menus are listed; rows are limited to your company. Columns holding secrets are not listed.',
       };
     }, RO),
 
-    tool('query_rows', 'Find rows', 'Read rows from any Argus BI table with filters and/or a text search across its text columns (e.g. find a contact person\'s e-mail). Read-only. Super Admins and Company Admins only.', {
+    tool('query_rows', 'Find rows', 'Read rows from an Argus BI table of the person\'s menus, with filters and/or a text search across its text columns (e.g. find a contact person\'s e-mail). Read-only.', {
       table: tableArg, filters: filterSchema, search: searchArg,
       columns: { type: 'array', items: { type: 'string' }, description: 'Only these columns (default all).' },
       order_by: { type: 'string', description: 'Column to sort by.' }, ascending: { type: 'boolean' },
       limit: { type: 'number', description: 'At most this many rows (default 25, at most 200).' },
     }, async (p, a) => {
-      const no = await admin(p); if (no) return no;
       const def = await tableOf(p, a.table);
+      const no = await gate(p, a.table, 'view'); if (no) return no;
       const cols = plainCols(def, a.columns);
       let q = p.db.from(a.table).select(cols.join(','), { count: 'exact' });
       q = filtered(q, def, a.filters, a.search);
@@ -169,12 +234,12 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
       return { table: a.table, total_matching: r.count ?? (r.data || []).length, showing: (r.data || []).length, rows: (r.data || []).map(clean) };
     }, RO, ['table']),
 
-    tool('insert_rows', 'Add rows', 'Add one or more rows to an Argus BI table (at most 50 at a time), as the signed-in admin. Use list_tables for the columns; company_id is usually filled in by the database. Super Admins and Company Admins only.', {
+    tool('insert_rows', 'Add rows', 'Add one or more rows to an Argus BI table (at most 50 at a time), as the signed-in person, if their menu rights allow it. Use list_tables for the columns; company_id is usually filled in by the database.', {
       table: tableArg,
       rows: { type: 'array', items: { type: 'object' }, description: 'The new rows, each an object of column: value.' },
     }, async (p, a) => {
-      const no = await admin(p); if (no) return no;
       const def = await tableOf(p, a.table);
+      const no = await gate(p, a.table, 'create'); if (no) return no;
       const list = Array.isArray(a.rows) ? a.rows : [];
       if (!list.length || list.length > 50) throw new Error('Give 1 to 50 rows.');
       const body = list.map((x) => values(def, x, 'each row'));
@@ -183,13 +248,13 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
       return { table: a.table, added: (r.data || []).length, rows: (r.data || []).map(clean) };
     }, RW, ['table', 'rows']),
 
-    tool('update_rows', 'Change rows', `Change rows of an Argus BI table that match the filters, as the signed-in admin. Filters are required; changing more than ${BIG_CHANGE} rows needs expected_count. Super Admins and Company Admins only.`, {
+    tool('update_rows', 'Change rows', `Change rows of an Argus BI table that match the filters, as the signed-in person, if their menu rights allow it. Filters are required; changing more than ${BIG_CHANGE} rows needs expected_count.`, {
       table: tableArg, filters: filterSchema, search: searchArg,
       values: { type: 'object', description: 'The new values, column: value.' },
       expected_count: { type: 'number', description: `Needed when more than ${BIG_CHANGE} rows match: the exact number that will change.` },
     }, async (p, a) => {
-      const no = await admin(p); if (no) return no;
       const def = await tableOf(p, a.table);
+      const no = await gate(p, a.table, 'edit'); if (no) return no;
       needFilter(a);
       const v = values(def, a.values, 'values');
       const n = await countOf(p, a.table, def, a.filters, a.search);
@@ -201,12 +266,12 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
       return { table: a.table, changed, rows: (r.data || []).slice(0, 25).map(clean), ...(changed < n ? { note: `${n - changed} matching row(s) were not changed: your access does not allow it.` } : {}) };
     }, { ...RW, destructiveHint: true }, ['table', 'values']),
 
-    tool('delete_rows', 'Delete rows', `Delete rows of an Argus BI table that match the filters, as the signed-in admin. This cannot be undone. Filters are required; deleting more than ${BIG_CHANGE} rows needs expected_count. Super Admins and Company Admins only.`, {
+    tool('delete_rows', 'Delete rows', `Delete rows of an Argus BI table that match the filters, as the signed-in person, if their menu rights allow it. This cannot be undone. Filters are required; deleting more than ${BIG_CHANGE} rows needs expected_count.`, {
       table: tableArg, filters: filterSchema, search: searchArg,
       expected_count: { type: 'number', description: `Needed when more than ${BIG_CHANGE} rows match: the exact number that will be deleted.` },
     }, async (p, a) => {
-      const no = await admin(p); if (no) return no;
       const def = await tableOf(p, a.table);
+      const no = await gate(p, a.table, 'delete'); if (no) return no;
       needFilter(a);
       const n = await countOf(p, a.table, def, a.filters, a.search);
       if (!n) return { table: a.table, deleted: 0, note: 'No row matches these filters.' };
@@ -217,11 +282,11 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
       return { table: a.table, deleted, rows: (r.data || []).slice(0, 25).map(clean), ...(deleted < n ? { note: `${n - deleted} matching row(s) were not deleted: your access does not allow it.` } : {}) };
     }, DEL, ['table']),
 
-    tool('call_function', 'Run a BI function', 'Run one of Argus BI\'s database functions (list_tables → functions), as the signed-in admin. Many BI actions (saving invoices, stock moves, approvals) go through these. It may change data. Super Admins and Company Admins only.', {
+    tool('call_function', 'Run a BI function', 'Run one of Argus BI\'s database functions (list_tables → functions). Many BI actions (saving invoices, stock moves, approvals) go through these. It may change data. Super Admins and Company Admins only.', {
       name: { type: 'string', description: 'Function name, as list_tables shows it.' },
       args: { type: 'object', description: 'Its arguments, name: value (names usually start with p_).' },
     }, async (p, a) => {
-      const no = await admin(p); if (no) return no;
+      const no = await gate(p, null, 'edit'); if (no) return no;
       const name = str(a.name);
       const s = await schema(p);
       if (!NAME.test(name) || !s.functions.includes(name)) throw new Error(`There is no function "${name}" you can run. Use list_tables to see the names.`);

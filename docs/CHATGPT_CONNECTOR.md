@@ -67,24 +67,33 @@ URL. The Inspector also signs in through BI.
 A person without the right gets "You do not have the right to view … in Argus BI".
 Deactivated people, and people whose company is switched off, get nothing.
 
-## Data tools (Super Admins and Company Admins)
+## Data tools (every user, within their menus)
 
-`server/mcp/dataTools.cjs`. They run as the signed-in admin with their own token (never the secret key), so row-level
-security keeps them inside their company. Other users get "Direct data access is for Super Admins and Company Admins".
+`server/mcp/dataTools.cjs`. They run as the signed-in person with their own token (never the secret key), so row-level
+security keeps them inside their company.
+
+- Each table belongs to BI menus (`TABLE_MENUS`). A person sees a table only when one of its menus is on for them, and
+  adds / changes / deletes only with Create / Edit / Delete on that menu in Access Management. A menu inside a heading
+  (crm-*, att-*, report-*) follows its heading until saved on its own; a heading off closes its menus.
+- Tables of no menu (users, companies, settings, ...) and `call_function` are for Super Admins and Company Admins.
+- Menus the Super Admin left out of the company are closed for everyone, admins included.
 
 | Tool | What it does |
 |---|---|
-| `list_tables` | Tables, columns and database functions the admin can reach (from the database's own API description) |
+| `list_tables` | The tables of the person's menus, their columns, and what they may do in each |
 | `query_rows` | Find rows: filters (eq, neq, gt, gte, lt, lte, like, ilike, is, in, contains) and/or a text search over all text columns |
 | `insert_rows` | Add 1–50 rows |
 | `update_rows` | Change rows matching the filters |
 | `delete_rows` | Delete rows matching the filters (cannot be undone) |
-| `call_function` | Run a BI database function (many BI actions go through these) |
+| `call_function` | Run a BI database function (admins only) |
 
 Safeguards: add / change / delete / functions are marked as writing, so ChatGPT asks the person to confirm first. Change
 and delete need filters, and more than 25 matching rows needs the exact `expected_count`. Tables and columns that hold
-tokens, keys or passwords are never listed, read or written. Writes go through the database like BI's own, so the
-Audit Log triggers record them under the person's name.
+tokens, keys or passwords are never listed, read or written.
+
+**Audit Log.** Every tool call (except `whoami` and `list_tables`) is written to Admin › Audit Logs › System & Security
+under the person's name, category "AI app (ChatGPT)": what they looked at, added, changed, deleted or ran, refusals
+("Not allowed") included. Needs `supabase/migrations/20270111000000_ai_app_audit.sql` (after 20261213000000_erp_audit_events.sql).
 
 ## How it works (for developers)
 
