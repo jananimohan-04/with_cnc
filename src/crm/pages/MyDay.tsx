@@ -1,6 +1,7 @@
 // My Day: what the signed-in person should do today — follow-ups due or overdue (done / move to tomorrow / call),
 // new leads still to contact, open leads with no next step, and unread chats. Everything links to the real record.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import {
   AlarmClock,
@@ -25,7 +26,7 @@ import { useToast } from "../providers/ToastProvider";
 import { can, PERMISSIONS } from "../lib/permissions";
 import { SOURCE_LABELS, type LeadSource, type LeadStatus } from "../lib/types";
 import { whatsappNumber } from "../lib/contact";
-import { PageHeader, StatCard } from "../components/ui/pagebits";
+import { StatCard } from "../components/ui/pagebits";
 import { Button, Card, CardHeader, EmptyState, Skeleton, StatusBadge } from "../components/ui/primitives";
 import { formatRelative } from "../lib/format";
 import { ScoreChip, type LeadScore } from "../components/LeadInsights";
@@ -82,6 +83,8 @@ function QuickContact({ phone }: { phone: string | null }) {
 export default function MyDay() {
   const { profile, user, role, currentCompany } = useAuth();
   const toast = useToast();
+  const [topbarSlot, setTopbarSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setTopbarSlot(document.getElementById("crm-topbar-slot")); }, []);
   const dayStart = useMemo(() => new Date(new Date().setHours(0, 0, 0, 0)).toISOString(), []);
   const day = useAsync<DayPayload>((signal) => api.get("/my-day", { day_start: dayStart }, { signal }), [currentCompany?.id, dayStart]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -137,15 +140,21 @@ export default function MyDay() {
 
   return (
     <div className="w-full space-y-4 animate-in">
-      <PageHeader
-        title={`${greeting()}${name ? `, ${name}` : ""}`}
-        subtitle={`${new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })} — your list for today.`}
-        actions={
-          can(role, PERMISSIONS.LEAD_CREATE) ? (
-            <Link to="/crm/leads?new=1"><Button variant="primary" icon={<Plus className="size-4" />}>New lead</Button></Link>
-          ) : null
-        }
-      />
+      {(() => {
+        // greeting and New lead on one line in the top bar, before the bell (like the Dashboard and Leads)
+        const titleLine = (
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <div className="min-w-0">
+              <h1 className="truncate font-display text-lg font-extrabold text-ink">{`${greeting()}${name ? `, ${name}` : ""}`}</h1>
+              <p className="truncate text-xs text-ink-3">{`${new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })} — your list for today.`}</p>
+            </div>
+            {can(role, PERMISSIONS.LEAD_CREATE) ? (
+              <Link to="/crm/leads?new=1" className="ml-auto shrink-0"><Button size="sm" variant="primary" icon={<Plus className="size-4" />}>New lead</Button></Link>
+            ) : null}
+          </div>
+        );
+        return topbarSlot ? createPortal(titleLine, topbarSlot) : titleLine;
+      })()}
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
         {!s ? Array.from({ length: 7 }).map((_, i) => <Skeleton key={i} className="h-24 w-full rounded-xl" />) : (
