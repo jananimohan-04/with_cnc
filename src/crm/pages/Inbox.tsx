@@ -118,16 +118,21 @@ export default function Inbox() {
 
   // load the existing Messenger / Instagram chats (the webhook only brings new ones); once per visit, and on request
   const [syncing, setSyncing] = useState(false);
+  const [lastSync, setLastSync] = useState<{ page: string | null; text: string; notes: string[] } | null>(null);
   const syncChats = async (quiet: boolean) => {
     setSyncing(true);
     try {
-      const r = await api.post<{ facebook: { conversations?: number; new_messages?: number; error?: boolean } | null; instagram: { conversations?: number; new_messages?: number; error?: boolean } | null; notes: string[] }>("/inbox/sync");
+      const r = await api.post<{ facebook: { conversations?: number; new_messages?: number; error?: boolean } | null; instagram: { conversations?: number; new_messages?: number; error?: boolean } | null; page?: { id: string; name: string | null } | null; notes: string[] }>("/inbox/sync");
       const part = (label: string, x: { conversations?: number; new_messages?: number; error?: boolean } | null) => (x && !x.error ? `${label}: ${x.conversations ?? 0} chats, ${x.new_messages ?? 0} new messages` : null);
       const text = [part("Facebook", r?.facebook ?? null), part("Instagram", r?.instagram ?? null)].filter(Boolean).join(" · ");
+      setLastSync({ page: r?.page ? r.page.name || r.page.id : null, text, notes: r?.notes ?? [] });
       if (r?.notes?.length) toast.info(text ? `Chats synced: ${text}` : "Chats could not be loaded", r.notes.join(" "));
       else if (!quiet) toast.success("Chats synced", text || "No chats found.");
       refetchAll();
-    } catch (e) { if (!quiet) toast.fromError(e, "Could not sync the chats"); }
+    } catch (e) {
+      setLastSync({ page: null, text: "", notes: [e instanceof Error ? e.message : String(e)] });
+      if (!quiet) toast.fromError(e, "Could not sync the chats");
+    }
     finally { setSyncing(false); }
   };
   useEffect(() => {
@@ -171,6 +176,16 @@ export default function Inbox() {
         ]}
         tip="Meta needs to approve messaging for Facebook and Instagram before those chats appear: see “What each platform allows”." />
       {social.data && !social.data.ready ? <NotReadyNotice /> : null}
+      {lastSync && (lastSync.notes.length || lastSync.page) ? (
+        <div className={`rounded-xl px-3 py-2 text-xs ring-1 ring-inset ${lastSync.notes.length ? "bg-amber-50 text-amber-900 ring-amber-200" : "bg-slate-50 text-ink-2 ring-line"}`}>
+          <p>
+            <b>Last chat sync</b>
+            {lastSync.page ? <> · reads the Facebook Page <b>{lastSync.page}</b></> : null}
+            {lastSync.text ? <> · {lastSync.text}</> : null}
+          </p>
+          {lastSync.notes.map((n, i) => <p key={i} className="mt-1">{n}</p>)}
+        </div>
+      ) : null}
 
       <div className={`grid grid-cols-1 gap-4 ${open?.source === "social" ? "lg:grid-cols-[340px_minmax(0,1fr)_280px]" : "lg:grid-cols-[340px_minmax(0,1fr)]"}`}>
         {/* ---------------------------------------------------------------- list */}

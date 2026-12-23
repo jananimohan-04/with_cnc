@@ -222,7 +222,7 @@ module.exports = function mountInbox(app, h) {
       const live = (conns || []).filter((c) => c.access_token && c.page_id);
       if (!live.length) throw new CrmError(409, 'not_connected', 'Connect Facebook (and Instagram) on the Integrations page first.');
 
-      const out = { facebook: null, instagram: null };
+      const out = { facebook: null, instagram: null, page: null };
       const notes = [];
       for (const c of live) {
         const pages = (c.permissions && c.permissions.pages) || [];
@@ -230,6 +230,7 @@ module.exports = function mountInbox(app, h) {
         const page = pages.find((p) => p && String(p.id) === String(c.page_id))
           || pages.find((p) => p && String(p.instagram_business_account || '') === String(c.page_id)) || { id: c.page_id };
         const pageId = String(page.id);
+        if (!out.page) out.page = { id: pageId, name: page.name || null, instagram: page.instagram_username || null };
         const pt = await pageToken(decryptToken(c.access_token), pageId);
         if (c.provider === 'facebook' && out.facebook === null) {
           // ask Meta again to send new Messenger messages here (harmless when already subscribed)
@@ -241,6 +242,7 @@ module.exports = function mountInbox(app, h) {
             let n = 0; let convs = 0;
             for (const cv of r.data || []) { const k = await storeConversation(me.companyId, 'facebook', pageId, pageId, cv); n += k; convs++; }
             out.facebook = { conversations: convs, new_messages: n };
+            if (!convs) notes.push(`Facebook Messenger: Meta returned no chats for the Page "${page.name || pageId}". If customers write to another Page, reconnect Facebook in Integrations and choose that Page. While the Meta app is in Development mode, Meta only shows chats with people who have a role on the app.`);
           } catch (e) {
             out.facebook = { error: true };
             notes.push(refused(e)
