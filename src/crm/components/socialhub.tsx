@@ -1,5 +1,6 @@
 // SocialHub building blocks: platform badges, honest metric values (synced / estimated / unavailable), small charts.
 import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { BRIGHT, type BrightColor } from "./ui/bright";
 import { Database, Facebook, Globe, Instagram, Linkedin, Youtube } from "lucide-react";
 
@@ -42,7 +43,17 @@ const STATE_TAG: Record<Metric["state"], { text: string; cls: string }> = {
 };
 
 /** A KPI tile that says where its number comes from. */
-export function MetricTile({ label, metric, format = "number", currency, hint, icon, sourceTag = true, color }: {
+export function MetricTile({ to, title, ...rest }: Parameters<typeof TileBody>[0] & { to?: string; title?: string }) {
+  if (!to) return <TileBody {...rest} />;
+  return (
+    <Link to={to} title={title ?? `Open the ${rest.label.toLowerCase()} details`}
+      className="block min-w-0 rounded-xl transition hover:-translate-y-0.5 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 [&>div]:h-full">
+      <TileBody {...rest} />
+    </Link>
+  );
+}
+
+function TileBody({ label, metric, format = "number", currency, hint, icon, sourceTag = true, color }: {
   label: string;
   metric: Metric | undefined;
   format?: "number" | "money" | "percent";

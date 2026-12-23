@@ -24,6 +24,26 @@ interface Overview {
   last_metrics_day: string | null;
 }
 
+/* Where each tile opens: the Leads list with the same filters the number was counted with (period, platform, stage). */
+const OPEN = ["new", "assigned", "contacted", "interested", "follow_up", "qualified", "demo", "quotation", "proforma", "proposal", "negotiation", "paid"];
+const REACHED_CONTACTED = ["contacted", "interested", "follow_up", "qualified", "demo", "quotation", "proforma", "proposal", "negotiation", "paid", "converted"];
+const REACHED_QUALIFIED = ["qualified", "demo", "quotation", "proforma", "proposal", "negotiation", "paid", "converted"];
+function leadsLink(days: number, platform: string, extra: { status?: string[]; assigned?: string; today?: boolean } = {}) {
+  const q = new URLSearchParams();
+  if (extra.today) q.set("created", "today");
+  else if (days === 7) q.set("created", "last7");
+  else if (days === 30) q.set("created", "last30");
+  else {
+    const d = new Date(Date.now() - days * 86400000);
+    q.set("created", "custom");
+    q.set("from", `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
+  }
+  if (platform) for (const s of platform === "google_ads" ? ["google_ads", "youtube"] : [platform]) q.append("source", s);
+  for (const s of extra.status ?? []) q.append("status", s);
+  if (extra.assigned) q.append("assigned_to", extra.assigned);
+  return `/crm/leads?${q.toString()}`;
+}
+
 const PLATFORM_KEYS = ["facebook", "instagram", "linkedin", "google_ads", "other"];
 
 export function SocialOverview({ companyId }: { companyId: string | undefined }) {
@@ -72,37 +92,34 @@ export function SocialOverview({ companyId }: { companyId: string | undefined })
         </p>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 xl:grid-cols-10">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-flow-col xl:auto-cols-fr xl:grid-cols-none">
         {!d ? Array.from({ length: 10 }).map((_, i) => <Card key={i} className="p-4"><Skeleton className="h-3 w-20" /><Skeleton className="mt-3 h-7 w-16" /></Card>) : (
           <>
-            <MetricTile color="blue" label="Total leads" metric={d.kpis.total_leads} hint={`Last ${d.window_days} days`} icon={<Users className="size-4" />} />
-            <MetricTile color="emerald" label="New today" metric={d.kpis.new_today} icon={<UserPlus className="size-4" />} />
-            <MetricTile color="amber" label="Unassigned" metric={d.kpis.unassigned} hint="Open leads with no salesperson" icon={<UserMinus className="size-4" />} />
-            <MetricTile color="cyan" label="Contacted" metric={d.kpis.contacted} hint="Reached Contacted or later" />
-            <MetricTile color="violet" label="Qualified" metric={d.kpis.qualified} hint="Reached Qualified or later" />
-            <MetricTile color="teal" label="Converted (won)" metric={d.kpis.converted} icon={<Target className="size-4" />} />
-            <MetricTile color="pink" label="Ad spend" metric={d.kpis.ad_spend} format="money" currency={cur} icon={<Megaphone className="size-4" />} />
-            <MetricTile color="orange" label="Cost per lead" metric={d.kpis.cost_per_lead} format="money" currency={cur} hint="Spend ÷ leads from ad platforms" />
-            <MetricTile color="indigo" label="Conversion rate" metric={d.kpis.conversion_rate} format="percent" hint="Won ÷ all leads" icon={<Percent className="size-4" />} />
-            <MetricTile color="fuchsia" label="Revenue (won)" metric={d.kpis.revenue} format="money" currency={cur} icon={<IndianRupee className="size-4" />} />
+            <MetricTile to={leadsLink(days, platform)} color="blue" label="Total leads" metric={d.kpis.total_leads} hint={`Last ${d.window_days} days`} icon={<Users className="size-4" />} />
+            <MetricTile to={leadsLink(days, platform, { today: true })} color="emerald" label="New today" metric={d.kpis.new_today} icon={<UserPlus className="size-4" />} />
+            <MetricTile to={leadsLink(days, platform, { status: OPEN, assigned: "__none" })} color="amber" label="Unassigned" metric={d.kpis.unassigned} hint="Open leads with no salesperson" icon={<UserMinus className="size-4" />} />
+            <MetricTile to={leadsLink(days, platform, { status: REACHED_CONTACTED })} color="cyan" label="Contacted" metric={d.kpis.contacted} hint="Reached Contacted or later" />
+            <MetricTile to={leadsLink(days, platform, { status: REACHED_QUALIFIED })} color="violet" label="Qualified" metric={d.kpis.qualified} hint="Reached Qualified or later" />
+            <MetricTile to={leadsLink(days, platform, { status: ["converted"] })} color="teal" label="Converted (won)" metric={d.kpis.converted} icon={<Target className="size-4" />} />
+            <MetricTile to="/crm/analytics?tab=campaigns" title="Open spend per campaign" color="pink" label="Ad spend" metric={d.kpis.ad_spend} format="money" currency={cur} icon={<Megaphone className="size-4" />} />
+            <MetricTile to="/crm/analytics?tab=campaigns" title="Open cost per lead per campaign" color="orange" label="Cost per lead" metric={d.kpis.cost_per_lead} format="money" currency={cur} hint="Spend ÷ leads from ad platforms" />
+            <MetricTile to={leadsLink(days, platform, { status: ["converted"] })} title="Open the won leads" color="indigo" label="Conversion rate" metric={d.kpis.conversion_rate} format="percent" hint="Won ÷ all leads" icon={<Percent className="size-4" />} />
+            <MetricTile to={leadsLink(days, platform, { status: ["converted"] })} title="Open the won leads" color="fuchsia" label="Revenue (won)" metric={d.kpis.revenue} format="money" currency={cur} icon={<IndianRupee className="size-4" />} />
+            {d.kpis.lost ? <MetricTile to={leadsLink(days, platform, { status: ["lost"] })} color="red" label="Lost" metric={d.kpis.lost} hint={`Last ${d.window_days} days`} icon={<XCircle className="size-4" />} /> : null}
+            {d.kpis.pipeline_value?.state !== "unavailable" ? <MetricTile to={leadsLink(days, platform, { status: OPEN })} color="lime" label="Open pipeline value" metric={d.kpis.pipeline_value} format="money" currency={cur} /> : null}
+            {d.kpis.roi?.state !== "unavailable" ? <MetricTile to="/crm/analytics?tab=campaigns" color="indigo" label="ROI" metric={d.kpis.roi} format="percent" /> : null}
           </>
         )}
       </div>
 
-      {d ? (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          {d.kpis.lost ? <MetricTile color="red" label="Lost" metric={d.kpis.lost} hint={`Last ${d.window_days} days`} icon={<XCircle className="size-4" />} /> : null}
-          {d.kpis.pipeline_value?.state !== "unavailable" ? <MetricTile color="lime" label="Open pipeline value" metric={d.kpis.pipeline_value} format="money" currency={cur} /> : null}
-          {d.kpis.roi?.state !== "unavailable" ? <MetricTile color="indigo" label="ROI" metric={d.kpis.roi} format="percent" /> : null}
-        </div>
-      ) : null}
-
       {/* platform breakdown */}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {(d?.by_platform ?? []).map((p) => (
-          <div
+          <Link
             key={p.platform}
-            className="rounded-2xl p-4 text-white shadow-md"
+            to={leadsLink(days, p.platform)}
+            title={`Open the ${platformMeta(p.platform).label} leads`}
+            className="block rounded-2xl p-4 text-white shadow-md transition hover:-translate-y-0.5 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
             style={{ background: `linear-gradient(135deg, ${platformMeta(p.platform).color}, ${platformMeta(p.platform).color}b3)` }}
           >
             <div className="flex items-center justify-between">
@@ -115,7 +132,7 @@ export function SocialOverview({ companyId }: { companyId: string | undefined })
               <div><p className="text-white/80">Spend</p><p className={`font-bold ${p.spend.state === "unavailable" ? "text-white/60" : ""}`}>{p.spend.value === null ? "Not synced" : money(p.spend.value, cur)}</p></div>
               <div><p className="text-white/80">Per lead</p><p className={`font-bold ${p.cost_per_lead.state === "unavailable" ? "text-white/60" : ""}`}>{p.cost_per_lead.value === null ? "—" : money(p.cost_per_lead.value, cur)}</p></div>
             </div>
-          </div>
+          </Link>
         ))}
       </div>
 
