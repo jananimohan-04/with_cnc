@@ -564,6 +564,16 @@ function mountMetaAds(app, h) {
       const selected = new Set((selectedRows || []).map((r) => r.external_id));
       if (!selected.size && conn.ad_account_id) selected.add(conn.ad_account_id.startsWith('act_') ? conn.ad_account_id : `act_${conn.ad_account_id}`);
       if (!selected.size && accounts.length === 1) selected.add(accounts[0].id);
+      // Accounts this company already has campaigns in (a campaign published from the CRM may sit in an account that is
+      // not the chosen one): their campaigns and spend are read too, so no campaign is left without its numbers.
+      {
+        const { data: used } = await db().from('crm_campaigns').select('ad_account_id').eq('company_id', me.companyId).eq('provider', 'facebook').not('external_id', 'is', null).not('ad_account_id', 'is', null);
+        const ids = [...new Set((used || []).map((r) => r.ad_account_id))];
+        if (ids.length) {
+          const { data: accs } = await db().from('crm_ad_accounts').select('external_id').in('id', ids);
+          for (const r of accs || []) if (accounts.some((x) => x.id === r.external_id)) selected.add(r.external_id);
+        }
+      }
       const accountUuid = new Map();
       for (const a of accounts) {
         const r = await db().from('crm_ad_accounts').upsert({
@@ -608,11 +618,14 @@ function mountMetaAds(app, h) {
           });
           counts.ads++;
         }
-        // daily numbers per campaign, exactly as Meta reports them
-        const insights = await graphAll(`${a.id}/insights`, {
-          access_token: token, level: 'campaign', time_increment: '1', time_range: JSON.stringify({ since, until }),
-          fields: 'campaign_id,spend,impressions,clicks,reach,actions,account_currency,date_start',
-        }, 20000);
+        // daily numbers per campaign, exactly as Meta reports them (a failure here is reported, the rest of the sync stays)
+        let insights = [];
+        try {
+          insights = await graphAll(`${a.id}/insights`, {
+            access_token: token, level: 'campaign', time_increment: '1', time_range: JSON.stringify({ since, until }),
+            fields: 'campaign_id,spend,impressions,clicks,reach,actions,account_currency,date_start',
+          }, 20000);
+        } catch (e) { messages.push(`Spend of ${a.name || a.id}: ${explain(e).message}`); }
         const rows = [];
         for (const i of insights) {
           const cu = campaignUuid.get(i.campaign_id);

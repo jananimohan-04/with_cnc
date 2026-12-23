@@ -161,7 +161,7 @@ export default function Campaigns() {
     setSyncing(true);
     try {
       const r = await api.post<{ campaigns: number; ad_sets: number; ads: number; metric_days: number; lead_forms: number; messages: string[] }>("/meta/sync-ads", { days: 30 });
-      toast.success(`Synced from Meta: ${r.campaigns} campaigns, ${r.ad_sets} ad sets, ${r.ads} ads, ${r.lead_forms} lead forms`);
+      toast.success(`Synced from Meta: ${r.campaigns} campaigns, ${r.ad_sets} ad sets, ${r.ads} ads, ${r.metric_days} days of spend, ${r.lead_forms} lead forms`);
       for (const m of r.messages ?? []) toast.info?.(m);
       await camp.refetch();
     } catch (e) { toast.fromError(e, "Meta sync failed"); }
@@ -313,7 +313,7 @@ export default function Campaigns() {
                           <td className="px-3 py-3 text-right">{c.metrics.impressions.toLocaleString("en-IN")}</td>
                           <td className="px-3 py-3 text-right">{c.metrics.clicks.toLocaleString("en-IN")}</td>
                         </>
-                      ) : <td colSpan={3} className="px-3 py-3 text-right text-xs text-slate-400">Not synced yet</td>}
+                      ) : <td colSpan={3} className="px-3 py-3 text-right text-xs text-slate-400">{c.external_id ? "No spend synced yet. Press Sync" : "Not on the platform yet"}</td>}
                       <td className="px-3 py-3 text-right font-bold">{c.crm_leads}</td>
                       <td className="px-5 py-3 text-right">{c.crm_won}</td>
                     </tr>
