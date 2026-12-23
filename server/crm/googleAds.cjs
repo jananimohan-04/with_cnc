@@ -171,10 +171,26 @@ module.exports = function mountGoogleAds(app, h) {
         counts.campaigns++;
       }
       const groups = await gaql(access, cid, `SELECT ad_group.id, ad_group.name, ad_group.status, ad_group.type, campaign.id FROM ad_group WHERE ad_group.status != 'REMOVED'`, login);
+      // the keywords of each ad group, so the CRM shows what the ads target (they were lost on every sync before)
+      const words = new Map();
+      try {
+        const kw = await gaql(access, cid, `SELECT ad_group.id, ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type, ad_group_criterion.negative
+          FROM ad_group_criterion WHERE ad_group_criterion.type = 'KEYWORD' AND ad_group_criterion.status != 'REMOVED'`, login);
+        for (const r of kw) {
+          const k = r.adGroupCriterion && r.adGroupCriterion.keyword;
+          if (!k || !k.text) continue;
+          const g = words.get(String(r.adGroup.id)) || { keywords: [], negative_keywords: [], match_types: new Set() };
+          if (r.adGroupCriterion.negative) g.negative_keywords.push(k.text);
+          else { g.keywords.push(k.text); if (k.matchType) g.match_types.add(k.matchType); }
+          words.set(String(r.adGroup.id), g);
+        }
+      } catch (_e) { /* keywords are extra; the sync goes on without them */ }
       for (const r of groups) {
         const cu = byId.get(String(r.campaign.id));
         if (!cu) continue;
-        await upsertBy('crm_ad_sets', me.companyId, String(r.adGroup.id), { campaign_id: cu, name: r.adGroup.name, status: r.adGroup.status, targeting: { type: r.adGroup.type } });
+        const w = words.get(String(r.adGroup.id));
+        const targeting = { type: r.adGroup.type, ...(w ? { keywords: w.keywords, negative_keywords: w.negative_keywords, match_type: [...w.match_types].join(', ') || undefined } : {}) };
+        await upsertBy('crm_ad_sets', me.companyId, String(r.adGroup.id), { campaign_id: cu, name: r.adGroup.name, status: r.adGroup.status, targeting });
         counts.ad_groups++;
       }
       const daily = await gaql(access, cid, `SELECT campaign.id, segments.date, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions

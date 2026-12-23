@@ -202,11 +202,15 @@ async function listCampaigns(ctx: Ctx, q: URLSearchParams) {
   if (provider) qb = qb.eq('provider', provider);
   const campaigns = must(await qb) as Row[];
   const ids = campaigns.map((c) => c.id);
-  const [metrics, accounts, leadRows] = await Promise.all([
+  const [metrics, accounts, leadRows, adSetRows] = await Promise.all([
     ids.length ? fetchAll((a, b) => ctx.db.from(T.metrics).select('campaign_id, spend, impressions, clicks, platform_leads').in('campaign_id', ids).range(a, b)) : Promise.resolve([] as Row[]),
     ctx.db.from(T.adAccounts).select('id, provider, kind, external_id, name, currency, status, is_selected, raw').eq('company_id', ctx.companyId).then((r) => must(r) as Row[]),
     fetchAll((a, b) => ctx.db.from(T.leads).select('campaign_id, status').eq('company_id', ctx.companyId).is('deleted_at', null).not('campaign_id', 'is', null).range(a, b)),
+    // who each campaign targets (the ad sets' targeting as the platform reported it)
+    ids.length ? fetchAll((a, b) => ctx.db.from(T.adSets).select('campaign_id, targeting').in('campaign_id', ids).range(a, b)).catch(() => [] as Row[]) : Promise.resolve([] as Row[]),
   ]);
+  const targetingOf = new Map<string, unknown[]>();
+  for (const s of adSetRows) if (s.targeting) targetingOf.set(s.campaign_id, [...(targetingOf.get(s.campaign_id) ?? []), s.targeting]);
   const sum = new Map<string, { spend: number; impressions: number; clicks: number; platform_leads: number; days: number }>();
   for (const m of metrics) {
     const s = sum.get(m.campaign_id) ?? { spend: 0, impressions: 0, clicks: 0, platform_leads: 0, days: 0 };
@@ -231,6 +235,7 @@ async function listCampaigns(ctx: Ctx, q: URLSearchParams) {
         metrics: s ? { state: 'synced', spend: r2(s.spend), impressions: s.impressions, clicks: s.clicks, platform_leads: s.platform_leads, days: s.days } : { state: 'unavailable' },
         crm_leads: l?.leads ?? 0,
         crm_won: l?.won ?? 0,
+        targeting: targetingOf.get(c.id) ?? [],
       };
     }),
   };

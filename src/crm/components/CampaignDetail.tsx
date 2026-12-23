@@ -9,6 +9,7 @@ import { Badge, Button, Field, Input, Select } from "./ui/primitives";
 import { Modal, ConfirmDialog } from "./ui/Modal";
 import { PlatformBadge, money } from "./socialhub";
 import { formatDateTime } from "../lib/format";
+import { targetingLines } from "../lib/targeting";
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 interface Detail { campaign: Row; ad_sets: Row[]; ads: Row[]; metrics: Row[]; leads: Row[] }
@@ -107,12 +108,27 @@ export function CampaignDetail({ id, canPublish, onClose, onChanged }: { id: str
                     <p className="text-xs text-ink-3">
                       <Badge tone={tone(s.status)}>{s.status ?? "—"}</Badge>{" "}
                       {s.daily_budget ? `${money(s.daily_budget, c.currency)}/day` : s.lifetime_budget ? `${money(s.lifetime_budget, c.currency)} total` : ""}
-                      {s.targeting?.geo_locations?.countries ? ` · ${s.targeting.geo_locations.countries.join(", ")}` : ""}
-                      {s.targeting?.age_min ? ` · age ${s.targeting.age_min}-${s.targeting.age_max ?? "65+"}` : ""}
                     </p>
                   </div>
                   {controls(s, "ad set", s.status)}
                 </div>
+                {(() => {
+                  const lines = targetingLines(s.targeting, c.provider);
+                  return lines.length ? (
+                    <dl className="mt-2 grid gap-x-3 gap-y-1 rounded-lg bg-slate-50 p-2.5 text-xs sm:grid-cols-[150px_1fr]">
+                      {lines.map((l) => (
+                        <div key={l.label} className="contents">
+                          <dt className="font-semibold text-ink-3">{l.label}</dt>
+                          <dd className="flex flex-wrap gap-1">
+                            {l.values.map((v, i) => (
+                              <span key={`${v}-${i}`} className={`rounded-md px-1.5 py-0.5 ${l.tone === "exclude" ? "bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200" : "bg-white text-ink ring-1 ring-inset ring-line"}`}>{v}</span>
+                            ))}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  ) : <p className="mt-2 text-xs text-ink-3">No targeting reported by {platformName} yet. Press Sync to read it.</p>;
+                })()}
                 <ul className="mt-2 space-y-1.5 border-t border-line/60 pt-2">
                   {q.data!.ads.filter((a) => a.ad_set_id === s.id).map((a) => (
                     <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">

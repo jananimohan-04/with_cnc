@@ -1,6 +1,7 @@
 // Campaign Manager: the campaigns, ad accounts and numbers the platforms have synced, per platform.
 // Nothing here is typed in or invented: a campaign appears once its platform has reported it (or as a draft made
 // here). Publishing, pausing and budget changes go through the platform's own API and are confirmed by it first.
+import { targetingShort } from "../lib/targeting";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Facebook, Linkedin, Megaphone, Plug, Plus, RefreshCw, Trash2, Youtube } from "lucide-react";
@@ -31,6 +32,7 @@ interface CampaignRow {
   lifetime_budget: number | null;
   currency: string | null;
   last_synced_at: string | null;
+  targeting?: Record<string, unknown>[];
   last_error: string | null;
   updated_at: string;
   draft: WizardDraft | null;
@@ -267,6 +269,14 @@ export default function Campaigns() {
                           {c.objective ? <span>{c.objective}</span> : null}
                           {c.external_id ? <span>ID {c.external_id}</span> : <Badge tone="warning">Draft — not on the platform</Badge>}
                         </div>
+                        {(() => {
+                          const who = [...new Set((c.targeting ?? []).map((t) => targetingShort(t, c.provider)).filter(Boolean))];
+                          return who.length ? (
+                            <p className="mt-1 text-[11px] text-ink-2" title="Who the ads target, as the platform reports it. Open the campaign for the full targeting.">
+                              <span className="font-semibold text-ink-3">{c.provider === "google_ads" ? "Keywords:" : "Targets:"}</span> {who.join(" | ")}
+                            </p>
+                          ) : null;
+                        })()}
                         {c.last_error ? <p className="mt-1 text-[11px] text-rose-600">{c.last_error}</p> : null}
                       </td>
                       <td className="px-3 py-3"><Badge tone={/active|enabled|serving/i.test(c.effective_status || c.status) ? "success" : /paused/i.test(c.effective_status || c.status) ? "warning" : "neutral"}>{c.effective_status || c.status}</Badge></td>
