@@ -49,7 +49,7 @@ On Business, only the workspace **admin or owner** can add it. A **Free** accoun
 **Testing without ChatGPT:** run `npx @modelcontextprotocol/inspector@latest`, choose Streamable HTTP, and enter the
 URL. The Inspector also signs in through BI.
 
-## The tools (all read-only)
+## The menu tools (read-only)
 
 | Tool | What it reads | Needs the BI right |
 |---|---|---|
@@ -66,6 +66,25 @@ URL. The Inspector also signs in through BI.
 
 A person without the right gets "You do not have the right to view … in Argus BI".
 Deactivated people, and people whose company is switched off, get nothing.
+
+## Data tools (Super Admins and Company Admins)
+
+`server/mcp/dataTools.cjs`. They run as the signed-in admin with their own token (never the secret key), so row-level
+security keeps them inside their company. Other users get "Direct data access is for Super Admins and Company Admins".
+
+| Tool | What it does |
+|---|---|
+| `list_tables` | Tables, columns and database functions the admin can reach (from the database's own API description) |
+| `query_rows` | Find rows: filters (eq, neq, gt, gte, lt, lte, like, ilike, is, in, contains) and/or a text search over all text columns |
+| `insert_rows` | Add 1–50 rows |
+| `update_rows` | Change rows matching the filters |
+| `delete_rows` | Delete rows matching the filters (cannot be undone) |
+| `call_function` | Run a BI database function (many BI actions go through these) |
+
+Safeguards: add / change / delete / functions are marked as writing, so ChatGPT asks the person to confirm first. Change
+and delete need filters, and more than 25 matching rows needs the exact `expected_count`. Tables and columns that hold
+tokens, keys or passwords are never listed, read or written. Writes go through the database like BI's own, so the
+Audit Log triggers record them under the person's name.
 
 ## How it works (for developers)
 

@@ -3,14 +3,15 @@
      signs in with their own BI login and approves on BI's page /oauth/consent. ChatGPT then sends that person's access token.
    - Every read runs AS THAT PERSON (their token, the publishable key): the database's row-level security, their companies
      and their menu rights (Access Management, "Full off" switches) apply exactly as in BI. Nothing uses the secret key.
-   - Version 1 is read-only: every tool only reads, and says so (readOnlyHint), so nothing in BI can be changed from ChatGPT.
+   - The menu tools below only read, and say so (readOnlyHint). Super Admins and Company Admins also get the data tools in
+     dataTools.cjs (find, add, change, delete rows, run BI functions), still as themselves, so row security applies.
    - Stateless Streamable HTTP: each POST carries one JSON-RPC message (or a batch) and gets a JSON answer. */
 const { createClient } = require('@supabase/supabase-js');
 
 const SB_URL = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
 const SB_PUB = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 
 /* ------------------------------------------------------------------ small helpers */
 const str = (v) => (v == null ? '' : String(v).trim());
@@ -288,10 +289,13 @@ const TOOLS = [
     return out;
   }),
 ];
+TOOLS.push(...require('./dataTools.cjs')({ rightsFor, SB_URL, SB_PUB }));
 const BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
 
 const INSTRUCTIONS = 'Argus BI is a manufacturing ERP (CNC job shops): enquiries -> quotations -> sales orders -> inward -> production (work orders, job cards) -> delivery challans -> invoices, plus stock, purchasing, a Leads CRM and calls. '
-  + 'All tools are read-only and answer with the signed-in person\'s own access: if a tool says the person has no right to view something, say so; never guess figures. '
+  + 'Every tool answers with the signed-in person\'s own access: if a tool says the person has no right to something, say so; never guess figures. '
+  + 'Super Admins and Company Admins also have data tools: list_tables (find table and column names first), query_rows (find anything, e.g. a contact person\'s e-mail: search cnc_customers, suppliers, crm_leads and contact tables), insert_rows, update_rows, delete_rows and call_function. '
+  + 'Before adding, changing or deleting, say exactly which rows and values, and use precise filters (an id when possible). '
   + 'Amounts are in Indian rupees (INR). Dates are YYYY-MM-DD and times are India time (IST). Start with business_summary for "how is business" questions, and whoami when unsure what the person may see.';
 
 /* ------------------------------------------------------------------ JSON-RPC */
@@ -304,7 +308,7 @@ const ICONS = [
   { src: `${SITE}/pwa-512.png`, mimeType: 'image/png', sizes: ['512x512'] },
   { src: `${SITE}/pwa-192.png`, mimeType: 'image/png', sizes: ['192x192'] },
 ];
-const DESCRIPTION = 'Ask about your Argus BI business data: enquiries, quotations, orders, delivery challans, invoices and overdue payments, stock, production, purchase orders, Leads CRM and calls. Read-only, with your own BI access.';
+const DESCRIPTION = 'Ask about your Argus BI business data: enquiries, quotations, orders, delivery challans, invoices and overdue payments, stock, production, purchase orders, Leads CRM and calls. Admins can also find, add, change and delete records. Always with your own BI access.';
 
 async function handle(msg, p) {
   if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return fail(msg && msg.id, -32600, 'Invalid request');
