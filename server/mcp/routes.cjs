@@ -12,7 +12,7 @@ const { createClient } = require('@supabase/supabase-js');
 const SB_URL = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
 const SB_PUB = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 
 /* ------------------------------------------------------------------ small helpers */
 const str = (v) => (v == null ? '' : String(v).trim());
@@ -39,9 +39,36 @@ const metadataUrl = (req) => `${origin(req)}/.well-known/oauth-protected-resourc
 async function personFor(token) {
   if (!SB_URL || !SB_PUB || !token) return null;
   const db = createClient(SB_URL, SB_PUB, { global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false, autoRefreshToken: false } });
-  const { data, error } = await db.auth.getUser(token);
-  if (error || !data || !data.user) return null;
-  return { db, user: data.user, token };
+  const { data, error } = await db.auth.getUser(token).catch(() => ({ data: null, error: null }));
+  if (!error && data && data.user) return { db, user: data.user, token };
+  /* ChatGPT / Claude send an OAuth 2.1 access token, not a BI session token, so
+     /auth/v1/user can reject a valid sign-in with 401. Validate those tokens
+     through the OAuth userinfo endpoint, then through their JWT claims. The
+     database calls still run with the same token, so RLS and menu rights apply. */
+  try {
+    const r = await fetch(`${SB_URL}/auth/v1/oauth/userinfo`, { headers: { Authorization: `Bearer ${token}`, apikey: SB_PUB } });
+    if (r.ok) {
+      const info = await r.json();
+      if (info && info.sub) {
+        return { db, token, user: { id: info.sub, email: info.email || '', user_metadata: { full_name: info.name || info.preferred_username || '' } } };
+      }
+    } else {
+      console.warn('MCP auth: session check failed and OAuth userinfo answered', r.status);
+    }
+  } catch (e) {
+    console.warn('MCP auth: OAuth userinfo check failed:', e && e.message);
+  }
+  try {
+    if (typeof db.auth.getClaims === 'function') {
+      const { data: claimsData, error: claimsError } = await db.auth.getClaims(token);
+      const claims = claimsData && claimsData.claims;
+      if (!claimsError && claims && claims.sub) {
+        return { db, token, user: { id: claims.sub, email: claims.email || '', user_metadata: { full_name: claims.name || (claims.user_metadata && claims.user_metadata.full_name) || '' } } };
+      }
+    }
+  } catch (_e) { /* not a valid token: fall through to the 401 below */ }
+  if (error) console.warn('MCP auth: token rejected:', error.message || error.status || 'unknown reason');
+  return null;
 }
 
 /* Which BI menus the person may view: the same rules as the BI app (src/config/permissions.ts effectiveMatrix + Full off). */
