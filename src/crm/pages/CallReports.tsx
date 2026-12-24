@@ -11,6 +11,8 @@ import { supabase } from "@/lib/supabase";
 import { SIM_API } from "@/lib/simcalls/native";
 import { PageHeader } from "../components/ui/pagebits";
 import { Button, Card, EmptyState, Skeleton } from "../components/ui/primitives";
+import { useAuth as useBiAuth } from "@/contexts/AuthContext";
+import { SimCallsPage } from "@/pages/simcalls/SimCallsPage";
 
 interface CallerStat { name: string; calls: number; talked: number; minutes: number; missed: number; transcribed: number }
 interface Report {
@@ -38,6 +40,11 @@ const niceDate = (date: string) =>
 export default function CallReports() {
   const [date, setDate] = useState(todayIst);
   const [scope, setScope] = useState<"all" | "mine">("all");
+  // The Calls page lives only here now (CRM > Call Reports > Calls), under the same Calls right as before.
+  const bi = useBiAuth();
+  const canSeeCalls = bi.permissions !== null && bi.canView("sim-calls");
+  const [view, setView] = useState<"report" | "calls">(() => new URLSearchParams(window.location.search).has("call") ? "calls" : "report");
+  const activeView = canSeeCalls ? view : "report";
   const [data, setData] = useState<Reply | null>(null);
   const [loading, setLoading] = useState(true);
   const [again, setAgain] = useState(false);
@@ -62,7 +69,7 @@ export default function CallReports() {
       setLoading(false); setAgain(false);
     }
   }, [date, scope]);
-  useEffect(() => { void load(false); }, [load]);
+  useEffect(() => { if (activeView === "report") void load(false); }, [load, activeView]);
 
   const rep = data?.report;
   const st = rep?.stats;
@@ -74,7 +81,7 @@ export default function CallReports() {
       <PageHeader
         title="Call Reports"
         subtitle="What the tele-callers talked about, made from the call recordings every day"
-        actions={
+        actions={activeView === "calls" ? undefined : (
           <div className="flex flex-wrap items-center gap-1.5 print:hidden">
             <div className="flex items-center rounded-lg border border-line bg-surface">
               <button type="button" aria-label="Day before" onClick={() => setDate(shift(date, -1))} className="grid size-9 place-items-center text-ink-2 hover:text-ink"><ChevronLeft className="size-4" /></button>
@@ -94,9 +101,20 @@ export default function CallReports() {
             <Button variant="secondary" size="sm" loading={again} disabled={loading} onClick={() => void load(true)} icon={<RefreshCw className="size-4" />}>Make again</Button>
             <Button variant="secondary" size="sm" disabled={!rep} onClick={() => window.print()} icon={<Printer className="size-4" />}>Print</Button>
           </div>
-        }
+        )}
       />
 
+      {canSeeCalls ? (
+        <div className="flex w-fit rounded-lg border border-line bg-surface-2/70 p-0.5 print:hidden" role="tablist" aria-label="Call Reports views">
+          {([["report", "Daily report"], ["calls", "Calls"]] as const).map(([v, label]) => (
+            <button key={v} type="button" role="tab" aria-selected={activeView === v} onClick={() => setView(v)}
+              className={`rounded-md px-3 py-1.5 text-xs font-semibold ${activeView === v ? "bg-surface text-ink shadow-xs" : "text-ink-3 hover:text-ink"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {activeView === "calls" ? <SimCallsPage embedded /> : (<>
       <p className="text-sm font-semibold text-ink-2">
         {niceDate(date)}
         {data?.generated_at ? <span className="ml-2 text-xs font-normal text-ink-3">made {new Date(data.generated_at).toLocaleString("en-IN", { hour: "numeric", minute: "2-digit", day: "numeric", month: "short" })}{data.everyone === false ? " · your calls" : " · all callers"}</span> : null}
@@ -202,6 +220,7 @@ export default function CallReports() {
           ) : null}
         </>
       ) : null}
+      </>)}
     </div>
   );
 }

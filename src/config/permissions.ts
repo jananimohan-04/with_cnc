@@ -128,7 +128,7 @@ export const MODULE_CATALOG: ModuleDef[] = [
   { key: 'sales-orders', label: 'Sales Order column', category: 'Sales Pipeline Columns', actions: [...VCEDX], pages: [] },
   { key: 'companies', label: 'All Company Library', category: 'Sales', actions: [...VCEDX], pages: ['sales/leads', 'sales/customers'] },
   { key: 'tele-crm', label: 'Tele CRM (calls, contacts, recordings, follow-ups)', category: 'Sales', actions: [...VCEDX], pages: ['telecrm'] },
-  { key: 'sim-calls', label: "Calls (company SIM call history from the mobile app; Approve = see everyone's calls)", category: 'Sales', actions: ['view', 'approve', 'export'], pages: ['sim-calls'] },
+  { key: 'sim-calls', label: "Calls in CRM > Call Reports (company SIM call history from the mobile app; Approve = see everyone's calls)", category: 'Sales', actions: ['view', 'approve', 'export'], pages: [] },
   { key: 'whatsapp', label: 'WhatsApp (View = read chats, Create = send messages and documents, Edit = templates, Approve = link the number and bulk send)', category: 'Sales', actions: ['view', 'create', 'edit', 'approve'], pages: ['whatsapp'] },
   { key: 'leads-crm', label: 'CRM (leads, pipeline, follow-ups; roles are set on the CRM Team page)', category: 'Sales', actions: ['view'], pages: ['crm'] },
   { key: 'enquiries', label: 'Enquiry column', category: 'Sales Pipeline Columns', actions: [...VCEDX], pages: [] },

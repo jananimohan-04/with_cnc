@@ -17,7 +17,7 @@ const fmtDur = (s: number) => { if (!s) return '0s'; const m = Math.floor(s / 60
 const missingCol = (m: string) => /transcript|sim_call_shares|sim_share/i.test(m) && /(does not exist|schema cache|could not find)/i.test(m);
 const SETUP_MSG = 'Transcripts and sharing are not set up yet. Ask your administrator to run the Calls transcripts update.';
 
-export const callLink = (id: string) => `${window.location.origin}/sim-calls?call=${id}`;
+export const callLink = (id: string) => `${window.location.origin}/crm/call-reports?call=${id}`;
 
 export function CallDetail({ call, title, who, myId, onClose }: {
   call: DetailCall; title: string; who: string; myId: string | null; onClose: () => void;

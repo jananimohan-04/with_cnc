@@ -118,7 +118,6 @@ import { CustomerJourneyPage, ProductRoadmapPage } from './pages/journey/Custome
 import { ProductBlueprintPage } from './pages/journey/ProductBlueprintPage';
 import { TeleCrmPage } from './pages/telecrm/TeleCrmPage';
 import { TelePhoneProvider } from './lib/telecrm/phone';
-import { SimCallsPage } from './pages/simcalls/SimCallsPage';
 import { WhatsAppPage } from './pages/whatsapp/WhatsAppPage';
 import { SimCallsGate } from './pages/simcalls/SimSetup';
 import { MindMapWorkspacePage } from './pages/mindmap/MindMapWorkspacePage';
@@ -152,6 +151,12 @@ function PlaceholderPage({ title }: { title: string }) {
       </div>
     </div>
   );
+}
+
+// Calls comes only in CRM > Call Reports now; old /sim-calls links (shared call links included) go there.
+function SimCallsRedirect() {
+  const location = useLocation();
+  return <Navigate to={{ pathname: '/crm/call-reports', search: location.search }} replace />;
 }
 
 // UI convenience only: the database refuses these operations for other roles anyway.
@@ -282,7 +287,7 @@ function MainLayout() {
             <Route path="/product-roadmap" element={<ProductRoadmapPage />} />
             <Route path="/product-blueprint" element={<ProductBlueprintPage />} />
             <Route path="/telecrm" element={<TeleCrmPage />} />
-            <Route path="/sim-calls" element={<SimCallsPage />} />
+            <Route path="/sim-calls" element={<SimCallsRedirect />} />
             <Route path="/whatsapp" element={<WhatsAppPage />} />
             {/* Mind Map opens straight on the create / my mind maps page (the project map was removed) */}
             <Route path="/mind-map" element={<Navigate to="/mind-map/workspace" replace />} />

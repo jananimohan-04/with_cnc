@@ -150,8 +150,8 @@ export function CompanyMenuSelector({
   };
 
   const quickModuleSwitches: PlatformSwitchItem[] = ([
-    { key: 'sim-calls', title: 'Calls', icon: Smartphone, tone: 'brand' as const,
-      onHint: 'On: company SIM call history and recordings from the mobile app.', offHint: 'Off: Calls is hidden for everyone in this company.' },
+    { key: 'sim-calls', title: 'Calls (CRM Call Reports)', icon: Smartphone, tone: 'brand' as const,
+      onHint: 'On: company SIM call history and recordings from the mobile app, in CRM → Call Reports → Calls.', offHint: 'Off: Calls is hidden for everyone in this company.' },
     { key: 'leads-crm', title: 'CRM', icon: Contact, tone: 'emerald' as const,
       onHint: 'On: leads, pipeline, follow-ups and lead capture (Facebook, Instagram, LinkedIn, website form).', offHint: 'Off: the CRM is hidden for everyone in this company.' },
   ]).filter((m) => !globalDisabledBi.has(m.key)).map((m) => {

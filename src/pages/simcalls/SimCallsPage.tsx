@@ -1,4 +1,5 @@
-// Sales > SIM Calls (/sim-calls): calls made and received on company SIMs, copied from the staff's Android phones.
+// CRM > Call Reports > Calls: calls made and received on company SIMs, copied from the staff's Android phones.
+// This page comes only inside CRM Call Reports; the old /sim-calls link redirects there.
 // On the Android app the top card shows this phone's company SIM (send now, change SIM, call a number through it).
 // Everyone sees their own calls; people with Approve on SIM Calls (and admins) see the whole company.
 
@@ -54,7 +55,7 @@ const AUTO_EXT = /.(m4a|mp3|mp4|wav|ogg|webm|mpeg|mpga|flac|oga|aac|opus)$/i;
 const AUTO_KEY = 'sim-auto-transcribed';   // calls already tried on this browser (a failure is not tried again)
 const fromOf = (k: string) => { const d = new Date(); d.setHours(0, 0, 0, 0); const r = RANGES.find((x) => x.k === k); if (r && r.days) d.setDate(d.getDate() - r.days + 1); return d.toISOString(); };
 
-export function SimCallsPage() {
+export function SimCallsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { canDo, profile, isSuperAdmin } = useAuth();
   const canExport = canDo('sim-calls', 'export');
   const [isManager, setIsManager] = useState(false);
@@ -268,7 +269,7 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
   };
 
   return (
-    <div className="p-3 lg:p-6 space-y-4">
+    <div className={embedded ? "space-y-4" : "p-3 lg:p-6 space-y-4">
       {/* one line: title, the five counts, Refresh (wraps on small screens) */}
       <div className="flex flex-wrap lg:flex-nowrap items-center gap-2">
         <div className="flex items-center gap-2 min-w-0 shrink-0" title={`Calls on company SIMs, saved from the mobile app${isManager ? ' (whole company)' : ' (your calls)'}`}>
@@ -460,7 +461,7 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
               <tr><th className="text-left font-semibold px-3 py-2">Person</th><th className="text-left font-semibold px-3 py-2">Company SIM</th><th className="text-left font-semibold px-3 py-2">Phone</th><th className="text-left font-semibold px-3 py-2">Last sent</th><th className="text-left font-semibold px-3 py-2">Status</th><th className="text-left font-semibold px-3 py-2">Recordings ({RANGES.find((r) => r.k === range)?.label})</th><th className="px-3 py-2" /></tr>
             </thead>
             <tbody>
-              {!lines.length && <tr><td colSpan={7} className="px-3 py-8 text-center text-slate-400">No phones yet. Staff connect their company SIM in the mobile app (Sales → Calls).</td></tr>}
+              {!lines.length && <tr><td colSpan={7} className="px-3 py-8 text-center text-slate-400">No phones yet. Staff connect their company SIM in the mobile app (CRM → Call Reports → Calls).</td></tr>}
               {lines.map((l) => (
                 <tr key={l.id} className="border-t border-slate-100">
                   <td className="px-3 py-2 font-medium text-slate-800">{nameOf(l.user_id)}</td>
