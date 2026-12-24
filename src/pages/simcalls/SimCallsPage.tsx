@@ -269,7 +269,7 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
   };
 
   return (
-    <div className={embedded ? "space-y-4" : "p-3 lg:p-6 space-y-4">
+    <div className={embedded ? "space-y-4" : "p-3 lg:p-6 space-y-4"}>
       {/* one line: title, the five counts, Refresh (wraps on small screens) */}
       <div className="flex flex-wrap lg:flex-nowrap items-center gap-2">
         <div className="flex items-center gap-2 min-w-0 shrink-0" title={`Calls on company SIMs, saved from the mobile app${isManager ? ' (whole company)' : ' (your calls)'}`}>
