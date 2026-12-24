@@ -17,8 +17,14 @@ export const PAGE_SIZES = PAGE_SIZE_OPTIONS.map(o => o.value);
 const SIZE_KEY = 'argus.table.pageSize';
 const DEFAULT_SIZE = 15;
 
-const loadSize = (): number => {
-  try { const n = Number(localStorage.getItem(SIZE_KEY)); return PAGE_SIZES.includes(n) ? n : DEFAULT_SIZE; } catch { return DEFAULT_SIZE; }
+const loadSize = (maxDefault?: number): number => {
+  try {
+    const n = Number(localStorage.getItem(SIZE_KEY));
+    if (!PAGE_SIZES.includes(n)) return DEFAULT_SIZE;
+    // A saved "All" (100000) would flood the page on large lists; start compact tables at a bounded page.
+    if (n === 100000 && maxDefault) return maxDefault;
+    return n;
+  } catch { return DEFAULT_SIZE; }
 };
 
 export interface Pager<T> {
@@ -34,8 +40,8 @@ export interface Pager<T> {
 }
 
 /** Slices `items` into the current page. Goes back to page 1 when `resetKey` changes (filters, search…). */
-export function usePager<T>(items: T[], resetKey: unknown = ''): Pager<T> {
-  const [pageSize, setSize] = useState(loadSize);
+export function usePager<T>(items: T[], resetKey: unknown = '', maxDefaultSize?: number): Pager<T> {
+  const [pageSize, setSize] = useState(() => loadSize(maxDefaultSize));
   const [page, setPageRaw] = useState(1);
   useEffect(() => { setPageRaw(1); }, [resetKey, pageSize]);
   const pages = Math.max(1, Math.ceil(items.length / pageSize));

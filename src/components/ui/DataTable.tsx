@@ -58,6 +58,7 @@ export function DataTable<T extends Record<string, any>>({
   toolbarLeft,
   inlineAdd = false,
   hideToolbar = false,
+  compact = false,
 }: {
   data: T[];
   columns: Column<T>[];
@@ -77,6 +78,8 @@ export function DataTable<T extends Record<string, any>>({
    *  filter, before Export) instead of the top header row. */
   inlineAdd?: boolean;
   hideToolbar?: boolean;
+  /** Compact density: tighter rows and a bounded scroll area so long lists don't push the page down. */
+  compact?: boolean;
 }) {
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<string | null>(null);
@@ -128,7 +131,7 @@ export function DataTable<T extends Record<string, any>>({
     return out;
   }, [columns, data]);
 
-  const pager = usePager(filtered, `${search}|${filterValue}|${Object.entries(colFilters).map(([k, v]) => `${k}:${v}`).join(',')}`);
+  const pager = usePager(filtered, `${search}|${filterValue}|${Object.entries(colFilters).map(([k, v]) => `${k}:${v}`).join(',')}`, compact ? 25 : undefined);
   const paginated = pager.pageItems;
 
   const handleSort = (key: string) => {
@@ -166,7 +169,7 @@ export function DataTable<T extends Record<string, any>>({
   };
 
   return (
-    <div className="bg-white rounded-md border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+    <div className={`bg-white rounded-md border border-slate-200 shadow-sm overflow-hidden flex flex-col ${compact ? 'compact-table' : ''}`}>
       {!hideToolbar && (
         <div className="head-bar flex flex-wrap items-center gap-3 px-3 py-1.5 border-b">
           {title && <h3 className="text-sm font-bold text-slate-800 tracking-wider uppercase whitespace-nowrap">{title}</h3>}
@@ -218,7 +221,7 @@ export function DataTable<T extends Record<string, any>>({
           )}
         </div>
       )}
-      <div className="overflow-x-auto scrollbar-thin flex-1">
+      <div className="overflow-auto scrollbar-thin flex-1">
         <table className="erp-table w-full text-sm">
           <thead>
             <tr className="border-b border-slate-200 bg-slate-50">
@@ -283,7 +286,7 @@ export function DataTable<T extends Record<string, any>>({
           </tbody>
         </table>
       </div>
-      <PagerFooter pager={pager} />
+      <PagerFooter pager={pager} sticky={compact} />
     </div>
   );
 }

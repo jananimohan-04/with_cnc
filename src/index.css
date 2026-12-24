@@ -624,3 +624,18 @@ html.native-app :is(button, [role="button"], a, nav) { -webkit-user-select: none
   max-height: max(220px, calc(var(--table-max-h, calc(100dvh - 210px)) - 250px));
   overflow-y: auto;
 }
+
+/* Compact list view (company library): bounded table height so the page itself doesn't scroll through
+   hundreds of rows; only the rows inside the table scroll, with the header and pager always visible. */
+.compact-table :is(.head-bar, .overflow-auto) { flex-shrink: 0; }
+.compact-table .head-bar { padding-top: 4px; padding-bottom: 4px; }
+.compact-table .head-bar input,
+.compact-table .head-bar select { padding-top: 4px; padding-bottom: 4px; }
+.compact-table .overflow-auto {
+  max-height: max(260px, calc(100dvh - 310px));
+  overflow-y: auto;
+  flex: 1 1 auto;
+}
+.compact-table thead th { padding: 5px 8px !important; font-size: 10px !important; }
+.compact-table tbody td { padding: 3px 8px !important; font-size: 12px !important; line-height: 1.25; }
+.compact-table .erp-table { font-size: 12px; }

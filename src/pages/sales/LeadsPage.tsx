@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { supabase } from '@/lib/supabase';
-import { Eye, Edit, ArrowRightCircle, FileText, Trash2, Mail, MessageCircle, X } from 'lucide-react';
+import { Eye, Edit, ArrowRightCircle, FileText, Trash2, Mail, MessageCircle, X, ListCollapse, AlignJustify } from 'lucide-react';
 import { BulkSendModal, type BulkChannel, type BulkPerson } from '@/components/BulkSendModal';
 import { looseName, partyContactsMany } from '@/lib/quoteClients';
 import { PageHeader, DateSelector } from '@/components/ui/PageHeader';
@@ -33,6 +33,13 @@ export function LeadsPage({ hideHeader = false, toolbarLeft }: { hideHeader?: bo
   const { profile, company, canDo } = useAuth();
   // ticked companies: one WhatsApp message or e-mail to all of them (every saved contact of each company)
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [compact, setCompact] = useState<boolean>(() => {
+    try { return localStorage.getItem('argus.table.compact') !== '0'; } catch { return true; }
+  });
+  const toggleCompact = () => setCompact((v) => {
+    try { localStorage.setItem('argus.table.compact', v ? '0' : '1'); } catch { /* storage unavailable */ }
+    return !v;
+  });
   const [bulkSend, setBulkSend] = useState<{ channel: BulkChannel; people: BulkPerson[] } | null>(null);
   const [bulkLoading, setBulkLoading] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
@@ -803,16 +810,22 @@ export function LeadsPage({ hideHeader = false, toolbarLeft }: { hideHeader?: bo
       <input type="checkbox" aria-label={`Select ${r.company}`} checked={picked.has(String(r.company || ''))}
         onClick={e => e.stopPropagation()} onChange={() => togglePick(String(r.company || ''))} />
     ) },
-    { key: 'leadNo', label: 'Company ID', sortable: true, render: (r) => <span className="font-mono text-xs text-slate-500">{r.leadNo}</span> },
-    { key: 'company', label: 'Company', sortable: true, render: (r) => <span className="font-semibold text-slate-800">{r.company}</span> },
-    { key: 'city', label: 'Address', render: (r) => <span className="text-sm text-slate-600">{r.city || '—'}</span> },
-    { key: 'gst', label: 'GST No.', render: (r) => <span className="text-sm text-slate-600">{r.gst || '—'}</span> },
-    { key: 'contactPerson', label: 'Contact', render: (r) => <div><p className="text-sm">{r.contactPerson}</p><p className="text-xs text-slate-500">{r.phone}</p></div> },
-    { key: 'source', label: 'Source', render: (r) => <Badge variant="neutral">{r.source || '—'}</Badge> },
+    { key: 'leadNo', label: 'Company ID', sortable: true, render: (r) => <span className="font-mono text-[11px] text-slate-500">{r.leadNo}</span> },
+    { key: 'company', label: 'Company', sortable: true, render: (r) => <span className="font-semibold text-slate-800 block truncate" title={r.company}>{r.company}</span> },
+    { key: 'city', label: 'Address', render: (r) => compact
+      ? <span className="text-xs text-slate-600 block truncate max-w-[220px]" title={r.city || ''}>{r.city || '—'}</span>
+      : <span className="text-sm text-slate-600">{r.city || '—'}</span> },
+    { key: 'gst', label: 'GST No.', render: (r) => compact
+      ? <span className="text-xs text-slate-600 block truncate max-w-[150px]" title={r.gst || ''}>{r.gst || '—'}</span>
+      : <span className="text-sm text-slate-600">{r.gst || '—'}</span> },
+    { key: 'contactPerson', label: 'Contact', render: (r) => compact
+      ? <span className="text-xs block truncate max-w-[180px]" title={[r.contactPerson, r.phone].filter(Boolean).join(' · ')}>{[r.contactPerson, r.phone].filter(Boolean).join(' · ') || '—'}</span>
+      : <div><p className="text-sm">{r.contactPerson}</p><p className="text-xs text-slate-500">{r.phone}</p></div> },
+    { key: 'source', label: 'Source', render: (r) => <Badge variant="neutral" className={compact ? '!px-1.5 !py-0 !text-[10px]' : ''}>{r.source || '—'}</Badge> },
     { key: 'status', label: 'Status Summary', render: (r) => (
       <div className="flex flex-wrap gap-1 max-w-[150px]">
         {Object.entries(r.statusSummary || {}).map(([st, count]) => (
-          <Badge key={st} variant={statusToVariant(st)}>{count as React.ReactNode} {st}</Badge>
+          <Badge key={st} variant={statusToVariant(st)} className={compact ? '!px-1.5 !py-0 !text-[10px]' : ''}>{count as React.ReactNode} {st}</Badge>
         ))}
       </div>
     ) },
@@ -826,11 +839,11 @@ export function LeadsPage({ hideHeader = false, toolbarLeft }: { hideHeader?: bo
             <button onClick={() => {
               if (activeEnqs.length === 1) openQuoteModal(activeEnqs[0]);
               else setQuoteSelectTarget(activeEnqs);
-            }} title="Create Quotation" className="p-1.5 text-slate-400 hover:text-green-600 hover:bg-green-50 rounded transition-colors"><ArrowRightCircle size={15} /></button>
+            }} title="Create Quotation" className={compact ? 'p-1 text-slate-400 hover:text-green-600 hover:bg-green-50 rounded' : 'p-1.5 text-slate-400 hover:text-green-600 hover:bg-green-50 rounded transition-colors'}><ArrowRightCircle size={15} /></button>
           )}
-          <button onClick={() => setViewTarget(r)} className="p-1.5 text-slate-400 hover:text-brand-600 hover:bg-brand-50 rounded transition-colors"><Eye size={15} /></button>
-          <button onClick={() => handleEditClick(r)} title="Edit Latest Enquiry" className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors"><Edit size={15} /></button>
-          <button onClick={() => openDeleteLead(r)} title="Delete Company" className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors"><Trash2 size={15} /></button>
+          <button onClick={() => setViewTarget(r)} className={compact ? 'p-1 text-slate-400 hover:text-brand-600 hover:bg-brand-50 rounded' : 'p-1.5 text-slate-400 hover:text-brand-600 hover:bg-brand-50 rounded transition-colors'}><Eye size={15} /></button>
+          <button onClick={() => handleEditClick(r)} title="Edit Latest Enquiry" className={compact ? 'p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded' : 'p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors'}><Edit size={15} /></button>
+          <button onClick={() => openDeleteLead(r)} title="Delete Company" className={compact ? 'p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded' : 'p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors'}><Trash2 size={15} /></button>
         </div>
       );
     } }
@@ -840,7 +853,7 @@ export function LeadsPage({ hideHeader = false, toolbarLeft }: { hideHeader?: bo
     <div className="p-4 lg:p-6 bg-grid min-h-full">
       {!hideHeader && <PageHeader title="All Company Library" description="Manage all incoming enquiries and convert qualified companies to companies" actions={<div className="flex items-center gap-2">{dbError && <Badge variant="error">DB Disconnected</Badge>}{loading && <Badge variant="neutral">Syncing...</Badge>}</div>} />}
 
-      <DataTable data={displayLeads} columns={columns} searchKeys={['company', 'leadNo', 'city', 'gst']} onAdd={() => { setEditId(null); setMasterEditId(null); setFormData(resetForm()); setOpening(emptyOpening()); setExistingOpening(null); setShowAdd(true); }} addLabel="New Company" inlineAdd toolbarLeft={<div className="flex items-center gap-2">{toolbarLeft}{bulkBar}</div>} toolbarDate={<DateSelector />} filterOptions={[{ label: 'New', value: 'New' }, { label: 'Converted', value: 'Converted' }, { label: 'Lost', value: 'Lost' }]} />
+      <DataTable data={displayLeads} columns={columns} compact={compact} searchKeys={['company', 'leadNo', 'city', 'gst']} onAdd={() => { setEditId(null); setMasterEditId(null); setFormData(resetForm()); setOpening(emptyOpening()); setExistingOpening(null); setShowAdd(true); }} addLabel="New Company" inlineAdd toolbarLeft={<div className="flex items-center gap-2">{toolbarLeft}{bulkBar}<button type="button" onClick={toggleCompact} title={compact ? 'Switch to comfortable rows' : 'Switch to compact rows'} className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50 whitespace-nowrap">{compact ? <AlignJustify size={14} /> : <ListCollapse size={14} />} {compact ? 'Comfortable' : 'Compact'}</button></div>} toolbarDate={<DateSelector />} filterOptions={[{ label: 'New', value: 'New' }, { label: 'Converted', value: 'Converted' }, { label: 'Lost', value: 'Lost' }]} />
 
       {bulkSend && (
         <BulkSendModal channel={bulkSend.channel} people={bulkSend.people} companyId={company?.id}

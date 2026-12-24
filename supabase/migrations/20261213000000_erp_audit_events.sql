@@ -17,7 +17,7 @@ create table if not exists public.erp_audit_events (
   created_at   timestamptz not null default now(),
   company_id   uuid,
   actor_id     uuid,
-  actor_name   text,
+  actor_name   text,    
   actor_email  text,
   category     text not null,          -- auth | admin | record
   action       text not null,          -- login | company_switch | user_added | role_change | status_change | user_updated
