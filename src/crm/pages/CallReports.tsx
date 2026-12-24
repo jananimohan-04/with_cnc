@@ -43,7 +43,7 @@ export default function CallReports() {
   // The Calls page lives only here now (CRM > Call Reports > Calls), under the same Calls right as before.
   const bi = useBiAuth();
   const canSeeCalls = bi.permissions !== null && bi.canView("sim-calls");
-  const [view, setView] = useState<"report" | "calls">(() => new URLSearchParams(window.location.search).has("call") ? "calls" : "report");
+  const [view, setView] = useState<"report" | "calls">("calls");
   const activeView = canSeeCalls ? view : "report";
   const [data, setData] = useState<Reply | null>(null);
   const [loading, setLoading] = useState(true);
@@ -106,7 +106,7 @@ export default function CallReports() {
 
       {canSeeCalls ? (
         <div className="flex w-fit rounded-lg border border-line bg-surface-2/70 p-0.5 print:hidden" role="tablist" aria-label="Call Reports views">
-          {([["report", "Daily report"], ["calls", "Calls"]] as const).map(([v, label]) => (
+          {([["calls", "Calls"], ["report", "Daily report"]] as const).map(([v, label]) => (
             <button key={v} type="button" role="tab" aria-selected={activeView === v} onClick={() => setView(v)}
               className={`rounded-md px-3 py-1.5 text-xs font-semibold ${activeView === v ? "bg-surface text-ink shadow-xs" : "text-ink-3 hover:text-ink"}`}>
               {label}
