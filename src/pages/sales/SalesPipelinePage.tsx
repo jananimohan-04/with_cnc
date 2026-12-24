@@ -5046,16 +5046,18 @@ export function SalesPipelinePage() {
       // Same unique number = one card (like history): group sibling inward rows.
       // Strip the order-time stamp suffix (e.g. 1010-28Sep26-0994PM -> 1010) so
       // repeat inwards for the same company + unique number land on one card.
-      // Several inwards for the same sales order + customer merge into ONE card
-      // (e.g. 20269204-... and 20269205-... for the same job). The inward rows
-      // stay separate underneath for View, Edit and Delete.
+      // Several inwards for the same customer + product merge into ONE card,
+      // even when each inward got its own number (e.g. 20269204-... and
+      // 20269205-... for the same job). The inward rows stay separate
+      // underneath for View, Edit and Delete.
       const groups = new Map<string, any[]>();
       inwards.filter(i => isKanbanInwardCategory(i.category)).forEach(i => {
         const orderKey = orderMap.get(i.sales_order_ref) || i.sales_order_ref
           || baseUniqueNo(orderMap.get(i.project_name) || i.project_name || '')
           || baseUniqueNo(i.inward_no || '') || i.id;
         const customerKey = String(i.party_name || '').trim().toLowerCase();
-        const key = `${orderKey}||${customerKey}`;
+        const productKey = getProductBaseName(String(i.part_name || i.product_name || '')).trim().toLowerCase();
+        const key = productKey ? `${customerKey}||${productKey}` : `${orderKey}||${customerKey}`;
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key)!.push(i);
       });
@@ -5065,12 +5067,13 @@ export function SalesPipelinePage() {
         const parts = Array.from(new Set(list.map(x => x.product_name ? `${x.product_name} · ${x.part_name}` : x.part_name).filter(Boolean)));
         // Display the stamped unique number (like order/FG/DC cards); the
         // group key stays stamp-stripped so repeats still land on one card.
-        const base = String(key.split('||')[0] || '');
+        const firstRef = orderMap.get(first.sales_order_ref) || first.sales_order_ref || first.project_name || first.inward_no || '';
+        const base = baseUniqueNo(firstRef);
         const soMatch = (allOrders || []).find((o: any) => {
           const lead = String(o.lead_no || '').trim();
           return lead !== '' && baseUniqueNo(lead) === base;
         });
-        const displayRef = soMatch?.lead_no || base || first.inward_no;
+        const displayRef = soMatch?.lead_no || firstRef;
         newCards.push({
           id: `inward_${first.id}`, stage: 'Inward', type: 'inward',
           refNo: displayRef, customer: first.party_name,
@@ -5438,7 +5441,8 @@ export function SalesPipelinePage() {
             || baseUniqueNo(orderMap.get(i.project_name) || i.project_name || '')
             || baseUniqueNo(i.inward_no || '') || i.id;
           const customerKey = String(i.party_name || '').trim().toLowerCase();
-          const key = `${orderKey}||${customerKey}`;
+          const productKey = getProductBaseName(String(i.part_name || i.product_name || '')).trim().toLowerCase();
+          const key = productKey ? `${customerKey}||${productKey}` : `${orderKey}||${customerKey}`;
           if (!hg.has(key)) hg.set(key, []);
           hg.get(key)!.push(i);
         });
@@ -5446,10 +5450,11 @@ export function SalesPipelinePage() {
           list.sort((a: any, b: any) => String(a.inward_no || a.id).localeCompare(String(b.inward_no || b.id)));
           const first = list[0];
           const parts = Array.from(new Set(list.map((x: any) => (x.product_name ? `${x.product_name} · ${x.part_name}` : x.part_name)).filter(Boolean)));
-          const base = String(key.split('||')[0] || '');
+          const firstRef = orderMap.get(first.sales_order_ref) || first.sales_order_ref || first.project_name || first.inward_no || '';
+          const base = baseUniqueNo(firstRef);
           const soMatch = (allOrders || []).find((o: any) => { const lead = String(o.lead_no || '').trim(); return lead !== '' && baseUniqueNo(lead) === base; });
           add({
-            id: `inward_${first.id}`, stage: 'Inward', type: 'inward', refNo: soMatch?.lead_no || base || first.inward_no, customer: first.party_name,
+            id: `inward_${first.id}`, stage: 'Inward', type: 'inward', refNo: soMatch?.lead_no || firstRef, customer: first.party_name,
             part: parts.slice(0, 3).join(', ') + (parts.length > 3 ? ` +${parts.length - 3} more` : ''),
             qty: list.reduce((n: number, x: any) => n + (Number(x.quantity) || 0), 0), value: list.reduce((n: number, x: any) => n + (Number(x.total_amount) || 0), 0),
             date: list.map((x: any) => x.inward_date).filter(Boolean).sort().reverse()[0] || first.inward_date, status: first.status,
