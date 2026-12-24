@@ -9,7 +9,8 @@
 import { defaultTermsText } from '@/lib/termsLibrary';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { sameProduct } from '@/lib/productMatch';
-import { formatFullReference, splitProductAndRef } from '@/lib/productLabel';
+import { formatFullReference, productOnly, splitProductAndRef } from '@/lib/productLabel';
+import { mergeInvoiceLines } from '@/lib/invoiceLineMerge';
 import { getProductBaseName } from './SalesPipelinePage';
 import { supabase } from '@/lib/supabase';
 import { financeApi } from '@/lib/finance';
@@ -26,7 +27,7 @@ import { useNavigate } from 'react-router-dom';
 import { CheckCheck, Download, Eye, Pencil, Printer, X, ExternalLink, RefreshCw } from 'lucide-react';
 import { InvoiceSeriesPicker } from '@/components/sales/InvoiceSeriesPicker';
 import { registerInvoiceSeries } from '@/lib/invoiceNumberFormats';
-import { NON_SALES_IN, isSalesInvoiceType, invoiceDocTitle } from '@/lib/invoiceTypes';
+import { NON_SALES_IN, isNonSalesDoc, isSalesInvoiceType, invoiceDocTitle } from '@/lib/invoiceTypes';
 
 interface InvLine {
   key: string;
@@ -43,6 +44,10 @@ interface InvLine {
   missing: boolean;
   /** The approved costing sheet row this price came from (full breakdown shown read-only). */
   sheet?: any;
+  /** Every DC row merged into this invoice line (so all challans get marked Billed). */
+  dcIds: string[];
+  /** HSN from the first DC row behind this line. */
+  hsn: string;
 }
 
 const num = (v: any): number => {
@@ -112,6 +117,8 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
   const [soOrderNo, setSoOrderNo] = useState('');
   const [soId, setSoId] = useState<string | null>(null);
   const [lines, setLines] = useState<InvLine[]>([]);
+  /** Every challan number being billed together on this invoice. */
+  const [billedDcNos, setBilledDcNos] = useState<string[]>([]);
   const [cgst, setCgst] = useState('');
   const [sgst, setSgst] = useState('');
   const [igst, setIgst] = useState('');
@@ -196,6 +203,8 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
         if (cancelled) return;
         // 2) Sales order → quotation chain.
         const first = rows[0] ?? {};
+        // The other challan numbers of the same order are fetched after the order is resolved,
+        // so one invoice can bill every dispatch of that order at once.
         let soRow: any = null;
         const candidateSoKeys = Array.from(new Set([
           first.sales_order_no,
@@ -256,6 +265,69 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
         if (!qRow && (first.quotation_no || first.quote_no)) {
           const r = await supabase.from('cnc_quotations').select('*').eq('quote_no', first.quotation_no || first.quote_no).limit(1);
           if (!r.error && (r.data ?? []).length > 0) qRow = r.data![0];
+        }
+        if (cancelled) return;
+
+        // Every active, unbilled challan of this sales order is billed together on
+        // one invoice. Two partial dispatches (8 pcs + 2 pcs) stay separate DC cards
+        // but merge into one 10 pcs invoice line.
+        const billedInvRes = await supabase.from('cnc_invoices')
+          .select('id,invoice_no,delivery_id,dc_no,invoice_type,cancelled')
+          .not('invoice_type', 'in', NON_SALES_IN);
+        if (cancelled) return;
+        const billedIds = new Set<string>();
+        const billedNos = new Set<string>();
+        for (const inv of (billedInvRes.data ?? []) as any[]) {
+          if (inv.cancelled || isNonSalesDoc(inv.invoice_type)) continue;
+          if (inv.delivery_id) billedIds.add(String(inv.delivery_id).trim().toLowerCase());
+          if (inv.dc_no) String(inv.dc_no).split(/[,;/]+/).forEach((s: string) => {
+            const clean = s.trim().toLowerCase();
+            if (clean) billedNos.add(clean);
+          });
+        }
+        const isUnbilled = (d: any) => {
+          const st = String(d.status ?? '').trim().toLowerCase();
+          if (st === 'billed' || st === 'cancelled' || st === 'returned' || st === 'return') return false;
+          const id = String(d.id ?? '').trim().toLowerCase();
+          const no = String(d.delivery_no ?? '').trim().toLowerCase();
+          return !(id && billedIds.has(id)) && !(no && billedNos.has(no));
+        };
+        // Stale Billed status with no active invoice: heal it so the dispatch is still billable.
+        // (Never heal when an invoice really exists for this challan.)
+        const rawStatus = String(raw.status ?? '').trim().toLowerCase();
+        const rawHasInvoice = !!((dcId && billedIds.has(dcId.toLowerCase()))
+          || (dcNo && billedNos.has(dcNo.trim().toLowerCase())));
+        if (rawStatus === 'billed' && !rawHasInvoice) {
+          try {
+            if (dcId) void supabase.from('cnc_deliveries').update({ status: 'Delivered' }).eq('id', dcId);
+            if (dcNo) void supabase.from('cnc_deliveries').update({ status: 'Delivered' }).eq('delivery_no', dcNo);
+            raw.status = 'Delivered';
+          } catch { /* best effort */ }
+        }
+        const soKeys = Array.from(new Set([
+          soRow?.id != null ? String(soRow.id) : '',
+          soRow?.order_no,
+          soRow?.lead_no,
+          first.sales_order_no,
+          first.sales_order_ref,
+          card?.refNo,
+          first.project_name,
+        ].map((s) => String(s ?? '').trim()).filter(Boolean))).map((s) => s.toLowerCase());
+        const sameOrderDc = soKeys.length > 0
+          ? await supabase.from('cnc_deliveries').select('*').order('created_at')
+          : null;
+        if (sameOrderDc && !sameOrderDc.error && sameOrderDc.data) {
+          const extras = (sameOrderDc.data as any[]).filter((d) => {
+            const keys = [
+              d.sales_order_id, d.sales_order_no, d.sales_order_ref,
+              d.project_name, d.delivery_no,
+            ].map((s) => String(s ?? '').trim().toLowerCase()).filter(Boolean);
+            return keys.some((k) => soKeys.includes(k)) && !rows.some((r: any) => String(r.id) === String(d.id));
+          });
+          if (extras.length > 0) {
+            rows = [...rows, ...extras.filter(isUnbilled)];
+            if (!cancelled) dcRowsRef.current = rows;
+          }
         }
         if (cancelled) return;
 
@@ -468,13 +540,16 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
 
         for (const row of rows) {
           const code = row.part_no || soRow?.part_no || '';
-          const name = row.part_name || row.product_name || soRow?.part_name || '';
-          const { unit: approvedUnit, ref: sheetRef, sheet: sheetRow } = unitOf(code, name, row);
+          const rawName = row.part_name || row.product_name || soRow?.part_name || '';
+          const name = productOnly(rawName);
+          const { unit: approvedUnit, ref: sheetRef, sheet: sheetRow } = unitOf(code, rawName, row);
           if (approvedUnit == null) missing.push(name || code || 'Unnamed product');
           const lineQty = num(row.dispatch_qty ?? row.quantity) || 0;
           built.push({
             key: uid(),
             dcId: row.id != null ? String(row.id) : null,
+            dcIds: row.id != null ? [String(row.id)] : [],
+            hsn: String(row.hsn || '').trim(),
             itemName: name,
             productCode: code,
             qty: lineQty,
@@ -488,11 +563,25 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
           });
           if (cancelled) return;
         }
+        // One invoice line per product across all the challans being billed:
+        // 8 pcs on DC 1 + 2 pcs on DC 2 becomes one line of 10 pcs, not two lines.
+        const merged = mergeInvoiceLines(built.map((l) => ({
+          ...l, description: l.itemName, quantity: l.qty, rate: l.approvedUnit ?? 0,
+        })));
+        const deduped: InvLine[] = merged.map((l) => {
+          const { rate: _rate, description: _desc, quantity, ...line } = l;
+          void _rate;
+          void _desc;
+          return { ...line, qty: Number(quantity) };
+        });
+        if (!cancelled) {
+          setBilledDcNos(Array.from(new Set(rows.map((r: any) => String(r.delivery_no || '')).filter(Boolean))));
+        }
         if (missing.length > 0) {
           // If any price is missing, enable editing mode so user can immediately input the rate
           setEditing(true);
         }
-        setLines(built);
+        setLines(deduped);
       } catch (e: any) {
         if (!cancelled) setLoadError(e?.message ?? String(e));
       } finally {
@@ -528,6 +617,7 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
   const headerPo = String(headerRow.po_no || raw.po_no || '').trim();
   const headerDcDate = headerRow.delivery_date || raw.delivery_date || null;
   const hsnOf = (l: InvLine): string => {
+    if (l.hsn) return l.hsn;
     const r: any = (l.dcId && (dcRowsRef.current as any[]).find((x: any) => String(x.id) === String(l.dcId))) || headerRow;
     return String(r?.hsn || '').trim();
   };
@@ -579,19 +669,21 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
         part_name: lines[0].itemName,
         quantity: lines.reduce((n, l) => n + num(l.qty), 0),
         invoice_date: invDate || null,
-        dc_no: dcNo || null,
+        dc_no: billedDcNos.length ? billedDcNos.join(', ') : (dcNo || null),
         delivery_id: dcId,
         sales_order_id: soId,
         notes: `Priced from approved FG costing ${refs || 'agreed pricing'}${edited ? ` (invoice-edited, adjustment ${adjustment >= 0 ? '+' : ''}${adjustment})` : ''}`,
       }, lines.map((l) => ({
         description: l.itemName, quantity: num(l.qty), unit: l.unit || null,
-        rate: effUnit(l), gst_rate: gstRate,
+        rate: effUnit(l), gst_rate: gstRate, hsn: hsnOf(l),
       })));
-      if (dcId && isSalesInvoiceType(docType)) {
-        // Multi-product challans: every line under the number is billed together.
-        const ids = Array.from(new Set(lines.map((l) => l.dcId).filter(Boolean))) as string[];
-        const { error: dcErr } = await supabase.from('cnc_deliveries').update({ status: 'Billed' }).in('id', ids.length ? ids : [dcId]);
-        if (dcErr) throw dcErr;
+      if (isSalesInvoiceType(docType)) {
+        // Every DC row behind the merged invoice lines is billed together.
+        const ids = Array.from(new Set(lines.flatMap((l) => l.dcIds).filter(Boolean))) as string[];
+        if (ids.length) {
+          const { error: dcErr } = await supabase.from('cnc_deliveries').update({ status: 'Billed' }).in('id', ids);
+          if (dcErr) throw dcErr;
+        }
       }
       if (printAfter === true) {
         try {
@@ -632,7 +724,6 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
       } catch {}
     }
     const comp = await fetchCompanyPrintDetails((company as any)?.id);
-    const byDc = new Map((dcRowsRef.current as any[]).map((r: any) => [String(r.id), r]));
     return {
       companyName,
       companyGstin: comp.gstin,
@@ -644,16 +735,15 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
       partyAddress: previewAddr,
       partyCode: previewCode,
       partyGstin: previewGstin,
-      dcNo,
+      dcNo: billedDcNos.length ? billedDcNos.join(', ') : dcNo,
       dcDate: d0.delivery_date || null,
       poNo: String(d0.po_no || ''),
       items: lines.map((l) => {
-        const r: any = (l.dcId && byDc.get(l.dcId)) || {};
         const u = effUnit(l);
         const q = num(l.qty);
         return {
           description: `${l.itemName}${l.unitInput.trim() !== '' ? ' (edited)' : ''}`,
-          hsn: String(r.hsn || ''),
+          hsn: hsnOf(l),
           qty: q, unit: l.unit || '', price: u, amount: q * u,
         };
       }),
@@ -819,7 +909,7 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
                   docType={docType}
                 />
               </div>
-              <div><p className="text-[10px] uppercase tracking-wider text-slate-400">DC Number</p><p className="font-semibold" data-testid="inv-dcno">{dcNo || '—'}</p></div>
+              <div><p className="text-[10px] uppercase tracking-wider text-slate-400">DC Number</p><p className="font-semibold" data-testid="inv-dcno">{billedDcNos.length ? billedDcNos.join(', ') : (dcNo || '—')}</p></div>
               <div><p className="text-[10px] uppercase tracking-wider text-slate-400">DC Date</p><p className="font-semibold" data-testid="inv-dcdate">{headerDcDate ? String(headerDcDate).slice(0, 10).split('-').reverse().join('-') : '—'}</p></div>
               <div><p className="text-[10px] uppercase tracking-wider text-slate-400">PO Number</p><p className="font-semibold" data-testid="inv-po">{headerPo || '—'}</p></div>
             </div>
@@ -835,7 +925,7 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
 
           {/* items */}
           <div className="bg-white rounded-xl border border-slate-200 p-4">
-            <h3 className="text-[10px] font-bold text-brand-600 uppercase tracking-widest mb-3 border-b border-brand-100 pb-2">Product Details</h3>
+            <h3 className="text-[10px] font-bold text-brand-600 uppercase tracking-widest mb-3 border-b border-brand-100 pb-2">Product Details — same product merged across challans</h3>
             <div className="overflow-x-auto">
               <table className="w-full text-sm min-w-[860px]">
                 <thead><tr className="text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-200">
@@ -856,6 +946,14 @@ export function DcInvoiceModal({ card, onClose, onMoved }: {
                             <div className="flex flex-col">
                               <span className="font-medium text-slate-800">{s.original || l.itemName || '—'}</span>
                               {ref && <span className="text-[10px] text-slate-500 font-mono">{ref}</span>}
+                              {l.dcIds.length > 1 && (
+                                <span className="text-[10px] text-violet-700 font-medium">
+                                  Merged from {l.dcIds.length} challans: {l.dcIds.map((id) => {
+                                    const r = (dcRowsRef.current as any[]).find((x: any) => String(x.id) === id);
+                                    return `${r?.delivery_no || 'DC'} (${num(r?.dispatch_qty ?? r?.quantity)} pcs)`;
+                                  }).join(' + ')}
+                                </span>
+                              )}
                             </div>
                           );
                         })()}

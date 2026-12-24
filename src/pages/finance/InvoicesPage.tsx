@@ -20,7 +20,8 @@ import { printBuilt } from '@/lib/printCopies';
 import { invoicePdfInput } from '@/lib/invoicePdfInput';
 import { InvoiceTemplateButton } from '@/components/InvoiceTemplateButton';
 import { WhatsAppSendButton } from '@/components/WhatsAppSendButton';
-import { splitProductAndRef, combineProductAndRef, formatFullReference } from '@/lib/productLabel';
+import { splitProductAndRef, combineProductAndRef, formatFullReference, productOnly } from '@/lib/productLabel';
+import { mergeInvoiceLines } from '@/lib/invoiceLineMerge';
 import { loadTerms } from '@/lib/termsLibrary';
 import { HeaderSelect } from '../../components/ui/HeaderFilter';
 import { isNonSalesDoc, isSalesInvoiceType } from '@/lib/invoiceTypes';
@@ -549,6 +550,17 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
           discount_pct: Number(line.discount_pct || 0)
         };
       });
+      // One invoice line per product across all selected challans: 8 pcs on DC 1
+      // and 2 pcs on DC 2 become one line of 10 pcs in the saved invoice and PDF.
+      const mergedItems = mergeInvoiceLines(items);
+      for (const item of mergedItems) {
+        if (item.reference) {
+          item.reference = String(item.reference).replace(/Qty\s*[\d.]+/i, `Qty ${item.quantity}`);
+        }
+        if (item.description) {
+          item.description = String(item.description).replace(/Qty\s*[\d.]+/i, `Qty ${item.quantity}`);
+        }
+      }
 
       // Due Days wins when set; otherwise the stored due date (edit flow) is kept as-is.
       const dueDate = String(form.due_days ?? '').trim() !== '' && form.invoice_date
@@ -566,9 +578,9 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
         customer_gstin: gstin || null,
         billing_address: address || null,
         due_date: dueDate,
-        quantity: items.reduce((sum, item) => sum + item.quantity, 0),
-        part_name: items.map(item => item.description).join(', ')
-      }, items);
+        quantity: mergedItems.reduce((sum, item) => sum + item.quantity, 0),
+        part_name: mergedItems.map(item => item.description).join(', ')
+      }, mergedItems);
 
       // Mark all selected delivery rows as Billed
       const dcNosToBill = selectedDcNos.length > 0
@@ -871,14 +883,15 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
         due_days: (days && (!prev.due_days || prev.due_days === '0')) ? days : prev.due_days,
       }));
 
-      // Flatten items from all selected DCs into invoice lines
-      const allLines = chosen.flatMap(g => g.items.map(it => {
+      // Flatten items from all selected DCs into one invoice line per product
+      // (the same product dispatched on more than one challan adds up once here).
+      const allLines = mergeInvoiceLines(chosen.flatMap(g => g.items.map(it => {
         const partMatch = partsList.find(p =>
           String(p.part_name || '').trim().toLowerCase() === String(it.partName || '').trim().toLowerCase() ||
           String(p.part_code || '').trim().toLowerCase() === String(it.partName || '').trim().toLowerCase()
         );
         const s = splitProductAndRef(it.partName, allCompanies, g.customerName);
-        const orig = s.original || it.partName;
+        const orig = productOnly(s.original || it.partName);
         // The reference always names the challan's own company (the invoice company), even when the stored
         // product label still carries another company's name; its date/time stamp and quantity are kept.
         const fullRef = g.customerName
@@ -896,7 +909,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
           discount_pct: '0',
           hsn: it.hsn || partMatch?.hsn || '',
         };
-      }));
+      })));
 
       setLines(allLines.length > 0 ? allLines : [{ description: '', hsn: '', quantity: '', unit: '', rate: '', gst_rate: '', discount_pct: '0' }]);
     } else {
