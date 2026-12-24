@@ -421,6 +421,11 @@ module.exports = function registerMcp(app) {
     res.status(401).json({ error: why || 'Sign in to Argus BI first.' });
   };
 
+  /* A browser can open this to see which tools the deployed connector has (no data, no sign-in needed). */
+  app.get('/api/mcp/tools', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ version: VERSION, count: TOOLS.length, tools: TOOLS.map((t) => ({ name: t.name, title: t.title, write: !t.annotations.readOnlyHint })) });
+  });
   app.get('/api/mcp', (req, res) => { res.setHeader('Allow', 'POST'); res.status(405).json({ error: 'This connector answers POST requests (MCP Streamable HTTP).' }); });
   app.delete('/api/mcp', (_req, res) => res.status(405).end());
   app.post('/api/mcp', async (req, res) => {
