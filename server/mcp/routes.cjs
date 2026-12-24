@@ -12,7 +12,7 @@ const { createClient } = require('@supabase/supabase-js');
 const SB_URL = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
 const SB_PUB = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 
 /* ------------------------------------------------------------------ small helpers */
 const str = (v) => (v == null ? '' : String(v).trim());
@@ -173,7 +173,7 @@ const tool = (name, title, description, properties, run, extra = {}) => ({ name,
 
 function docTool(kind) {
   const d = DOCS[kind];
-  return tool(`list_${kind}`, d.title, `${d.title} in Argus BI (page ${d.page}), newest first, with filters. Read-only.`, listArgs, async (p, a) => {
+  return tool(`list_${kind}`, d.title, `${d.title} in Argus BI (page ${d.page}), newest first, with filters. To add, edit or delete records, use insert_rows, update_rows or delete_rows.`, listArgs, async (p, a) => {
     const r = await rightsFor(p);
     if (!r.any(d.modules)) return denied(d.title);
     const all = await rows(p, d.table, d.date[d.date.length - 1] === 'created_at' ? 'created_at' : d.date[0], 1000);
@@ -200,16 +200,18 @@ const TOOLS = [
     const r = await rightsFor(p);
     const s = r.session || {};
     if (!r.active) return { email: p.user.email, error: noAccess(s.status) };
-    const menus = ['enquiries', 'quotations', 'sales-orders', 'delivery', 'invoices', 'inventory', 'production', 'purchase-orders', 'suppliers', 'companies', 'leads-crm', 'sim-calls', 'tele-crm']
+    const menus = ['enquiries', 'quotations', 'sales-orders', 'delivery', 'invoices', 'inventory', 'production', 'scheduling', 'purchase-orders', 'suppliers', 'companies', 'leads-crm', 'sim-calls', 'tele-crm']
       .filter((k) => r.can(k) || (k === 'quotations' && r.can('menu-quotations')) || (k === 'sales-orders' && r.can('menu-sales-orders')) || (k === 'invoices' && r.can('menu-invoices')) || (k === 'delivery' && r.can('menu-delivery')));
     return { name: r.me.full_name || (p.user.user_metadata && p.user.user_metadata.full_name) || null, email: p.user.email, role: r.role,
       company: (s.company && s.company.company_name) || null,
       demo_company: s.demo && s.demo.active ? s.demo.company_name : undefined,
       note: r.role === 'SUPER_ADMIN' && !r.me.active_company_id ? 'Super Admin with no company picked: answers include every company. Pick a company in BI (profile menu) to see one.' : undefined,
-      may_view: menus };
+      may_view: menus,
+      write_tools: ['insert_rows', 'update_rows', 'delete_rows'],
+      access_note: 'This connector can add, edit and delete records within the menus and rights of the signed-in person. It is not read-only.' };
   }),
 
-  tool('business_summary', 'Business summary', 'Headline figures for today: enquiries, quotations and orders this month, invoiced / received / outstanding / overdue money, low stock, open work orders, Leads CRM pipeline. Only the parts the person may view. Read-only.', {}, async (p) => {
+  tool('business_summary', 'Business summary', 'Headline figures for today: enquiries, quotations and orders this month, invoiced / received / outstanding / overdue money, low stock, open work orders, Leads CRM pipeline. Only the parts the person may view. To add, edit or delete records, use insert_rows, update_rows or delete_rows.', {}, async (p) => {
     const r = await rightsFor(p);
     if (!r.active) return { error: noAccess((r.session || {}).status) };
     const ym = todayIso().slice(0, 7);
@@ -231,7 +233,7 @@ const TOOLS = [
 
   ...Object.keys(DOCS).map(docTool),
 
-  tool('list_invoices', 'Invoices', 'Commercial invoices in Argus BI (page /finance/invoices) with amount, received and balance. Use unpaid_only for money still to come in, overdue_only for past the due date. Read-only.', {
+  tool('list_invoices', 'Invoices', 'Commercial invoices in Argus BI (page /finance/invoices) with amount, received and balance. Use unpaid_only for money still to come in, overdue_only for past the due date. To add, edit or delete records, use insert_rows, update_rows or delete_rows.', {
     query: listArgs.query, unpaid_only: { type: 'boolean', description: 'Only invoices with a balance still to be received.' },
     overdue_only: { type: 'boolean', description: 'Only unpaid invoices past their due date (30 days after the invoice date when no due date is set).' },
     from: listArgs.from, to: listArgs.to, limit: listArgs.limit,
@@ -251,7 +253,7 @@ const TOOLS = [
       open_in_bi: '/finance/invoices' };
   }),
 
-  tool('list_customers', 'Customers', 'Customers and companies in the All Company Library (page /sales/customers) with contact details. Read-only.', { query: listArgs.query, limit: listArgs.limit }, async (p, a) => {
+  tool('list_customers', 'Customers', 'Customers and companies in the All Company Library (page /sales/customers) with contact details. To add, edit or delete records, use insert_rows, update_rows or delete_rows.', { query: listArgs.query, limit: listArgs.limit }, async (p, a) => {
     const r = await rightsFor(p);
     if (!r.any(['companies', 'enquiries', 'sales-pipeline'])) return denied('customers');
     const list = (await rows(p, 'cnc_customers', 'name', 2000)).filter((x) => matches(x, a.query));
@@ -259,7 +261,7 @@ const TOOLS = [
     return { total_matching: list.length, items: list.slice(0, n).map((c) => ({ name: c.name, contact: first(c, ['contact', 'contact_person']), phone: first(c, ['mobile', 'phone']), email: c.email, city: first(c, ['city', 'location']), gst: first(c, ['gst', 'gstin', 'gst_no']), status: c.status })) };
   }),
 
-  tool('list_stock', 'Stock (raw materials)', 'Raw material stock in Argus BI (page /inventory/stock): quantity in stock, minimum, unit. Use low_only for items at or below their minimum. Read-only.', {
+  tool('list_stock', 'Stock (raw materials)', 'Raw material stock in Argus BI (page /inventory/stock): quantity in stock, minimum, unit. Use low_only for items at or below their minimum. To add, edit or delete records, use insert_rows, update_rows or delete_rows.', {
     query: listArgs.query, low_only: { type: 'boolean', description: 'Only items at or below their minimum stock.' }, limit: listArgs.limit,
   }, async (p, a) => {
     const r = await rightsFor(p);
@@ -270,7 +272,7 @@ const TOOLS = [
     return { total_matching: list.length, items: list.slice(0, n).map((m) => ({ code: m.material_code, name: m.name, in_stock: num(m.stock_qty), minimum: num(m.min_stock), unit: m.uom, rate: first(m, ['unit_price', 'unit_cost', 'rate', 'cost']), category: m.category })), open_in_bi: '/inventory/stock' };
   }),
 
-  tool('list_leads', 'Leads CRM leads', 'Leads in the Leads CRM (page /crm/leads): stage, source, campaign, salesperson, expected value, next follow-up. Read-only.', {
+  tool('list_leads', 'Leads CRM leads', 'Leads in the Leads CRM (page /crm/leads): stage, source, campaign, salesperson, expected value, next follow-up. To add, edit or delete records, use insert_rows, update_rows or delete_rows.', {
     query: listArgs.query, status: { type: 'string', description: 'Only this stage, e.g. new, contacted, qualified, proposal, negotiation, converted, lost.' },
     source: { type: 'string', description: 'Only this source, e.g. meta, google, website, whatsapp, manual.' },
     follow_up_due: { type: 'boolean', description: 'Only open leads whose next follow-up time has passed.' }, from: listArgs.from, to: listArgs.to, limit: listArgs.limit,
@@ -289,7 +291,7 @@ const TOOLS = [
       salesperson: names.get(str(l.assigned_to)) || null, expected_value: l.expected_value, next_follow_up: l.next_follow_up_at ? when(l.next_follow_up_at) : null, created: day(l.created_at) })), open_in_bi: '/crm/leads' };
   }),
 
-  tool('list_calls', 'Calls', 'Phone calls: company SIM calls (mobile app) and Tele CRM calls, newest first, for the last days given. Read-only.', {
+  tool('list_calls', 'Calls', 'Phone calls: company SIM calls (mobile app) and Tele CRM calls, newest first, for the last days given. To add, edit or delete records, use insert_rows, update_rows or delete_rows.', {
     days: { type: 'number', description: 'How many past days (default 7, at most 60).' }, query: { type: 'string', description: 'A number or contact name.' }, limit: listArgs.limit,
   }, async (p, a) => {
     const r = await rightsFor(p);
@@ -313,9 +315,10 @@ TOOLS.push(...require('./dataTools.cjs')({ rightsFor, SB_URL, SB_PUB }));
 const BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
 
 const INSTRUCTIONS = 'Argus BI is a manufacturing ERP (CNC job shops): enquiries -> quotations -> sales orders -> inward -> production (work orders, job cards) -> delivery challans -> invoices, plus stock, purchasing, a Leads CRM and calls. '
-  + 'Every tool answers with the signed-in person\'s own access: if a tool says the person has no right to something, say so; never guess figures. '
-  + 'Data tools: list_tables (first: the tables of the person\'s switched-on menus and what they may do in each), query_rows (find anything, e.g. a contact person\'s e-mail in cnc_customers, cnc_suppliers or crm_leads), insert_rows, update_rows, delete_rows; call_function for Super Admins and Company Admins. Everything is recorded in the BI Audit Log under the person\'s name. '
-  + 'Before adding, changing or deleting, say exactly which rows and values, and use precise filters (an id when possible). '
+  + 'This connector is NOT read-only. When the person asks to add, create, enter, save, edit, change, update, move, delete or remove anything in Argus BI, do it in the same turn with the data tools: call list_tables first, then insert_rows for adding, update_rows for editing and delete_rows for deleting. Never say the connection is read-only, and never stop at showing a summary table instead of saving. The host app may show its own approval prompt for a write; that is the confirmation, so do not ask for a second confirmation in chat unless a required field is missing or several different records match and choosing the wrong one would change the wrong record. '
+  + 'For edit and delete, first use query_rows to find the exact record and filter by id when possible. After a write, report what was saved, changed or deleted from the tool result. If a tool returns a permission or database error, report that exact reason instead of guessing. Every tool answers with the access of the signed-in person: if a tool says the person has no right to something, say so; never guess figures. '
+  + 'Names people use may not be table names. A Schedule Log, schedule/task log or Actual Timeline entry is normally cnc_scheduled_tasks with mode "actual" and status "Completed": task_name from the customer, component or work described, task_date as YYYY-MM-DD, and start_time/end_time as HH:mm. A Planned Timeline entry is the same table with mode "planned" and status "Planned". If the person gives a part or work order, finished quantity, process and operator for a production run, use the job-card and work-order tables instead. Do not refuse because there is no table literally named schedule_logs. '
+  + 'Data tools: list_tables (first: the tables of the switched-on menus of the person and what they may do in each), query_rows (find anything, e.g. a contact e-mail in cnc_customers, cnc_suppliers or crm_leads), insert_rows, update_rows, delete_rows; call_function for Super Admins and Company Admins. Everything is recorded in the BI Audit Log under the name of the person. '
   + 'Amounts are in Indian rupees (INR). Dates are YYYY-MM-DD and times are India time (IST). Start with business_summary for "how is business" questions, and whoami when unsure what the person may see.';
 
 /* ------------------------------------------------------------------ Audit Log: every tool call, under the person's name */
@@ -357,7 +360,7 @@ const ICONS = [
   { src: `${SITE}/pwa-512.png`, mimeType: 'image/png', sizes: ['512x512'] },
   { src: `${SITE}/pwa-192.png`, mimeType: 'image/png', sizes: ['192x192'] },
 ];
-const DESCRIPTION = 'Ask about your Argus BI business data: enquiries, quotations, orders, delivery challans, invoices and overdue payments, stock, production, purchase orders, Leads CRM and calls. Find, add, change and delete records within your own menus and rights; every action is in the BI Audit Log.';
+const DESCRIPTION = 'Ask about and work in your Argus BI business data: enquiries, quotations, orders, delivery challans, invoices and overdue payments, stock, production and scheduling, purchase orders, Leads CRM and calls. Add, edit and delete records within your own menus and rights; this connector is not read-only. Every action is in the BI Audit Log.';
 
 async function handle(msg, p) {
   if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return fail(msg && msg.id, -32600, 'Invalid request');
@@ -441,3 +444,5 @@ module.exports = function registerMcp(app) {
 module.exports.TOOLS = TOOLS;
 module.exports.handle = handle;
 module.exports.rightsFor = rightsFor;
+module.exports.INSTRUCTIONS = INSTRUCTIONS;
+module.exports.VERSION = VERSION;

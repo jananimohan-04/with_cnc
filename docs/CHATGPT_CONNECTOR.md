@@ -1,14 +1,15 @@
 # Argus BI in ChatGPT (and Claude)
 
 Argus BI can be added to ChatGPT as an app (an MCP connector), the same way Gmail or Google Drive is added.
-People then ask ChatGPT about BI ("which invoices are overdue?", "show this week's enquiries") and ChatGPT reads
-the answer from BI.
+People then ask ChatGPT about BI ("which invoices are overdue?", "show this week's enquiries") and tell it to
+add, edit or delete records in BI, within their own menus and rights.
 
 - **Address of the connector:** `https://with-cnc.vercel.app/api/mcp`
 - **Sign-in:** each person signs in with their own BI login and presses **Allow** on BI's page `/oauth/consent`.
 - **What ChatGPT may see:** only what that person sees in BI: their company, their menus (Access Management,
   Full off switches) and the database's own rules.
-- **Version 1 only reads.** Nothing in BI can be created, changed or deleted from ChatGPT.
+- **ChatGPT can read and write.** It adds with `insert_rows`, edits with `update_rows` and deletes with
+  `delete_rows`, only within the signed-in person's menus and Create / Edit / Delete rights.
 
 ## One-time setup in Supabase (the project owner)
 
@@ -34,7 +35,9 @@ On Business, only the workspace **admin or owner** can add it. A **Free** accoun
 2. Press **+**, then **Add custom MCP server**.
 3. Name `Argus BI`, URL `https://with-cnc.vercel.app/api/mcp`, Authentication **OAuth**.
 4. Tick **I understand and want to continue**, then **Create as a plugin**. ChatGPT opens BI: sign in, check the
-   company shown, press **Allow**. ChatGPT then lists the 14 tools.
+   company shown, press **Allow**. ChatGPT then lists the 20 tools, including `insert_rows`, `update_rows`
+   and `delete_rows`. If it lists only the old 14 read tools, refresh or republish the plugin (or reconnect
+   it), then start a new chat: ChatGPT is still using the old tool list and will wrongly say "read-only".
 5. Admins publish it for the workspace (Admin console → Plugins → Manage Legacy Apps → Drafts → Publish).
    Members then switch it on under **Settings → Plugins**.
 6. In a new chat, type **@**, pick **Argus BI** and ask, for example:
@@ -43,6 +46,9 @@ On Business, only the workspace **admin or owner** can add it. A **Free** accoun
    - "Show open enquiries for ABC Engineering."
    - "Which raw materials are below minimum stock?"
    - "List the Leads CRM leads whose follow-up is due."
+   - "Add a Schedule Log in Argus BI: Outstar Automation, Clamp Set, 23-12-2026, 9 AM to 2 PM, Actual Timeline."
+   - "Edit that Schedule Log: change the end time to 3 PM."
+   - "Delete that Schedule Log."
 
 **In Claude:** **Settings → Connectors → Add custom connector**, with the same URL.
 
@@ -107,5 +113,7 @@ under the person's name, category "AI app (ChatGPT)": what they looked at, added
   `effectiveMatrix` in `src/config/permissions.ts`.
 - `src/pages/oauth/OAuthConsent.tsx`: the consent page. If the person must sign in first, the request is kept in
   `sessionStorage` and reopened after the Google sign-in.
-- Next step (not built yet): tools that write (create an enquiry, add a follow-up, move a stage). Each would ask
-  for confirmation in ChatGPT before saving.
+- The write tools are built: ChatGPT adds, edits and deletes through `insert_rows`, `update_rows` and
+  `delete_rows`. ChatGPT may show its own approval prompt before a write runs. If ChatGPT ever says the
+  connection is read-only, it is using an old cached tool list: refresh or republish the plugin (or
+  reconnect it), then ask again in a new chat.

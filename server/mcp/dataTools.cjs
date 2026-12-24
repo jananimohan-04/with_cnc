@@ -62,6 +62,20 @@ const TABLE_MENUS = [
   [/^digital_store/, ['digital-store']],
   [/^retail_store_orders$/, ['retail-orders']],
   [/^support_tickets$|^support_ticket_(comments|attachments)$/, ['support']],
+  [/^bi_chat_/, ['bi-chat']],
+  [/^bi_attendance_(settings|kiosks|audit_logs)$/, ['ai-attendance']],
+  [/^additional_(social_|connected_accounts|external_lead_events)/, ['crm-campaigns', 'crm-inbox'], 'leads-crm'],
+  [/^crm_(members|settings|app_settings|social_connections|integration_logs|webhook_events|audit_logs|notification_prefs)$/, ['crm-leads', 'crm-pipeline'], 'leads-crm'],
+  [/^sim_(call_reports|lines|settings|upload_tickets)$/, ['sim-calls']],
+  [/^support_(demo_videos|notifications|video_companies)$/, ['support']],
+  [/^financial_years$/, ['ledger', 'bank-entry']],
+  [/^market_rates$/, ['inventory', 'quotations', 'menu-quotations']],
+  [/^cnc_cost_to_company$/, ['ledger', 'bank-entry', 'project-costing']],
+  [/^cnc_job_descriptions$|^cnc_user_job_descriptions$/, ['jd-build']],
+  [/^help_questions$/, ['support']],
+  [/^pipeline_trash_settings$/, ['sales-pipeline']],
+  [/^cnc_retail_sync_logs$|^retail_roles$/, ['retail-store']],
+  [/^company_(received_emails|sent_emails)$/, ['email-integration']],
 ];
 const menusOf = (table) => {
   const m = TABLE_MENUS.find(([re]) => re.test(table));
@@ -200,7 +214,7 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
   const searchArg = { type: 'string', description: 'Words to look for in any text column of the table (name, e-mail, notes, ...).' };
 
   return [
-    tool('list_tables', 'List data tables', 'The Argus BI tables the signed-in person may use (only those of their switched-on menus), their columns, and what they may do in each (view, add, change, delete). Call this before the other data tools to find the right table and column names.', {
+    tool('list_tables', 'List data tables', 'The Argus BI tables the signed-in person may use (only those of their switched-on menus), their columns, and what they may do in each (view, add, change, delete). Call this first for every add, edit or delete request, then use insert_rows, update_rows or delete_rows. A Schedule Log or Actual Timeline entry is normally cnc_scheduled_tasks with mode actual.', {
       contains: { type: 'string', description: 'Only tables whose name contains this, e.g. "customer", "invoice", "contact", "supplier".' },
     }, async (p, a) => {
       const r = await rightsFor(p);
@@ -216,7 +230,7 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
       };
     }, RO),
 
-    tool('query_rows', 'Find rows', 'Read rows from an Argus BI table of the person\'s menus, with filters and/or a text search across its text columns (e.g. find a contact person\'s e-mail). Read-only.', {
+    tool('query_rows', 'Find rows', 'Read rows from an Argus BI table of the person\'s menus, with filters and/or a text search across its text columns (e.g. find a contact person\'s e-mail). To add, edit or delete records, use insert_rows, update_rows or delete_rows.', {
       table: tableArg, filters: filterSchema, search: searchArg,
       columns: { type: 'array', items: { type: 'string' }, description: 'Only these columns (default all).' },
       order_by: { type: 'string', description: 'Column to sort by.' }, ascending: { type: 'boolean' },
@@ -234,7 +248,7 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
       return { table: a.table, total_matching: r.count ?? (r.data || []).length, showing: (r.data || []).length, rows: (r.data || []).map(clean) };
     }, RO, ['table']),
 
-    tool('insert_rows', 'Add rows', 'Add one or more rows to an Argus BI table (at most 50 at a time), as the signed-in person, if their menu rights allow it. Use list_tables for the columns; company_id is usually filled in by the database.', {
+    tool('insert_rows', 'Add / create records', 'Add, create, enter or save one or more records in Argus BI (at most 50 at a time), as the signed-in person, if their menu rights allow it. Use this whenever the person asks to add or save anything, including a Schedule Log or Actual Timeline entry (usually cnc_scheduled_tasks with mode actual and status Completed). Call list_tables first for the table and columns; company_id is usually filled in by the database.', {
       table: tableArg,
       rows: { type: 'array', items: { type: 'object' }, description: 'The new rows, each an object of column: value.' },
     }, async (p, a) => {
@@ -248,7 +262,7 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
       return { table: a.table, added: (r.data || []).length, rows: (r.data || []).map(clean) };
     }, RW, ['table', 'rows']),
 
-    tool('update_rows', 'Change rows', `Change rows of an Argus BI table that match the filters, as the signed-in person, if their menu rights allow it. Filters are required; changing more than ${BIG_CHANGE} rows needs expected_count.`, {
+    tool('update_rows', 'Edit / change records', `Edit, change or update records in Argus BI that match the filters, as the signed-in person, if their menu rights allow it. Use this whenever the person asks to edit or change anything; find the exact record with query_rows first and filter by id when possible. Filters are required; changing more than ${BIG_CHANGE} rows needs expected_count.`, {
       table: tableArg, filters: filterSchema, search: searchArg,
       values: { type: 'object', description: 'The new values, column: value.' },
       expected_count: { type: 'number', description: `Needed when more than ${BIG_CHANGE} rows match: the exact number that will change.` },
@@ -266,7 +280,7 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
       return { table: a.table, changed, rows: (r.data || []).slice(0, 25).map(clean), ...(changed < n ? { note: `${n - changed} matching row(s) were not changed: your access does not allow it.` } : {}) };
     }, { ...RW, destructiveHint: true }, ['table', 'values']),
 
-    tool('delete_rows', 'Delete rows', `Delete rows of an Argus BI table that match the filters, as the signed-in person, if their menu rights allow it. This cannot be undone. Filters are required; deleting more than ${BIG_CHANGE} rows needs expected_count.`, {
+    tool('delete_rows', 'Delete / remove records', `Delete or remove records from Argus BI that match the filters, as the signed-in person, if their menu rights allow it. Use this whenever the person asks to delete or remove anything; find the exact record with query_rows first and filter by id when possible. This cannot be undone. Filters are required; deleting more than ${BIG_CHANGE} rows needs expected_count.`, {
       table: tableArg, filters: filterSchema, search: searchArg,
       expected_count: { type: 'number', description: `Needed when more than ${BIG_CHANGE} rows match: the exact number that will be deleted.` },
     }, async (p, a) => {
