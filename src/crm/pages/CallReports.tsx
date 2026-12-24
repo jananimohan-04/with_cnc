@@ -81,39 +81,42 @@ export default function CallReports() {
       <PageHeader
         title="Call Reports"
         subtitle="What the tele-callers talked about, made from the call recordings every day"
-        actions={activeView === "calls" ? undefined : (
-          <div className="flex flex-wrap items-center gap-1.5 print:hidden">
-            <div className="flex items-center rounded-lg border border-line bg-surface">
-              <button type="button" aria-label="Day before" onClick={() => setDate(shift(date, -1))} className="grid size-9 place-items-center text-ink-2 hover:text-ink"><ChevronLeft className="size-4" /></button>
-              <input type="date" value={date} max={todayIst()} onChange={(e) => e.target.value && setDate(e.target.value)} className="h-9 border-x border-line bg-transparent px-2 text-sm" aria-label="Day" />
-              <button type="button" aria-label="Next day" disabled={isToday} onClick={() => setDate(shift(date, 1))} className="grid size-9 place-items-center text-ink-2 hover:text-ink disabled:opacity-30"><ChevronRight className="size-4" /></button>
-            </div>
-            {data?.manager ? (
-              <div className="inline-flex rounded-lg border border-line bg-surface-2/70 p-0.5" role="group" aria-label="Whose calls">
-                {(["all", "mine"] as const).map((v) => (
-                  <button key={v} type="button" onClick={() => setScope(v)} aria-pressed={scope === v}
-                    className={`rounded-md px-2.5 py-1.5 text-xs font-semibold ${scope === v ? "bg-surface text-ink shadow-xs" : "text-ink-3 hover:text-ink"}`}>
-                    {v === "all" ? "All callers" : "My calls"}
+        actions={(
+          <div className="flex items-center gap-1.5 print:hidden">
+            {canSeeCalls ? (
+              <div className="inline-flex rounded-lg border border-line bg-surface-2/70 p-0.5" role="tablist" aria-label="Call Reports views">
+                {([["calls", "Calls"], ["report", "Daily report"]] as const).map(([v, label]) => (
+                  <button key={v} type="button" role="tab" aria-selected={activeView === v} onClick={() => setView(v)}
+                    className={`rounded-md px-3 py-1.5 text-xs font-semibold ${activeView === v ? "bg-surface text-ink shadow-xs" : "text-ink-3 hover:text-ink"}`}>
+                    {label}
                   </button>
                 ))}
               </div>
             ) : null}
-            <Button variant="secondary" size="sm" loading={again} disabled={loading} onClick={() => void load(true)} icon={<RefreshCw className="size-4" />}>Make again</Button>
-            <Button variant="secondary" size="sm" disabled={!rep} onClick={() => window.print()} icon={<Printer className="size-4" />}>Print</Button>
+            {activeView === "report" ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex items-center rounded-lg border border-line bg-surface">
+                  <button type="button" aria-label="Day before" onClick={() => setDate(shift(date, -1))} className="grid size-9 place-items-center text-ink-2 hover:text-ink"><ChevronLeft className="size-4" /></button>
+                  <input type="date" value={date} max={todayIst()} onChange={(e) => e.target.value && setDate(e.target.value)} className="h-9 border-x border-line bg-transparent px-2 text-sm" aria-label="Day" />
+                  <button type="button" aria-label="Next day" disabled={isToday} onClick={() => setDate(shift(date, 1))} className="grid size-9 place-items-center text-ink-2 hover:text-ink disabled:opacity-30"><ChevronRight className="size-4" /></button>
+                </div>
+                {data?.manager ? (
+                  <div className="inline-flex rounded-lg border border-line bg-surface-2/70 p-0.5" role="group" aria-label="Whose calls">
+                    {(["all", "mine"] as const).map((v) => (
+                      <button key={v} type="button" onClick={() => setScope(v)} aria-pressed={scope === v}
+                        className={`rounded-md px-2.5 py-1.5 text-xs font-semibold ${scope === v ? "bg-surface text-ink shadow-xs" : "text-ink-3 hover:text-ink"}`}>
+                        {v === "all" ? "All callers" : "My calls"}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                <Button variant="secondary" size="sm" loading={again} disabled={loading} onClick={() => void load(true)} icon={<RefreshCw className="size-4" />}>Make again</Button>
+                <Button variant="secondary" size="sm" disabled={!rep} onClick={() => window.print()} icon={<Printer className="size-4" />}>Print</Button>
+              </div>
+            ) : null}
           </div>
         )}
       />
-
-      {canSeeCalls ? (
-        <div className="flex w-fit rounded-lg border border-line bg-surface-2/70 p-0.5 print:hidden" role="tablist" aria-label="Call Reports views">
-          {([["calls", "Calls"], ["report", "Daily report"]] as const).map(([v, label]) => (
-            <button key={v} type="button" role="tab" aria-selected={activeView === v} onClick={() => setView(v)}
-              className={`rounded-md px-3 py-1.5 text-xs font-semibold ${activeView === v ? "bg-surface text-ink shadow-xs" : "text-ink-3 hover:text-ink"}`}>
-              {label}
-            </button>
-          ))}
-        </div>
-      ) : null}
       {activeView === "calls" ? <SimCallsPage embedded /> : (<>
       <p className="text-sm font-semibold text-ink-2">
         {niceDate(date)}
