@@ -97,3 +97,34 @@ export function allCompanyAddresses(companyId?: string | null): Promise<Map<stri
 
 /** After a document is saved with an address, it is offered at once (not a minute later). */
 export const forgetCompanyAddresses = () => { cache.clear(); allCache.clear(); };
+
+/** Removes one office address for a company from every document where it was typed.
+ *  Returns how many rows were cleared. Runs with the signed-in person's rights (RLS). */
+export async function removeCompanyAddress(name: string, address: string, companyId?: string | null): Promise<number> {
+  const n = str(name);
+  const a = str(address);
+  if (!n || !a) return 0;
+  const like = n.replace(/[\\%_]/g, (c) => `\\${c}`);
+  const aKey = key(a);
+  let cleared = 0;
+  for (const s of SOURCES) {
+    const cols = ['id', ...s.addr].join(', ');
+    let q = supabase.from(s.table).select(cols).ilike(s.name[0], like).limit(1000);
+    if (companyId) q = q.eq('company_id', companyId);
+    const { data, error } = await q;
+    if (error || !data) continue;
+    for (const r of data as Record<string, unknown>[]) {
+      const patch: Record<string, unknown> = {};
+      for (const f of s.addr) {
+        const v = str(r[f]);
+        if (v && (key(v) === aKey || key(v).includes(aKey) || aKey.includes(key(v)))) patch[f] = null;
+      }
+      if (Object.keys(patch).length) {
+        const { error: upErr } = await supabase.from(s.table).update(patch).eq('id', r.id);
+        if (!upErr) cleared++;
+      }
+    }
+  }
+  forgetCompanyAddresses();
+  return cleared;
+}

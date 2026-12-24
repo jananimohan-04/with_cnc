@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { supabase } from '@/lib/supabase';
-import { Eye, Edit, ArrowRightCircle, FileText, Trash2, Mail, MessageCircle } from 'lucide-react';
+import { Eye, Edit, ArrowRightCircle, FileText, Trash2, Mail, MessageCircle, X } from 'lucide-react';
 import { BulkSendModal, type BulkChannel, type BulkPerson } from '@/components/BulkSendModal';
 import { looseName, partyContactsMany } from '@/lib/quoteClients';
 import { PageHeader, DateSelector } from '@/components/ui/PageHeader';
@@ -15,7 +15,7 @@ import { useGlobalDateFilter } from '@/contexts/DateRangeContext';
 import { recordDateOf } from '@/lib/globalDate';
 import { generateUniqueProjectNo } from '@/lib/projectNumber';
 import { CustomerAutocomplete } from '@/components/ui/CustomerAutocomplete';
-import { useCompanyAddresses } from '@/components/AddressPick';
+import { useCompanyAddresses, forgetCompanyAddresses, removeCompanyAddress } from '@/components/AddressPick';
 import { fetchOrderQty } from '@/lib/orderQuantities';
 
 async function uploadLeadProductFile(companyId: string | undefined | null, file: File) {
@@ -44,7 +44,22 @@ export function LeadsPage({ hideHeader = false, toolbarLeft }: { hideHeader?: bo
   const [viewTarget, setViewTarget] = useState<any | null>(null);
   const [viewData, setViewData] = useState({ enquiries: 0, quotes: 0, orders: 0 });
   const [viewHistory, setViewHistory] = useState<any[]>([]);
-  const viewAddresses = useCompanyAddresses(String(viewTarget?.company || ''), String(viewTarget?.city || ''));
+  const [viewAddresses, setViewAddresses] = useState<string[]>([]);
+  const [viewAddrVersion, setViewAddrVersion] = useState(0);
+  const [deletingAddress, setDeletingAddress] = useState<string | null>(null);
+  const loadedAddresses = useCompanyAddresses(String(viewTarget?.company || ''), String(viewTarget?.city || ''), viewAddrVersion);
+  useEffect(() => { setViewAddresses(loadedAddresses); }, [loadedAddresses, viewAddrVersion]);
+  const deleteAddress = async (address: string) => {
+    if (!viewTarget?.company) return;
+    if (!confirm(`Remove this address for ${viewTarget.company}?\n\n${address}\n\nIt will be cleared from the company card, enquiries, quotations, orders, challans and invoices where it was used.`)) return;
+    setDeletingAddress(address);
+    try {
+      const cleared = await removeCompanyAddress(String(viewTarget.company), address, company?.id);
+      forgetCompanyAddresses();
+      setViewAddrVersion((v) => v + 1);
+      alert(cleared ? `Removed from ${cleared} record${cleared === 1 ? '' : 's'}.` : 'Address removed from the list.');
+    } finally { setDeletingAddress(null); }
+  };
   const [purchaseHistory, setPurchaseHistory] = useState<any[]>([]);
   const [completedInwards, setCompletedInwards] = useState<any[]>([]);
 
@@ -957,7 +972,15 @@ export function LeadsPage({ hideHeader = false, toolbarLeft }: { hideHeader?: bo
                 <div className="mt-2 space-y-1">
                   {viewAddresses.length > 1 && <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{viewAddresses.length} addresses</p>}
                   {viewAddresses.map((a, i) => (
-                    <p key={i} className="flex items-start gap-1.5 text-sm text-slate-600"><span className="mt-0.5 shrink-0 rounded bg-slate-100 px-1.5 text-[10px] font-bold text-slate-500">{i + 1}</span>{a}</p>
+                    <div key={i} className="group flex items-start gap-1.5 text-sm text-slate-600">
+                      <span className="mt-0.5 shrink-0 rounded bg-slate-100 px-1.5 text-[10px] font-bold text-slate-500">{i + 1}</span>
+                      <span className="flex-1">{a}</span>
+                      <button type="button" disabled={deletingAddress === a} onClick={() => void deleteAddress(a)}
+                        title="Delete this address" aria-label={`Delete address ${i + 1}`}
+                        className="mt-0.5 shrink-0 rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50">
+                        <X size={14} />
+                      </button>
+                    </div>
                   ))}
                 </div>
               )}

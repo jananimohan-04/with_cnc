@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { MapPin } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { addAddress, allCompanyAddresses, companyAddresses } from '@/lib/companyAddresses';
+import { addAddress, allCompanyAddresses, companyAddresses, forgetCompanyAddresses, removeCompanyAddress } from '@/lib/companyAddresses';
 
 /** Every company's addresses (name in small letters -> addresses), for lists that show one row per office. */
 export function useAllCompanyAddresses(): Map<string, string[]> | null {
@@ -16,7 +16,7 @@ export function useAllCompanyAddresses(): Map<string, string[]> | null {
 }
 
 /** Every address of a company, for choosing which office a document is for. */
-export function useCompanyAddresses(name: string, current = ''): string[] {
+export function useCompanyAddresses(name: string, current = '', version = 0): string[] {
   const { company } = useAuth();
   const [list, setList] = useState<string[]>([]);
   useEffect(() => {
@@ -24,9 +24,11 @@ export function useCompanyAddresses(name: string, current = ''): string[] {
     if (!name.trim()) { setList([]); return; }
     void companyAddresses(name, company?.id).then((l) => { if (!off) setList(l); });
     return () => { off = true; };
-  }, [name, company?.id]);
+  }, [name, company?.id, version]);
   return current.trim() ? addAddress(list, current) : list;
 }
+
+export { forgetCompanyAddresses, removeCompanyAddress };
 
 /** A small "2 addresses" chooser beside an address. Shows nothing while the company has only one address. */
 export function AddressPick({ name, value, onPick, className = '' }: { name: string; value: string; onPick: (address: string) => void; className?: string }) {
