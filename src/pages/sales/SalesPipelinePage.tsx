@@ -5046,22 +5046,31 @@ export function SalesPipelinePage() {
       // Same unique number = one card (like history): group sibling inward rows.
       // Strip the order-time stamp suffix (e.g. 1010-28Sep26-0994PM -> 1010) so
       // repeat inwards for the same company + unique number land on one card.
+      // Several inwards for the same sales order + customer merge into ONE card
+      // (e.g. 20269204-... and 20269205-... for the same job). The inward rows
+      // stay separate underneath for View, Edit and Delete.
       const groups = new Map<string, any[]>();
       inwards.filter(i => isKanbanInwardCategory(i.category)).forEach(i => {
-        const key = baseUniqueNo(orderMap.get(i.sales_order_ref) || i.project_name || i.inward_no || i.id);
+        const orderKey = orderMap.get(i.sales_order_ref) || i.sales_order_ref
+          || baseUniqueNo(orderMap.get(i.project_name) || i.project_name || '')
+          || baseUniqueNo(i.inward_no || '') || i.id;
+        const customerKey = String(i.party_name || '').trim().toLowerCase();
+        const key = `${orderKey}||${customerKey}`;
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key)!.push(i);
       });
       groups.forEach((list, key) => {
+        list.sort((a, b) => String(a.inward_no || a.id).localeCompare(String(b.inward_no || b.id)));
         const first = list[0];
         const parts = Array.from(new Set(list.map(x => x.product_name ? `${x.product_name} · ${x.part_name}` : x.part_name).filter(Boolean)));
         // Display the stamped unique number (like order/FG/DC cards); the
         // group key stays stamp-stripped so repeats still land on one card.
+        const base = String(key.split('||')[0] || '');
         const soMatch = (allOrders || []).find((o: any) => {
           const lead = String(o.lead_no || '').trim();
-          return lead !== '' && baseUniqueNo(lead) === key;
+          return lead !== '' && baseUniqueNo(lead) === base;
         });
-        const displayRef = soMatch?.lead_no || key;
+        const displayRef = soMatch?.lead_no || base || first.inward_no;
         newCards.push({
           id: `inward_${first.id}`, stage: 'Inward', type: 'inward',
           refNo: displayRef, customer: first.party_name,
@@ -5070,7 +5079,7 @@ export function SalesPipelinePage() {
           value: list.reduce((s, x) => s + (Number(x.total_amount) || 0), 0),
           date: list.map(x => x.inward_date).filter(Boolean).sort().reverse()[0] || first.inward_date,
           status: first.status,
-          raw: list.length > 1 ? { ...first, _groupIds: list.map(x => x.id), _groupCount: list.length } : first,
+          raw: list.length > 1 ? { ...first, _groupIds: list.map(x => x.id), _groupCount: list.length, _groupRows: list, _inwardNos: Array.from(new Set(list.map(x => String(x.inward_no || '').trim()).filter(Boolean))) } : first,
         });
       });
     }
@@ -5425,20 +5434,26 @@ export function SalesPipelinePage() {
       if (inwards && !inwardErr) {
         const hg = new Map<string, any[]>();
         inwards.filter((i: any) => isKanbanInwardCategory(i.category)).forEach((i: any) => {
-          const key = baseUniqueNo(orderMap.get(i.sales_order_ref) || i.project_name || i.inward_no || i.id);
+          const orderKey = orderMap.get(i.sales_order_ref) || i.sales_order_ref
+            || baseUniqueNo(orderMap.get(i.project_name) || i.project_name || '')
+            || baseUniqueNo(i.inward_no || '') || i.id;
+          const customerKey = String(i.party_name || '').trim().toLowerCase();
+          const key = `${orderKey}||${customerKey}`;
           if (!hg.has(key)) hg.set(key, []);
           hg.get(key)!.push(i);
         });
         hg.forEach((list, key) => {
+          list.sort((a: any, b: any) => String(a.inward_no || a.id).localeCompare(String(b.inward_no || b.id)));
           const first = list[0];
           const parts = Array.from(new Set(list.map((x: any) => (x.product_name ? `${x.product_name} · ${x.part_name}` : x.part_name)).filter(Boolean)));
-          const soMatch = (allOrders || []).find((o: any) => { const lead = String(o.lead_no || '').trim(); return lead !== '' && baseUniqueNo(lead) === key; });
+          const base = String(key.split('||')[0] || '');
+          const soMatch = (allOrders || []).find((o: any) => { const lead = String(o.lead_no || '').trim(); return lead !== '' && baseUniqueNo(lead) === base; });
           add({
-            id: `inward_${first.id}`, stage: 'Inward', type: 'inward', refNo: soMatch?.lead_no || key, customer: first.party_name,
+            id: `inward_${first.id}`, stage: 'Inward', type: 'inward', refNo: soMatch?.lead_no || base || first.inward_no, customer: first.party_name,
             part: parts.slice(0, 3).join(', ') + (parts.length > 3 ? ` +${parts.length - 3} more` : ''),
             qty: list.reduce((n: number, x: any) => n + (Number(x.quantity) || 0), 0), value: list.reduce((n: number, x: any) => n + (Number(x.total_amount) || 0), 0),
             date: list.map((x: any) => x.inward_date).filter(Boolean).sort().reverse()[0] || first.inward_date, status: first.status,
-            raw: list.length > 1 ? { ...first, _groupIds: list.map((x: any) => x.id), _groupCount: list.length } : first,
+            raw: list.length > 1 ? { ...first, _groupIds: list.map((x: any) => x.id), _groupCount: list.length, _groupRows: list, _inwardNos: Array.from(new Set(list.map((x: any) => String(x.inward_no || '').trim()).filter(Boolean))) } : first,
           });
         });
       }
@@ -5792,7 +5807,8 @@ export function SalesPipelinePage() {
     const blocked = await deletionBlocker(card);
     if (blocked) { alert(blocked); return; }
     const mergedDcCount = card.type === 'dc' && Array.isArray((card.raw as any)?._dcNos) ? (card.raw as any)._dcNos.length : 0;
-    if (!window.confirm(`Move ${card.refNo || `this ${card.type}`}${mergedDcCount > 1 ? ` (${mergedDcCount} challans merged on this card)` : ''} to Trash? It disappears from the board and every list; you can restore it from Trash.`)) return;
+    const mergedInwardCount = card.type === 'inward' && Array.isArray((card.raw as any)?._inwardNos) ? (card.raw as any)._inwardNos.length : 0;
+    if (!window.confirm(`Move ${card.refNo || `this ${card.type}`}${mergedDcCount > 1 ? ` (${mergedDcCount} challans merged on this card)` : mergedInwardCount > 1 ? ` (${mergedInwardCount} inwards merged on this card)` : ''} to Trash? It disappears from the board and every list; you can restore it from Trash.`)) return;
 
     // Handle virtual quotation card from enquiry without a quotation record
     const isVirtualQuote = card.type === 'quotation' && (String(card.id).startsWith('lead_quote_') || (card.raw as any)?._isDraftQuote);
@@ -10718,6 +10734,11 @@ export function SalesPipelinePage() {
                           Dispatched {card.qty}{card.qtyTrack ? ` · Deliverable left ${card.qtyTrack.fgAvailable} of order ${card.qtyTrack.ordered}` : ''}
                         </p>
                       )}
+                      {card.type === 'inward' && Array.isArray(card.raw?._inwardNos) && card.raw._inwardNos.length > 1 && (
+                        <p className="mt-0.5 text-[10px] font-semibold text-amber-700 tabular-nums leading-tight">
+                          {card.raw._inwardNos.length} inwards merged
+                        </p>
+                      )}
                       {card.type === 'dc' && Array.isArray(card.raw?._dcNos) && card.raw._dcNos.length > 1 && (() => {
                         const byDc = new Map<string, number>();
                         (Array.isArray(card.raw._groupRows) ? card.raw._groupRows : []).forEach((r: any) => {
@@ -11088,6 +11109,7 @@ export function SalesPipelinePage() {
                   });
                   return (
                     <>
+                      {groups.length > 1 && <p className="mb-2 text-xs font-bold text-amber-700">{groups.length} inwards merged into one card on the board</p>}
                       {groups.map((g, gi) => (
                         <InwardGroupSection
                           key={g[0]?.id || gi}
