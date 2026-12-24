@@ -78,7 +78,7 @@ export function OAuthConsentPage() {
       <ul className="mt-5 space-y-2.5 text-sm text-slate-700">
         <li className="flex gap-2.5"><Eye size={17} className="text-orange-600 shrink-0 mt-0.5" /><span><b>Read</b> your BI data to answer you: enquiries, quotations, orders, delivery challans, invoices and payments, stock, work orders and job cards, purchase orders, customers, Leads CRM leads and calls.</span></li>
         <li className="flex gap-2.5"><Lock size={17} className="text-orange-600 shrink-0 mt-0.5" /><span><b>Only what you can see</b> in BI: {company ? <>the company <b>{company.company_name}</b>, </> : null}your menus and your rights. Nothing more.</span></li>
-        <li className="flex gap-2.5"><ShieldCheck size={17} className="text-orange-600 shrink-0 mt-0.5" /><span><b>It cannot change anything</b>: no new records, no edits, no deletes.</span></li>
+        <li className="flex gap-2.5"><ShieldCheck size={17} className="text-orange-600 shrink-0 mt-0.5" /><span><b>It can add, edit and delete</b> records only within your menus and your Create / Edit / Delete rights. Every action is recorded in the Audit Log.</span></li>
       </ul>
 
       <p className="mt-4 text-[11px] text-slate-500">You can remove this connection any time in the AI app's settings (Apps / Connectors).</p>
