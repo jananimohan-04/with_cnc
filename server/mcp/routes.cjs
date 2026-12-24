@@ -12,7 +12,7 @@ const { createClient } = require('@supabase/supabase-js');
 const SB_URL = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
 const SB_PUB = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
-const VERSION = '1.3.2';
+const VERSION = '1.3.3';
 
 /* ------------------------------------------------------------------ small helpers */
 const str = (v) => (v == null ? '' : String(v).trim());
@@ -76,6 +76,15 @@ async function personFor(token) {
     why.push(`claims: ${e && e.message}`);
   }
   return { error: why.join(' | ') };
+}
+
+/* For the server log only: when a refused token was issued and ran out, and whether it is an AI app's. Never the token itself. */
+function tokenFacts(token) {
+  try {
+    const c = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
+    const at = (v) => (v ? new Date(v * 1000).toISOString() : '?');
+    return `issued ${at(c.iat)}, expires ${at(c.exp)}, ${c.client_id ? 'AI app token' : 'BI session token'}`;
+  } catch (_e) { return 'token is not a readable JWT'; }
 }
 
 /* Which BI menus the person may view: the same rules as the BI app (src/config/permissions.ts effectiveMatrix + Full off). */
@@ -396,6 +405,9 @@ const ICONS = [
 ];
 const DESCRIPTION = 'Ask about and work in your Argus BI business data: enquiries, quotations, orders, delivery challans, invoices and overdue payments, stock, production and scheduling, purchase orders, Leads CRM and calls. Add, edit and delete records within your own menus and rights; this connector is not read-only. Every action is in the BI Audit Log.';
 
+/* every tool needs the person's BI sign-in: ChatGPT shows its sign-in button only for tools that say so */
+const SIGN_IN = [{ type: 'oauth2', scopes: ['openid', 'email', 'profile'] }];
+
 async function handle(msg, p) {
   if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return fail(msg && msg.id, -32600, 'Invalid request');
   const isNote = msg.id === undefined || msg.id === null;
@@ -409,7 +421,7 @@ async function handle(msg, p) {
         serverInfo: { name: 'argus-bi', title: 'Argus BI', version: VERSION, description: DESCRIPTION, websiteUrl: SITE, icons: ICONS }, instructions: INSTRUCTIONS });
     }
     case 'ping': return ok(msg.id, {});
-    case 'tools/list': return ok(msg.id, { tools: TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations, icons: ICONS })) });
+    case 'tools/list': return ok(msg.id, { tools: TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations, icons: ICONS, securitySchemes: SIGN_IN, _meta: { securitySchemes: SIGN_IN } })) });
     case 'tools/call': {
       const t = BY_NAME.get(str(params.name));
       if (!t) return fail(msg.id, -32602, `Unknown tool: ${str(params.name)}`);
@@ -450,9 +462,22 @@ module.exports = function registerMcp(app) {
   app.get('/.well-known/oauth-authorization-server', authServer);
   app.get('/.well-known/oauth-authorization-server/api/mcp', authServer);
 
-  const challenge = (req, res, why) => {
-    res.setHeader('WWW-Authenticate', `Bearer resource_metadata="${metadataUrl(req)}"${why ? `, error="invalid_token", error_description="${why}"` : ''}`);
-    res.status(401).json({ error: why || 'Sign in to Argus BI first.' });
+  /* The reason goes inside a quoted header value: a raw " or a line break there makes the whole header unreadable, and the
+     AI app then cannot find the sign-in page to reconnect. */
+  const headerText = (v) => str(v).replace(/["\\]/g, "'").replace(/[^\x20-\x7e]+/g, ' ').slice(0, 300);
+  const challenge = (req, res, why, detail) => {
+    console.warn(`MCP 401: ${detail || why || 'no token sent'} | app: ${str(req.headers['user-agent']).slice(0, 80) || 'unknown'}`);
+    const bearer = (code, text) => `Bearer resource_metadata="${metadataUrl(req)}"${text ? `, error="${code}", error_description="${headerText(text)}"` : ''}`;
+    /* ChatGPT offers "reconnect" in the chat only when a tool call answers with this result (developers.openai.com/apps-sdk/build/auth);
+       a plain 401 there ends as "authorization error". Everything else, and other apps, get the standard 401. */
+    const m = req.body;
+    if (m && !Array.isArray(m) && m.method === 'tools/call' && m.id != null && /openai|chatgpt/i.test(str(req.headers['user-agent']))) {
+      const text = why || 'Sign in to Argus BI first.';
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json(ok(m.id, { content: [{ type: 'text', text }], _meta: { 'mcp/www_authenticate': [bearer('invalid_token', text)] }, isError: true }));
+    }
+    res.setHeader('WWW-Authenticate', bearer('invalid_token', why));
+    return res.status(401).json({ error: why || 'Sign in to Argus BI first.' });
   };
 
   /* A browser can open this to see which tools the deployed connector has (no data, no sign-in needed). */
@@ -466,8 +491,11 @@ module.exports = function registerMcp(app) {
     if (!SB_URL || !SB_PUB) return res.status(503).json({ error: 'Argus BI is not connected to its database on this server.' });
     const h = str(req.headers.authorization);
     if (!h.toLowerCase().startsWith('bearer ')) return challenge(req, res);
-    const person = await personFor(h.slice(7).trim()).catch((e) => ({ error: e && e.message }));
-    if (!person || person.error) return challenge(req, res, person && person.error ? `The sign-in has expired or is not valid (${person.error}).` : 'The sign-in has expired or is not valid.');
+    const token = h.slice(7).trim();
+    const person = await personFor(token).catch((e) => ({ error: e && e.message }));
+    if (!person || person.error) {
+      return challenge(req, res, 'The sign-in has expired or is not valid. Reconnect Argus BI.', `${(person && person.error) || 'not valid'} | ${tokenFacts(token)}`);
+    }
     const ua = str(req.headers['user-agent']).toLowerCase();
     person.client = /openai|chatgpt/.test(ua) ? 'ChatGPT' : /claude|anthropic/.test(ua) ? 'Claude' : 'AI app';
     const body = req.body;
