@@ -270,8 +270,8 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
 
   return (
     <div className={embedded ? "space-y-4" : "p-3 lg:p-6 space-y-4"}>
-      {/* one line: title, the five counts, Refresh (wraps on small screens) */}
-      <div className="flex flex-wrap lg:flex-nowrap items-center gap-2">
+      {/* one line: title, the five counts, tab buttons, Refresh (wraps on small screens) */}
+      <div className="flex flex-wrap xl:flex-nowrap items-center gap-2">
         <div className="flex items-center gap-2 min-w-0 shrink-0" title={`Calls on company SIMs, saved from the mobile app${isManager ? ' (whole company)' : ' (your calls)'}`}>
           <div className="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center"><Smartphone size={18} /></div>
           <div>
@@ -279,7 +279,7 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
             <p className="text-[11px] text-slate-500 leading-tight">{isManager ? 'Whole company' : 'Your calls'}</p>
           </div>
         </div>
-        <div className="order-last lg:order-none basis-full lg:basis-auto lg:flex-1 grid grid-cols-5 gap-1.5 sm:gap-2 min-w-0">
+        <div className="order-last xl:order-none basis-full xl:basis-auto xl:flex-1 grid grid-cols-5 gap-1.5 sm:gap-2 min-w-0">
           {[['Calls', totals.all, 'text-slate-800'], ['In', totals.incoming, 'text-emerald-700'], ['Out', totals.outgoing, 'text-sky-700'], ['Missed', totals.missed, 'text-rose-700'], ['Talk', fmtDur(totals.talk), 'text-indigo-700']].map(([l, v, c]) => (
             <div key={l as string} className="rounded-xl bg-white border border-slate-200 px-1 sm:px-3 py-1.5 shadow-sm flex flex-col sm:flex-row sm:items-baseline sm:gap-2 text-center sm:text-left min-w-0">
               <div className="text-[10px] sm:text-[11px] font-semibold text-slate-500 uppercase truncate">{l}</div>
@@ -287,25 +287,24 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
             </div>
           ))}
         </div>
-        <button onClick={() => { setLoading(true); void load(); }} className="ml-auto lg:ml-0 h-9 px-3 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 flex items-center gap-1.5 shrink-0" aria-label="Refresh"><RefreshCw size={14} /><span className="hidden sm:inline">Refresh</span></button>
+        {(isManager || shared.length > 0 || recProblems.length > 0) && (
+          <div className="flex gap-1 overflow-x-auto shrink-0">
+            {(['calls', 'shared', 'phones', 'recording'] as const)
+              .filter((t) => (t !== 'phones' || isManager) && (t !== 'recording' || isManager || recProblems.length > 0))
+              .map((t) => (
+                <button key={t} onClick={() => setTab(t)} className={`h-8 px-3 rounded-lg text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1 ${tab === t ? 'bg-slate-800 text-white' : t === 'recording' && recProblems.length ? 'bg-amber-50 border border-amber-300 text-amber-800' : 'bg-white border border-slate-200 text-slate-600'}`}>
+                  {t === 'recording' && recProblems.length ? <AlertTriangle size={13} className={tab === t ? 'text-amber-300' : 'text-amber-600'} /> : null}
+                  {t === 'calls' ? 'Calls' : t === 'shared' ? `Shared with me (${shared.length})` : t === 'phones' ? `Connected phones (${lines.filter((l) => l.active).length})` : `Recording check (${recProblems.length})`}
+                </button>
+              ))}
+          </div>
+        )}
+        <button onClick={() => { setLoading(true); void load(); }} className="ml-auto xl:ml-0 h-9 px-3 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 flex items-center gap-1.5 shrink-0" aria-label="Refresh"><RefreshCw size={14} /><span className="hidden sm:inline">Refresh</span></button>
       </div>
 
       {simCallsAvailable() && <ThisPhone onChange={() => void load()} />}
 
       {err && <div className="rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-xs px-3 py-2">{err}</div>}
-
-      {(isManager || shared.length > 0 || recProblems.length > 0) && (
-        <div className="flex gap-1 overflow-x-auto">
-          {(['calls', 'shared', 'phones', 'recording'] as const)
-            .filter((t) => (t !== 'phones' || isManager) && (t !== 'recording' || isManager || recProblems.length > 0))
-            .map((t) => (
-              <button key={t} onClick={() => setTab(t)} className={`h-8 px-3 rounded-lg text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1 ${tab === t ? 'bg-slate-800 text-white' : t === 'recording' && recProblems.length ? 'bg-amber-50 border border-amber-300 text-amber-800' : 'bg-white border border-slate-200 text-slate-600'}`}>
-                {t === 'recording' && recProblems.length ? <AlertTriangle size={13} className={tab === t ? 'text-amber-300' : 'text-amber-600'} /> : null}
-                {t === 'calls' ? 'Calls' : t === 'shared' ? `Shared with me (${shared.length})` : t === 'phones' ? `Connected phones (${lines.filter((l) => l.active).length})` : `Recording check (${recProblems.length})`}
-              </button>
-            ))}
-        </div>
-      )}
 
       {tab === 'shared' ? (
         <div className="rounded-xl bg-white border border-slate-200 shadow-sm divide-y divide-slate-100">
