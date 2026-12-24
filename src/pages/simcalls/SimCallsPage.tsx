@@ -387,6 +387,7 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
                   {isManager && <th className="text-left font-semibold px-3 py-2">Person</th>}
                   <th className="text-left font-semibold px-3 py-2">Company SIM</th>
                   <th className="text-left font-semibold px-3 py-2">Recording</th>
+                  <th className="text-left font-semibold px-3 py-2">Summary</th>
                   {simCallsAvailable() && <th className="px-2 py-2" />}
                 </tr>
               </thead>
@@ -422,9 +423,15 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
                           {isSuperAdmin && <button onClick={() => void deleteCall(c)} title="Delete this call" className="p-2 rounded-full bg-rose-50 text-rose-600 hover:bg-rose-100 shrink-0" aria-label="Delete call"><Trash2 size={13} /></button>}
                         </div>
                       </td>
+                      <td className="px-3 py-2 max-w-[300px]">
+                        {txt?.t ? (
+                          <button type="button" onClick={() => setDetail(c)} title={[txt.s, txt.t].filter(Boolean).join('\n')} className="block w-full text-left rounded-lg border border-emerald-100 bg-emerald-50/40 px-2.5 py-1.5 text-[11px] leading-snug text-slate-700 hover:bg-emerald-50">
+                            <span className="block truncate">{txt.s ? <><span className="font-semibold text-emerald-800">Summary: </span>{txt.s}</> : txt.t}</span>
+                          </button>
+                        ) : <span className="text-slate-300">—</span>}
+                      </td>
                       {simCallsAvailable() && <td className="px-2 py-2">{c.number && <button onClick={() => void simNative.dial(c.number).catch((e) => alert(e.message))} className="p-1.5 rounded-lg bg-emerald-600 text-white" aria-label="Call back"><Phone size={13} /></button>}</td>}
                     </tr>
-                    {txt?.t && <tr><td colSpan={9} className="px-3 pb-3 pt-0"><TranscriptText text={txt} /></td></tr>}
                     </Fragment>
                   );
                 })}
@@ -498,7 +505,7 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
 
 interface CallText { t: string; s: string }
 
-/** A call's saved transcript as a paragraph under its row: the summary first, then what was said. */
+/** A call's saved transcript on small screens: the summary first, then what was said. */
 function TranscriptText({ text }: { text: CallText }) {
   return (
     <div className="mt-2 rounded-lg border border-emerald-100 bg-emerald-50/40 px-3 py-2 text-xs leading-relaxed text-slate-700">
