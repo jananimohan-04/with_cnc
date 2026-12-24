@@ -269,29 +269,29 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
 
   return (
     <div className="p-3 lg:p-6 space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-2 mr-auto min-w-0 flex-1">
+      {/* one line: title, the five counts, Refresh (wraps on small screens) */}
+      <div className="flex flex-wrap lg:flex-nowrap items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0 shrink-0" title={`Calls on company SIMs, saved from the mobile app${isManager ? ' (whole company)' : ' (your calls)'}`}>
           <div className="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center"><Smartphone size={18} /></div>
           <div>
             <h1 className="text-lg font-bold text-slate-800 leading-tight">Calls</h1>
-            <p className="text-xs text-slate-500">Calls on company SIMs, saved from the mobile app{isManager ? ' (whole company)' : ' (your calls)'}</p>
+            <p className="text-[11px] text-slate-500 leading-tight">{isManager ? 'Whole company' : 'Your calls'}</p>
           </div>
         </div>
-        <button onClick={() => { setLoading(true); void load(); }} className="h-9 px-3 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 flex items-center gap-1.5 shrink-0" aria-label="Refresh"><RefreshCw size={14} /><span className="hidden sm:inline">Refresh</span></button>
+        <div className="order-last lg:order-none basis-full lg:basis-auto lg:flex-1 grid grid-cols-5 gap-1.5 sm:gap-2 min-w-0">
+          {[['Calls', totals.all, 'text-slate-800'], ['In', totals.incoming, 'text-emerald-700'], ['Out', totals.outgoing, 'text-sky-700'], ['Missed', totals.missed, 'text-rose-700'], ['Talk', fmtDur(totals.talk), 'text-indigo-700']].map(([l, v, c]) => (
+            <div key={l as string} className="rounded-xl bg-white border border-slate-200 px-1 sm:px-3 py-1.5 shadow-sm flex flex-col sm:flex-row sm:items-baseline sm:gap-2 text-center sm:text-left min-w-0">
+              <div className="text-[10px] sm:text-[11px] font-semibold text-slate-500 uppercase truncate">{l}</div>
+              <div className={`text-base sm:text-lg font-bold truncate ${c}`}>{v}</div>
+            </div>
+          ))}
+        </div>
+        <button onClick={() => { setLoading(true); void load(); }} className="ml-auto lg:ml-0 h-9 px-3 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 flex items-center gap-1.5 shrink-0" aria-label="Refresh"><RefreshCw size={14} /><span className="hidden sm:inline">Refresh</span></button>
       </div>
 
       {simCallsAvailable() && <ThisPhone onChange={() => void load()} />}
 
       {err && <div className="rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-xs px-3 py-2">{err}</div>}
-
-      <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
-        {[['Calls', totals.all, 'text-slate-800'], ['In', totals.incoming, 'text-emerald-700'], ['Out', totals.outgoing, 'text-sky-700'], ['Missed', totals.missed, 'text-rose-700'], ['Talk', fmtDur(totals.talk), 'text-indigo-700']].map(([l, v, c]) => (
-          <div key={l as string} className="rounded-xl bg-white border border-slate-200 px-1 sm:px-3 py-2 sm:py-2.5 shadow-sm text-center sm:text-left min-w-0">
-            <div className="text-[10px] sm:text-[11px] font-semibold text-slate-500 uppercase truncate">{l}</div>
-            <div className={`text-base sm:text-xl font-bold truncate ${c}`}>{v}</div>
-          </div>
-        ))}
-      </div>
 
       {(isManager || shared.length > 0 || recProblems.length > 0) && (
         <div className="flex gap-1 overflow-x-auto">
