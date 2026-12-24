@@ -14,6 +14,7 @@ const NAME = /^[a-z_][a-z0-9_]{0,62}$/i;
 const SECRET_TABLE = /token|secret|oauth|credential|api_key|apikey|password|webhook_key|_keys?$|vault/i;
 const SECRET_COL = /token|secret|password|passwd|api_key|apikey|private_key|refresh|access_key|client_secret|(^|_)otp(_|$)|pin_hash|password_hash|token_hash/i;
 const BIG_CHANGE = 25;
+const todayIso = () => new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
 const OPS = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'like', 'ilike', 'is', 'in', 'contains'];
 
 const str = (v) => (v == null ? '' : String(v).trim());
@@ -261,6 +262,81 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
       if (r.error) throw new Error(dbError(r.error));
       return { table: a.table, added: (r.data || []).length, rows: (r.data || []).map(clean) };
     }, RW, ['table', 'rows']),
+
+    tool('create_enquiry', 'Add / create an enquiry', 'Add a new sales enquiry in Argus BI (the first stage of the sales pipeline). Use this whenever the person asks to add, create, enter or save an enquiry, lead or dummy enquiry. It generates the next unique enquiry number, fills the product list and saves to cnc_enquiries as the signed-in person, with the same menu rights as insert_rows. Give at least customer (or part_name / products). company_id is usually filled in by the database.', {
+      customer: { type: 'string', description: 'Customer / company name.' },
+      contact_person: { type: 'string', description: 'Contact person at the customer.' },
+      phone: { type: 'string', description: 'Phone number.' },
+      email: { type: 'string', description: 'Email address.' },
+      city: { type: 'string', description: 'City.' },
+      gst: { type: 'string', description: 'GST number.' },
+      part_name: { type: 'string', description: 'Product / part name (one product is enough; for several use products).' },
+      products: { type: 'array', description: 'Product lines: [{ productName, quantity }] or strings.', items: { type: 'object' } },
+      quantity: { type: 'number', description: 'Total quantity (summed from products when given).' },
+      estimated_value: { type: 'number', description: 'Estimated value.' },
+      source: { type: 'string', description: 'Source, e.g. Direct, Website, Reference.' },
+      expected_date: { type: 'string', description: 'Expected date (YYYY-MM-DD).' },
+      remarks: { type: 'string', description: 'Notes.' },
+      enquiry_no: { type: 'string', description: 'Optional specific enquiry / lead number; leave out to generate the next one.' },
+    }, async (p, a) => {
+      const no = await gate(p, 'cnc_enquiries', 'create'); if (no) return no;
+      const def = await tableOf(p, 'cnc_enquiries');
+      const rawProducts = Array.isArray(a.products) ? a.products : [];
+      const items = rawProducts.length
+        ? rawProducts.map((x) => ({
+            productName: str(x && typeof x === 'object' ? (x.productName || x.partName || x.name || x.part_name) : x),
+            partName: str(x && typeof x === 'object' ? (x.partName || x.productName || x.name || x.part_name) : x),
+            quantity: String((x && typeof x === 'object' ? (x.quantity ?? x.qty) : '') ?? ''),
+            remarks: str(x && typeof x === 'object' ? x.remarks : ''),
+            filePaths: [],
+          })).filter((x) => x.productName)
+        : str(a.part_name) ? [{ productName: str(a.part_name), partName: str(a.part_name), quantity: str(a.quantity ?? ''), remarks: '', filePaths: [] }] : [];
+      const customer = str(a.customer);
+      if (!customer && !items.length) throw new Error('Give at least customer or part_name for the new enquiry.');
+      const ids = await p.db.from('cnc_enquiries').select('lead_no, enquiry_no');
+      if (ids.error) throw new Error(dbError(ids.error));
+      const existing = (ids.data || []).flatMap((r) => [str(r.lead_no), str(r.enquiry_no)]).filter(Boolean);
+      let maxNum = 1000;
+      const taken = new Set(existing);
+      for (const v of existing) {
+        const nums = v.match(/\d+/g);
+        if (nums) { const n = parseInt(nums.join(''), 10); if (!isNaN(n) && n >= 1000 && n < 100000000 && n > maxNum) maxNum = n; }
+      }
+      let leadNo = str(a.enquiry_no);
+      if (!leadNo) {
+        leadNo = String(maxNum + 1);
+        while (taken.has(leadNo)) leadNo = String(Number(leadNo) + 1);
+      }
+      const totalQty = items.length
+        ? items.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0) || Number(a.quantity) || 0
+        : Number(a.quantity) || 0;
+      const names = items.map((it) => it.productName);
+      const body = values(def, {
+        id: crypto.randomUUID(),
+        lead_no: leadNo,
+        enquiry_no: leadNo,
+        customer,
+        contact_person: str(a.contact_person),
+        phone: str(a.phone),
+        email: str(a.email),
+        city: str(a.city),
+        gst: str(a.gst),
+        part_name: names.length > 1 ? `${names.join(', ')} (${names.length} Products)` : (names[0] || ''),
+        part_no: 'N/A',
+        enquiring_for: items.length ? JSON.stringify(items) : null,
+        quantity: totalQty,
+        estimated_value: Number(a.estimated_value) || 0,
+        source: str(a.source) || 'Direct',
+        status: 'New',
+        pipeline_stage: 'Enquiry',
+        expected_date: str(a.expected_date) || null,
+        received_date: todayIso(),
+        remarks: str(a.remarks) || null,
+      }, 'the enquiry');
+      const r = await p.db.from('cnc_enquiries').insert(body).select();
+      if (r.error) throw new Error(dbError(r.error));
+      return { table: 'cnc_enquiries', added: (r.data || []).length, enquiry_no: leadNo, rows: (r.data || []).map(clean) };
+    }, RW, ['customer']),
 
     tool('update_rows', 'Edit / change records', `Edit, change or update records in Argus BI that match the filters, as the signed-in person, if their menu rights allow it. Use this whenever the person asks to edit or change anything; find the exact record with query_rows first and filter by id when possible. Filters are required; changing more than ${BIG_CHANGE} rows needs expected_count.`, {
       table: tableArg, filters: filterSchema, search: searchArg,

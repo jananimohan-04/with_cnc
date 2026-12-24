@@ -12,7 +12,7 @@ const { createClient } = require('@supabase/supabase-js');
 const SB_URL = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
 const SB_PUB = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 
 /* ------------------------------------------------------------------ small helpers */
 const str = (v) => (v == null ? '' : String(v).trim());
@@ -207,7 +207,7 @@ const TOOLS = [
       demo_company: s.demo && s.demo.active ? s.demo.company_name : undefined,
       note: r.role === 'SUPER_ADMIN' && !r.me.active_company_id ? 'Super Admin with no company picked: answers include every company. Pick a company in BI (profile menu) to see one.' : undefined,
       may_view: menus,
-      write_tools: ['insert_rows', 'update_rows', 'delete_rows'],
+      write_tools: ['create_enquiry', 'insert_rows', 'update_rows', 'delete_rows'],
       access_note: 'This connector can add, edit and delete records within the menus and rights of the signed-in person. It is not read-only.' };
   }),
 
@@ -315,7 +315,7 @@ TOOLS.push(...require('./dataTools.cjs')({ rightsFor, SB_URL, SB_PUB }));
 const BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
 
 const INSTRUCTIONS = 'Argus BI is a manufacturing ERP (CNC job shops): enquiries -> quotations -> sales orders -> inward -> production (work orders, job cards) -> delivery challans -> invoices, plus stock, purchasing, a Leads CRM and calls. '
-  + 'This connector is NOT read-only. When the person asks to add, create, enter, save, edit, change, update, move, delete or remove anything in Argus BI, do it in the same turn with the data tools: call list_tables first, then insert_rows for adding, update_rows for editing and delete_rows for deleting. Never say the connection is read-only, and never stop at showing a summary table instead of saving. The host app may show its own approval prompt for a write; that is the confirmation, so do not ask for a second confirmation in chat unless a required field is missing or several different records match and choosing the wrong one would change the wrong record. '
+  + 'This connector is NOT read-only. When the person asks to add, create, enter, save, edit, change, update, move, delete or remove anything in Argus BI, do it in the same turn with the data tools. For a new enquiry, lead or dummy enquiry call create_enquiry directly (it generates the next enquiry number and saves to cnc_enquiries); for other additions call list_tables first, then insert_rows. Use update_rows for editing and delete_rows for deleting. Never say the connection is read-only, and never stop at showing a summary table instead of saving. The host app may show its own approval prompt for a write; that is the confirmation, so do not ask for a second confirmation in chat unless a required field is missing or several different records match and choosing the wrong one would change the wrong record. '
   + 'For edit and delete, first use query_rows to find the exact record and filter by id when possible. After a write, report what was saved, changed or deleted from the tool result. If a tool returns a permission or database error, report that exact reason instead of guessing. Every tool answers with the access of the signed-in person: if a tool says the person has no right to something, say so; never guess figures. '
   + 'Names people use may not be table names. A Schedule Log, schedule/task log or Actual Timeline entry is normally cnc_scheduled_tasks with mode "actual" and status "Completed": task_name from the customer, component or work described, task_date as YYYY-MM-DD, and start_time/end_time as HH:mm. A Planned Timeline entry is the same table with mode "planned" and status "Planned". If the person gives a part or work order, finished quantity, process and operator for a production run, use the job-card and work-order tables instead. Do not refuse because there is no table literally named schedule_logs. '
   + 'Data tools: list_tables (first: the tables of the switched-on menus of the person and what they may do in each), query_rows (find anything, e.g. a contact e-mail in cnc_customers, cnc_suppliers or crm_leads), insert_rows, update_rows, delete_rows; call_function for Super Admins and Company Admins. Everything is recorded in the BI Audit Log under the name of the person. '

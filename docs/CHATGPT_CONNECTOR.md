@@ -35,7 +35,7 @@ On Business, only the workspace **admin or owner** can add it. A **Free** accoun
 2. Press **+**, then **Add custom MCP server**.
 3. Name `Argus BI`, URL `https://with-cnc.vercel.app/api/mcp`, Authentication **OAuth**.
 4. Tick **I understand and want to continue**, then **Create as a plugin**. ChatGPT opens BI: sign in, check the
-   company shown, press **Allow**. ChatGPT then lists the 20 tools, including `insert_rows`, `update_rows`
+   company shown, press **Allow**. ChatGPT then lists the 21 tools, including `create_enquiry`, `insert_rows`, `update_rows`
    and `delete_rows`. If it lists only the old 14 read tools, refresh or republish the plugin (or reconnect
    it), then start a new chat: ChatGPT is still using the old tool list and will wrongly say "read-only".
 5. Admins publish it for the workspace (Admin console → Plugins → Manage Legacy Apps → Drafts → Publish).
@@ -88,6 +88,7 @@ security keeps them inside their company.
 |---|---|
 | `list_tables` | The tables of the person's menus, their columns, and what they may do in each |
 | `query_rows` | Find rows: filters (eq, neq, gt, gte, lt, lte, like, ilike, is, in, contains) and/or a text search over all text columns |
+| `create_enquiry` | Add a sales enquiry / lead with the next enquiry number |
 | `insert_rows` | Add 1–50 rows |
 | `update_rows` | Change rows matching the filters |
 | `delete_rows` | Delete rows matching the filters (cannot be undone) |
@@ -113,7 +114,6 @@ under the person's name, category "AI app (ChatGPT)": what they looked at, added
   `effectiveMatrix` in `src/config/permissions.ts`.
 - `src/pages/oauth/OAuthConsent.tsx`: the consent page. If the person must sign in first, the request is kept in
   `sessionStorage` and reopened after the Google sign-in.
-- The write tools are built: ChatGPT adds, edits and deletes through `insert_rows`, `update_rows` and
-  `delete_rows`. ChatGPT may show its own approval prompt before a write runs. If ChatGPT ever says the
+- The write tools are built: ChatGPT adds enquiries through `create_enquiry` and adds, edits and deletes other records through `insert_rows`, `update_rows` and `delete_rows`. ChatGPT may show its own approval prompt before a write runs. If ChatGPT ever says the
   connection is read-only, it is using an old cached tool list: refresh or republish the plugin (or
   reconnect it), then ask again in a new chat.
