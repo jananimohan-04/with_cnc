@@ -12,7 +12,7 @@ const { createClient } = require('@supabase/supabase-js');
 const SB_URL = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
 const SB_PUB = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
-const VERSION = '1.3.3';
+const VERSION = '1.3.4';
 
 /* ------------------------------------------------------------------ small helpers */
 const str = (v) => (v == null ? '' : String(v).trim());
@@ -465,13 +465,16 @@ module.exports = function registerMcp(app) {
   /* The reason goes inside a quoted header value: a raw " or a line break there makes the whole header unreadable, and the
      AI app then cannot find the sign-in page to reconnect. */
   const headerText = (v) => str(v).replace(/["\\]/g, "'").replace(/[^\x20-\x7e]+/g, ' ').slice(0, 300);
+  /* For the server log: what was asked (method and tool name only, never the arguments). */
+  const asked = (b) => (Array.isArray(b) ? b : [b]).map((m) => clip([m && m.method, m && m.method === 'tools/call' && m.params && m.params.name].filter(Boolean).join(' ') || '?', 80)).join(', ');
   const challenge = (req, res, why, detail) => {
-    console.warn(`MCP 401: ${detail || why || 'no token sent'} | app: ${str(req.headers['user-agent']).slice(0, 80) || 'unknown'}`);
+    console.warn(`MCP 401: ${asked(req.body)} | ${detail || why || 'no token sent'} | app: ${str(req.headers['user-agent']).slice(0, 80) || 'unknown'}`);
     const bearer = (code, text) => `Bearer resource_metadata="${metadataUrl(req)}"${text ? `, error="${code}", error_description="${headerText(text)}"` : ''}`;
     /* ChatGPT offers "reconnect" in the chat only when a tool call answers with this result (developers.openai.com/apps-sdk/build/auth);
-       a plain 401 there ends as "authorization error". Everything else, and other apps, get the standard 401. */
+       a plain 401 there ends as "authorization error". ChatGPT does not always name itself (seen: "Python/3.14 aiohttp"), so
+       every app but Claude gets it. Everything that is not a tool call gets the standard 401. */
     const m = req.body;
-    if (m && !Array.isArray(m) && m.method === 'tools/call' && m.id != null && /openai|chatgpt/i.test(str(req.headers['user-agent']))) {
+    if (m && !Array.isArray(m) && m.method === 'tools/call' && m.id != null && !/claude|anthropic/i.test(str(req.headers['user-agent']))) {
       const text = why || 'Sign in to Argus BI first.';
       res.setHeader('Cache-Control', 'no-store');
       return res.json(ok(m.id, { content: [{ type: 'text', text }], _meta: { 'mcp/www_authenticate': [bearer('invalid_token', text)] }, isError: true }));
@@ -502,6 +505,8 @@ module.exports = function registerMcp(app) {
     const batch = Array.isArray(body);
     const msgs = batch ? body : [body];
     const answers = (await Promise.all(msgs.map((m) => handle(m, person).catch((e) => fail(m && m.id, -32603, e.message))))).filter(Boolean);
+    const failed = answers.filter((x) => x.error || (x.result && x.result.isError)).map((x) => clip(x.error ? x.error.message : x.result.content[0].text, 200));
+    console.log(`MCP: ${asked(body)} | ${failed.length ? `failed: ${failed.join('; ')}` : 'ok'} | app: ${str(req.headers['user-agent']).slice(0, 80) || 'unknown'}`);
     if (!answers.length) return res.status(202).end();
     res.setHeader('Cache-Control', 'no-store');
     res.json(batch ? answers : answers[0]);
