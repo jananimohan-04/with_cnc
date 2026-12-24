@@ -3025,6 +3025,13 @@ export function SalesPipelinePage() {
   const enquirySaveRef = useRef<(() => Promise<boolean>) | null>(null);
   // Pending delivery-challan save, flushed the same way.
   const dcSaveRef = useRef<(() => Promise<boolean>) | null>(null);
+  // One save handle per challan section in the view modal (a merged DC card
+  // shows one section per challan; Done Editing saves them all).
+  const dcSaveRefs = useRef<Array<{ current: (() => Promise<boolean>) | null }>>([]);
+  const getDcSaveRef = (i: number) => {
+    if (!dcSaveRefs.current[i]) dcSaveRefs.current[i] = { current: null };
+    return dcSaveRefs.current[i];
+  };
   // Pending quotation save, flushed the same way.
   const quoSaveRef = useRef<(() => Promise<boolean>) | null>(null);
   const [mockImages, setMockImages] = useState<Record<string, string>>({});
@@ -5160,10 +5167,20 @@ export function SalesPipelinePage() {
       if (d?.project_name) return d.project_name;
       return d?.delivery_no || '';
     };
-    // Same challan number = one card: group multi-product delivery rows.
+    // One card per order/job: partial dispatches under different challan numbers
+    // (e.g. 8 pcs on one DC + 2 pcs on another) merge into ONE card with quantities
+    // added. The challan rows stay separate underneath (_groupIds / _groupRows /
+    // _dcNos) for View, Edit, Delete and Invoice. A challan with no order link
+    // still groups only with its own challan number, and TO BE RETURNED challans
+    // never merge with normal ones.
     const dcGroups = new Map<string, any[]>();
     effectiveDcs.filter(d => !isCancelledDc(d)).forEach(d => {
-      const key = d.delivery_no || orderMap.get(d.sales_order_no) || `DC-${d.id.substring(0, 4)}`;
+      const orderKey = orderMap.get(d.sales_order_no) || orderMap.get(d.sales_order_ref)
+        || d.sales_order_no || d.sales_order_ref
+        || baseUniqueNo(d.project_name || '') || d.project_name
+        || d.delivery_no || `DC-${d.id.substring(0, 4)}`;
+      const customerKey = String(d.customer_name || d.party_name || '').trim().toLowerCase();
+      const key = `${orderKey}||${customerKey}||${isToBeReturnedDc(d) ? 'return' : 'normal'}`;
       if (!dcGroups.has(key)) dcGroups.set(key, []);
       dcGroups.get(key)!.push(d);
     });
@@ -5182,32 +5199,45 @@ export function SalesPipelinePage() {
       return false;
     };
 
-    dcGroups.forEach((list, key) => {
+    dcGroups.forEach((allList, key) => {
+      allList.forEach((x: any) => { if (x.delivery_no) dcMap.set(x.delivery_no, uniqueForDelivery(x)); });
+      // A challan that has an active invoice moved on to Invoice, and a ticked-complete
+      // challan left the board. Drop only those challans: the rest of the merged card
+      // (e.g. the second partial dispatch) still shows. If the invoice was deleted,
+      // its challan immediately returns to the DC column.
+      const list = allList.filter((x: any) => {
+        if (x.pipeline_completed_at) return false;
+        const invoiced = (invoicesData || []).some((inv: any) => !isNonSalesDoc(inv.invoice_type)
+          && ((inv.delivery_id != null && String(x.id) === String(inv.delivery_id)) || matchDcNumber(inv.dc_no, x.delivery_no, uniqueForDelivery(x))));
+        return !invoiced;
+      });
+      if (!list.length) return;
+      // Oldest challan first: the card id (comments, selection) stays the same
+      // when another partial dispatch is added; the card date still shows the latest.
+      list.sort((a: any, b: any) => String(a.delivery_date || a.created_at || '').localeCompare(String(b.delivery_date || b.created_at || '')));
       const first = list[0];
       const ref = uniqueForDelivery(first);
-      if (first.delivery_no) dcMap.set(first.delivery_no, ref);
-      // A challan that has an active invoice in invoicesData moved on to Invoice.
-      // If the invoice was deleted, the challan immediately returns to the DC column!
-      const hasActiveInvoice = (invoicesData || []).some((inv: any) => !isNonSalesDoc(inv.invoice_type)
-        && ((inv.delivery_id != null && list.some(x => String(x.id) === String(inv.delivery_id))) || matchDcNumber(inv.dc_no, first.delivery_no, ref)));
-      if (hasActiveInvoice) return;
-      if (list.every((x: any) => x.pipeline_completed_at)) return;
-      if (first.status === 'Billed') {
-        first.status = 'Delivered';
-        const idsToHeal = list.map(x => x.id).filter(Boolean);
-        if (idsToHeal.length > 0) {
-          void supabase.from('cnc_deliveries').update({ status: 'Delivered' }).in('id', idsToHeal);
-        }
+      // Stale Billed status with no active invoice (filtered above): heal it.
+      const billedIds = list.filter((x: any) => x.status === 'Billed').map((x: any) => x.id).filter(Boolean);
+      if (billedIds.length > 0) {
+        list.forEach((x: any) => { if (x.status === 'Billed') x.status = 'Delivered'; });
+        void supabase.from('cnc_deliveries').update({ status: 'Delivered' }).in('id', billedIds);
       }
       const names = Array.from(new Set(list.map(x => x.part_name).filter(Boolean)));
+      const dcNos = Array.from(new Set(list.map((x: any) => String(x.delivery_no || '').trim()).filter(Boolean)));
+      // Ready for Invoice only when every merged challan is queued, so the bulk
+      // Send to Invoice never skips a challan hiding under a Ready card.
+      const status = list.every((x: any) => x.status === 'Ready for Invoice')
+        ? 'Ready for Invoice'
+        : (first.status === 'Ready for Invoice' ? 'Delivered' : first.status);
       newCards.push({
         id: `dc_${first.id}`, stage: 'DC', type: 'dc', refNo: ref,
         customer: first.customer_name || first.party_name || 'Customer',
         part: names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3} more` : ''),
         qty: list.reduce((s, x) => s + (Number(x.dispatch_qty ?? x.quantity) || 0), 0), value: 0,
         date: list.map(x => x.delivery_date).filter(Boolean).sort().reverse()[0] || first.delivery_date,
-        status: first.status,
-        raw: list.length > 1 ? { ...first, _groupIds: list.map(x => x.id), _groupCount: list.length } : first,
+        status,
+        raw: { ...first, status, _groupIds: list.map(x => x.id), _groupCount: list.length, _groupRows: list, _dcNos: dcNos },
       });
     });
 
@@ -5437,7 +5467,7 @@ export function SalesPipelinePage() {
           part: names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3} more` : ''),
           qty: list.reduce((n: number, x: any) => n + (Number(x.dispatch_qty ?? x.quantity) || 0), 0), value: 0,
           date: list.map((x: any) => x.delivery_date).filter(Boolean).sort().reverse()[0] || first.delivery_date, status: first.status,
-          raw: list.length > 1 ? { ...first, _groupIds: list.map((x: any) => x.id), _groupCount: list.length } : first,
+          raw: { ...first, _groupIds: list.map((x: any) => x.id), _groupCount: list.length, _groupRows: list, _dcNos: Array.from(new Set(list.map((x: any) => String(x.delivery_no || '').trim()).filter(Boolean))) },
         });
       });
       (invoicesData || []).forEach((inv: any) => add({
@@ -5611,8 +5641,9 @@ export function SalesPipelinePage() {
     // "TO BE RETURNED" challan: the goods came back. Status Returned takes it off the board (like a cancelled challan).
     const handleDcReturned = async (card: KanbanCard) => {
       if (!canDo(STAGE_MODULE['DC'] ?? 'delivery', 'edit')) { alert('Not authorized: your account cannot edit delivery challans.'); return; }
-      if (!window.confirm(`Have the goods on challan "${card.refNo}" come back? It will be marked Returned and leave the board.`)) return;
       const raw: any = card.raw ?? {};
+      const dcCount = Array.isArray(raw._dcNos) ? raw._dcNos.length : 0;
+      if (!window.confirm(`Have the goods on challan "${card.refNo}"${dcCount > 1 ? ` (${dcCount} challans merged on this card)` : ''} come back? It will be marked Returned and leave the board.`)) return;
       const ids: string[] = (Array.isArray(raw._groupIds) && raw._groupIds.length ? raw._groupIds : [raw.id]).filter(Boolean).map(String);
       const { error } = await supabase.from('cnc_deliveries').update({ status: 'Returned' }).in('id', ids);
       if (error) { alert(`Could not mark it returned: ${error.message}`); return; }
@@ -5621,10 +5652,11 @@ export function SalesPipelinePage() {
 
     const handleCompleteDc = async (card: KanbanCard) => {
       if (!canDo(STAGE_MODULE['DC'] ?? 'delivery', 'edit')) { alert('Not authorized: your account cannot edit delivery challans.'); return; }
-      if (!window.confirm(`Mark challan "${card.refNo}" as complete? This will save it to the deal history under the company record and remove it from the board.`)) return;
+      const raw: any = card.raw ?? {};
+      const dcCount = Array.isArray(raw._dcNos) ? raw._dcNos.length : 0;
+      if (!window.confirm(`Mark challan "${card.refNo}"${dcCount > 1 ? ` (${dcCount} challans merged on this card)` : ''} as complete? This will save it to the deal history under the company record and remove it from the board.`)) return;
       setLoading(true);
       try {
-        const raw: any = card.raw ?? {};
         const ids: string[] = (Array.isArray(raw._groupIds) && raw._groupIds.length ? raw._groupIds : [raw.id]).filter(Boolean).map(String);
         const now = new Date().toISOString();
         const { error } = await supabase.from('cnc_deliveries').update({ pipeline_completed_at: now }).in('id', ids);
@@ -5638,7 +5670,7 @@ export function SalesPipelinePage() {
           customer: card.customer,
           lead_id: null,
           lead_no: String(card.refNo || ''),
-          invoice_no: `DC ${raw.delivery_no || card.refNo || ''}`.trim(),
+          invoice_no: `DC ${(Array.isArray(raw._dcNos) && raw._dcNos.length ? raw._dcNos.join(', ') : raw.delivery_no) || card.refNo || ''}`.trim(),
           invoice_date: raw.delivery_date || raw.created_at || now,
           part_name: card.part || raw.part_name || '',
           quantity: Number(card.qty) || 0,
@@ -5674,12 +5706,17 @@ export function SalesPipelinePage() {
           }
         }
         if (card.type === 'dc') {
-          const dcNo = String(raw.delivery_no || raw.dc_no || '').trim();
+          const dcNos = Array.from(new Set([raw.delivery_no, raw.dc_no, ...(Array.isArray(raw._dcNos) ? raw._dcNos : [])]
+            .map((s: any) => String(s ?? '').trim()).filter(Boolean)));
           const [byId, byNo] = await Promise.all([
             supabase.from('cnc_invoices').select('invoice_no,cancelled').in('delivery_id', ids),
-            dcNo ? supabase.from('cnc_invoices').select('invoice_no,cancelled').eq('dc_no', dcNo) : Promise.resolve({ data: [] as any[] }),
+            dcNos.length ? supabase.from('cnc_invoices').select('invoice_no,cancelled,dc_no').not('dc_no', 'is', null) : Promise.resolve({ data: [] as any[] }),
           ]);
-          const live = [...(byId.data ?? []), ...((byNo as any).data ?? [])].filter((i: any) => !i.cancelled);
+          // A merged invoice stores every challan number in dc_no ("DC-1, DC-2").
+          const byNoHits = ((byNo as any).data ?? []).filter((i: any) =>
+            String(i.dc_no || '').split(/[,;/]+/).map((s) => s.trim().toLowerCase())
+              .some((s) => dcNos.map((d) => d.toLowerCase()).includes(s)));
+          const live = [...(byId.data ?? []), ...byNoHits].filter((i: any) => !i.cancelled);
           if (live.length) {
             return `Cannot delete: invoice ${[...new Set(live.map((i: any) => i.invoice_no))].join(', ')} was raised from this challan.\n\nDelete or cancel the invoice first.`;
           }
@@ -5754,7 +5791,8 @@ export function SalesPipelinePage() {
     e.stopPropagation();
     const blocked = await deletionBlocker(card);
     if (blocked) { alert(blocked); return; }
-    if (!window.confirm(`Move ${card.refNo || `this ${card.type}`} to Trash? It disappears from the board and every list; you can restore it from Trash.`)) return;
+    const mergedDcCount = card.type === 'dc' && Array.isArray((card.raw as any)?._dcNos) ? (card.raw as any)._dcNos.length : 0;
+    if (!window.confirm(`Move ${card.refNo || `this ${card.type}`}${mergedDcCount > 1 ? ` (${mergedDcCount} challans merged on this card)` : ''} to Trash? It disappears from the board and every list; you can restore it from Trash.`)) return;
 
     // Handle virtual quotation card from enquiry without a quotation record
     const isVirtualQuote = card.type === 'quotation' && (String(card.id).startsWith('lead_quote_') || (card.raw as any)?._isDraftQuote);
@@ -6418,12 +6456,19 @@ export function SalesPipelinePage() {
         }
       } else if (card.type === 'dc') {
         aggregated.dc = card.raw;
-        // Sibling rows of the same challan number render as one multi-line bill.
+        // Merged card: load every challan row underneath it, so View shows each
+        // challan separately even though the board shows one card.
         try {
-          const dcNo = String(card.raw?.delivery_no || '').trim();
-          if (dcNo) {
-            const { data: sibs } = await supabase.from('cnc_deliveries').select('*').eq('delivery_no', dcNo).order('created_at', { ascending: true });
-            if (sibs && sibs.length > 1) aggregated.dcRows = sibs;
+          const groupIds = Array.isArray(card.raw?._groupIds) ? card.raw._groupIds.filter(Boolean) : [];
+          if (groupIds.length > 1) {
+            const { data: rows } = await supabase.from('cnc_deliveries').select('*').in('id', groupIds).order('created_at', { ascending: true });
+            if (rows && rows.length) { aggregated.dcRows = rows; aggregated.dc = rows[0]; }
+          } else {
+            const dcNo = String(card.raw?.delivery_no || '').trim();
+            if (dcNo) {
+              const { data: sibs } = await supabase.from('cnc_deliveries').select('*').eq('delivery_no', dcNo).order('created_at', { ascending: true });
+              if (sibs && sibs.length > 1) aggregated.dcRows = sibs;
+            }
           }
         } catch { /* single-row fallback below */ }
         // Optionally try to fetch order if we had a sales order id
@@ -6610,6 +6655,7 @@ export function SalesPipelinePage() {
     soSaveRef.current = null;
     enquirySaveRef.current = null;
     dcSaveRef.current = null;
+    dcSaveRefs.current = [];
   };
 
   const handleDragStart = (e: React.DragEvent, card: KanbanCard) => {
@@ -10672,6 +10718,18 @@ export function SalesPipelinePage() {
                           Dispatched {card.qty}{card.qtyTrack ? ` · Deliverable left ${card.qtyTrack.fgAvailable} of order ${card.qtyTrack.ordered}` : ''}
                         </p>
                       )}
+                      {card.type === 'dc' && Array.isArray(card.raw?._dcNos) && card.raw._dcNos.length > 1 && (() => {
+                        const byDc = new Map<string, number>();
+                        (Array.isArray(card.raw._groupRows) ? card.raw._groupRows : []).forEach((r: any) => {
+                          const no = String(r.delivery_no || 'DC');
+                          byDc.set(no, (byDc.get(no) ?? 0) + (Number(r.dispatch_qty ?? r.quantity) || 0));
+                        });
+                        return (
+                          <p className="mt-0.5 text-[10px] font-semibold text-violet-700 tabular-nums leading-tight">
+                            {card.raw._dcNos.length} challans merged{byDc.size ? ` · ${Array.from(byDc.values()).join(' + ')} pcs` : ''}
+                          </p>
+                        );
+                      })()}
                       {card.type === 'invoice' && card.qtyTrack && (
                         <p className="mt-1.5 text-[10px] text-slate-800 tabular-nums leading-tight">
                           Invoiced {card.qtyTrack.invoiced} · Invoiceable left {card.qtyTrack.invoiceable}
@@ -10950,9 +11008,14 @@ export function SalesPipelinePage() {
                         const ok = await enquirySaveRef.current();
                         if (!ok) return;
                       }
-                      if (viewEditMode && viewModalTarget?.stage === 'DC' && dcSaveRef.current) {
-                        const ok = await dcSaveRef.current();
-                        if (!ok) return;
+                      if (viewEditMode && viewModalTarget?.stage === 'DC') {
+                        const savers = dcSaveRefs.current.map((r) => r.current).filter(Boolean) as Array<() => Promise<boolean>>;
+                        if (!savers.length && dcSaveRef.current) savers.push(dcSaveRef.current);
+                        for (const saveDc of savers) {
+                          const ok = await saveDc();
+                          if (!ok) return;
+                        }
+                        if (savers.length > 1) fetchPipeline();
                       }
                       if (!viewEditMode && viewModalTarget?.stage === 'Quotation' && viewModalData?.quotation) {
                         const qCard = { ...viewModalTarget, raw: viewModalData.quotation };
@@ -10973,18 +11036,41 @@ export function SalesPipelinePage() {
               // Show the opened card's own stage details first, then the rest in pipeline order.
               const sections = [
                 { key: 'Invoice', node: renderRecordData('Invoice', viewModalData?.invoice) },
-                { key: 'DC', node: (viewModalData.dcRows || (viewModalData.dc ? [viewModalData.dc] : [])).length ? (
-                  <DcSection
-                    key={(viewModalData.dcRows?.[0] || viewModalData.dc)?.id || 'dc'}
-                    rows={viewModalData.dcRows || [viewModalData.dc]}
-                    qtyTracking={viewModalData.qtyTracking}
-                    editMode={viewEditMode}
-                    saveRef={dcSaveRef}
-                    customers={customerList}
-                    companies={allKnownCompanies}
-                    onSaved={() => { fetchPipeline(); if (viewModalTarget) void openViewModal(viewModalTarget); }}
-                  />
-                ) : null },
+                { key: 'DC', node: (() => {
+                  const rows = viewModalData.dcRows || (viewModalData.dc ? [viewModalData.dc] : []);
+                  if (!rows.length) return null;
+                  // One section per challan number: the board card is merged, but
+                  // each challan keeps its own date, vehicle and lines here.
+                  const groups: any[][] = [];
+                  rows.forEach((r: any) => {
+                    const k = String(r.delivery_no || r.id || '');
+                    let g = groups.find((gg) => String(gg[0].delivery_no || gg[0].id || '') === k);
+                    if (!g) { g = []; groups.push(g); }
+                    g.push(r);
+                  });
+                  return (
+                    <>
+                      {groups.map((g, gi) => (
+                        <div key={g[0]?.id || gi}>
+                          {groups.length > 1 && (
+                            <p className="mb-2 text-xs font-bold text-violet-700">Challan {gi + 1} of {groups.length} (merged into one card on the board)</p>
+                          )}
+                          <DcSection
+                            rows={g}
+                            qtyTracking={viewModalData.qtyTracking}
+                            editMode={viewEditMode}
+                            saveRef={getDcSaveRef(gi)}
+                            customers={customerList}
+                            companies={allKnownCompanies}
+                            onSaved={groups.length > 1
+                              ? () => { fetchPipeline(); }
+                              : () => { fetchPipeline(); if (viewModalTarget) void openViewModal(viewModalTarget); }}
+                          />
+                        </div>
+                      ))}
+                    </>
+                  );
+                })() },
                 { key: 'Finished Goods', node: renderRecordData('Finished Goods', viewModalData?.finished_goods) },
                 { key: 'Inward', node: (() => {
                   // Rows saved from one inward card share party/category/ref/date:

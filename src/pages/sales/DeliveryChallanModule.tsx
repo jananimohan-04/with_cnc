@@ -62,15 +62,20 @@ export function DeliveryChallanModule({ onBack, onEdit, onDelete, refreshSignal,
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [records]);
 
-  // One row per challan: a DC with several products is saved as one database row per product,
-  // so rows with the same DC number (and company) are merged - products listed together, quantities added.
-  // _groupIds carries every line, so View / Edit open the whole challan and Delete removes all of its lines.
+  // One row per order/job: a DC with several products is saved as one database row per product,
+  // and partial dispatches go under different DC numbers (8 pcs + 2 pcs), so rows of the same
+  // order (and company) are merged - products listed together, quantities added, one row shown.
+  // _groupIds carries every line, so View / Edit open all the challans and Delete removes them all.
   const mergedRecords = useMemo(() => {
     const groups = new Map<string, any[]>();
     const order: string[] = [];
     for (const r of records) {
       const no = String(r.delivery_no || r.dc_no || '').trim();
-      const key = no ? `${no.toLowerCase()}||${String(r.customer_name || '').trim().toLowerCase()}` : `id:${r.id}`;
+      const orderKey = String(r.sales_order_no || r.sales_order_ref || '').trim()
+        || String(r.project_name || '').trim().replace(/-\d{2}[A-Za-z]{3}\d{2}-\d{4}(AM|PM)$/i, '')
+        || no;
+      const returnKey = String(r.category || '').toUpperCase().replace(/[^A-Z]/g, '') === 'TOBERETURNED' ? 'return' : 'normal';
+      const key = orderKey ? `${orderKey.toLowerCase()}||${String(r.customer_name || '').trim().toLowerCase()}||${returnKey}` : `id:${r.id}`;
       if (!groups.has(key)) { groups.set(key, []); order.push(key); }
       groups.get(key)!.push(r);
     }
@@ -83,7 +88,10 @@ export function DeliveryChallanModule({ onBack, onEdit, onDelete, refreshSignal,
       const qty = rows.reduce((n, r) => n + (Number(r.dispatch_qty ?? r.quantity) || 0), 0);
       return {
         ...latest,
+        delivery_no: uniq(rows.map((r) => r.delivery_no || r.dc_no)).join(', ') || latest.delivery_no,
+        _dcNos: uniq(rows.map((r) => r.delivery_no || r.dc_no)),
         _groupIds: rows.map((r) => r.id),
+        _groupRows: rows,
         _lines: rows.map((r) => ({ id: r.id, product: r.part_name || '-', qty: r.dispatch_qty ?? r.quantity ?? '' })),
         part_name: uniq(rows.map((r) => r.part_name)).join(', '),
         dispatch_qty: qty,
@@ -252,7 +260,9 @@ export function DeliveryChallanModule({ onBack, onEdit, onDelete, refreshSignal,
                   <td className="p-3">
                     <div className="flex flex-nowrap gap-2 whitespace-nowrap"><Button variant="secondary" size="sm" icon={<Eye size={13} />} onClick={() => (onView ? onView(record) : openRecord(record))}>View</Button>{onEdit && <Button variant="secondary" size="sm" onClick={() => onEdit(record)}>Edit</Button>}{onDelete && <Button variant="secondary" size="sm" className="!text-red-600 hover:!bg-red-50" onClick={() => {
                       if (Array.isArray(record._groupIds) && record._groupIds.length > 1
-                        && !window.confirm(`DC ${record.delivery_no || record.dc_no} has ${record._groupIds.length} products. Delete the whole challan (all ${record._groupIds.length} lines)?`)) return;
+                        && !window.confirm(Array.isArray(record._dcNos) && record._dcNos.length > 1
+                          ? `${record._dcNos.length} challans (${record._dcNos.join(', ')}) are merged in this row. Delete all of them (${record._groupIds.length} lines)?`
+                          : `DC ${record.delivery_no || record.dc_no} has ${record._groupIds.length} products. Delete the whole challan (all ${record._groupIds.length} lines)?`)) return;
                       onDelete(record);
                     }}>Delete</Button>}</div>
                   </td>
