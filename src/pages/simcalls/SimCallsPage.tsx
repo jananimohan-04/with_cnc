@@ -2,7 +2,7 @@
 // On the Android app the top card shows this phone's company SIM (send now, change SIM, call a number through it).
 // Everyone sees their own calls; people with Approve on SIM Calls (and admins) see the whole company.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ChevronDown, ChevronUp, FileText, Loader2, Mic, Phone, PhoneIncoming, PhoneMissed, PhoneOff, PhoneOutgoing, Play, RefreshCw, Search, Share2, Smartphone, Square, Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -114,6 +114,10 @@ export function SimCallsPage() {
 
   useEffect(() => { setLoading(true); void load(); }, [load]);
 
+  // Saved transcripts, shown as a paragraph under each recorded call (fetched for the calls on screen).
+  const [texts, setTexts] = useState<Map<string, CallText>>(new Map());
+  const putText = (id: string, t: CallText) => setTexts((old) => new Map(old).set(id, t));
+
   // Recorded calls without a transcript are written out by themselves, one at a time, while this page is open.
   const [autoId, setAutoId] = useState<string | null>(null);
   const [autoLeft, setAutoLeft] = useState(0);
@@ -139,13 +143,16 @@ export function SimCallsPage() {
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.session?.access_token ?? ''}` },
             body: JSON.stringify({ callId: c.id, lang: 'auto' }),
           });
-          const j = await r.json().catch(() => ({})) as { ok?: boolean; error?: string; pending?: boolean };
+          const j = await r.json().catch(() => ({})) as { ok?: boolean; error?: string; pending?: boolean; transcript?: string; summary?: string };
           // busy or switched off: stop for now and try this call again later
           if (r.status === 429 || r.status === 503 || r.status === 401 || /too many|credits/i.test(j.error ?? '')) stop = true;
           else {
             tried.push(c.id);
             try { localStorage.setItem(AUTO_KEY, JSON.stringify(tried.slice(-3000))); } catch { /* not kept */ }
-            if (r.ok && j.ok && !j.pending) setCalls((old) => old.map((x) => (x.id === c.id ? { ...x, transcript_at: new Date().toISOString() } : x)));
+            if (r.ok && j.ok && !j.pending) {
+              setCalls((old) => old.map((x) => (x.id === c.id ? { ...x, transcript_at: new Date().toISOString() } : x)));
+              if (j.transcript) putText(c.id, { t: j.transcript, s: j.summary ?? '' });
+            }
           }
         } catch { stop = true; }
         if (stop) break;
@@ -210,6 +217,28 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
     const digits = s.replace(/\D/g, '');
     return c.contact_name.toLowerCase().includes(s) || (digits.length >= 3 && c.number.replace(/\D/g, '').includes(digits));
   });
+
+  // fetch the saved text of the recorded calls on screen (in parts, newest first)
+  const needText = rows.filter((c) => c.transcript_at && !texts.has(c.id)).slice(0, 300).map((c) => c.id).join(',');
+  useEffect(() => {
+    if (!needText) return;
+    let live = true;
+    const ids = needText.split(',');
+    void (async () => {
+      for (let i = 0; i < ids.length && live; i += 100) {
+        const part = ids.slice(i, i + 100);
+        const { data, error } = await supabase.from('sim_calls').select('id, transcript, transcript_summary').in('id', part);
+        if (!live || error) return;
+        const got = new Map(((data ?? []) as { id: string; transcript: string | null; transcript_summary: string | null }[]).map((d) => [d.id, d]));
+        setTexts((old) => {
+          const next = new Map(old);
+          for (const id of part) { const d = got.get(id); next.set(id, { t: d?.transcript ?? '', s: d?.transcript_summary ?? '' }); }
+          return next;
+        });
+      }
+    })();
+    return () => { live = false; };
+  }, [needText]);
   const totals = useMemo(() => ({
     all: rows.length,
     incoming: rows.filter((r) => r.direction === 'incoming').length,
@@ -334,11 +363,12 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
                     </button>
                     <div className="text-[11px] text-slate-400 text-right whitespace-nowrap">{fmtTime(c.started_at)}</div>
                     {c.recording_path && <PlayRecording path={c.recording_path} playing={play?.id === c.id} onPlay={(url) => setPlay(url ? { id: c.id, url } : null)} />}
-                    {c.recording_path && <button onClick={() => setDetail(c)} className={`p-2 rounded-full shrink-0 ${c.transcript_at ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`} aria-label="Transcript and share">{autoId === c.id ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />}</button>}
+                    {c.recording_path && !texts.get(c.id)?.t && <button onClick={() => setDetail(c)} className={`p-2 rounded-full shrink-0 ${c.transcript_at ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`} aria-label="Transcript and share">{autoId === c.id ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />}</button>}
                     {isSuperAdmin && <button onClick={() => void deleteCall(c)} className="p-2 rounded-full bg-rose-50 text-rose-600 shrink-0" aria-label="Delete call"><Trash2 size={14} /></button>}
                     {simCallsAvailable() && c.number && <button onClick={() => void simNative.dial(c.number).catch((e) => alert(e.message))} className="p-2 rounded-full bg-emerald-600 text-white shrink-0" aria-label="Call back"><Phone size={14} /></button>}
                   </div>
                   {play?.id === c.id && <audio src={play.url} controls autoPlay className="mt-2 w-full h-10" />}
+                  {texts.get(c.id)?.t && <TranscriptText text={texts.get(c.id)!} />}
                 </div>
               );
             })}
@@ -364,8 +394,10 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
                 {!loading && !rows.length && <tr><td colSpan={9} className="px-3 py-10 text-center text-slate-400">No calls in this period{simCallsAvailable() ? '' : '. Calls appear here once staff choose their company SIM in the mobile app.'}</td></tr>}
                 {!loading && rows.map((c) => {
                   const d = DIR[c.direction] ?? DIR.unknown; const l = lineOf.get(c.line_id);
+                  const txt = texts.get(c.id);
                   return (
-                    <tr key={c.id} className="border-t border-slate-100 hover:bg-slate-50">
+                    <Fragment key={c.id}>
+                    <tr className="border-t border-slate-100 hover:bg-slate-50">
                       <td className="px-3 py-2 whitespace-nowrap text-slate-700">{fmtTime(c.started_at)}</td>
                       <td className="px-3 py-2"><span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${d.cls}`}><d.Icon size={12} />{d.label}</span></td>
                       <td className="px-3 py-2 whitespace-nowrap font-medium text-slate-800">{c.number || 'Private number'}</td>
@@ -377,7 +409,7 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
                         <div className="flex items-center gap-1.5">
                           {c.recording_path && <PlayRecording path={c.recording_path} playing={play?.id === c.id} onPlay={(url) => setPlay(url ? { id: c.id, url } : null)} />}
                           {c.recording_path && play?.id === c.id && <audio src={play.url} controls autoPlay className="h-8 w-56" />}
-                          {c.recording_path && (
+                          {c.recording_path && !txt?.t && (
                             <button onClick={() => setDetail(c)} title={c.transcript_at ? 'View transcript' : 'Make transcript'} className={`h-8 px-2 rounded-full text-[11px] font-semibold flex items-center gap-1 shrink-0 ${c.transcript_at ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
                               {autoId === c.id ? <><Loader2 size={13} className="animate-spin" />Writing…</> : <><FileText size={13} />{c.transcript_at ? 'Transcript' : 'Make transcript'}</>}
                             </button>
@@ -391,6 +423,8 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
                       </td>
                       {simCallsAvailable() && <td className="px-2 py-2">{c.number && <button onClick={() => void simNative.dial(c.number).catch((e) => alert(e.message))} className="p-1.5 rounded-lg bg-emerald-600 text-white" aria-label="Call back"><Phone size={13} /></button>}</td>}
                     </tr>
+                    {txt?.t && <tr><td colSpan={9} className="px-3 pb-3 pt-0"><TranscriptText text={txt} /></td></tr>}
+                    </Fragment>
                   );
                 })}
               </tbody>
@@ -454,9 +488,21 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
           title={detail.contact_name || detail.number || 'Private number'}
           who={isManager || detail.user_id !== profile?.id ? nameOf(detail.user_id) : ''}
           myId={profile?.id ?? null}
-          onClose={() => { setDetail(null); void load(); }}
+          onClose={() => { const id = detail.id; setTexts((old) => { const n = new Map(old); n.delete(id); return n; }); setDetail(null); void load(); }}
         />
       )}
+    </div>
+  );
+}
+
+interface CallText { t: string; s: string }
+
+/** A call's saved transcript as a paragraph under its row: the summary first, then what was said. */
+function TranscriptText({ text }: { text: CallText }) {
+  return (
+    <div className="mt-2 rounded-lg border border-emerald-100 bg-emerald-50/40 px-3 py-2 text-xs leading-relaxed text-slate-700">
+      {text.s && <p className="mb-1"><span className="font-semibold text-emerald-800">Summary: </span>{text.s}</p>}
+      <p className="whitespace-pre-wrap max-h-40 overflow-y-auto">{text.t}</p>
     </div>
   );
 }
