@@ -12,7 +12,7 @@ const { createClient } = require('@supabase/supabase-js');
 const SB_URL = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
 const SB_PUB = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
-const VERSION = '1.3.1';
+const VERSION = '1.3.2';
 
 /* ------------------------------------------------------------------ small helpers */
 const str = (v) => (v == null ? '' : String(v).trim());
@@ -37,10 +37,12 @@ const metadataUrl = (req) => `${origin(req)}/.well-known/oauth-protected-resourc
 
 /* ------------------------------------------------------------------ the signed-in person */
 async function personFor(token) {
-  if (!SB_URL || !SB_PUB || !token) return null;
+  if (!SB_URL || !SB_PUB || !token) return { error: 'Argus BI has no database connection on this server.' };
   const db = createClient(SB_URL, SB_PUB, { global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false, autoRefreshToken: false } });
-  const { data, error } = await db.auth.getUser(token).catch(() => ({ data: null, error: null }));
+  const why = [];
+  const { data, error } = await db.auth.getUser(token).catch((e) => ({ data: null, error: e }));
   if (!error && data && data.user) return { db, user: data.user, token };
+  why.push(`session: ${(error && (error.message || error.status)) || 'no user'}`);
   /* ChatGPT / Claude send an OAuth 2.1 access token, not a BI session token, so
      /auth/v1/user can reject a valid sign-in with 401. Validate those tokens
      through the OAuth userinfo endpoint, then through their JWT claims. The
@@ -52,11 +54,12 @@ async function personFor(token) {
       if (info && info.sub) {
         return { db, token, user: { id: info.sub, email: info.email || '', user_metadata: { full_name: info.name || info.preferred_username || '' } } };
       }
+      why.push('userinfo: no sub');
     } else {
-      console.warn('MCP auth: session check failed and OAuth userinfo answered', r.status);
+      why.push(`userinfo: ${r.status} ${(await r.text().catch(() => '')).slice(0, 120)}`);
     }
   } catch (e) {
-    console.warn('MCP auth: OAuth userinfo check failed:', e && e.message);
+    why.push(`userinfo: ${e && e.message}`);
   }
   try {
     if (typeof db.auth.getClaims === 'function') {
@@ -65,10 +68,14 @@ async function personFor(token) {
       if (!claimsError && claims && claims.sub) {
         return { db, token, user: { id: claims.sub, email: claims.email || '', user_metadata: { full_name: claims.name || (claims.user_metadata && claims.user_metadata.full_name) || '' } } };
       }
+      why.push(`claims: ${(claimsError && (claimsError.message || claimsError.status)) || 'no sub'}`);
+    } else {
+      why.push('claims: unsupported');
     }
-  } catch (_e) { /* not a valid token: fall through to the 401 below */ }
-  if (error) console.warn('MCP auth: token rejected:', error.message || error.status || 'unknown reason');
-  return null;
+  } catch (e) {
+    why.push(`claims: ${e && e.message}`);
+  }
+  return { error: why.join(' | ') };
 }
 
 /* Which BI menus the person may view: the same rules as the BI app (src/config/permissions.ts effectiveMatrix + Full off). */
@@ -459,8 +466,8 @@ module.exports = function registerMcp(app) {
     if (!SB_URL || !SB_PUB) return res.status(503).json({ error: 'Argus BI is not connected to its database on this server.' });
     const h = str(req.headers.authorization);
     if (!h.toLowerCase().startsWith('bearer ')) return challenge(req, res);
-    const person = await personFor(h.slice(7).trim()).catch(() => null);
-    if (!person) return challenge(req, res, 'The sign-in has expired or is not valid.');
+    const person = await personFor(h.slice(7).trim()).catch((e) => ({ error: e && e.message }));
+    if (!person || person.error) return challenge(req, res, person && person.error ? `The sign-in has expired or is not valid (${person.error}).` : 'The sign-in has expired or is not valid.');
     const ua = str(req.headers['user-agent']).toLowerCase();
     person.client = /openai|chatgpt/.test(ua) ? 'ChatGPT' : /claude|anthropic/.test(ua) ? 'Claude' : 'AI app';
     const body = req.body;
