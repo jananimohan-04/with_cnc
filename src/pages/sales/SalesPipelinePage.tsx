@@ -10136,7 +10136,7 @@ export function SalesPipelinePage() {
         className={`px-2.5 sm:px-4 py-1 sm:py-1.5 text-xs sm:text-sm font-bold rounded-md shadow-sm transition-all ${
           pipelineViewMode === 'kanban'
             ? 'bg-brand-600 text-white shadow-md shadow-brand-500/30 ring-2 ring-brand-500/40'
-            : 'text-indigo-800 hover:text-indigo-950 hover:bg-indigo-200'
+            : 'bg-transparent text-indigo-800 hover:text-indigo-950 hover:bg-indigo-200'
         }`}
       >
         Kanban Board
@@ -10147,7 +10147,7 @@ export function SalesPipelinePage() {
         className={`px-2.5 sm:px-4 py-1 sm:py-1.5 text-xs sm:text-sm font-bold rounded-md shadow-sm transition-all ${
           pipelineViewMode === 'list'
             ? 'bg-brand-600 text-white shadow-md shadow-brand-500/30 ring-2 ring-brand-500/40'
-            : 'text-indigo-800 hover:text-indigo-950 hover:bg-indigo-200'
+            : 'bg-transparent text-indigo-800 hover:text-indigo-950 hover:bg-indigo-200'
         }`}
       >
         List View
@@ -10158,7 +10158,7 @@ export function SalesPipelinePage() {
         className={`px-2.5 sm:px-4 py-1 sm:py-1.5 text-xs sm:text-sm font-bold rounded-md shadow-sm transition-all ${
           pipelineViewMode === 'calendar'
             ? 'bg-brand-600 text-white shadow-md shadow-brand-500/30 ring-2 ring-brand-500/40'
-            : 'text-indigo-800 hover:text-indigo-950 hover:bg-indigo-200'
+            : 'bg-transparent text-indigo-800 hover:text-indigo-950 hover:bg-indigo-200'
         }`}
       >
         Calendar
@@ -10399,7 +10399,7 @@ export function SalesPipelinePage() {
         // toolbar view. The -m-4 cancels this page's own p-4 so LeadsPage's p-4 / bg-grid
         // line up with the page edge instead of stacking padding on padding.
         <div className="-m-4 min-h-full">
-          <LeadsPage hideHeader toolbarLeft={<div className="flex items-center gap-3 shrink-0">{viewTabs}{allCompaniesButton}</div>} />
+          <LeadsPage hideHeader toolbarLeft={<div className="flex items-center gap-1.5 shrink-0">{viewTabs}{allCompaniesButton}</div>} />
         </div>
       ) : pipelineViewMode === 'list' ? (
         <div>

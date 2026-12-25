@@ -81,6 +81,8 @@ export function DataTable<T extends Record<string, any>>({
   /** Compact density: tighter rows and a bounded scroll area so long lists don't push the page down. */
   compact?: boolean;
 }) {
+  // tabs, search, filters and buttons all in the one bar: closer together, so they stay on one line
+  const tight = inlineAdd && !!toolbarLeft;
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -171,10 +173,10 @@ export function DataTable<T extends Record<string, any>>({
   return (
     <div className={`bg-white rounded-md border border-slate-200 shadow-sm overflow-hidden flex flex-col ${compact ? 'compact-table' : ''}`}>
       {!hideToolbar && (
-        <div className="head-bar flex flex-wrap items-center gap-3 px-3 py-1.5 border-b">
+        <div className={`head-bar flex flex-wrap items-center px-3 py-1.5 border-b ${tight ? 'gap-1.5' : 'gap-3'}`}>
           {title && <h3 className="text-sm font-bold text-slate-800 tracking-wider uppercase whitespace-nowrap">{title}</h3>}
           {toolbarLeft}
-          <div className="relative flex-1 min-w-[180px]">
+          <div className={`relative flex-1 ${tight ? 'min-w-[110px]' : 'min-w-[180px]'}`}>
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               value={search}
@@ -210,7 +212,7 @@ export function DataTable<T extends Record<string, any>>({
               {addLabel || 'Add New'}
             </Button>
           )}
-          <button onClick={handleExport} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-bold tracking-wide text-slate-600 hover:text-brand-700 bg-white hover:bg-brand-50 rounded-md transition-colors border border-slate-200 hover:border-brand-200 shadow-sm">
+          <button onClick={handleExport} className={`${tight ? 'px-2.5 text-xs' : 'px-4 text-sm'} inline-flex items-center gap-2 py-2 font-bold tracking-wide text-slate-600 hover:text-brand-700 bg-white hover:bg-brand-50 rounded-md transition-colors border border-slate-200 hover:border-brand-200 shadow-sm`}>
             <Upload size={14} />
             EXPORT
           </button>
