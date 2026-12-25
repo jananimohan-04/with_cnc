@@ -115,7 +115,7 @@ export function SimCallsPage({ embedded = false }: { embedded?: boolean } = {}) 
 
   useEffect(() => { setLoading(true); void load(); }, [load]);
 
-  // Saved transcripts, shown as a paragraph under each recorded call (fetched for the calls on screen).
+  // Saved transcripts, shown in full as a paragraph beside each recorded call (fetched for the calls on screen).
   const [texts, setTexts] = useState<Map<string, CallText>>(new Map());
   const putText = (id: string, t: CallText) => setTexts((old) => new Map(old).set(id, t));
 
@@ -152,7 +152,7 @@ export function SimCallsPage({ embedded = false }: { embedded?: boolean } = {}) 
             try { localStorage.setItem(AUTO_KEY, JSON.stringify(tried.slice(-3000))); } catch { /* not kept */ }
             if (r.ok && j.ok && !j.pending) {
               setCalls((old) => old.map((x) => (x.id === c.id ? { ...x, transcript_at: new Date().toISOString() } : x)));
-              if (j.transcript) putText(c.id, { t: j.transcript, s: j.summary ?? '' });
+              if (j.transcript) putText(c.id, { t: j.transcript });
             }
           }
         } catch { stop = true; }
@@ -228,12 +228,12 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
     void (async () => {
       for (let i = 0; i < ids.length && live; i += 100) {
         const part = ids.slice(i, i + 100);
-        const { data, error } = await supabase.from('sim_calls').select('id, transcript, transcript_summary').in('id', part);
+        const { data, error } = await supabase.from('sim_calls').select('id, transcript').in('id', part);
         if (!live || error) return;
-        const got = new Map(((data ?? []) as { id: string; transcript: string | null; transcript_summary: string | null }[]).map((d) => [d.id, d]));
+        const got = new Map(((data ?? []) as { id: string; transcript: string | null }[]).map((d) => [d.id, d]));
         setTexts((old) => {
           const next = new Map(old);
-          for (const id of part) { const d = got.get(id); next.set(id, { t: d?.transcript ?? '', s: d?.transcript_summary ?? '' }); }
+          for (const id of part) { const d = got.get(id); next.set(id, { t: d?.transcript ?? '' }); }
           return next;
         });
       }
@@ -386,7 +386,7 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
                   {isManager && <th className="text-left font-semibold px-3 py-2">Person</th>}
                   <th className="text-left font-semibold px-3 py-2">Company SIM</th>
                   <th className="text-left font-semibold px-3 py-2">Recording</th>
-                  <th className="text-left font-semibold px-3 py-2">Summary</th>
+                  <th className="text-left font-semibold px-3 py-2 w-[45%] min-w-[420px]">Call transcript</th>
                   {simCallsAvailable() && <th className="px-2 py-2" />}
                 </tr>
               </thead>
@@ -422,12 +422,8 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
                           {isSuperAdmin && <button onClick={() => void deleteCall(c)} title="Delete this call" className="p-2 rounded-full bg-rose-50 text-rose-600 hover:bg-rose-100 shrink-0" aria-label="Delete call"><Trash2 size={13} /></button>}
                         </div>
                       </td>
-                      <td className="px-3 py-2 max-w-[300px]">
-                        {txt?.t ? (
-                          <button type="button" onClick={() => setDetail(c)} title={[txt.s, txt.t].filter(Boolean).join('\n')} className="block w-full text-left rounded-lg border border-emerald-100 bg-emerald-50/40 px-2.5 py-1.5 text-[11px] leading-snug text-slate-700 hover:bg-emerald-50">
-                            <span className="block truncate">{txt.s ? <><span className="font-semibold text-emerald-800">Summary: </span>{txt.s}</> : txt.t}</span>
-                          </button>
-                        ) : <span className="text-slate-300">—</span>}
+                      <td className="px-3 py-2 min-w-[420px]">
+                        {txt?.t ? <p className="text-xs leading-relaxed text-slate-700 break-words">{txt.t}</p> : <span className="text-slate-300">—</span>}
                       </td>
                       {simCallsAvailable() && <td className="px-2 py-2">{c.number && <button onClick={() => void simNative.dial(c.number).catch((e) => alert(e.message))} className="p-1.5 rounded-lg bg-emerald-600 text-white" aria-label="Call back"><Phone size={13} /></button>}</td>}
                     </tr>
@@ -502,14 +498,13 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
   );
 }
 
-interface CallText { t: string; s: string }
+interface CallText { t: string }
 
-/** A call's saved transcript on small screens: the summary first, then what was said. */
+/** A call's saved transcript on small screens: everything that was said, as one paragraph. */
 function TranscriptText({ text }: { text: CallText }) {
   return (
     <div className="mt-2 rounded-lg border border-emerald-100 bg-emerald-50/40 px-3 py-2 text-xs leading-relaxed text-slate-700">
-      {text.s && <p className="mb-1"><span className="font-semibold text-emerald-800">Summary: </span>{text.s}</p>}
-      <p className="whitespace-pre-wrap max-h-40 overflow-y-auto">{text.t}</p>
+      <p className="break-words">{text.t}</p>
     </div>
   );
 }
