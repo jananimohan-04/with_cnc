@@ -94,6 +94,10 @@ security keeps them inside their company.
 | `delete_rows` | Delete rows matching the filters (cannot be undone) |
 | `call_function` | Run a BI database function (admins only) |
 
+Supabase gives its list of tables (`GET /rest/v1/`) only to the secret key, which this connector never uses. So the columns
+of a table are read from a few of its rows as the signed-in person, and `list_tables` offers the names in `TABLES`
+(`dataTools.cjs`): add a new BI table there. `call_function` needs the exact function name.
+
 Safeguards: add / change / delete / functions are marked as writing, so ChatGPT asks the person to confirm first. Change
 and delete need filters, and more than 25 matching rows needs the exact `expected_count`. Tables and columns that hold
 tokens, keys or passwords are never listed, read or written.

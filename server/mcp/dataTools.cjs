@@ -85,7 +85,19 @@ const menusOf = (table) => {
 const ACTION_WORD = { view: 'view', create: 'add', edit: 'change', delete: 'delete' };
 const isAdmin = (r) => r.role === 'SUPER_ADMIN' || r.role === 'COMPANY_ADMIN';
 
-module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
+/* The tables list_tables offers (each still only within the person's menus). Other names work too when given exactly. */
+const TABLES = `cnc_enquiries cnc_quotations cnc_sales_orders cnc_deliveries cnc_invoices cnc_invoice_items cnc_inwards cnc_customers cnc_suppliers
+  cnc_purchase_history cnc_purchase_orders cnc_purchase_order_items cnc_material_requests cnc_goods_receipts cnc_goods_receipt_items cnc_raw_materials
+  cnc_stock_movements cnc_warehouses cnc_warehouse_locations cnc_warehouse_zones cnc_work_orders cnc_work_order_operations cnc_job_cards
+  cnc_production_batches cnc_operation_plans cnc_scheduled_tasks cnc_machines cnc_processes cnc_parts cnc_part_routings cnc_part_routing_steps
+  cnc_routing cnc_bom cnc_costing_sheets cnc_bank_transactions cnc_opening_entries cnc_cost_to_company cnc_pipeline_comments chart_of_accounts
+  crm_leads crm_lead_notes crm_follow_ups crm_campaigns crm_ads crm_web_forms crm_conversations crm_messages crm_portal_requests tele_calls
+  tele_contacts tele_followups sim_calls bi_attendance_employees bi_attendance_records bi_attendance_leaves clarity_tasks clarity_goals mind_maps
+  mind_map_nodes library_contents product_plans sales_site_visits digital_store_items digital_store_orders retail_store_orders support_tickets
+  market_rates`.split(/\s+/).sort();
+const MAX_DESCRIBED = 24;   // tables whose columns list_tables reads in one go
+
+module.exports = function dataTools({ rightsFor }) {
   const RW = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
   const RO = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
   const DEL = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false };
@@ -114,37 +126,41 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
       : 'This table is for Super Admins and Company Admins only.' };
   }
 
-  /** The tables, views and functions the person's sign-in can reach, with columns (from the database's own API description). */
-  async function schema(p) {
-    if (p.schema) return p.schema;
-    const r = await fetch(`${SB_URL}/rest/v1/`, { headers: { apikey: SB_PUB, Authorization: `Bearer ${p.token}`, Accept: 'application/openapi+json' } });
-    if (!r.ok) throw new Error(`Could not read the list of tables (${r.status}).`);
-    const j = await r.json();
-    const tables = {};
-    for (const [name, def] of Object.entries(j.definitions || {})) {
-      if (SECRET_TABLE.test(name)) continue;
-      const cols = {};
-      for (const [c, d] of Object.entries((def && def.properties) || {})) {
-        if (SECRET_COL.test(c)) continue;
-        cols[c] = { type: d.format || d.type, ...(d.description && /primary key/i.test(d.description) ? { key: true } : {}) };
-      }
-      tables[name] = { columns: cols, required: ((def && def.required) || []).filter((c) => cols[c]) };
-    }
-    const functions = Object.keys(j.paths || {}).filter((x) => x.startsWith('/rpc/')).map((x) => x.slice(5)).filter((x) => !SECRET_TABLE.test(x)).sort();
-    p.schema = { tables, functions };
-    return p.schema;
+  /* Supabase gives its list of tables and columns (GET /rest/v1/) only to the secret key ("Secret API key required", 401),
+     and this connector never uses that key. So a table's columns are learned by reading a few of its rows as the person. */
+  const DATE = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}.*)?$|^\d{2}:\d{2}(:\d{2})?/;
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  function typeOf(vals) {
+    const v = vals.filter((x) => x != null);
+    if (!v.length) return 'unknown (empty so far)';
+    if (v.every((x) => typeof x === 'number')) return 'number';
+    if (v.every((x) => typeof x === 'boolean')) return 'boolean';
+    if (v.some((x) => typeof x === 'object')) return 'json';
+    if (v.every((x) => UUID.test(x))) return 'uuid';
+    if (v.every((x) => DATE.test(x))) return 'date or time';
+    return 'text';
   }
+  const has = (def, c) => NAME.test(c) && !SECRET_COL.test(c) && (def.open || Object.prototype.hasOwnProperty.call(def.columns, c));
+  /** The columns of one table. open: no rows to learn from yet, so the database itself checks the column names. */
   async function tableOf(p, table) {
     const t = str(table);
     if (!NAME.test(t)) throw new Error('Give a table name, as list_tables shows it.');
-    const s = await schema(p);
-    if (!s.tables[t]) throw new Error(`There is no table "${t}" you can reach. Use list_tables to see the names.`);
-    return s.tables[t];
+    p.defs = p.defs || new Map();
+    if (p.defs.has(t)) return p.defs.get(t);
+    const missing = `There is no table "${t}" you can reach. Use list_tables to see the names.`;
+    if (SECRET_TABLE.test(t)) throw new Error(missing);
+    const r = await p.db.from(t).select('*').limit(20);
+    if (r.error) throw new Error(/PGRST205|42P01/.test(str(r.error.code)) ? missing : dbError(r.error));
+    const rows = r.data || [];
+    const columns = {};
+    for (const c of Object.keys(rows[0] || {})) if (!SECRET_COL.test(c)) columns[c] = { type: typeOf(rows.map((x) => x[c])) };
+    const def = { columns, open: !rows.length };
+    p.defs.set(t, def);
+    return def;
   }
   const plainCols = (def, wanted) => {
-    const cols = Object.keys(def.columns);
-    if (!wanted || !wanted.length) return cols;
-    const bad = wanted.filter((c) => !def.columns[c]);
+    if (!wanted || !wanted.length) return def.open ? ['*'] : Object.keys(def.columns);
+    const bad = wanted.filter((c) => !has(def, str(c)));
     if (bad.length) throw new Error(`Unknown column(s): ${bad.join(', ')}.`);
     return wanted;
   };
@@ -153,7 +169,7 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
     for (const f of filters || []) {
       const c = str(f && f.column);
       const op = str(f && f.op) || 'eq';
-      if (!def.columns[c]) throw new Error(`Unknown column "${c}".`);
+      if (!has(def, c)) throw new Error(`Unknown column "${c}".`);
       if (!OPS.includes(op)) throw new Error(`Unknown filter "${op}". Use one of: ${OPS.join(', ')}.`);
       const v = f.value;
       if (op === 'in') q = q.in(c, Array.isArray(v) ? v : [v]);
@@ -164,7 +180,7 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
     const s = str(search).replace(/[,()*%]/g, ' ').trim();
     if (s) {
       const text = Object.entries(def.columns).filter(([, d]) => /text|character|citext|varchar/.test(str(d.type))).map(([c]) => c);
-      if (!text.length) throw new Error('This table has no text columns to search.');
+      if (!text.length) throw new Error(def.open ? 'This table has no rows you can see yet.' : 'This table has no text columns to search.');
       q = q.or(text.map((c) => `${c}.ilike.*${s}*`).join(','));
     }
     return q;
@@ -180,7 +196,7 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
     const out = {};
     for (const [k, v] of Object.entries(obj)) {
       if (SECRET_COL.test(k)) throw new Error(`Column "${k}" holds a secret and cannot be written from here.`);
-      if (!def.columns[k]) throw new Error(`Unknown column "${k}".`);
+      if (!has(def, k)) throw new Error(`Unknown column "${k}".`);
       out[k] = v;
     }
     if (!Object.keys(out).length) throw new Error(`Give at least one column in ${what}.`);
@@ -188,7 +204,7 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
   }
   const dbError = (e) => {
     const m = str(e && e.message);
-    if (/row-level security|permission denied/i.test(m)) return `Argus BI did not allow this: ${m}. Some tables are changed only through BI's own functions (see list_tables → functions, and call_function).`;
+    if (/row-level security|permission denied/i.test(m)) return `Argus BI did not allow this: ${m}. Some tables are changed only through BI's own functions (call_function, for admins).`;
     return m || 'The database refused this.';
   };
   /** How many rows a filter reaches; change and delete check it first. */
@@ -220,13 +236,19 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
     }, async (p, a) => {
       const r = await rightsFor(p);
       if (!r.active) return { error: 'This sign-in has no access to Argus BI. Ask your administrator.' };
-      const s = await schema(p);
       const want = str(a.contains).toLowerCase();
-      const names = Object.keys(s.tables).filter((t) => (!want || t.toLowerCase().includes(want)) && allowed(r, t, 'view')).sort();
+      const names = TABLES.filter((t) => (!want || t.includes(want)) && !SECRET_TABLE.test(t) && allowed(r, t, 'view'));
+      const defs = new Map();
+      const read = names.slice(0, MAX_DESCRIBED);
+      for (let i = 0; i < read.length; i += 8) {
+        await Promise.all(read.slice(i, i + 8).map(async (t) => { try { defs.set(t, await tableOf(p, t)); } catch (_e) { defs.set(t, null); } }));
+      }
       return {
-        tables: names.map((t) => ({ table: t, columns: Object.entries(s.tables[t].columns).map(([c, d]) => `${c}${d.key ? ' (key)' : ''}: ${d.type}`), required: s.tables[t].required,
-          you_may: ['view', 'create', 'edit', 'delete'].filter((x) => allowed(r, t, x)).map((x) => ACTION_WORD[x]) })),
-        functions: isAdmin(r) ? (want ? s.functions.filter((f) => f.toLowerCase().includes(want)) : s.functions) : [],
+        tables: names.filter((t) => defs.get(t) !== null).map((t) => {
+          const d = defs.get(t);
+          return { table: t, columns: !d ? 'call list_tables with contains to see them' : d.open ? 'no rows to read the columns from yet' : Object.entries(d.columns).map(([c, x]) => `${c}: ${x.type}`),
+            you_may: ['view', 'create', 'edit', 'delete'].filter((x) => allowed(r, t, x)).map((x) => ACTION_WORD[x]) };
+        }),
         note: 'Only the tables of your switched-on menus are listed; rows are limited to your company. Columns holding secrets are not listed.',
       };
     }, RO),
@@ -237,12 +259,12 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
       order_by: { type: 'string', description: 'Column to sort by.' }, ascending: { type: 'boolean' },
       limit: { type: 'number', description: 'At most this many rows (default 25, at most 200).' },
     }, async (p, a) => {
+      const no = await gate(p, str(a.table), 'view'); if (no) return no;
       const def = await tableOf(p, a.table);
-      const no = await gate(p, a.table, 'view'); if (no) return no;
       const cols = plainCols(def, a.columns);
       let q = p.db.from(a.table).select(cols.join(','), { count: 'exact' });
       q = filtered(q, def, a.filters, a.search);
-      if (a.order_by) { if (!def.columns[a.order_by]) throw new Error(`Unknown column "${a.order_by}".`); q = q.order(a.order_by, { ascending: !!a.ascending }); }
+      if (a.order_by) { if (!has(def, a.order_by)) throw new Error(`Unknown column "${a.order_by}".`); q = q.order(a.order_by, { ascending: !!a.ascending }); }
       const n = Math.max(1, Math.min(200, Math.floor(Number(a.limit) || 25)));
       const r = await q.limit(n);
       if (r.error) throw new Error(dbError(r.error));
@@ -253,8 +275,8 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
       table: tableArg,
       rows: { type: 'array', items: { type: 'object' }, description: 'The new rows, each an object of column: value.' },
     }, async (p, a) => {
+      const no = await gate(p, str(a.table), 'create'); if (no) return no;
       const def = await tableOf(p, a.table);
-      const no = await gate(p, a.table, 'create'); if (no) return no;
       const list = Array.isArray(a.rows) ? a.rows : [];
       if (!list.length || list.length > 50) throw new Error('Give 1 to 50 rows.');
       const body = list.map((x) => values(def, x, 'each row'));
@@ -343,8 +365,8 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
       values: { type: 'object', description: 'The new values, column: value.' },
       expected_count: { type: 'number', description: `Needed when more than ${BIG_CHANGE} rows match: the exact number that will change.` },
     }, async (p, a) => {
+      const no = await gate(p, str(a.table), 'edit'); if (no) return no;
       const def = await tableOf(p, a.table);
-      const no = await gate(p, a.table, 'edit'); if (no) return no;
       needFilter(a);
       const v = values(def, a.values, 'values');
       const n = await countOf(p, a.table, def, a.filters, a.search);
@@ -360,8 +382,8 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
       table: tableArg, filters: filterSchema, search: searchArg,
       expected_count: { type: 'number', description: `Needed when more than ${BIG_CHANGE} rows match: the exact number that will be deleted.` },
     }, async (p, a) => {
+      const no = await gate(p, str(a.table), 'delete'); if (no) return no;
       const def = await tableOf(p, a.table);
-      const no = await gate(p, a.table, 'delete'); if (no) return no;
       needFilter(a);
       const n = await countOf(p, a.table, def, a.filters, a.search);
       if (!n) return { table: a.table, deleted: 0, note: 'No row matches these filters.' };
@@ -372,14 +394,13 @@ module.exports = function dataTools({ rightsFor, SB_URL, SB_PUB }) {
       return { table: a.table, deleted, rows: (r.data || []).slice(0, 25).map(clean), ...(deleted < n ? { note: `${n - deleted} matching row(s) were not deleted: your access does not allow it.` } : {}) };
     }, DEL, ['table']),
 
-    tool('call_function', 'Run a BI function', 'Run one of Argus BI\'s database functions (list_tables → functions). Many BI actions (saving invoices, stock moves, approvals) go through these. It may change data. Super Admins and Company Admins only.', {
-      name: { type: 'string', description: 'Function name, as list_tables shows it.' },
+    tool('call_function', 'Run a BI function', 'Run one of Argus BI\'s database functions by its exact name. Many BI actions (saving invoices, stock moves, approvals) go through these. It may change data. Super Admins and Company Admins only.', {
+      name: { type: 'string', description: 'Exact function name, e.g. erp_get_session.' },
       args: { type: 'object', description: 'Its arguments, name: value (names usually start with p_).' },
     }, async (p, a) => {
       const no = await gate(p, null, 'edit'); if (no) return no;
       const name = str(a.name);
-      const s = await schema(p);
-      if (!NAME.test(name) || !s.functions.includes(name)) throw new Error(`There is no function "${name}" you can run. Use list_tables to see the names.`);
+      if (!NAME.test(name) || SECRET_TABLE.test(name)) throw new Error(`There is no function "${name}" you can run.`);
       const r = await p.db.rpc(name, a.args && typeof a.args === 'object' ? a.args : {});
       if (r.error) throw new Error(dbError(r.error));
       const out = Array.isArray(r.data) ? r.data.slice(0, 200).map(clean) : (r.data && typeof r.data === 'object' ? clean(r.data) : r.data);
