@@ -16,6 +16,7 @@ import { recordDateOf } from '@/lib/globalDate';
 import { generateUniqueProjectNo } from '@/lib/projectNumber';
 import { CustomerAutocomplete } from '@/components/ui/CustomerAutocomplete';
 import { useCompanyAddresses, forgetCompanyAddresses, removeCompanyAddress } from '@/components/AddressPick';
+import { mergeCompanyAddress, mergedAddress } from '@/lib/companyAddresses';
 import { fetchOrderQty } from '@/lib/orderQuantities';
 
 async function uploadLeadProductFile(companyId: string | undefined | null, file: File) {
@@ -66,6 +67,23 @@ export function LeadsPage({ hideHeader = false, toolbarLeft }: { hideHeader?: bo
       setViewAddrVersion((v) => v + 1);
       alert(cleared ? `Removed from ${cleared} record${cleared === 1 ? '' : 's'}.` : 'Address removed from the list.');
     } finally { setDeletingAddress(null); }
+  };
+  const [mergingAddress, setMergingAddress] = useState(false);
+  /** The same office typed two ways: `from` becomes `to` everywhere. */
+  const mergeAddress = async (from: string, to: string) => {
+    if (!viewTarget?.company || from === to) return;
+    if (!confirm(`Merge these two addresses of ${viewTarget.company}?\n\nKEEP:\n${to}\n\nREPLACE:\n${from}\n\nThe replaced address is changed to the kept one on the company card, enquiries, sales orders, challans and invoices. Nothing is deleted.`)) return;
+    setMergingAddress(true);
+    try {
+      const { changed, failed } = await mergeCompanyAddress(String(viewTarget.company), from, to, company?.id);
+      setViewTarget((v: any) => (v ? { ...v, city: mergedAddress(v.city, from, to) } : v));
+      setViewAddrVersion((v) => v + 1);
+      void fetchLeads();
+      void fetchCustomers();
+      alert(`${changed} record${changed === 1 ? '' : 's'} changed to the kept address.${failed ? `\n${failed} could not be changed: you may not have the right to edit them, or they are locked.` : ''}`);
+    } catch (e) {
+      alert(`Could not finish the merge: ${e instanceof Error ? e.message : String(e)}`);
+    } finally { setMergingAddress(false); }
   };
   const [purchaseHistory, setPurchaseHistory] = useState<any[]>([]);
   const [completedInwards, setCompletedInwards] = useState<any[]>([]);
@@ -988,6 +1006,21 @@ export function LeadsPage({ hideHeader = false, toolbarLeft }: { hideHeader?: bo
                     <div key={i} className="group flex items-start gap-1.5 text-sm text-slate-600">
                       <span className="mt-0.5 shrink-0 rounded bg-slate-100 px-1.5 text-[10px] font-bold text-slate-500">{i + 1}</span>
                       <span className="flex-1">{a}</span>
+                      {viewAddresses.length === 2 && (
+                        <button type="button" disabled={mergingAddress} onClick={() => void mergeAddress(viewAddresses[1 - i], a)}
+                          title="Keep this address and change the other one to it everywhere"
+                          className="mt-0.5 shrink-0 rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-blue-700 hover:bg-blue-100 disabled:opacity-50">
+                          {mergingAddress ? 'Merging…' : 'Keep this & merge'}
+                        </button>
+                      )}
+                      {viewAddresses.length > 2 && (
+                        <select disabled={mergingAddress} value="" aria-label={`Merge address ${i + 1} into another`} title="The same office typed twice? Change this address to another one everywhere"
+                          onChange={(e) => { const to = viewAddresses[Number(e.target.value)]; if (to) void mergeAddress(a, to); }}
+                          className="mt-0.5 shrink-0 rounded border border-blue-200 bg-blue-50 px-1 py-0.5 text-[11px] font-bold text-blue-700 disabled:opacity-50">
+                          <option value="">{mergingAddress ? 'Merging…' : 'Merge into…'}</option>
+                          {viewAddresses.map((_, j) => (j === i ? null : <option key={j} value={String(j)}>Address {j + 1}</option>))}
+                        </select>
+                      )}
                       <button type="button" disabled={deletingAddress === a} onClick={() => void deleteAddress(a)}
                         title="Delete this address" aria-label={`Delete address ${i + 1}`}
                         className="mt-0.5 shrink-0 rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50">

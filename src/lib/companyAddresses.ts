@@ -98,6 +98,45 @@ export function allCompanyAddresses(companyId?: string | null): Promise<Map<stri
 /** After a document is saved with an address, it is offered at once (not a minute later). */
 export const forgetCompanyAddresses = () => { cache.clear(); allCache.clear(); };
 
+/** The address after merging `from` into `to`: `from` itself, or a shorter writing of it, becomes `to`; anything else
+ *  (another office, a city on its own, words both addresses share) stays as it is. */
+export function mergedAddress(value: unknown, from: string, to: string): string {
+  const v = str(value);
+  const k = key(v);
+  if (!k || !looksLikeAddress(v) || k === key(to)) return v;
+  const same = k === key(from) || (key(from).includes(k) && !key(to).includes(k));
+  return same ? str(to) : v;
+}
+
+/** Two writings of the same office become one: `from` is replaced by `to` on the company card and every document.
+ *  Returns how many records were changed and how many the database refused. Runs with the signed-in person's rights (RLS). */
+export async function mergeCompanyAddress(name: string, from: string, to: string, companyId?: string | null): Promise<{ changed: number; failed: number }> {
+  const n = str(name);
+  let changed = 0;
+  let failed = 0;
+  if (!n || !key(from) || !key(to) || key(from) === key(to)) return { changed, failed };
+  const like = n.replace(/[\\%_]/g, (c) => `\\${c}`);
+  for (const s of SOURCES) {
+    // every column is read: not every table has all the address columns, and naming a missing one fails the whole read
+    let q = supabase.from(s.table).select('*').ilike(s.name[0], like).limit(1000);
+    if (companyId) q = q.eq('company_id', companyId);
+    const { data, error } = await q;
+    if (error || !data) { failed++; continue; }
+    for (const r of data as Record<string, unknown>[]) {
+      const patch: Record<string, unknown> = {};
+      for (const f of s.addr) {
+        const next = mergedAddress(r[f], from, to);
+        if (next !== str(r[f])) patch[f] = next;
+      }
+      if (!Object.keys(patch).length) continue;
+      const { data: done, error: upErr } = await supabase.from(s.table).update(patch).eq('id', r.id).select('id');
+      if (upErr || !done?.length) failed++; else changed++;
+    }
+  }
+  forgetCompanyAddresses();
+  return { changed, failed };
+}
+
 /** Removes one office address for a company from every document where it was typed.
  *  Returns how many rows were cleared. Runs with the signed-in person's rights (RLS). */
 export async function removeCompanyAddress(name: string, address: string, companyId?: string | null): Promise<number> {
