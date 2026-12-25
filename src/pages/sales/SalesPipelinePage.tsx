@@ -68,6 +68,7 @@ import type { QuoteSeller } from '@/lib/companyProfile';
 import { quoteFromDb, loadQuotes } from '@/lib/quotationStore';
 import { AddressPick } from '@/components/AddressPick';
 import { addAddress, looksLikeAddress } from '@/lib/companyAddresses';
+import { groupInwardsByOrder, inwardRaw, inwardRows, mergeOpenInwardCards } from '@/lib/inwardCards';
 import { fillClientDetails, partyContacts } from '@/lib/quoteClients';
 import { resolveSeller, syncProfileStore } from '@/lib/companyProfile';
 import { generateUniqueProjectNo } from '@/lib/projectNumber';
@@ -198,6 +199,37 @@ export function formatOrderDateTimeStamp(order?: any, fallbackDate?: Date): stri
   const hh = String(d.getHours()).padStart(2, '0');
   const min = String(d.getMinutes()).padStart(2, '0');
   return `${dd}-${mm}-${yyyy} ${hh}:${min}`;
+}
+
+/** Inward card: the product, then every part received for it, names in full. */
+function InwardCardParts({ card }: { card: KanbanCard }) {
+  const rows = inwardRows(card.raw);
+  const nice = (n: any) => getProductBaseName(String(n ?? '')) || String(n ?? '').trim();
+  const products = Array.from(new Set(rows.map((x: any) => nice(x?.product_name || x?.part_name)).filter(Boolean)));
+  const shown = new Set(products.map((p) => p.toLowerCase()));
+  const parts = new Map<string, { name: string; qty: number }>();
+  for (const x of rows) {
+    const name = nice(x?.part_name);
+    if (!name || shown.has(name.toLowerCase())) continue;
+    const p = parts.get(name.toLowerCase()) ?? { name, qty: 0 };
+    p.qty += Number(x?.quantity) || 0;
+    parts.set(name.toLowerCase(), p);
+  }
+  return (
+    <div className="mb-3 text-xs text-slate-800">
+      <p className="break-words" title={card.part}>{products.join(', ') || card.part}</p>
+      {parts.size > 0 && (
+        <ul className="mt-1 space-y-0.5 text-[11px] leading-tight" aria-label="Parts">
+          {[...parts.values()].map((p) => (
+            <li key={p.name} className="flex items-start justify-between gap-2">
+              <span className="min-w-0 break-words font-semibold">{p.name}</span>
+              {p.qty > 0 && <span className="shrink-0 tabular-nums">{p.qty} in</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -5043,36 +5075,20 @@ export function SalesPipelinePage() {
     }));
 
     if (inwards && !inwardErr) {
-      // Same unique number = one card (like history): group sibling inward rows.
-      // Strip the order-time stamp suffix (e.g. 1010-28Sep26-0994PM -> 1010) so
-      // repeat inwards for the same company + unique number land on one card.
-      // Several inwards for the same customer + product merge into ONE card,
-      // even when each inward got its own number (e.g. 20269204-... and
-      // 20269205-... for the same job). The inward rows stay separate
-      // underneath for View, Edit and Delete.
-      const groups = new Map<string, any[]>();
-      inwards.filter(i => isKanbanInwardCategory(i.category)).forEach(i => {
-        const orderKey = orderMap.get(i.sales_order_ref) || i.sales_order_ref
-          || baseUniqueNo(orderMap.get(i.project_name) || i.project_name || '')
-          || baseUniqueNo(i.inward_no || '') || i.id;
-        const customerKey = String(i.party_name || '').trim().toLowerCase();
-        const productKey = getProductBaseName(String(i.part_name || i.product_name || '')).trim().toLowerCase();
-        const key = productKey ? `${customerKey}||${productKey}` : `${orderKey}||${customerKey}`;
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key)!.push(i);
-      });
-      groups.forEach((list, key) => {
+      // One card per order, whatever its parts are called; the rows stay separate underneath for View, Edit and Delete.
+      // Open cards of the same customer + product under other numbers are joined further down (mergeOpenInwardCards).
+      groupInwardsByOrder(inwards.filter(i => isKanbanInwardCategory(i.category)), (ref) => orderMap.get(ref) || '', baseUniqueNo).forEach((list) => {
         list.sort((a, b) => String(a.inward_no || a.id).localeCompare(String(b.inward_no || b.id)));
         const first = list[0];
         const parts = Array.from(new Set(list.map(x => x.product_name ? `${x.product_name} · ${x.part_name}` : x.part_name).filter(Boolean)));
-        // Display the stamped unique number (like order/FG/DC cards); the
-        // group key stays stamp-stripped so repeats still land on one card.
+        // Display the stamped unique number (like order/FG/DC cards).
         const firstRef = orderMap.get(first.sales_order_ref) || first.sales_order_ref || first.project_name || first.inward_no || '';
         const base = baseUniqueNo(firstRef);
-        const soMatch = (allOrders || []).find((o: any) => {
-          const lead = String(o.lead_no || '').trim();
-          return lead !== '' && baseUniqueNo(lead) === base;
-        });
+        const soMatch = (allOrders || []).find((o: any) => String(o.lead_no || '').trim() !== '' && String(o.lead_no).trim() === firstRef)
+          ?? (allOrders || []).find((o: any) => {
+            const lead = String(o.lead_no || '').trim();
+            return lead !== '' && baseUniqueNo(lead) === base;
+          });
         const displayRef = soMatch?.lead_no || firstRef;
         newCards.push({
           id: `inward_${first.id}`, stage: 'Inward', type: 'inward',
@@ -5082,7 +5098,7 @@ export function SalesPipelinePage() {
           value: list.reduce((s, x) => s + (Number(x.total_amount) || 0), 0),
           date: list.map(x => x.inward_date).filter(Boolean).sort().reverse()[0] || first.inward_date,
           status: first.status,
-          raw: list.length > 1 ? { ...first, _groupIds: list.map(x => x.id), _groupCount: list.length, _groupRows: list, _inwardNos: Array.from(new Set(list.map(x => String(x.inward_no || '').trim()).filter(Boolean))) } : first,
+          raw: inwardRaw(list),
         });
       });
     }
@@ -5320,7 +5336,8 @@ export function SalesPipelinePage() {
         let hit: OrderQtySummary | null = ref && qtyBySoNo.has(ref) ? qtyBySoNo.get(ref)! : null;
         if (!hit) {
           const base = baseUniqueNo(rows[0]?.project_name || '');
-          const o = base !== '' ? (allOrders || []).find((x: any) => baseUniqueNo(x.lead_no || '') === base) : null;
+          const full = String(rows[0]?.project_name || '').trim();
+          const o = base !== '' ? ((allOrders || []).find((x: any) => String(x.lead_no || '').trim() === full) ?? (allOrders || []).find((x: any) => baseUniqueNo(x.lead_no || '') === base)) : null;
           if (o) hit = (o.order_no && qtyBySoNo.get(String(o.order_no))) || (o.id != null && qtyBySoId.get(String(o.id))) || null;
         }
         c.qtyTrack = hit;
@@ -5395,7 +5412,7 @@ export function SalesPipelinePage() {
       } catch { /* single product */ }
       return names.length === 0 || names.every(n => inwardNames.has(getProductBaseName(n).toLowerCase()));
     };
-    const boardNow = newCards.filter(c => {
+    const boardNow = mergeOpenInwardCards(newCards.filter(c => {
       if (c.type === 'order' && orderInwarded(c.raw)) return false;
       // "Finished Goods - ready for delivery": once every finished piece has gone out on a challan nothing is left to deliver,
       // so the card leaves the board (it stays in List View). It comes back by itself if a challan is deleted.
@@ -5412,14 +5429,14 @@ export function SalesPipelinePage() {
       // No linked sales order: everything received has been produced when no product has any left.
       const prod = ((c.raw as any)?._inwardProd ?? []) as { recv: number; left: number }[];
       return !(prod.length > 0 && prod.some(x => x.recv > 0) && prod.every(x => x.left <= 0));
-    });
+    }), getProductBaseName);
     setCards(boardNow);
 
     // ---- List View also shows every record that has left the board ----
     // (enquiries that became quotations, accepted quotations, finished orders, produced inwards, billed challans, completed
     // invoices). Same card shape as the board; each row carries its own stage. The board itself is unchanged.
     try {
-      const onBoard = new Set(boardNow.map((c) => c.id));
+      const onBoard = new Set(boardNow.flatMap((c) => [c.id, ...(((c.raw as any)?._cardIds ?? []) as string[])]));
       const hist: KanbanCard[] = [];
       const add = (c: KanbanCard) => { if (!onBoard.has(c.id)) hist.push({ ...c, history: true }); };
       (allLeads || []).forEach((l: any) => add({
@@ -5435,30 +5452,20 @@ export function SalesPipelinePage() {
         qty: o.quantity || (o.items?.[0]?.quantity), value: Number(o.total_value ?? o.value) || 0, date: o.delivery_date || o.order_date, status: o.status, raw: o,
       }));
       if (inwards && !inwardErr) {
-        const hg = new Map<string, any[]>();
-        inwards.filter((i: any) => isKanbanInwardCategory(i.category)).forEach((i: any) => {
-          const orderKey = orderMap.get(i.sales_order_ref) || i.sales_order_ref
-            || baseUniqueNo(orderMap.get(i.project_name) || i.project_name || '')
-            || baseUniqueNo(i.inward_no || '') || i.id;
-          const customerKey = String(i.party_name || '').trim().toLowerCase();
-          const productKey = getProductBaseName(String(i.part_name || i.product_name || '')).trim().toLowerCase();
-          const key = productKey ? `${customerKey}||${productKey}` : `${orderKey}||${customerKey}`;
-          if (!hg.has(key)) hg.set(key, []);
-          hg.get(key)!.push(i);
-        });
-        hg.forEach((list, key) => {
+        groupInwardsByOrder(inwards.filter((i: any) => isKanbanInwardCategory(i.category)), (ref) => orderMap.get(ref) || '', baseUniqueNo).forEach((list) => {
           list.sort((a: any, b: any) => String(a.inward_no || a.id).localeCompare(String(b.inward_no || b.id)));
           const first = list[0];
           const parts = Array.from(new Set(list.map((x: any) => (x.product_name ? `${x.product_name} · ${x.part_name}` : x.part_name)).filter(Boolean)));
           const firstRef = orderMap.get(first.sales_order_ref) || first.sales_order_ref || first.project_name || first.inward_no || '';
           const base = baseUniqueNo(firstRef);
-          const soMatch = (allOrders || []).find((o: any) => { const lead = String(o.lead_no || '').trim(); return lead !== '' && baseUniqueNo(lead) === base; });
+          const soMatch = (allOrders || []).find((o: any) => String(o.lead_no || '').trim() !== '' && String(o.lead_no).trim() === firstRef)
+            ?? (allOrders || []).find((o: any) => { const lead = String(o.lead_no || '').trim(); return lead !== '' && baseUniqueNo(lead) === base; });
           add({
             id: `inward_${first.id}`, stage: 'Inward', type: 'inward', refNo: soMatch?.lead_no || firstRef, customer: first.party_name,
             part: parts.slice(0, 3).join(', ') + (parts.length > 3 ? ` +${parts.length - 3} more` : ''),
             qty: list.reduce((n: number, x: any) => n + (Number(x.quantity) || 0), 0), value: list.reduce((n: number, x: any) => n + (Number(x.total_amount) || 0), 0),
             date: list.map((x: any) => x.inward_date).filter(Boolean).sort().reverse()[0] || first.inward_date, status: first.status,
-            raw: list.length > 1 ? { ...first, _groupIds: list.map((x: any) => x.id), _groupCount: list.length, _groupRows: list, _inwardNos: Array.from(new Set(list.map((x: any) => String(x.inward_no || '').trim()).filter(Boolean))) } : first,
+            raw: inwardRaw(list),
           });
         });
       }
@@ -10583,7 +10590,7 @@ export function SalesPipelinePage() {
                         <span className="mb-1 inline-block rounded bg-amber-400 px-1.5 py-px text-[9px] font-black uppercase tracking-wide text-amber-950 ring-1 ring-amber-600" title="Category TO BE RETURNED: these goods must come back. Press Returned when they are back.">To be returned</span>
                       )}
                       <h4 className="font-bold text-[13px] text-slate-900 mb-0.5 line-clamp-1">{card.customer}</h4>
-                      <p className="text-xs text-slate-800 mb-3 line-clamp-1">{card.part}</p>
+                      {card.type === 'inward' ? <InwardCardParts card={card} /> : <p className="text-xs text-slate-800 mb-3 line-clamp-1">{card.part}</p>}
                       
                       <div className="flex justify-between items-end">
                         <div>
@@ -10648,7 +10655,7 @@ export function SalesPipelinePage() {
                           {card.qtyTrack.products.slice(0, 3).map((p) => (
                             <div key={p.name} className="rounded-md border border-slate-200 bg-white/70 px-1.5 py-1">
                               <div className="flex items-center justify-between gap-1">
-                                <span className="text-[10px] font-bold text-slate-700 truncate">{p.name}</span>
+                                <span title={p.name} className="min-w-0 text-[10px] font-bold text-slate-700 break-words">{getProductBaseName(p.name) || p.name}</span>
                                 {p.rejected > 0 && <span className="text-[9px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded px-1">Rej {p.rejected}</span>}
                               </div>
                               <p className="text-[10px] text-slate-800 tabular-nums leading-tight">
@@ -10707,10 +10714,10 @@ export function SalesPipelinePage() {
                               <p className="text-[10px] font-extrabold uppercase tracking-widest text-white">Production complete</p>
                             </div>
                           )}
-                          {card.qtyTrack.products.slice(0, 3).map((p) => (
+                          {card.qtyTrack.products.map((p) => (
                             <div key={p.name} className="rounded-md border border-slate-200 bg-white/70 px-1.5 py-1">
                               <div className="flex items-center justify-between gap-1">
-                                <span className="text-[10px] font-bold text-slate-700 truncate">{p.name}</span>
+                                <span title={p.name} className="min-w-0 text-[10px] font-bold text-slate-700 break-words">{getProductBaseName(p.name) || p.name}</span>
                                 {p.rejected > 0 && <span className="text-[9px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded px-1">Rej {p.rejected}</span>}
                               </div>
                               <p className="text-[10px] text-slate-800 tabular-nums leading-tight">
@@ -10718,7 +10725,6 @@ export function SalesPipelinePage() {
                               </p>
                             </div>
                           ))}
-                          {card.qtyTrack.products.length > 3 && <p className="text-[10px] text-slate-700">+{card.qtyTrack.products.length - 3} more products</p>}
                           <QtyProgress q={card.qtyTrack} />
                         </div>
                       ) : (
