@@ -935,7 +935,7 @@ function sourceTagLabel(item: MediaLibraryItem): string {
  */
 export function MediaLibraryPicker({
   companyId, adAccountId, pageId, pageName, igId, igUsername,
-  selectedImageHash, selectedVideoId, selectedStoragePath, mode = "ad", onSelect, onError,
+  selectedImageHash, selectedVideoId, selectedStoragePath, mode = "ad", onlyKind, onSelect, onError,
 }: {
   companyId?: string;
   adAccountId: string;
@@ -947,6 +947,8 @@ export function MediaLibraryPicker({
   selectedVideoId: string;
   selectedStoragePath?: string;
   mode?: "ad" | "post";
+  /** Show only photos or only videos (Create Post: what the chosen format can use). */
+  onlyKind?: "image" | "video";
   onSelect: (picked: PickedCreativeMedia) => void;
   onError?: (msg: string) => void;
 }) {
@@ -967,7 +969,20 @@ export function MediaLibraryPicker({
     { enabled: !!companyId },
   );
 
-  const grouped = lib.data?.items ?? { db: [], meta_account: [], instagram: [], facebook_page: [] };
+  const isPost = mode === "post";
+  const loaded = lib.data?.items ?? { db: [], meta_account: [], instagram: [], facebook_page: [] };
+  // A post needs a file it can send, of the kind the format takes; the ad library belongs to the Ads page only.
+  const usable = (list: MediaLibraryItem[]) => list.filter((item) =>
+    (!onlyKind || item.kind === onlyKind) && (!isPost || Boolean(item.storage_path || (item.media_url
+      // an old ad video kept only as its cover picture cannot be posted as a video
+      && !(item.kind === "video" && item.media_url === item.thumbnail_url)))));
+  const grouped = {
+    instagram: usable(loaded.instagram),
+    facebook_page: usable(loaded.facebook_page),
+    db: usable(loaded.db),
+    meta_account: isPost ? [] : usable(loaded.meta_account),
+  };
+  const things = onlyKind === "image" ? "photos" : onlyKind === "video" ? "videos" : "photos or videos";
   const errors = lib.data?.errors ?? {};
   const allItems = [
     ...grouped.instagram,
@@ -979,7 +994,7 @@ export function MediaLibraryPicker({
   const sourceList = tab === "all" ? allItems : (grouped[tab] ?? []);
   const needle = q.trim().toLowerCase();
   const visible = sourceList.filter((item) => {
-    if (kindFilter !== "all" && item.kind !== kindFilter) return false;
+    if (!onlyKind && kindFilter !== "all" && item.kind !== kindFilter) return false;
     if (!needle) return true;
     return `${item.title} ${item.caption} ${item.badge ?? ""}`.toLowerCase().includes(needle);
   });
@@ -989,7 +1004,7 @@ export function MediaLibraryPicker({
     { key: "instagram", label: igUsername ? `Instagram (@${igUsername})` : "Instagram", count: grouped.instagram.length },
     { key: "facebook_page", label: pageName ? `FB Page (${pageName})` : "Facebook Page", count: grouped.facebook_page.length },
     { key: "db", label: "DB & Uploads", count: grouped.db.length },
-    { key: "meta_account", label: "Meta Ad Library", count: grouped.meta_account.length },
+    ...(isPost ? [] : [{ key: "meta_account" as const, label: "Meta Ad Library", count: grouped.meta_account.length }]),
   ];
 
   function isSelected(item: MediaLibraryItem): boolean {
@@ -1143,11 +1158,11 @@ export function MediaLibraryPicker({
           <Input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Filter photos or videos by name or caption..."
+            placeholder={`Filter ${things} by name or caption...`}
             className="pl-8 text-xs"
           />
         </div>
-        <div className="inline-flex rounded-lg bg-white p-0.5 text-xs ring-1 ring-line">
+        {onlyKind ? null : <div className="inline-flex rounded-lg bg-white p-0.5 text-xs ring-1 ring-line">
           {(["all", "image", "video"] as const).map((k) => (
             <button
               key={k}
@@ -1160,7 +1175,7 @@ export function MediaLibraryPicker({
               {k === "all" ? "All" : k === "image" ? "Photos" : "Videos"}
             </button>
           ))}
-        </div>
+        </div>}
       </div>
 
       {localError ? <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{localError}</p> : null}
@@ -1169,7 +1184,7 @@ export function MediaLibraryPicker({
 
       {lib.loading && !lib.data ? (
         <p className="flex items-center gap-2 py-4 text-xs text-ink-3">
-          <Loader2 className="size-4 animate-spin" /> Loading photos &amp; videos from DB, Meta, Facebook Page &amp; Instagram...
+          <Loader2 className="size-4 animate-spin" /> Loading {things} from {isPost ? "Instagram, Facebook Page & your uploads" : "DB, Meta, Facebook Page & Instagram"}...
         </p>
       ) : !visible.length ? (
         <div className="rounded-lg bg-white p-4 text-center text-xs text-ink-3 ring-1 ring-line/60">
@@ -1177,7 +1192,7 @@ export function MediaLibraryPicker({
             ? "No linked Instagram Business account detected on this Facebook Page yet."
             : tab === "facebook_page" && !pageId
               ? "Choose a Facebook Page first to list its posted photos and videos."
-              : "No matching photos or videos found in this library yet."}
+              : `No matching ${things} found in this library yet.`}
         </div>
       ) : (
         <div className="grid max-h-72 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2 md:grid-cols-3">
@@ -1206,7 +1221,7 @@ export function MediaLibraryPicker({
                     </div>
                   )}
                   <span className="absolute left-1.5 top-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                    {sourceTagLabel(item)}
+                    {isPost && item.source === "db" && (item.badge === "Saved Ad" || item.badge === "Campaign Draft") ? "Saved media" : sourceTagLabel(item)}
                   </span>
                   <span className="absolute right-1.5 top-1.5 inline-flex items-center gap-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                     {item.kind === "video" ? <Video className="size-2.5" /> : <ImageIcon className="size-2.5" />}
@@ -1236,7 +1251,7 @@ export function MediaLibraryPicker({
                     onClick={() => void pick(item)}
                     icon={active ? <Check className="size-3.5" /> : undefined}
                   >
-                    {busy ? "Preparing..." : active ? "Selected" : "Run as ad"}
+                    {busy ? "Preparing..." : active ? "Selected" : !isPost ? "Run as ad" : item.kind === "video" ? "Use this video" : "Use this photo"}
                   </Button>
                 </div>
               </div>

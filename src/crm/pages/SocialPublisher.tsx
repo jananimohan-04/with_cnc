@@ -26,7 +26,8 @@ import { formatDateTime, formatRelative } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../providers/AuthProvider";
 import { useToast } from "../providers/ToastProvider";
-import { MediaLibraryPicker, MetaAdPreview, type PickedCreativeMedia } from "../components/MetaWizardParts";
+import { SocialPostPreview } from "../components/SocialPostPreview";
+import { MediaLibraryPicker, type PickedCreativeMedia } from "../components/MetaWizardParts";
 import { PageGuide } from "../components/ui/PageGuide";
 import { Badge, Button, Card, CardHeader, EmptyState, Field, Input, Select, Textarea } from "../components/ui/primitives";
 import { CHANNEL_LOOK, type ChannelKey } from "../integrations/additional/registry";
@@ -109,6 +110,12 @@ const FORMATS: { key: PostFormat; label: string; hint: string; icon: typeof File
   { key: "reel", label: "Reel", hint: "Short vertical video (FB / IG)", icon: Clapperboard },
   { key: "story", label: "Story", hint: "24h full-screen photo or video", icon: Sparkles },
 ];
+
+/** The only kind of file a format can use; a Story takes both. */
+function kindForFormat(format: PostFormat): "image" | "video" | undefined {
+  if (format === "story") return undefined;
+  return format === "video" || format === "reel" ? "video" : "image";
+}
 
 const BRAND_MARK: Record<string, { mark: string; bg: string; fg: string }> = {
   facebook: { mark: "f", bg: "#1877F2", fg: "#ffffff" },
@@ -269,6 +276,12 @@ export default function SocialPublisher() {
   function switchFormat(next: PostFormat) {
     setPostKind(next);
     setResults(null);
+    // A photo cannot go out as a Reel, nor a video as a Photo: drop attached media the new format cannot use
+    const needs = kindForFormat(next);
+    if (needs && mediaKind && mediaKind !== needs) {
+      clearMedia();
+      toast.info(`The attached ${mediaKind === "video" ? "video" : "photo"} was removed: ${FORMATS.find((f) => f.key === next)?.label} needs a ${needs === "video" ? "video" : "photo"}.`);
+    }
     // Keep only channels that support this format
     setSelectedProviders((prev) => prev.filter((k) => {
       const ch = channelMap.get(k);
@@ -641,7 +654,9 @@ export default function SocialPublisher() {
                         ? "Upload an MP4/MOV/WebM video (up to 250 MB) or pick an existing Reel/Video."
                         : postKind === "photo"
                           ? "Upload a JPG/PNG/WebP image (up to 30 MB) or pick from your library."
-                          : "Upload a photo or video, pick from Instagram/Facebook/CRM Library, or paste a public URL."}
+                          : postKind === "post"
+                            ? "Add a photo if you want one: upload it, pick from your library, or paste a public URL."
+                            : "Upload a photo or video, pick from your library, or paste a public URL."}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -704,6 +719,7 @@ export default function SocialPublisher() {
                     selectedVideoId=""
                     selectedStoragePath={storagePath}
                     mode="post"
+                    onlyKind={kindForFormat(postKind)}
                     onSelect={applyLibraryMedia}
                     onError={(msg) => toast.error(msg)}
                   />
@@ -896,24 +912,16 @@ export default function SocialPublisher() {
               <p className="text-xs font-bold uppercase tracking-wider text-ink-3">Live Preview</p>
               <Badge tone="neutral">{postKind.toUpperCase()}</Badge>
             </div>
-            <MetaAdPreview
-              adAccountId=""
-              pageId={selectedFbAccount?.id ?? ""}
+            <SocialPostPreview
+              format={postKind}
+              platforms={selectedProviders}
               pageName={selectedFbAccount?.name ?? selectedChannels[0]?.account_name ?? "Your Page"}
-              instagramActorId={selectedIgAccount?.id ?? ""}
               instagramUsername={selectedIgAccount?.name?.replace(/^@/, "") ?? "yourhandle"}
-              objective="OUTCOME_TRAFFIC"
-              mediaKind={mediaKind === "video" ? "video" : "image"}
-              previewUrl={previewUrl || undefined}
-              thumbnailUrl={coverUrl || undefined}
-              imageName={mediaName}
-              videoName={mediaName}
-              primaryText={caption}
-              headline={title}
-              description=""
-              callToAction="LEARN_MORE"
+              mediaKind={mediaKind ?? kindForFormat(postKind) ?? "image"}
+              mediaUrl={previewUrl}
+              coverUrl={coverUrl}
+              caption={caption}
               link={link}
-              compact
             />
           </Card>
 
