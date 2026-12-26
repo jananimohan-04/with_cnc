@@ -33,6 +33,9 @@ const WebForms = lazy(() => import("./pages/WebForms"));
 const WebFormEditor = lazy(() => import("./pages/WebFormEditor"));
 const CustomerRequests = lazy(() => import("./pages/CustomerRequests"));
 const Conversions = lazy(() => import("./pages/Conversions"));
+const Products = lazy(() => import("./pages/Products"));
+const Quotations = lazy(() => import("./pages/Quotations"));
+const QuoteEditor = lazy(() => import("./pages/QuoteEditor"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 function RoutePending() {
@@ -99,6 +102,46 @@ export function CrmApp() {
             <Lazy>
               <RequirePermission anyOf={[PERMISSIONS.LEAD_READ]}>
                 <Pipeline />
+              </RequirePermission>
+            </Lazy>
+          }
+        />
+        <Route
+          path="products"
+          element={
+            <Lazy>
+              <RequirePermission anyOf={[PERMISSIONS.LEAD_READ]}>
+                <Products />
+              </RequirePermission>
+            </Lazy>
+          }
+        />
+        <Route
+          path="quotations"
+          element={
+            <Lazy>
+              <RequirePermission anyOf={[PERMISSIONS.LEAD_READ]}>
+                <Quotations />
+              </RequirePermission>
+            </Lazy>
+          }
+        />
+        <Route
+          path="quotations/new"
+          element={
+            <Lazy>
+              <RequirePermission anyOf={[PERMISSIONS.LEAD_READ]}>
+                <QuoteEditor />
+              </RequirePermission>
+            </Lazy>
+          }
+        />
+        <Route
+          path="quotations/:quoteId"
+          element={
+            <Lazy>
+              <RequirePermission anyOf={[PERMISSIONS.LEAD_READ]}>
+                <QuoteEditor />
               </RequirePermission>
             </Lazy>
           }

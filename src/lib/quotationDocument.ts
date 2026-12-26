@@ -42,6 +42,8 @@ export interface QuoteDoc {
   copyLabel?: string;
   /** Invoices: pad the item table with numbered blank rows up to this many. */
   minRows?: number;
+  /** CRM quotations: a detail missing from the company profile stays blank (no sample details), and 0% GST prints no tax lines. */
+  noSampleDetails?: boolean;
 }
 
 /** GST state codes (first two digits of a GSTIN) for "Place of Supply". */
@@ -532,7 +534,7 @@ async function buildQuotePdfOnce(
 
   const displayCompanyName = (seller?.name || doc.sellerName || 'ARGUS TECHNOLOGIES').trim().toUpperCase();
   // Invoices print only the issuing company's own details, never sample defaults.
-  const noDefaults = doc.kind === 'invoice' || doc.kind === 'dc';
+  const noDefaults = doc.kind === 'invoice' || doc.kind === 'dc' || !!doc.noSampleDetails;
   const orgGstin = seller?.gstin || (noDefaults ? '-' : '33CZEPS8675J1ZN');
   const orgPhones = seller?.phones && seller.phones.filter(Boolean).length > 0 ? seller.phones.filter(Boolean) : (noDefaults ? [] : ['9092992995', '99444 84944']);
   const orgAddress = seller?.address || (noDefaults ? '' : 'SF NO.515, Bharathiyar Road, Maniyakaranpalayam, Ganapathy (PO), Coimbatore - 641 006.');
@@ -598,13 +600,14 @@ async function buildQuotePdfOnce(
 
   const t = doc.totalsOverride || calcTotals(doc.lines, doc.tax);
   const subtotalAll = t.subtotal;
-  const halfTaxAmount = t.cgst || (subtotalAll * (Number(doc.tax.cgst) || 9) / 100);
+  const noTax = !!doc.noSampleDetails && !(t.cgst > 0 || t.sgst > 0 || t.igst > 0);
+  const halfTaxAmount = noTax ? 0 : t.cgst || (subtotalAll * (Number(doc.tax.cgst) || 9) / 100);
   const taxAmount = (t.cgst + t.sgst + t.igst) || (halfTaxAmount * 2);
   const exactGrandTotal = subtotalAll + taxAmount;
   const roundedGrandTotal = doc.totalsOverride ? t.total : Math.round(t.total || exactGrandTotal);
   const roundOff = t.roundOff !== undefined ? t.roundOff : (roundedGrandTotal - exactGrandTotal);
   const taxLines: [string, string][] = [];
-  if (isDc) { /* a challan carries no tax */ } else if (!(t.igst > 0) || t.cgst > 0 || t.sgst > 0) {
+  if (isDc || noTax) { /* a challan carries no tax */ } else if (!(t.igst > 0) || t.cgst > 0 || t.sgst > 0) {
     taxLines.push([`Add: CGST ${doc.tax.cgst || 9}% :`, `Rs. ${formatNumber(halfTaxAmount)}`]);
     taxLines.push([`Add: SGST ${doc.tax.sgst || 9}% :`, `Rs. ${formatNumber(t.sgst || halfTaxAmount)}`]);
   }

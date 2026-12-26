@@ -45,7 +45,7 @@ const TABLE_MENUS = [
   [/^cnc_bank_transactions$|^cnc_bank_settings$/, ['bank-entry']],
   [/^journal_entr|^chart_of_accounts$/, ['ledger']],
   [/^cnc_opening_entries$/, ['opening-balances']],
-  [/^crm_leads$|^crm_lead_notes$|^crm_lead_activities$|^crm_csv_imports$/, ['crm-leads', 'crm-pipeline'], 'leads-crm'],
+  [/^crm_leads$|^crm_lead_notes$|^crm_lead_activities$|^crm_csv_imports$|^crm_products$|^crm_quotes$/, ['crm-leads', 'crm-pipeline'], 'leads-crm'],
   [/^crm_follow_ups$/, ['crm-follow-ups', 'crm-leads'], 'leads-crm'],
   [/^crm_campaigns$|^crm_ad_|^crm_ads$|^crm_campaign_metrics_daily$|^crm_lead_forms$/, ['crm-campaigns'], 'leads-crm'],
   [/^crm_web_forms$/, ['crm-web-forms'], 'leads-crm'],
@@ -106,7 +106,7 @@ const TABLES = `additional_external_lead_events additional_integration_logs addi
   company_sent_emails company_users crm_ad_accounts crm_ad_sets crm_ads crm_audit_logs crm_automation_logs crm_automation_outbox
   crm_automation_rules crm_campaign_metrics_daily crm_campaigns crm_conversations crm_conversion_events crm_csv_imports crm_follow_ups
   crm_integration_logs crm_lead_activities crm_lead_forms crm_lead_notes crm_leads crm_members crm_messages crm_notification_prefs
-  crm_notifications crm_portal_links crm_portal_requests crm_web_forms digital_store_items digital_store_orders digital_stores
+  crm_notifications crm_portal_links crm_portal_requests crm_products crm_quotes crm_web_forms digital_store_items digital_store_orders digital_stores
   email_integration_permissions erp_access_packages erp_ai_app_links erp_audit_events financial_years help_questions inventory_categories
   inventory_source_baselines journal_entries journal_entry_lines library_content_items library_contents market_rates mind_map_edges
   mind_map_members mind_map_nodes mind_maps pipeline_trash pipeline_trash_settings planned_workings portal_profiles process_costing

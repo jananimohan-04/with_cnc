@@ -21,6 +21,8 @@ import { SOURCE_LABELS, STATUS_LABELS, type FollowUp, type Lead, type LeadStatus
 import { Button, Card, EmptyState, ErrorState, Field, Input, Skeleton, StatusBadge } from "../components/ui/primitives";
 import { Modal } from "../components/ui/Modal";
 import { Avatar } from "../components/layout/Shell";
+import { QuoteOnCard, type QuoteList } from "../components/QuoteBits";
+import type { CrmQuoteRow } from "../lib/quotes";
 import { displayName, formatDateTime, formatDue, formatRelative } from "../lib/format";
 
 interface ListPayload {
@@ -108,10 +110,12 @@ const inrShort = (n: number) =>
   n >= 1e7 ? `₹${(n / 1e7).toFixed(n >= 1e8 ? 0 : 1)}Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(n >= 1e6 ? 0 : 1)}L` : inr(n);
 
 // ================================================================== one card
-function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd, onNext, onLost, onHover, onDocType, onDemoDate, onCall, where }: {
+function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd, onNext, onLost, onHover, onDocType, onDemoDate, onCall, where, quotes }: {
   lead: Lead;
   /** where the planned demo happens (address or meeting link) */
   where?: DemoWhere | null;
+  /** the quotations and proformas made for this lead, newest first */
+  quotes?: CrmQuoteRow[];
   stage: Stage;
   movable: boolean;
   busy: boolean;
@@ -129,6 +133,7 @@ function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd
 }) {
   const overdue = lead.next_follow_up_at && new Date(lead.next_follow_up_at) < new Date();
   const next = stage.next ? STAGES.find((s) => s.key === stage.next) : undefined;
+  const docKind = lead.status === "proforma" ? "proforma" as const : "quotation" as const;
   // the column already says the stage; a tag only where the column holds several stages
   const showStatus = (stage.key === "leads") || (stage.key === "docs" && !DOC_TYPES.some((d) => d.status === lead.status));
 
@@ -195,6 +200,7 @@ function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd
           })}
         </div>
       ) : null}
+      {stage.key === "docs" ? <QuoteOnCard lead={lead} kind={docKind} latest={quotes?.find((q) => q.kind === docKind)} /> : null}
 
       <div className="mt-2 flex items-center justify-between gap-2">
         <span className="flex min-w-0 items-center gap-1.5">
@@ -285,6 +291,12 @@ export default function Pipeline() {
     for (const f of demos.data?.data ?? []) if (!map.has(f.lead_id)) map.set(f.lead_id, f);
     return map;
   }, [demos.data]);
+  const quoteList = useAsync<QuoteList>((signal) => api.get("/quotes", undefined, { signal }), []);
+  const quotesByLead = useMemo(() => {
+    const map = new Map<string, CrmQuoteRow[]>();
+    for (const q of quoteList.data?.data ?? []) if (q.lead_id) map.set(q.lead_id, [...(map.get(q.lead_id) ?? []), q]);
+    return map;
+  }, [quoteList.data]);
   const whereOf = useCallback((lead: Lead) => parseDemo(demoByLead.get(lead.id)?.description).where, [demoByLead]);
 
   const columns = useMemo(() => {
@@ -663,6 +675,7 @@ export default function Pipeline() {
                         onDocType={(status) => void saveMove(lead, status, stage, fullIndex(stage.key, index))}
                         onDemoDate={() => openDemo(lead, null)}
                         where={stage.key === "demo" ? whereOf(lead) : null}
+                        quotes={quotesByLead.get(lead.id)}
                         onCall={() => void claimOnCall(role, lead).then((mine) => { if (mine) void board.refetch(); })}
                       />
                     </div>

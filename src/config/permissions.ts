@@ -81,6 +81,12 @@ export const REPORT_MENUS: SubMenu[] = [
   { key: 'report-pipeline', label: 'Pipeline Report', path: '/reports/pipeline-report' },
 ];
 
+/** CRM pages that come with a menu already given: open to anyone who has one of these CRM menus. */
+export const CRM_SHARED_PAGES: Record<string, string[]> = {
+  '/crm/products': ['crm-pipeline', 'crm-leads'],
+  '/crm/quotations': ['crm-pipeline', 'crm-leads'],
+};
+
 /** The menu inside a heading that a path belongs to (the longest matching path wins; "/crm" only matches itself). */
 export function subMenuForPath(menus: SubMenu[], pathname: string): SubMenu | undefined {
   const clean = pathname.replace(/\/+$/, '') || '/';

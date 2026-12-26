@@ -17,6 +17,7 @@ import { webFormRoutes } from './webForms';
 import { customerPortalRoutes } from './customerPortal';
 import { conversionRoutes } from './conversions';
 import { insightRoutes } from './insights';
+import { quoteRoutes } from './quotes';
 
 export const routes: Route[] = [
   ...accountRoutes,
@@ -36,4 +37,5 @@ export const routes: Route[] = [
   ...webFormRoutes,
   ...customerPortalRoutes,
   ...conversionRoutes,
+  ...quoteRoutes,
 ];

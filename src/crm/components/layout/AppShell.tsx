@@ -8,7 +8,7 @@ import { api } from "../../lib/api";
 import { can, PERMISSIONS } from "../../lib/permissions";
 import { useCompanyLabels } from "../../lib/companyLabels";
 import { useAuth as useBiAuth } from "@/contexts/AuthContext";
-import { CRM_MENUS, subMenuForPath } from "@/config/permissions";
+import { CRM_MENUS, CRM_SHARED_PAGES, subMenuForPath } from "@/config/permissions";
 
 /** Each CRM menu can be given on its own (BI > Access Management, under CRM): a menu not given opens the first one that is. */
 function CrmMenuGate({ children }: { children: ReactNode }) {
@@ -16,7 +16,8 @@ function CrmMenuGate({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   if (permissions === null) return <>{children}</>;
   const menu = subMenuForPath(CRM_MENUS, pathname);
-  if (!menu || canView(menu.key)) return <>{children}</>;
+  const shared = Object.entries(CRM_SHARED_PAGES).find(([p]) => pathname === p || pathname.startsWith(`${p}/`))?.[1];
+  if (shared ? shared.some(canView) : !menu || canView(menu.key)) return <>{children}</>;
   const other = CRM_MENUS.find((m) => canView(m.key));
   if (other) return <Navigate to={other.path} replace />;
   return <EmptyState icon={<Building2 className="size-6" />} title="No CRM menu is given to you" description="Ask your administrator to give you a CRM menu in Access Management." />;

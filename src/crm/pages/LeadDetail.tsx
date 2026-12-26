@@ -54,6 +54,7 @@ import { CALL_OUTCOMES } from "../lib/contact";
 import { PageHeader } from "../components/ui/pagebits";
 import { AiSuggestionCard, LeadScoreCard } from "../components/LeadInsights";
 import { LeadPortalCard } from "../components/LeadPortalCard";
+import { LeadQuotesCard } from "../components/QuoteBits";
 import {
   displayName,
   formatDateTime,
@@ -738,6 +739,7 @@ export default function LeadDetail() {
             notes={notes.data ?? []}
             onChanged={() => { void activity.refetch(); void notes.refetch(); void lead.refetch(); }}
           />
+          <LeadQuotesCard lead={record} />
           <LeadPortalCard lead={record} onChanged={() => { void activity.refetch(); }} />
           <Card>
             <CardHeader title="Ownership" />

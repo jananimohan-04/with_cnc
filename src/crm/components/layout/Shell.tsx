@@ -27,10 +27,12 @@ import {
   FileText,
   Globe,
   Target,
+  Package,
+  ReceiptText,
 } from "lucide-react";
 import { useAuth } from "../../providers/AuthProvider";
 import { useAuth as useBiAuth } from "@/contexts/AuthContext";
-import { CRM_MENUS } from "@/config/permissions";
+import { CRM_MENUS, CRM_SHARED_PAGES } from "@/config/permissions";
 import { initials, hueFor } from "../../lib/format";
 import { ROLE_LABELS } from "../../lib/types";
 import { can, PERMISSIONS } from "../../lib/permissions";
@@ -198,6 +200,8 @@ export function Sidebar({
     { to: "/crm/my-day", label: "My Day", icon: Sun },
     { to: "/crm/leads", label: "Leads", icon: Contact },
     { to: "/crm/pipeline", label: "Sales Pipeline", icon: GitBranch },
+    { to: "/crm/products", label: "Products", icon: Package },
+    { to: "/crm/quotations", label: "Quotations", icon: ReceiptText },
     { to: "/crm/campaigns", label: "Campaign Manager", icon: Megaphone },
     { to: "/crm/posts", label: "Create Post", icon: SquarePen },
     { to: "/crm/web-forms", label: "Web Forms", icon: FileText },
@@ -223,7 +227,8 @@ export function Sidebar({
   const visible = items.filter(
     (item) => (!["/crm/integrations", "/crm/web-forms", "/crm/conversions"].includes(item.to) || can(role, PERMISSIONS.INTEGRATION_READ))
       && (item.to !== "/crm/audit-log" || can(role, PERMISSIONS.AUDIT_READ))
-      && (bi.permissions === null || !menuKey.has(item.to) || bi.canView(menuKey.get(item.to)!)),
+      && (bi.permissions === null || !menuKey.has(item.to) || bi.canView(menuKey.get(item.to)!))
+      && (bi.permissions === null || !CRM_SHARED_PAGES[item.to] || CRM_SHARED_PAGES[item.to].some((k) => bi.canView(k))),
   );
 
   const name = profile?.full_name || user?.email || "Account";
