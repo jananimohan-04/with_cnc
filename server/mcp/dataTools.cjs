@@ -11,8 +11,10 @@
    - Every call is written to the Audit Log under the person's name (routes.cjs → erp_log_ai_event). */
 
 const NAME = /^[a-z_][a-z0-9_]{0,62}$/i;
-const SECRET_TABLE = /token|secret|oauth|credential|api_key|apikey|password|webhook_key|_keys?$|vault/i;
-const SECRET_COL = /token|secret|password|passwd|api_key|apikey|private_key|refresh|access_key|client_secret|(^|_)otp(_|$)|pin_hash|password_hash|token_hash/i;
+const SECRET_TABLE = new RegExp('token|secret|oauth|credential|api_key|apikey|password|webhook_key|_keys?$|vault'
+  // where companies keep their mail, payment, AI and social media connections
+  + '|_connections$|connected_accounts$|_events_raw$|webhook_events$|^crm_(app_)?settings$|^crm_conversion_settings$|^digital_store_(payment|mail)$|^company_(email_accounts|ai_settings)$|^adviser_user_mail$', 'i');
+const SECRET_COL = /_enc$|(^|_)pass(_|$)|token|secret|password|passwd|api_key|apikey|private_key|refresh|access_key|client_secret|(^|_)otp(_|$)|pin_hash|password_hash|token_hash/i;
 const BIG_CHANGE = 25;
 const todayIso = () => new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
 const OPS = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'like', 'ilike', 'is', 'in', 'contains'];
@@ -85,16 +87,38 @@ const menusOf = (table) => {
 const ACTION_WORD = { view: 'view', create: 'add', edit: 'change', delete: 'delete' };
 const isAdmin = (r) => r.role === 'SUPER_ADMIN' || r.role === 'COMPANY_ADMIN';
 
+/* What people call a table -> its real name, so asking for "tenant" finds the companies. */
+const ALSO = [[/tenant|compan|workspace|organi[sz]ation/, ['companies']], [/user|staff|login|member|people/, ['company_users']], [/employee|worker/, ['bi_attendance_employees', 'company_users']],
+  [/permission|access|right/, ['user_module_permissions']], [/customer|client/, ['cnc_customers']], [/audit|history|log/, ['erp_audit_events']]];
+
 /* The tables list_tables offers (each still only within the person's menus). Other names work too when given exactly. */
-const TABLES = `cnc_enquiries cnc_quotations cnc_sales_orders cnc_deliveries cnc_invoices cnc_invoice_items cnc_inwards cnc_customers cnc_suppliers
-  cnc_purchase_history cnc_purchase_orders cnc_purchase_order_items cnc_material_requests cnc_goods_receipts cnc_goods_receipt_items cnc_raw_materials
-  cnc_stock_movements cnc_warehouses cnc_warehouse_locations cnc_warehouse_zones cnc_work_orders cnc_work_order_operations cnc_job_cards
-  cnc_production_batches cnc_operation_plans cnc_scheduled_tasks cnc_machines cnc_processes cnc_parts cnc_part_routings cnc_part_routing_steps
-  cnc_routing cnc_bom cnc_costing_sheets cnc_bank_transactions cnc_opening_entries cnc_cost_to_company cnc_pipeline_comments chart_of_accounts
-  crm_leads crm_lead_notes crm_follow_ups crm_campaigns crm_ads crm_web_forms crm_conversations crm_messages crm_portal_requests tele_calls
-  tele_contacts tele_followups sim_calls bi_attendance_employees bi_attendance_records bi_attendance_leaves clarity_tasks clarity_goals mind_maps
-  mind_map_nodes library_contents product_plans sales_site_visits digital_store_items digital_store_orders retail_store_orders support_tickets
-  market_rates`.split(/\s+/).sort();
+const TABLES = `additional_external_lead_events additional_integration_logs additional_social_messages additional_social_metrics additional_social_posts
+  additional_social_reviews bi_attendance_audit_logs bi_attendance_employees bi_attendance_kiosks bi_attendance_leaves bi_attendance_records
+  bi_attendance_settings bi_chat_attachments bi_chat_calls bi_chat_conversations bi_chat_meeting_participants bi_chat_meetings
+  bi_chat_message_receipts bi_chat_messages bi_chat_notifications bi_chat_participants chart_of_accounts clarity_goals clarity_lines
+  clarity_statements clarity_tasks cnc_bank_settings cnc_bank_transactions cnc_bom cnc_company_profiles cnc_cost_to_company cnc_costing_sheets
+  cnc_customers cnc_dc_categories cnc_dc_processes cnc_deliveries cnc_disabled_modules cnc_drawing_versions cnc_enquiries
+  cnc_goods_receipt_items cnc_goods_receipts cnc_invoice_items cnc_invoices cnc_inwards cnc_job_cards cnc_job_descriptions cnc_machines
+  cnc_material_requests cnc_opening_entries cnc_operation_plans cnc_part_routing_steps cnc_part_routings cnc_parts cnc_pipeline_comments
+  cnc_processes cnc_production_batches cnc_purchase_history cnc_purchase_order_items cnc_purchase_orders cnc_quotations cnc_raw_materials
+  cnc_retail_sync_logs cnc_routing cnc_sales_orders cnc_scheduled_tasks cnc_stock_movements cnc_suppliers cnc_user_job_descriptions
+  cnc_warehouse_locations cnc_warehouse_zones cnc_warehouses cnc_work_order_operations cnc_work_orders companies company_received_emails
+  company_sent_emails company_users crm_ad_accounts crm_ad_sets crm_ads crm_audit_logs crm_automation_logs crm_automation_outbox
+  crm_automation_rules crm_campaign_metrics_daily crm_campaigns crm_conversations crm_conversion_events crm_csv_imports crm_follow_ups
+  crm_integration_logs crm_lead_activities crm_lead_forms crm_lead_notes crm_leads crm_members crm_messages crm_notification_prefs
+  crm_notifications crm_portal_links crm_portal_requests crm_web_forms digital_store_items digital_store_orders digital_stores
+  email_integration_permissions erp_access_packages erp_ai_app_links erp_audit_events financial_years help_questions inventory_categories
+  inventory_source_baselines journal_entries journal_entry_lines library_content_items library_contents market_rates mind_map_edges
+  mind_map_members mind_map_nodes mind_maps pipeline_trash pipeline_trash_settings planned_workings portal_profiles process_costing
+  product_costing product_plans retail_roles retail_store_orders sales_site_visits sim_call_reports sim_call_shares sim_calls sim_lines
+  sim_settings sim_upload_tickets support_access_log support_demo_videos support_notifications support_ticket_attachments
+  support_ticket_comments support_tickets support_video_companies tele_agents tele_audit tele_call_notes tele_calls tele_contacts
+  tele_followups tele_numbers tele_recordings tele_routing_rules tele_settings user_module_permissions`.split(/\s+/).sort();
+/* ... and the ones asked about most, whose columns list_tables shows first */
+const MAIN = `companies company_users cnc_enquiries cnc_quotations cnc_sales_orders cnc_inwards cnc_deliveries cnc_invoices cnc_customers cnc_suppliers
+  cnc_purchase_orders cnc_raw_materials cnc_work_orders cnc_job_cards cnc_scheduled_tasks cnc_machines cnc_parts cnc_bank_transactions crm_leads
+  crm_follow_ups sim_calls bi_attendance_employees bi_attendance_records support_tickets`.split(/\s+/);
+const MAX_READ = 20000;     // rows summarize_rows reads at most
 const MAX_DESCRIBED = 24;   // tables whose columns list_tables reads in one go
 
 module.exports = function dataTools({ rightsFor }) {
@@ -213,6 +237,23 @@ module.exports = function dataTools({ rightsFor }) {
     if (r.error) throw new Error(dbError(r.error));
     return r.count || 0;
   }
+  /** Every row a query reaches, read 1,000 at a time (the database gives no more in one go), up to MAX_READ. */
+  async function everyRow(p, table, build) {
+    const def = await tableOf(p, table);
+    const rows = [];
+    let total = 0;
+    while (rows.length < MAX_READ) {
+      let q = build(p.db.from(table).select('*', { count: 'exact' }));
+      if (has(def, 'id')) q = q.order('id');   // a fixed order, so no row is read twice or missed between pages
+      const r = await q.range(rows.length, rows.length + 999);
+      if (r.error) throw new Error(dbError(r.error));
+      const got = r.data || [];
+      total = r.count ?? rows.length + got.length;
+      rows.push(...got);
+      if (!got.length || rows.length >= total) break;
+    }
+    return { rows, total };
+  }
   function needFilter(a) {
     if ((!Array.isArray(a.filters) || !a.filters.length) && !str(a.search)) throw new Error('Give filters (e.g. [{ "column": "id", "op": "eq", "value": "..." }]) so only the intended rows change.');
   }
@@ -232,12 +273,14 @@ module.exports = function dataTools({ rightsFor }) {
 
   return [
     tool('list_tables', 'List data tables', 'The Argus BI tables the signed-in person may use (only those of their switched-on menus), their columns, and what they may do in each (view, add, change, delete). Call this first for every add, edit or delete request, then use insert_rows, update_rows or delete_rows. A Schedule Log or Actual Timeline entry is normally cnc_scheduled_tasks with mode actual.', {
-      contains: { type: 'string', description: 'Only tables whose name contains this, e.g. "customer", "invoice", "contact", "supplier".' },
+      contains: { type: 'string', description: 'Only tables whose name contains this, e.g. "customer", "invoice", "supplier", "tenant", "user". Use it whenever the table you need shows no columns.' },
     }, async (p, a) => {
       const r = await rightsFor(p);
       if (!r.active) return { error: 'This sign-in has no access to Argus BI. Ask your administrator.' };
       const want = str(a.contains).toLowerCase();
-      const names = TABLES.filter((t) => (!want || t.includes(want)) && !SECRET_TABLE.test(t) && allowed(r, t, 'view'));
+      const also = new Set(want ? ALSO.filter(([re]) => re.test(want)).flatMap(([, t]) => t) : []);
+      const names = TABLES.filter((t) => (!want || t.includes(want) || also.has(t)) && !SECRET_TABLE.test(t) && allowed(r, t, 'view'))
+        .sort((x, y) => (MAIN.includes(y) - MAIN.includes(x)) || (MAIN.indexOf(x) - MAIN.indexOf(y)));
       const defs = new Map();
       const read = names.slice(0, MAX_DESCRIBED);
       for (let i = 0; i < read.length; i += 8) {
@@ -249,6 +292,7 @@ module.exports = function dataTools({ rightsFor }) {
           return { table: t, columns: !d ? 'call list_tables with contains to see them' : d.open ? 'no rows to read the columns from yet' : Object.entries(d.columns).map(([c, x]) => `${c}: ${x.type}`),
             you_may: ['view', 'create', 'edit', 'delete'].filter((x) => allowed(r, t, x)).map((x) => ACTION_WORD[x]) };
         }),
+        ...(want && !names.length ? { all_table_names: TABLES.filter((t) => allowed(r, t, 'view')) } : {}),
         note: 'Only the tables of your switched-on menus are listed; rows are limited to your company. Columns holding secrets are not listed.',
       };
     }, RO),
@@ -269,6 +313,62 @@ module.exports = function dataTools({ rightsFor }) {
       const r = await q.limit(n);
       if (r.error) throw new Error(dbError(r.error));
       return { table: a.table, total_matching: r.count ?? (r.data || []).length, showing: (r.data || []).length, rows: (r.data || []).map(clean) };
+    }, RO, ['table']),
+
+    tool('list_companies', 'Companies (tenants) in Argus BI', 'How many companies / tenants are registered in the Argus BI system, and which: name, status (Active / Inactive), city, users, demo or not, since when. Use this for "how many tenants / companies / clients use BI". A Super Admin gets every company of the system; a Company Admin only their own. These are NOT the customers of a company (list_customers).', {
+      status: { type: 'string', description: 'Only this status, e.g. Active or Inactive.' },
+    }, async (p, a) => {
+      const no = await gate(p, 'companies', 'view'); if (no) return no;
+      const r = await rightsFor(p);
+      const [c, u] = await Promise.all([everyRow(p, 'companies', (q) => q), everyRow(p, 'company_users', (q) => q).catch(() => null)]);
+      const want = str(a.status).toLowerCase();
+      const by = {};
+      for (const x of c.rows) by[x.status || 'No status'] = (by[x.status || 'No status'] || 0) + 1;
+      const list = c.rows.filter((x) => !want || str(x.status).toLowerCase() === want);
+      return {
+        scope: r.role === 'SUPER_ADMIN' ? 'every company in the Argus BI system' : 'only your own company: the whole list is for Super Admins',
+        total_companies: c.rows.length, by_status: by, demo_companies: c.rows.filter((x) => x.is_demo).length,
+        companies: list.slice(0, 500).map((x) => ({ name: x.company_name, status: x.status, city: x.city || null, demo: !!x.is_demo, users: u ? u.rows.filter((y) => y.company_id === x.id).length : null, since: str(x.created_at).slice(0, 10) })),
+      };
+    }, RO),
+
+    tool('summarize_rows', 'Count, total and group records', 'Counts the records of any Argus BI table and adds up amounts, over ALL matching rows (not only the first 200), optionally per group: "how many", "total value", "per customer", "per month", "top 10". Use list_tables first for the table and column names. Prefer this to adding rows up yourself.', {
+      table: tableArg, filters: filterSchema, search: searchArg,
+      group_by: { type: 'string', description: 'Column to group by, e.g. customer or status.' },
+      by_month: { type: 'boolean', description: 'When group_by is a date column: group per month (YYYY-MM).' },
+      sum: { type: 'array', items: { type: 'string' }, description: 'Number columns to add up (total, average, smallest, largest), e.g. ["total_value"].' },
+      top: { type: 'number', description: 'At most this many groups, largest first (default 50, at most 200).' },
+    }, async (p, a) => {
+      const no = await gate(p, str(a.table), 'view'); if (no) return no;
+      const def = await tableOf(p, a.table);
+      const sums = Array.isArray(a.sum) ? a.sum.map(str).filter(Boolean) : [];
+      const g = str(a.group_by);
+      for (const c of [...sums, ...(g ? [g] : [])]) if (!has(def, c)) throw new Error(`Unknown column "${c}".`);
+      const { rows, total } = await everyRow(p, a.table, (q) => filtered(q, def, a.filters, a.search));
+      const figures = (list) => {
+        const out = { count: list.length };
+        for (const c of sums) {
+          const v = list.map((x) => x[c]).filter((x) => x != null && x !== '' && Number.isFinite(Number(x))).map(Number);
+          const t = v.reduce((n, x) => n + x, 0);
+          out[c] = { total: Math.round(t * 100) / 100, average: v.length ? Math.round((t / v.length) * 100) / 100 : null, smallest: v.length ? v.reduce((m, x) => Math.min(m, x)) : null, largest: v.length ? v.reduce((m, x) => Math.max(m, x)) : null };
+        }
+        return out;
+      };
+      const out = { table: a.table, ...figures(rows) };
+      if (total > rows.length) out.warning = `Only the first ${rows.length} of ${total} rows were read: narrow the filters for exact figures.`;
+      if (g) {
+        const m = new Map();
+        for (const x of rows) {
+          const v = x[g] == null || x[g] === '' ? '(empty)' : a.by_month ? str(x[g]).slice(0, 7) : typeof x[g] === 'object' ? JSON.stringify(x[g]).slice(0, 80) : str(x[g]);
+          if (m.has(v)) m.get(v).push(x); else m.set(v, [x]);
+        }
+        const size = (f) => (sums.length ? f[sums[0]].total : f.count);
+        const groups = [...m].map(([k, list]) => ({ [g]: k, ...figures(list) })).sort((x, y) => (a.by_month ? str(x[g]).localeCompare(str(y[g])) : size(y) - size(x)));
+        const n = Math.max(1, Math.min(200, Math.floor(Number(a.top) || 50)));
+        out.number_of_groups = groups.length;
+        out.groups = groups.slice(0, n);
+      }
+      return out;
     }, RO, ['table']),
 
     tool('insert_rows', 'Add / create records', 'Add, create, enter or save one or more records in Argus BI (at most 50 at a time), as the signed-in person, if their menu rights allow it. Use this whenever the person asks to add or save anything, including a Schedule Log or Actual Timeline entry (usually cnc_scheduled_tasks with mode actual and status Completed). Call list_tables first for the table and columns; company_id is usually filled in by the database.', {
