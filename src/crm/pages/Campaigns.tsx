@@ -5,7 +5,7 @@ import { targetingShort } from "../lib/targeting";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { Facebook, Linkedin, Megaphone, Plug, Plus, RefreshCw, Trash2, Youtube } from "lucide-react";
+import { Facebook, Linkedin, Megaphone, Pencil, Plug, Plus, RefreshCw, Trash2, Youtube } from "lucide-react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useAuth } from "../providers/AuthProvider";
@@ -265,11 +265,17 @@ export default function Campaigns() {
                       <td className="px-5 py-3">
                         <div className="flex items-start justify-between gap-2">
                           <p className="font-semibold text-ink">{c.name}</p>
+                          <span className="flex shrink-0 items-center gap-2">
+                          {(c.external_id ? c.provider === "facebook" && canPublish : canManage) ? (
+                            <Button size="sm" variant="secondary" icon={<Pencil className="size-3.5" />} title="Edit the campaign, its ad sets and its ads"
+                              onClick={(e) => { e.stopPropagation(); openRow(c); }}>Edit</Button>
+                          ) : null}
                           {!c.external_id && canManage ? (
                             <button type="button" className="text-ink-3 hover:text-rose-600" title="Delete draft" onClick={(e) => { e.stopPropagation(); setRemoving(c); }}>
                               <Trash2 className="size-4" />
                             </button>
                           ) : null}
+                          </span>
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-3">
                           <PlatformBadge platform={c.provider} />

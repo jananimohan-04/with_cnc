@@ -1,12 +1,13 @@
 // One campaign: its ad sets and ads, the daily numbers the platform reported, and the CRM leads it brought in.
 // Pause / resume and budget changes are sent to the platform and shown only after it confirms them.
 import { useState } from "react";
-import { Pause, Play, Wallet } from "lucide-react";
+import { Pause, Pencil, Play, Wallet } from "lucide-react";
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useToast } from "../providers/ToastProvider";
 import { Badge, Button, Field, Input, Select } from "./ui/primitives";
 import { Modal, ConfirmDialog } from "./ui/Modal";
+import { MetaEdit } from "./MetaEdit";
 import { PlatformBadge, money } from "./socialhub";
 import { formatDateTime } from "../lib/format";
 import { targetingLines } from "../lib/targeting";
@@ -21,6 +22,7 @@ export function CampaignDetail({ id, canPublish, onClose, onChanged }: { id: str
   const q = useAsync<Detail>((signal) => api.get(`/campaigns/${id}`, undefined, { signal }), [id], { enabled: !!id });
   const [pending, setPending] = useState<null | { kind: "status"; object: Row; level: string; to: "ACTIVE" | "PAUSED" } | { kind: "budget"; object: Row; level: string; key: "daily_budget" | "lifetime_budget"; amount: string }>(null);
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<{ id: string; level: string } | null>(null);
   const c = q.data?.campaign;
   const isGoogle = c?.provider === "google_ads";
   const isLinkedin = c?.provider === "linkedin";
@@ -57,6 +59,9 @@ export function CampaignDetail({ id, canPublish, onClose, onChanged }: { id: str
 
   const controls = (o: Row, level: string, status: string | null | undefined) => live && canPublish && (!campaignOnly || level === "campaign") ? (
     <div className="flex flex-wrap gap-1.5">
+      {!campaignOnly ? (
+        <Button size="sm" variant="primary" icon={<Pencil className="size-3.5" />} onClick={() => setEditing({ id: o.id, level })}>Edit {level}</Button>
+      ) : null}
       {/paused/i.test(status || "") && !/removed/i.test(status || "") ? (
         <Button size="sm" variant="outline" icon={<Play className="size-3.5" />} onClick={() => setPending({ kind: "status", object: o, level, to: "ACTIVE" })}>Resume</Button>
       ) : /active|enabled/i.test(status || "") ? (
@@ -84,7 +89,7 @@ export function CampaignDetail({ id, canPublish, onClose, onChanged }: { id: str
             {controls(c, "campaign", c.effective_status || c.status)}
           </div>
           {c.last_error ? <p className="rounded-xl bg-rose-50 p-3 text-xs text-rose-700">{c.last_error}</p> : null}
-          {live && !canPublish ? <p className="text-xs text-ink-3">Pausing, resuming and budget changes are for owners and admins.</p> : null}
+          {live && !canPublish ? <p className="text-xs text-ink-3">Editing, pausing, resuming and budget changes are for owners and admins.</p> : null}
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             {([
@@ -165,6 +170,8 @@ export function CampaignDetail({ id, canPublish, onClose, onChanged }: { id: str
           </section>
         </div>
       ) : null}
+
+      <MetaEdit target={editing} onClose={() => setEditing(null)} onSaved={() => { void q.refetch(); onChanged(); }} />
 
       <ConfirmDialog
         open={pending?.kind === "status"}

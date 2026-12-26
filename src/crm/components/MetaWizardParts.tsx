@@ -11,7 +11,7 @@ import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { Button, Field, Input, Select } from "./ui/primitives";
 
-export interface GeoPlace { key: string; name: string; type: string; country_code: string | null; country_name?: string | null; region?: string | null; primary_city?: string | null; radius?: number }
+export interface GeoPlace { key: string; name: string; type: string; country_code: string | null; country_name?: string | null; region?: string | null; primary_city?: string | null; radius?: number; latitude?: number; longitude?: number }
 
 /** Meta's place kinds, in words, and where each goes in geo_locations. "address" is a typed address with a radius. */
 const KINDS: Record<string, { label: string; plural: string }> = {
@@ -93,7 +93,7 @@ export function LocationPicker({ countries, places, onChange }: {
               <select className="ml-1 rounded bg-white px-1 text-[11px] ring-1 ring-line" value={p.radius ?? 0} aria-label={`Area around ${p.name}`}
                 onChange={(e) => setRadius(p, Number(e.target.value))}>
                 {p.type === "city" ? <option value={0}>city only</option> : null}
-                {RADII.map((r) => <option key={r} value={r}>+{r} km</option>)}
+                {(p.radius && !RADII.includes(p.radius) ? [p.radius, ...RADII] : RADII).map((r) => <option key={r} value={r}>+{r} km</option>)}
               </select>
             ) : null}
             <button type="button" aria-label={`Remove ${p.name}`} onClick={() => onChange(codes.join(", "), places.filter((x) => x !== p))}><X className="size-3" /></button>
@@ -144,6 +144,28 @@ export function LocationPicker({ countries, places, onChange }: {
   );
 }
 
+/** Meta's own geo_locations as picker values (miles become km), to edit a running ad set. */
+export function placesFromGeo(geo: Record<string, unknown> | null | undefined): { countries: string; places: GeoPlace[] } {
+  const places: GeoPlace[] = [];
+  const text = (x: unknown) => (x === undefined || x === null ? "" : String(x));
+  for (const [type, { plural }] of Object.entries(KINDS)) {
+    if (plural === "countries" || !Array.isArray(geo?.[plural])) continue;
+    for (const raw of geo[plural] as unknown[]) {
+      const x = (raw && typeof raw === "object" ? raw : { key: raw }) as Record<string, unknown>;
+      const r = Number(x.radius) || 0;
+      const pin = type === "address" && Number.isFinite(Number(x.latitude ?? NaN));
+      const key = pin ? `${x.latitude},${x.longitude}` : text(x.key ?? x.address_string);
+      if (!key) continue;
+      places.push({
+        key, type, name: text(x.name ?? x.address_string) || key, country_code: text(x.country ?? x.country_code) || null,
+        ...(r ? { radius: Math.max(1, Math.min(80, Math.round(x.distance_unit === "kilometer" ? r : r * 1.609))) } : {}),
+        ...(pin ? { latitude: Number(x.latitude), longitude: Number(x.longitude) } : {}),
+      });
+    }
+  }
+  return { countries: (Array.isArray(geo?.countries) ? geo.countries : []).map(String).join(", "), places };
+}
+
 /** The geo_locations object Meta expects, from the picker's values. */
 export function geoLocations(countries: string, places: GeoPlace[]) {
   const geo: Record<string, unknown[]> = {};
@@ -152,7 +174,8 @@ export function geoLocations(countries: string, places: GeoPlace[]) {
   for (const p of places) {
     const plural = KINDS[p.type]?.plural;
     if (!plural || plural === "countries") continue;
-    const item = p.type === "address" ? { address_string: p.key, radius: p.radius || 5 }
+    const item = p.type === "address" && p.latitude !== undefined ? { latitude: p.latitude, longitude: p.longitude, radius: p.radius || 5 }
+      : p.type === "address" ? { address_string: p.key, radius: p.radius || 5 }
       : p.type === "country_group" ? p.key
       : { key: p.key, ...(p.type === "city" && p.radius ? { radius: p.radius } : {}) };
     (geo[plural] ??= []).push(item);

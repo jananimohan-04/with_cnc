@@ -333,6 +333,69 @@ function extractPreviewIframeSrc(html) {
   }
 }
 
+const isChatCta = (cta) => /WHATSAPP|MESSAGE|CALL_NOW/.test(String((cta && cta.type) || '')) || !!(cta && cta.value && cta.value.app_destination);
+
+/** What an ad's creative says now, or why its content cannot be edited here (Meta creatives are never changed in place). */
+function readStory(creative) {
+  const c = creative || {};
+  const spec = c.object_story_spec || {};
+  const isVideo = !!spec.video_data;
+  const d = spec.video_data || spec.link_data;
+  let reason = null;
+  if (c.asset_feed_spec && Object.keys(c.asset_feed_spec).length) reason = 'This ad uses several texts or pictures that Meta mixes itself.';
+  else if (d && Array.isArray(d.child_attachments) && d.child_attachments.length) reason = 'This is a carousel ad with several cards.';
+  else if (!d) reason = 'This ad was made from an existing post, so its text and picture belong to that post.';
+  if (reason) return { editable: false, reason };
+  const cta = d.call_to_action || null;
+  const value = (cta && cta.value) || {};
+  const fixedLink = !!value.lead_gen_form_id || isChatCta(cta);
+  return {
+    editable: true, reason: null, media_kind: isVideo ? 'video' : 'image',
+    primary_text: d.message || '', headline: (isVideo ? d.title : d.name) || '', description: (isVideo ? d.link_description : d.description) || '',
+    call_to_action: (cta && cta.type) || '', cta_editable: !isChatCta(cta), link: fixedLink ? '' : (d.link || value.link || ''), link_editable: !fixedLink,
+    page_id: spec.page_id || '', instagram_id: spec.instagram_user_id || spec.instagram_actor_id || '',
+  };
+}
+
+/** The same story with only the given fields changed: the lead form, chat button and everything not named stay as they are. */
+function editStorySpec(spec, ch) {
+  const out = JSON.parse(JSON.stringify(spec));
+  const has = (k) => ch[k] !== undefined;
+  const wasVideo = !!out.video_data;
+  let d = out.video_data || out.link_data;
+  const now = readStory({ object_story_spec: out });
+  const toVideo = ch.media ? ch.media.kind === 'video' : wasVideo;
+  if (toVideo !== wasVideo) {
+    const cta = d.call_to_action;
+    const link = d.link || (cta && cta.value && cta.value.link) || (isChatCta(cta) ? 'https://api.whatsapp.com/send' : 'https://fb.me/');
+    const text = { message: d.message, ...(toVideo ? { title: now.headline, link_description: now.description } : { name: now.headline, description: now.description, link }) };
+    d = { ...text, call_to_action: cta || { type: 'LEARN_MORE', value: { link } } };
+    delete out.video_data; delete out.link_data;
+    out[toVideo ? 'video_data' : 'link_data'] = d;
+  }
+  if (ch.media) {
+    for (const k of ['image_hash', 'image_url', 'picture', 'image_crops']) delete d[k];
+    if (toVideo) d.video_id = ch.media.video_id;
+    if (ch.media.image_hash) d.image_hash = ch.media.image_hash;
+    else if (toVideo && ch.media.thumbnail_url) d.image_url = ch.media.thumbnail_url;
+  }
+  // Meta reports the picture twice but accepts only one of the two
+  if (d.image_hash) { delete d.image_url; delete d.picture; }
+  const put = (k, v) => { const t = String(v || '').trim(); if (t) d[k] = t; else delete d[k]; };
+  if (has('primary_text')) put('message', ch.primary_text);
+  if (has('headline')) put(toVideo ? 'title' : 'name', ch.headline);
+  if (has('description')) put(toVideo ? 'link_description' : 'description', ch.description);
+  if (has('link') && now.link_editable) {
+    if (!toVideo) { d.link = ch.link; delete d.caption; }
+    if (d.call_to_action || toVideo) d.call_to_action = { type: 'LEARN_MORE', ...(d.call_to_action || {}), value: { ...((d.call_to_action || {}).value || {}), link: ch.link } };
+  }
+  if (has('call_to_action') && now.cta_editable) {
+    d.call_to_action = { value: { link: d.link || now.link }, ...(d.call_to_action || {}), type: ch.call_to_action };
+  }
+  for (const k of ['title', 'name', 'link_description', 'description', 'message']) if (d[k] === '') delete d[k];
+  return out;
+}
+
 function mountMetaAds(app, h) {
   const { db, P, CrmError, caller, findConnection, decryptToken, pageToken, logEvent, send } = h;
   const base = '/api/crm/companies/:companyId/meta';
@@ -743,6 +806,155 @@ function mountMetaAds(app, h) {
       if (r.error) throw r.error;
       await logEvent(me.companyId, 'facebook', 'budget_changed', `${row.name}: ${key.replace('_', ' ')} ${amount} ${currency || ''} (confirmed by Meta).`, { createdBy: me.userId });
       res.json({ ok: true, daily_budget: major(back.daily_budget, currency), lifetime_budget: major(back.lifetime_budget, currency) });
+    } catch (e) { send(res, explain(e)); }
+  });
+
+  // ---------------------------------------------------------------- edit a campaign, ad set or ad that is on Meta
+  const EDIT_FIELDS = {
+    crm_campaigns: 'id,name,daily_budget,lifetime_budget',
+    crm_ad_sets: 'id,name,daily_budget,lifetime_budget,start_time,end_time,targeting',
+    crm_ads: 'id,name,account_id,creative{id,name,object_story_spec,asset_feed_spec,url_tags,image_url,thumbnail_url}',
+  };
+  async function editTarget(req) {
+    const me = await caller(req, PUBLISH_ROLES);
+    const { token } = await metaToken(me.companyId);
+    const { table, row } = await findObject(me.companyId, req.params.objectId);
+    need(req.body, row.provider === 'facebook', 'Only Facebook & Instagram campaigns are edited here.');
+    need(req.body, row.external_id, 'This campaign is a draft and is not on Meta yet.');
+    const live = await graph('GET', row.external_id, { access_token: token, fields: EDIT_FIELDS[table] });
+    return { me, token, table, row, live, currency: await currencyOf(me.companyId, table, row) };
+  }
+  const budgetKeyOf = (o) => (Number(o.daily_budget) > 0 ? 'daily_budget' : Number(o.lifetime_budget) > 0 ? 'lifetime_budget' : null);
+
+  /** What Meta has right now, for the edit form. */
+  app.get(`${base}/objects/:objectId/edit`, async (req, res) => {
+    try {
+      const { table, live, currency } = await editTarget(req);
+      const out = { level: table === 'crm_campaigns' ? 'campaign' : table === 'crm_ad_sets' ? 'adset' : 'ad', name: live.name || '', currency };
+      if (table !== 'crm_ads') {
+        const key = budgetKeyOf(live);
+        out.budget_type = key; out.budget = key ? major(live[key], currency) : null;
+      }
+      if (table === 'crm_ad_sets') Object.assign(out, { end_time: live.end_time || null, start_time: live.start_time || null, targeting: live.targeting || {} });
+      if (table === 'crm_ads') {
+        out.ad_account_id = `act_${live.account_id}`;
+        out.creative = { ...readStory(live.creative), picture: (live.creative && (live.creative.image_url || live.creative.thumbnail_url)) || null };
+      }
+      res.json(out);
+    } catch (e) { send(res, explain(e)); }
+  });
+
+  app.post(`${base}/objects/:objectId/edit`, async (req, res) => {
+    try {
+      confirmed(req.body);
+      const b = req.body;
+      const { me, token, table, row, live, currency } = await editTarget(req);
+      const params = {};
+      const changed = [];
+      if (b.name !== undefined) {
+        const name = String(b.name || '').trim();
+        need(b, name, 'Give it a name.');
+        params.name = name.slice(0, 400); changed.push('name');
+      }
+      if (b.budget !== undefined) {
+        const key = table === 'crm_ads' ? null : budgetKeyOf(live);
+        need(b, key, 'There is no budget at this level.');
+        const amount = Number(b.budget);
+        need(b, Number.isFinite(amount) && amount > 0, 'The budget must be more than 0.');
+        params[key] = minor(amount, currency); changed.push('budget');
+      }
+      if (table === 'crm_ad_sets') {
+        if (b.end_time !== undefined) {
+          if (b.end_time) {
+            const end = new Date(b.end_time);
+            need(b, !Number.isNaN(end.getTime()) && end.getTime() > Date.now(), 'The end date must be in the future.');
+            params.end_time = end.toISOString();
+          } else {
+            need(b, budgetKeyOf(live) !== 'lifetime_budget', 'A lifetime budget needs an end date.');
+            params.end_time = 0;   // Meta: 0 = no end
+          }
+          changed.push('end date');
+        }
+        // Targeting is replaced as a whole on Meta, so the live one is the base: interests, audiences and placements stay
+        const t = b.targeting;
+        if (t && typeof t === 'object') {
+          const next = { ...(live.targeting || {}) };
+          if (t.geo_locations !== undefined) {
+            const g = t.geo_locations;
+            need(b, g && typeof g === 'object' && Object.values(g).some((x) => Array.isArray(x) && x.length), 'Choose where the ads show.');
+            const known = new Set([...Object.values(GEO_KINDS), 'custom_locations']);
+            const kept = Object.fromEntries(Object.entries((live.targeting && live.targeting.geo_locations) || {}).filter(([k]) => !known.has(k)));
+            next.geo_locations = { ...kept, ...geoOf(g) };
+            changed.push('places');
+          }
+          if (t.age_min !== undefined || t.age_max !== undefined) {
+            const lo = Number(t.age_min ?? next.age_min ?? 18); const hi = Number(t.age_max ?? next.age_max ?? 65);
+            need(b, Number.isInteger(lo) && Number.isInteger(hi) && lo >= 13 && hi <= 65 && lo <= hi, 'Give an age range between 13 and 65.');
+            next.age_min = lo; next.age_max = hi; changed.push('age');
+          }
+          if (t.genders !== undefined) {
+            const g = (Array.isArray(t.genders) ? t.genders : []).map(Number).filter((x) => x === 1 || x === 2);
+            if (g.length === 1) next.genders = g; else delete next.genders;
+            changed.push('gender');
+          }
+          params.targeting = next;
+        }
+      }
+
+      let newCreative = null;
+      const cr = table === 'crm_ads' && b.creative && typeof b.creative === 'object' && Object.keys(b.creative).length ? b.creative : null;
+      if (cr) {
+        const now = readStory(live.creative);
+        need(b, now.editable, `${now.reason} Edit it in Meta Ads Manager.`);
+        need(b, cr.primary_text === undefined || String(cr.primary_text).trim(), 'Write the primary text.');
+        need(b, cr.link === undefined || /^https?:\/\//i.test(String(cr.link)), 'Give the website link (https://...).');
+        need(b, cr.call_to_action === undefined || CTAS.includes(cr.call_to_action), 'Choose a button.');
+        const ch = { ...cr };
+        if (cr.media) {
+          const m = cr.media;
+          need(b, m.kind === 'video' ? /^\d+$/.test(String(m.video_id || '')) : !!m.image_hash, 'Choose the photo or video again.');
+          ch.media = { kind: m.kind === 'video' ? 'video' : 'image', video_id: m.video_id, image_hash: m.image_hash || null, thumbnail_url: validateRemoteMediaUrl(m.thumbnail_url) };
+          if (ch.media.kind === 'video' && !ch.media.image_hash && !ch.media.thumbnail_url) {
+            const vid = await graph('GET', String(m.video_id), { access_token: token, fields: 'picture' }).catch(() => ({}));
+            ch.media.thumbnail_url = vid.picture || null;
+            need(b, ch.media.thumbnail_url, 'Meta is still preparing this video. Try again in a minute.');
+          }
+        }
+        const story = editStorySpec(live.creative.object_story_spec, ch);
+        delete story.instagram_user_id; delete story.instagram_actor_id;
+        const acct = `act_${live.account_id}`;
+        newCreative = await stepOf('Saving the new ad content', () => runWithInstagramIdentity(acct, token, story, now.instagram_id, (s) =>
+          graph('POST', `${acct}/adcreatives`, {
+            access_token: token, name: `${params.name || live.name || row.name} creative`.slice(0, 100), object_story_spec: s,
+            ...(live.creative.url_tags ? { url_tags: live.creative.url_tags } : {}),
+          })));
+        params.creative = { creative_id: newCreative.id };
+        changed.push('content');
+      }
+      need(b, changed.length, 'Nothing was changed.');
+      try { await stepOf('Saving the change', () => graph('POST', row.external_id, { access_token: token, ...params })); }
+      catch (e) {
+        // the ad still runs its old content: do not leave the unused new one behind
+        if (newCreative) { try { await graph('DELETE', newCreative.id, { access_token: token }); } catch { /* unused, harmless */ } }
+        throw e;
+      }
+
+      // what Meta says it now has
+      let patch;
+      if (table === 'crm_campaigns') {
+        const x = await graph('GET', row.external_id, { access_token: token, fields: 'name,status,effective_status,daily_budget,lifetime_budget' });
+        patch = { name: x.name, status: x.status, effective_status: x.effective_status || null, daily_budget: major(x.daily_budget, currency), lifetime_budget: major(x.lifetime_budget, currency), last_synced_at: new Date().toISOString(), last_error: null };
+      } else if (table === 'crm_ad_sets') {
+        const x = await graph('GET', row.external_id, { access_token: token, fields: 'name,status,effective_status,daily_budget,lifetime_budget,targeting,end_time' });
+        patch = { name: x.name, status: x.effective_status || x.status, daily_budget: major(x.daily_budget, currency), lifetime_budget: major(x.lifetime_budget, currency), targeting: x.targeting || null, end_time: x.end_time || null };
+      } else {
+        const x = await graph('GET', row.external_id, { access_token: token, fields: 'name,status,effective_status,creative{id,title,body,call_to_action_type,image_url,thumbnail_url,object_story_spec}' });
+        patch = { name: x.name, status: x.effective_status || x.status, creative: x.creative || row.creative };
+      }
+      const r = await db().from(table).update(patch).eq('id', row.id).eq('company_id', me.companyId);
+      if (r.error) throw r.error;
+      await logEvent(me.companyId, 'facebook', 'ad_edited', `${patch.name}: ${changed.join(', ')} changed (confirmed by Meta).`, { createdBy: me.userId });
+      res.json({ ok: true, changed, status: patch.effective_status || patch.status });
     } catch (e) { send(res, explain(e)); }
   });
 
@@ -1402,6 +1614,8 @@ function mountMetaAds(app, h) {
     }
   });
 }
+mountMetaAds.readStory = readStory;
+mountMetaAds.editStorySpec = editStorySpec;
 mountMetaAds.buildPlacementTargeting = buildPlacementTargeting;
 mountMetaAds.buildAdSetSchedule = buildAdSetSchedule;
 mountMetaAds.normalizeWhatsAppNumber = normalizeWhatsAppNumber;

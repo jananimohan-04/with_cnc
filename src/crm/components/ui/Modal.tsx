@@ -32,6 +32,9 @@ export function Modal({
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
+  // Callers pass a new onClose on every render: kept in a ref, so typing in a dialog does not run the focus effect again
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; });
 
   const sizes = {
     sm: "max-w-md",
@@ -43,9 +46,12 @@ export function Modal({
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
       if (!open) return;
+      // With a dialog on top of this one, only the top one answers the keyboard
+      const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+      if (dialogs.length > 1 && dialogs[dialogs.length - 1] !== dialogRef.current) return;
       if (event.key === "Escape") {
         event.stopPropagation();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== "Tab") return;
@@ -69,7 +75,7 @@ export function Modal({
         first.focus();
       }
     },
-    [open, onClose],
+    [open],
   );
 
   useEffect(() => {
