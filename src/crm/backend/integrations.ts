@@ -58,11 +58,13 @@ export const integrationRoutes: Route[] = [
   { method: 'GET', path: '/meta/ad-accounts/:account_id/billing', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'GET', `/meta/ad-accounts/${encodeURIComponent(req.params.account_id)}/billing`); } },
   { method: 'POST', path: '/meta/sync-ads', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'POST', '/meta/sync-ads', req.body ?? {}); } },
   { method: 'POST', path: '/meta/ad-accounts/select', handler: async (ctx, req) => { marketing(ctx); return server(ctx, 'POST', '/meta/ad-accounts/select', req.body ?? {}); } },
+  // what Meta has now, for the edit form; only the people who may save it (publisher) open it
+  { method: 'GET', path: '/meta/objects/:object_id/edit', handler: async (ctx, req) => { publisher(ctx); return server(ctx, 'GET', `/meta/objects/${encodeURIComponent(req.params.object_id)}/edit`); } },
   {
     method: 'POST', path: '/meta/objects/:object_id/:change',
     handler: async (ctx, req) => {
       publisher(ctx);
-      if (!['status', 'budget'].includes(req.params.change)) fail(404, 'not_found', 'Not found.');
+      if (!['status', 'budget', 'edit'].includes(req.params.change)) fail(404, 'not_found', 'Not found.');
       return server(ctx, 'POST', `/meta/objects/${encodeURIComponent(req.params.object_id)}/${req.params.change}`, req.body ?? {});
     },
   },
