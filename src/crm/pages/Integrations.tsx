@@ -37,6 +37,7 @@ import { PageHeader, Pagination, TableWrap, Td, Th } from "../components/ui/page
 import { Modal } from "../components/ui/Modal";
 import { formatDateTime, formatRelative, truncate } from "../lib/format";
 import { IntegrationSetup } from "./IntegrationSetup";
+import { MetaPagePicker } from "../components/MetaPagePicker";
 import { AdditionalChannels } from "../integrations/additional/AdditionalChannels";
 
 const PROVIDER_LABELS: Record<Provider, string> = {
@@ -383,6 +384,10 @@ export default function Integrations() {
                         </div>
                       ) : null}
                     </dl>
+                  ) : null}
+
+                  {canManage && entry.connection && (provider === "facebook" || provider === "instagram") ? (
+                    <MetaPagePicker key={entry.connection.updated_at} provider={provider} onChanged={() => { void list.refetch(); void logs.refetch(); }} />
                   ) : null}
 
                   {entry.error ? (

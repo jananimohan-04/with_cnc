@@ -242,7 +242,7 @@ module.exports = function mountInbox(app, h) {
             let n = 0; let convs = 0;
             for (const cv of r.data || []) { const k = await storeConversation(me.companyId, 'facebook', pageId, pageId, cv); n += k; convs++; }
             out.facebook = { conversations: convs, new_messages: n };
-            if (!convs) notes.push(`Facebook Messenger: Meta returned no chats for the Page "${page.name || pageId}". If customers write to another Page, reconnect Facebook in Integrations and choose that Page. While the Meta app is in Development mode, Meta only shows chats with people who have a role on the app.`);
+            if (!convs) notes.push(`Facebook Messenger: Meta returned no chats for the Page "${page.name || pageId}". If customers write to another Page, choose it under "Page" on the Facebook card in Integrations. While the Meta app is in Development mode, Meta only shows chats with people who have a role on the app.`);
           } catch (e) {
             out.facebook = { error: true };
             notes.push(refused(e)

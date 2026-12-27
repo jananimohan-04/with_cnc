@@ -195,6 +195,15 @@ export const integrationRoutes: Route[] = [
       return server(ctx, 'POST', '/oauth/confirm', { state: String(body.state ?? ''), q: String(body.q ?? '') });
     },
   },
+  // the Facebook Page the connection works with (server/crm/metaPage.cjs)
+  {
+    method: 'GET', path: '/integrations/:provider/pages',
+    handler: async (ctx, req) => { read(ctx); return server(ctx, 'GET', `/integrations/${encodeURIComponent(req.params.provider)}/pages`); },
+  },
+  {
+    method: 'POST', path: '/integrations/:provider/page',
+    handler: async (ctx, req) => { manage(ctx); return server(ctx, 'POST', `/integrations/${encodeURIComponent(req.params.provider)}/page`, { page_id: String(req.body?.page_id ?? '') }); },
+  },
   {
     method: 'POST', path: '/integrations/:provider/disconnect',
     handler: async (ctx, req) => { manage(ctx); return server(ctx, 'POST', `/integrations/${encodeURIComponent(req.params.provider)}/disconnect`, {}); },

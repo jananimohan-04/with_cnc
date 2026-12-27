@@ -28,6 +28,7 @@
 const crypto = require('crypto');
 const fernet = require('./fernet.cjs');
 const P = require('./providers.cjs');
+const metaPage = require('./metaPage.cjs');
 
 const { CrmError } = P;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -243,7 +244,7 @@ module.exports = function mountCrm(app, SB, mailer) {
   /** Create or update the company's connection row for a provider (service role: callers checked access already). */
   async function upsertConnection(companyId, provider, userId, { token, status, extra }) {
     const existing = await findConnection(companyId, provider, 'id');
-    const body = { status, updated_at: nowIso() };
+    const body = { ...(status ? { status } : {}), updated_at: nowIso() };
     if (token) {
       Object.assign(body, {
         access_token: encryptToken(token.accessToken),
@@ -446,6 +447,32 @@ module.exports = function mountCrm(app, SB, mailer) {
     } catch { return userToken; }
   }
 
+  /** Meta only sends new leads and messages of Pages subscribed to the app (best effort; returns what did not work). */
+  async function subscribePage(companyId, name, userToken, pageId, pageName, connectionId) {
+    const warnings = [];
+    const pt = await pageToken(userToken, pageId);
+    const ask = (fields) => P.call(`${P.GRAPH}/${P.META_VERSION()}/${pageId}/subscribed_apps?${new URLSearchParams({ subscribed_fields: fields, access_token: pt })}`, { method: 'POST' });
+    try {
+      await ask('leadgen');
+      await logEvent(companyId, name, 'page_subscribed', `Page ${pageName || pageId} now sends new leads to BI.`, { connectionId });
+    } catch (e) {
+      warnings.push(`New leads of this Page do not arrive by themselves yet: ${e.message}`);
+      await logEvent(companyId, name, 'page_subscribe_failed', `Could not subscribe the Page to lead updates: ${e.message}`, { level: 'warn', connectionId });
+    }
+    // Social Inbox: messages too, separately, so a missing pages_messaging approval never stops lead delivery
+    try {
+      await ask('leadgen,messages,message_echoes');
+      await logEvent(companyId, name, 'page_subscribed_messages', 'The Page also sends Messenger messages to the Social Inbox.', { connectionId });
+    } catch (e) {
+      warnings.push(`New Messenger messages do not arrive yet: ${e.message}`);
+      await logEvent(companyId, name, 'page_subscribe_messages_failed', `Messenger messages are not delivered to the Social Inbox: ${e.message}`, { level: 'warn', connectionId });
+    }
+    return warnings;
+  }
+  const { earlierOwner } = metaPage.mount(app, {
+    db, P, CrmError, caller, readRoles: READ_ROLES, manageRoles: MANAGE_ROLES, findConnection, upsertConnection, decryptToken, subscribePage, logEvent, send,
+  });
+
   app.get('/api/crm/oauth/:provider/callback', async (req, res) => {
     const name = req.params.provider;
     if (!P.OAUTH_PROVIDERS.includes(name)) return res.status(404).json({ code: 'not_found', message: `Unknown integration '${name}'.` });
@@ -486,8 +513,11 @@ module.exports = function mountCrm(app, SB, mailer) {
       const extra = {};
       const permissions = {};
       if (name === 'facebook' || name === 'instagram') {
+        const keep = metaPage.keepPage(await findConnection(companyId, name, 'page_id, permissions'), token);
+        token.accountId = keep.accountId; token.accountName = keep.accountName;
         extra.page_id = token.accountId;
         if (token.pages) permissions.pages = token.pages;
+        if (keep.leadPages.length) permissions.lead_pages = keep.leadPages;
       }
       if (name === 'linkedin') extra.organization_id = P.env('LINKEDIN_ORGANIZATION_ID') || null;
       // the handshake can succeed while the app is still unapproved: the token then lacks scopes we need, and
@@ -507,23 +537,8 @@ module.exports = function mountCrm(app, SB, mailer) {
         durationMs: Date.now() - started, payload: { scopes: token.scopes, missing_scopes: missingScopes, external_account_id: token.accountId },
       });
 
-      // Meta only sends lead webhooks for Pages subscribed to the app: subscribe the connected Page (best effort)
       if ((name === 'facebook' || name === 'instagram') && token.accountId) {
-        try {
-          const pt = await pageToken(token.accessToken, token.accountId);
-          await P.call(`${P.GRAPH}/${P.META_VERSION()}/${token.accountId}/subscribed_apps?${new URLSearchParams({ subscribed_fields: 'leadgen', access_token: pt })}`, { method: 'POST' });
-          await logEvent(companyId, name, 'page_subscribed', `Page ${token.accountName || token.accountId} now sends new leads to BI.`, { connectionId: connection && connection.id });
-        } catch (e) {
-          await logEvent(companyId, name, 'page_subscribe_failed', `Could not subscribe the Page to lead updates: ${e.message}`, { level: 'warn', connectionId: connection && connection.id });
-        }
-        // Social Inbox: messages too, separately, so a missing pages_messaging approval never stops lead delivery
-        try {
-          const pt = await pageToken(token.accessToken, token.accountId);
-          await P.call(`${P.GRAPH}/${P.META_VERSION()}/${token.accountId}/subscribed_apps?${new URLSearchParams({ subscribed_fields: 'leadgen,messages,message_echoes', access_token: pt })}`, { method: 'POST' });
-          await logEvent(companyId, name, 'page_subscribed_messages', 'The Page also sends Messenger messages to the Social Inbox.', { connectionId: connection && connection.id });
-        } catch (e) {
-          await logEvent(companyId, name, 'page_subscribe_messages_failed', `Messenger messages are not delivered to the Social Inbox: ${e.message}`, { level: 'warn', connectionId: connection && connection.id });
-        }
+        await subscribePage(companyId, name, token.accessToken, token.accountId, token.accountName, connection && connection.id);
       }
       return res.redirect(302, back(origin, { provider: name, status, account }));
     } catch (e) {
@@ -761,7 +776,7 @@ module.exports = function mountCrm(app, SB, mailer) {
     if (!pageId) return null;
     const { data } = await db().from('crm_social_connections').select('company_id, provider').in('provider', ['facebook', 'instagram'])
       .eq('page_id', pageId).order('provider', { ascending: true }).limit(1);
-    return data && data[0] ? { companyId: String(data[0].company_id), provider: data[0].provider } : null;
+    return data && data[0] ? { companyId: String(data[0].company_id), provider: data[0].provider } : earlierOwner(pageId);
   }
 
   /** Store one Meta lead. The webhook names the lead only (leadgen_id): its answers are fetched with the Page token. */

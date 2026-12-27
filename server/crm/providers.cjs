@@ -237,7 +237,7 @@ function meta(name) {
           granted = (perms.data || []).filter((p) => p.status === 'granted').map((p) => String(p.permission));
         } catch { /* fall back to the requested list below, like the original */ }
       }
-      const pages = await httpGet(`${GRAPH}/${v}/me/accounts`, { access_token: token, fields: 'id,name,instagram_business_account' });
+      const pages = await httpGet(`${GRAPH}/${v}/me/accounts`, { access_token: token, limit: '100', fields: 'id,name,instagram_business_account' });
       const list = pages.data || [];
       const primary = list[0] || {};
       return {
