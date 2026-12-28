@@ -1,10 +1,9 @@
 # BI in 7 segments: plan for approval
 
-**Nothing is built yet.** This is only the plan: which menu goes to which segment.
-Every one of the 56 menus of today has exactly one place below. No page or data is deleted.
+![BI in 7 segments](BI_SEGMENTS.png)
 
-> The request named "Sales" twice, so there were 6 different names. The 11 money menus had no segment,
-> so the 7th one here is **Finance**. Please confirm this.
+Which menu goes to which segment. Every one of the 56 menus of today has exactly one place. No page or data is deleted.
+**Nothing of this is live yet.** Finance is confirmed as a segment, and the 4 new Legal pages are wanted.
 
 ## 1. The 7 segments
 
@@ -16,7 +15,7 @@ flowchart LR
   BI --> OP["3. OPERATIONS<br/>17 menus"]
   BI --> FI["4. FINANCE<br/>11 menus"]
   BI --> HR["5. HR<br/>3 menus"]
-  BI --> LE["6. LEGAL<br/>no menu today, new"]
+  BI --> LE["6. LEGAL<br/>Terms Library + 4 new pages"]
   BI --> MG["7. MANAGEMENT<br/>9 menus"]
   BI -.-> CO["In every segment<br/>2 menus + AI assistants"]
   classDef mk fill:#fce7f3,stroke:#db2777,color:#500724
@@ -167,21 +166,18 @@ flowchart LR
 
 ### 6. Legal
 
-BI has **no Legal menu today**. One page fits: Terms Library, which opens inside Quotations now.
-The dotted boxes are **ideas for new pages**. Please say which ones you want.
+BI has no Legal menu today. Terms Library opens inside Quotations now; the other 4 pages are new.
 
 ```mermaid
 flowchart LR
   S["LEGAL"]
-  S --> A["Ready today"]
-  A --> A1["Terms Library (stays in Quotations too)"]
-  S -.-> B["New, only if you approve"]
-  B -.-> B1["Agreements and Contracts"]
-  B -.-> B2["Company Documents and Licences (GST, Udyam, ISO)"]
-  B -.-> B3["Due Dates (renewals, GST and PF / ESI filing)"]
-  B -.-> B4["Cases and Notices"]
-  classDef neu stroke-dasharray:5 5,fill:#fefce8,stroke:#ca8a04,color:#422006
-  class B,B1,B2,B3,B4 neu
+  S --> A["Records"]
+  A --> A1["Agreements and Contracts (new)"]
+  A --> A2["Documents and Licences: GST, Udyam, ISO (new)"]
+  A --> A3["Terms Library (stays in Quotations too)"]
+  S --> B["To follow"]
+  B --> B1["Due Dates: renewals, GST and PF / ESI filing (new)"]
+  B --> B2["Cases and Notices (new)"]
 ```
 
 ### 7. Management
@@ -276,10 +272,8 @@ so they show in all 7 segments.
 - **Report** and **Reports** are two menus with nearly the same name. They could become one.
 - Each person keeps the access they have now. A segment with nothing allowed for that person would be hidden.
 
-## 6. Please decide
+## 6. Still open
 
-1. Is **Finance** the 7th segment?
-2. Which new **Legal** pages do you want?
-3. **Employee and User Management** also makes the logins. Is HR right for it, or Management?
-4. **Product Costing** and **Material Cost**: Finance (as here) or Operations?
-5. Should any other menu move?
+1. **Employee and User Management** is in HR. It also makes the logins, so it could go to Management.
+2. **Product Costing** and **Material Cost** are in Finance. They could go to Operations.
+3. Should any other menu move?
