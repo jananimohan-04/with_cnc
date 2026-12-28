@@ -48,6 +48,9 @@ export const keyOf = (m: { bucket: string; path: string }) => `${m.bucket}/${m.p
 /** Missing SQL shows as a clear message instead of a database error. */
 function explain(error: { message?: string; code?: string } | null): never {
   const msg = error?.message ?? 'Something went wrong.';
+  if (/library_file_names/i.test(msg) && /schema cache|does not exist/i.test(msg)) {
+    throw new Error('Rename is not set up in the database yet. Ask your administrator to run the SQL file 20270113000000_library_rename.sql.');
+  }
   if (/library_media|library_contents|library_content_items|schema cache|does not exist|PGRST20[25]|42883|42P01/i.test(msg)) {
     throw new Error('The Library is not set up in the database yet. Ask your administrator to run the SQL file 20270104000000_media_library.sql.');
   }
@@ -62,6 +65,13 @@ export function displayName(stored: string): string {
   return stored
     .replace(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-/i, '')
     .replace(/^\d{10,}-[a-z0-9]{4,}-/i, '') || stored;
+}
+
+/** Another name for a file in the Library. The file itself stays where it is (ads, posts and products point to it). */
+export async function renameMedia(companyId: string, m: { bucket: string; path: string }, name: string): Promise<void> {
+  const { error } = await supabase.from('library_file_names')
+    .upsert({ company_id: companyId, bucket: m.bucket, path: m.path, name: name.trim().slice(0, 200) }, { onConflict: 'company_id,bucket,path' });
+  if (error) explain(error);
 }
 
 export interface MediaFilters {
@@ -153,6 +163,7 @@ export async function deleteUploads(paths: string[]): Promise<void> {
   if (error) throw new Error(error.message);
   const { error: e2 } = await supabase.from('library_content_items').delete().eq('bucket', UPLOAD_BUCKET).in('path', paths);
   if (e2) explain(e2);
+  await supabase.from('library_file_names').delete().eq('bucket', UPLOAD_BUCKET).in('path', paths); // its own name too (if the SQL is there)
 }
 
 // ---------------------------------------------------------------- contents

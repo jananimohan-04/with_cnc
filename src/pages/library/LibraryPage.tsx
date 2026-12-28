@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Images, Film, Image as ImageIcon, Upload, Plus, Search, Check, X, FolderPlus, FolderMinus, Trash2, Pencil,
-  Download, Layers, Loader2, Play, Tag, Share2,
+  Download, Layers, Loader2, Play, Tag, Share2, SlidersHorizontal,
 } from 'lucide-react';
 import { BulkSendModal, type BulkChannel, type BulkPerson } from '@/components/BulkSendModal';
 import { RecipientPicker } from '@/components/RecipientPicker';
@@ -11,9 +11,11 @@ import { Modal } from '@/components/ui/Modal';
 import { PageHeader } from '@/components/ui/PageHeader';
 import {
   SOURCE_LABELS, MAX_UPLOAD_BYTES, keyOf, listMedia, urlsFor, checkUpload, uploadFile, deleteUploads, listContents,
-  contentCovers, saveContent, deleteContent, addToContent, removeFromContent, formatSize,
+  renameMedia, contentCovers, saveContent, deleteContent, addToContent, removeFromContent, formatSize,
   type MediaItem, type MediaKind, type MediaSource, type LibraryContent, type ContentDraft,
 } from '@/lib/library';
+import { splitName } from '@/lib/mediaEdit';
+import { MediaEditor } from './MediaEditor';
 
 const field = 'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20';
 const btn = 'inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50';
@@ -73,6 +75,8 @@ export function LibraryPage() {
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<MediaItem | null>(null);
+  const [renaming, setRenaming] = useState<MediaItem | null>(null);
+  const [editingMedia, setEditingMedia] = useState<MediaItem | null>(null);
   const loadSeq = useRef(0);
   // ---- share the selected files by WhatsApp / e-mail to companies and CRM leads
   const [sharePick, setSharePick] = useState(false);
@@ -296,6 +300,12 @@ export function LibraryPage() {
                         )}
                       </div>
                     </button>
+                    {(may.edit || may.create) && (
+                      <div className="flex gap-1 border-t border-slate-100 p-1">
+                        {may.edit && <button type="button" className={`${btn} flex-1 px-1 py-1 text-xs text-slate-600 hover:bg-slate-50`} onClick={() => setRenaming(m)}><Pencil size={13} />Rename</button>}
+                        {may.create && <button type="button" className={`${btn} flex-1 px-1 py-1 text-xs text-slate-600 hover:bg-slate-50`} disabled={!urls[k]} onClick={() => setEditingMedia(m)}><SlidersHorizontal size={13} />Edit</button>}
+                      </div>
+                    )}
                     <button type="button" aria-label={isSel ? 'Unselect' : 'Select'} onClick={() => toggle(m)}
                       className={`absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-md border shadow-sm transition-opacity ${isSel ? 'border-brand-600 bg-brand-600 text-white opacity-100' : 'border-white bg-white/90 text-transparent opacity-100 sm:opacity-0 sm:group-hover:opacity-100'}`}>
                       <Check size={14} />
@@ -327,7 +337,22 @@ export function LibraryPage() {
 
       {open && (
         <PreviewModal item={open} url={urls[keyOf(open)]} contents={open.content_ids.map((id) => contentById[id]).filter(Boolean)} onClose={() => setOpen(null)}
+          onRename={may.edit ? () => { setRenaming(open); setOpen(null); } : undefined}
+          onEdit={may.create ? () => { setEditingMedia(open); setOpen(null); } : undefined}
           onSelect={() => { toggle(open); setOpen(null); }} />
+      )}
+      {renaming && (
+        <RenameModal companyId={companyId} item={renaming} onClose={() => setRenaming(null)}
+          onDone={(name) => {
+            const k = keyOf(renaming);
+            setItems((prev) => prev.map((m) => (keyOf(m) === k ? { ...m, file_name: name } : m)));
+            setRenaming(null);
+            ok(`Renamed to "${name}".`);
+          }} />
+      )}
+      {editingMedia && urls[keyOf(editingMedia)] && (
+        <MediaEditor item={editingMedia} url={urls[keyOf(editingMedia)]} companyId={companyId} onClose={() => setEditingMedia(null)}
+          onSaved={async (name) => { setEditingMedia(null); ok(`"${name}" saved as a new file in the Library.`); await refreshAll(); }} />
       )}
       {uploadOpen && (
         <UploadModal companyId={companyId} contents={contents} canCreateContent={may.create}
@@ -434,13 +459,15 @@ function ContentsTab({ contents, covers, urls, may, onOpen, onEdit, onDelete, on
 }
 
 // ---------------------------------------------------------------- preview
-function PreviewModal({ item, url, contents, onClose, onSelect }: {
-  item: MediaItem; url?: string; contents: LibraryContent[]; onClose: () => void; onSelect: () => void;
+function PreviewModal({ item, url, contents, onClose, onSelect, onRename, onEdit }: {
+  item: MediaItem; url?: string; contents: LibraryContent[]; onClose: () => void; onSelect: () => void; onRename?: () => void; onEdit?: () => void;
 }) {
   return (
     <Modal open onClose={onClose} title={item.file_name} subtitle={SOURCE_LABELS[item.source]} size="lg"
       footer={(
         <div className="flex flex-wrap justify-end gap-2">
+          {onRename && <button type="button" className={secondary} onClick={onRename}><Pencil size={16} />Rename</button>}
+          {url && onEdit && <button type="button" className={secondary} onClick={onEdit}><SlidersHorizontal size={16} />Edit</button>}
           {url && <a className={secondary} href={url} target="_blank" rel="noreferrer" download={item.file_name}><Download size={16} />Download</a>}
           <button type="button" className={primary} onClick={onSelect}><Check size={16} />Select</button>
         </div>
@@ -458,6 +485,39 @@ function PreviewModal({ item, url, contents, onClose, onSelect }: {
           <div><dt className="text-xs text-slate-500">In contents</dt><dd>{contents.length ? contents.map((c) => c.title).join(', ') : '—'}</dd></div>
         </dl>
       </div>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------- rename
+function RenameModal({ companyId, item, onClose, onDone }: { companyId: string; item: MediaItem; onClose: () => void; onDone: (name: string) => void }) {
+  const { stem, ext } = splitName(item.file_name);
+  const [name, setName] = useState(stem);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const next = name.trim();
+  async function save() {
+    if (!next || busy) return;
+    setBusy(true); setError(null);
+    try { await renameMedia(companyId, item, next + ext); onDone(next + ext); }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
+  }
+  return (
+    <Modal open onClose={onClose} title={item.kind === 'video' ? 'Rename video' : 'Rename image'} size="sm"
+      footer={(
+        <div className="flex justify-end gap-2">
+          <button type="button" className={secondary} disabled={busy} onClick={onClose}>Cancel</button>
+          <button type="button" className={primary} disabled={busy || !next || next === stem} onClick={() => void save()}>{busy && <Loader2 size={16} className="animate-spin" />}Rename</button>
+        </div>
+      )}>
+      <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <div className="flex items-center gap-2">
+          <input autoFocus className={field} value={name} maxLength={190} aria-label="New name" onChange={(e) => setName(e.target.value)} onFocus={(e) => e.target.select()} />
+          {ext && <span className="text-sm text-slate-500">{ext}</span>}
+        </div>
+        {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+        <p className="text-xs text-slate-500">Only the name in the Library changes. Posts, ads and products that use this file keep working.</p>
+      </form>
     </Modal>
   );
 }
