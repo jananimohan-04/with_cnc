@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { DISPLAY_MAX, DISPLAY_MIN, DISPLAY_PRESETS, DISPLAY_STEP, useDisplaySize } from '@/lib/displaySize';
+import { DISPLAY_MAX, DISPLAY_MIN, DISPLAY_PRESETS, DISPLAY_STEP, getDisplayScope, useDisplaySize } from '@/lib/displaySize';
 
 /** The "⋮" button with the Display Size menu (50% – 145%). Shown in the top bar, and in the Sales Pipeline toolbar. */
 export function DisplaySizeControl() {
@@ -47,7 +47,7 @@ export function DisplaySizeControl() {
             </div>
           </div>
           <div className="grid grid-cols-3 gap-1.5">
-            {DISPLAY_PRESETS.map(([label, val]) => (
+            {DISPLAY_PRESETS[getDisplayScope()].map(([label, val]) => (
               <button
                 key={label}
                 type="button"

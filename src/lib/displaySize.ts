@@ -1,6 +1,6 @@
 // Display size (50% – 145%), kept separately for two kinds of screen:
 //   'kanban' - the Sales Pipeline Kanban board (its 100% is the compact board look: 65% of normal size)
-//   'page'   - every other page (starts at 100%)
+//   'page'   - every other page (starts at 85%)
 // The page that is showing tells which one applies (setDisplayScope); the menu, the Ctrl + / Ctrl - keys and the scaling
 // all work on that one. Saved in this browser.
 import { useCallback, useEffect, useState } from 'react';
@@ -11,14 +11,19 @@ export const DISPLAY_MAX = 145;
 export const DISPLAY_STEP = 5;
 export type DisplayScope = 'page' | 'kanban';
 const DESKTOP = isTauri();
-// The Kanban board starts on Big in the browser and on 110% in the desktop app; other pages start at 100%.
-export const DISPLAY_DEFAULTS: Record<DisplayScope, number> = { page: 100, kanban: DESKTOP ? 110 : 125 };
+const PHONE = typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 640px)').matches;
+// The Kanban board starts at 100%, other pages at 85%. A phone keeps its bigger start, so the text stays readable.
+export const DISPLAY_DEFAULTS: Record<DisplayScope, number> = PHONE ? { page: 100, kanban: 125 } : { page: 85, kanban: 100 };
 /** What 100% means on each kind of screen: the Kanban board's 100% is the compact look (65% of normal size). */
 export const DISPLAY_BASE: Record<DisplayScope, number> = { page: 1, kanban: 0.65 };
-export const DISPLAY_PRESETS = [['Small', 80], ['Normal', 100], ['Big', 125]] as const;
+/** Normal is the size the screen starts with. */
+export const DISPLAY_PRESETS: Record<DisplayScope, [string, number][]> = {
+  page: [['Small', 70], ['Normal', DISPLAY_DEFAULTS.page], ['Big', PHONE ? 125 : 105]],
+  kanban: [['Small', 80], ['Normal', DISPLAY_DEFAULTS.kanban], ['Big', PHONE ? 145 : 125]],
+};
 
-// the desktop app keeps its own Kanban size (so its 110% start is not overridden by an older saved size)
-const key = (scope: DisplayScope) => (scope === 'kanban' ? (DESKTOP ? 'cnc_display_size.kanban.desktop' : 'cnc_display_size.kanban.v3') : `cnc_display_size.${scope}`);
+// a new name when the starting sizes change, so everybody gets them once; the desktop app keeps its own Kanban size
+const key = (scope: DisplayScope) => (scope === 'kanban' ? (DESKTOP ? 'cnc_display_size.kanban.desktop.v2' : 'cnc_display_size.kanban.v4') : 'cnc_display_size.page.v2');
 const EVENT = 'argus:display-size';
 
 const clamp = (n: number) => Math.min(DISPLAY_MAX, Math.max(DISPLAY_MIN, Math.round(n / DISPLAY_STEP) * DISPLAY_STEP));
