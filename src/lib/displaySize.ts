@@ -12,8 +12,8 @@ export const DISPLAY_STEP = 5;
 export type DisplayScope = 'page' | 'kanban';
 const DESKTOP = isTauri();
 const PHONE = typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 640px)').matches;
-// The Kanban board starts at 100%, other pages at 85%. A phone keeps its bigger start, so the text stays readable.
-export const DISPLAY_DEFAULTS: Record<DisplayScope, number> = PHONE ? { page: 100, kanban: 125 } : { page: 85, kanban: 100 };
+// The Kanban board starts at 100% (110% in the desktop app), other pages at 85%. A phone keeps its bigger start, so the text stays readable.
+export const DISPLAY_DEFAULTS: Record<DisplayScope, number> = PHONE ? { page: 100, kanban: 125 } : { page: 85, kanban: DESKTOP ? 110 : 100 };
 /** What 100% means on each kind of screen: the Kanban board's 100% is the compact look (65% of normal size). */
 export const DISPLAY_BASE: Record<DisplayScope, number> = { page: 1, kanban: 0.65 };
 /** Normal is the size the screen starts with. */
