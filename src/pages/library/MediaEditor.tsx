@@ -49,7 +49,7 @@ async function openSource(item: MediaItem, url: string, keep: (localUrl: string)
 }
 
 export function MediaEditor({ item, url, companyId, onClose, onSaved }: {
-  item: MediaItem; url: string; companyId: string; onClose: () => void; onSaved: (fileName: string) => void;
+  item: MediaItem; url: string; companyId: string; onClose: () => void; onSaved: (fileName: string, file: { bucket: string; path: string }) => void;
 }) {
   const [src, setSrc] = useState<Source | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -195,7 +195,7 @@ export function MediaEditor({ item, url, companyId, onClose, onSaved }: {
       setBusy('Uploading…');
       const ref = await uploadFile(companyId, file);
       if (group) for (const id of item.content_ids) await addToContent(companyId, id, [ref]);
-      onSaved(file.name);
+      onSaved(file.name, ref);
     } catch (e) {
       if (!stop.signal.aborted) setError(e instanceof Error ? e.message : String(e));
     } finally { setBusy(null); }

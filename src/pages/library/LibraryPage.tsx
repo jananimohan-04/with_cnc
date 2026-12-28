@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Images, Film, Image as ImageIcon, Upload, Plus, Search, Check, X, FolderPlus, FolderMinus, Trash2, Pencil,
-  Download, Layers, Loader2, Play, Tag, Share2, SlidersHorizontal,
+  Download, Layers, Loader2, Play, Tag, Share2, SlidersHorizontal, FolderInput,
 } from 'lucide-react';
 import { BulkSendModal, type BulkChannel, type BulkPerson } from '@/components/BulkSendModal';
 import { RecipientPicker } from '@/components/RecipientPicker';
@@ -15,7 +16,10 @@ import {
   type MediaItem, type MediaKind, type MediaSource, type LibraryContent, type ContentDraft,
 } from '@/lib/library';
 import { splitName } from '@/lib/mediaEdit';
+import { canMoveFolder, foldersIn, pathName, placeExists, placeName, within, type FolderNode, type FolderTree } from '@/lib/folderTree';
+import { FOLDER_SQL, createFolder, deleteFolder, listFolderMedia, loadFolders, moveFiles, moveFolder, placeUploads, renameFolder } from '@/lib/libraryFolders';
 import { MediaEditor } from './MediaEditor';
+import { FolderNameModal, FolderTile, MoveModal, PathLine, type DropRule } from './Folders';
 
 const field = 'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20';
 const btn = 'inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50';
@@ -45,7 +49,7 @@ function Preview({ item, url, className = '' }: { item: { kind: MediaKind }; url
       </div>
     );
   }
-  return <img src={url} alt="" loading="lazy" className={`bg-slate-100 object-cover ${className}`} />;
+  return <img src={url} alt="" draggable={false} loading="lazy" className={`bg-slate-100 object-cover ${className}`} />;
 }
 
 export function LibraryPage() {
@@ -66,6 +70,36 @@ export function LibraryPage() {
   const [source, setSource] = useState<MediaSource | ''>('');
   const [contentId, setContentId] = useState('');
   useEffect(() => { const t = setTimeout(() => setSearchApplied(search), 350); return () => clearTimeout(t); }, [search]);
+
+  // ---- folders. undefined = still loading, null = the SQL file has not been run (all files are shown, as before)
+  const [tree, setTree] = useState<FolderTree | null | undefined>(undefined);
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get('folder') ?? '';
+  const inFolders = !!tree && params.get('view') !== 'all';
+  const place = inFolders && placeExists(tree, wanted) ? wanted : '';
+  const go = (next: { folder?: string; view?: 'all' }) => {
+    setParams((prev) => {
+      const p = new URLSearchParams(prev);
+      p.delete('folder'); p.delete('view');
+      if (next.folder) p.set('folder', next.folder);
+      if (next.view) p.set('view', next.view);
+      return p;
+    });
+  };
+  const openFolder = (p: string) => { setSearch(''); setSearchApplied(''); setKind(''); setContentId(''); go({ folder: p }); };
+  /** A search looks into the folders inside too, as on a computer. */
+  const deep = !!(searchApplied || contentId || (!place && kind));
+  const treeSeq = useRef(0);
+  const refreshFolders = useCallback(async () => {
+    if (!companyId) return;
+    const seq = ++treeSeq.current;
+    try { const t = await loadFolders(companyId); if (seq === treeSeq.current) setTree(t); }
+    catch (e) { if (seq === treeSeq.current) { setTree((prev) => prev ?? null); setError(e instanceof Error ? e.message : String(e)); } }
+  }, [companyId]);
+  useEffect(() => { setTree(undefined); void refreshFolders(); }, [refreshFolders]);
+  const [namingFolder, setNamingFolder] = useState<FolderNode | 'new' | null>(null);
+  const [moving, setMoving] = useState<{ files: MediaItem[] } | { folder: FolderNode } | null>(null);
+  const dragged = useRef<{ files: MediaItem[] } | { folder: FolderNode } | null>(null);
 
   // ---- media
   const [items, setItems] = useState<MediaItem[]>([]);
@@ -102,14 +136,17 @@ export function LibraryPage() {
 
   const shownCount = useRef(0);
   shownCount.current = items.length;
+  const ready = tree !== undefined;
   const loadMedia = useCallback(async (append: boolean) => {
-    if (!companyId) return;
+    if (!companyId || !ready) return;
     const seq = ++loadSeq.current;
+    if (inFolders && !place && !deep) { setItems([]); setTotal(0); setSelected(new Set()); setLoading(false); return; } // first level: only folders
     setLoading(true);
     setError(null);
     try {
       const offset = append ? shownCount.current : 0;
-      const r = await listMedia(companyId, { kind: kind || null, source: source || null, contentId: contentId || null, search: searchApplied }, offset, PAGE);
+      const filters = { kind: kind || null, source: inFolders ? null : source || null, contentId: contentId || null, search: searchApplied };
+      const r = tree ? await listFolderMedia(companyId, place, deep, filters, offset, PAGE) : await listMedia(companyId, filters, offset, PAGE);
       if (seq !== loadSeq.current) return;
       setItems((prev) => (append ? [...prev, ...r.items] : r.items));
       setTotal(r.total);
@@ -121,12 +158,41 @@ export function LibraryPage() {
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
-  }, [companyId, kind, source, contentId, searchApplied]);
+    // the tree itself is left out: renaming a folder does not change the files
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [companyId, kind, source, contentId, searchApplied, ready, !!tree, inFolders, place, deep]);
 
+  useEffect(() => { setItems([]); setTotal(0); setSelected(new Set()); }, [place, inFolders]);
   useEffect(() => { void loadMedia(false); }, [loadMedia]);
   useEffect(() => { void loadContents(); }, [loadContents]);
 
-  const refreshAll = async () => { await Promise.all([loadMedia(false), loadContents()]); };
+  const refreshAll = async () => { await Promise.all([loadMedia(false), loadContents(), refreshFolders()]); };
+
+  // ---- move files and folders: by the popup, or dragged onto a folder
+  const canTake = (what: typeof moving, to: string) => {
+    if (!what || !tree) return false;
+    return 'folder' in what ? canMoveFolder(tree, what.folder.place, to) : !!to && what.files.some((m) => m.place !== to);
+  };
+  async function moveTo(what: NonNullable<typeof moving>, to: string) {
+    if (!companyId || !tree) return;
+    if ('folder' in what) await moveFolder(what.folder.place, to);
+    else await moveFiles(companyId, what.files.filter((m) => m.place !== to), to);
+    ok(`${'folder' in what ? `"${what.folder.name}"` : what.files.length === 1 ? `"${what.files[0].file_name}"` : `${what.files.length} files`} moved to "${placeName(tree, to)}".`);
+    await refreshAll();
+  }
+  const dropRule: DropRule = {
+    can: (to) => may.edit && canTake(dragged.current, to),
+    drop: (to) => { const what = dragged.current; dragged.current = null; if (what) moveTo(what, to).catch(fail); },
+  };
+  async function removeFolder(n: FolderNode) {
+    if (!window.confirm(`Delete the folder "${n.name}"${tree && within(tree, n.place).length > 1 ? ' and the folders inside it' : ''}?\n\nNo image or video is deleted. They go back to the folder of the module they came from.`)) return;
+    try { await deleteFolder(n.place); ok(`Folder "${n.name}" deleted. Its files are back in the folder of their module.`); await refreshAll(); } catch (e) { fail(e); }
+  }
+  const shownFolders: (FolderNode & { found?: boolean })[] = !inFolders || !tree ? []
+    : !deep ? foldersIn(tree, place)
+      : searchApplied && !contentId && !kind
+        ? tree.folders.filter((f) => f.id !== place && (!place || within(tree, place).includes(f.id)) && f.name.toLowerCase().includes(searchApplied.trim().toLowerCase()))
+          .map((f) => ({ place: f.id, name: f.name, auto: false, depth: 0, found: true })) : [];
 
   const selectedItems = items.filter((m) => selected.has(keyOf(m)));
   const toggle = (m: MediaItem) => setSelected((prev) => {
@@ -170,6 +236,7 @@ export function LibraryPage() {
 
   function showContent(id: string) {
     setContentId(id);
+    go({ view: params.get('view') === 'all' ? 'all' : undefined });
     setTab('media');
   }
 
@@ -177,7 +244,7 @@ export function LibraryPage() {
     return <div className="p-6 text-sm text-slate-500">Choose a company first.</div>;
   }
 
-  const filtered = !!(kind || source || contentId || searchApplied);
+  const filtered = !!(kind || (source && !inFolders) || contentId || searchApplied);
   const canDeleteSelected = may.remove && selectedItems.some((m) => m.source === 'library');
 
   return (
@@ -188,6 +255,7 @@ export function LibraryPage() {
         actions={(
           <div className="flex flex-wrap gap-2">
             {may.create && <button type="button" className={secondary} onClick={() => setEditing('new')}><Plus size={16} />New content</button>}
+            {may.create && inFolders && tab === 'media' && <button type="button" className={secondary} onClick={() => setNamingFolder('new')}><FolderPlus size={16} />New folder</button>}
             {may.create && <button type="button" className={primary} onClick={() => setUploadOpen(true)}><Upload size={16} />Upload</button>}
           </div>
         )}
@@ -211,21 +279,35 @@ export function LibraryPage() {
 
       {tab === 'media' ? (
         <>
+          {tree === null && may.edit && !error && (
+            <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Folders are ready to use after your administrator runs the SQL file {FOLDER_SQL} in Supabase.</div>
+          )}
+          {tree && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {inFolders ? <PathLine tree={tree} place={place} onOpen={openFolder} rule={dropRule} /> : <span className="text-sm font-semibold text-slate-800">All files</span>}
+              <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-sm">
+                {([['Folders', true], ['All files', false]] as const).map(([label, on]) => (
+                  <button key={label} type="button" aria-pressed={inFolders === on} onClick={() => { if (inFolders !== on) go(on ? {} : { view: 'all' }); }}
+                    className={`rounded-md px-3 py-1 font-medium ${inFolders === on ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>{label}</button>
+                ))}
+              </div>
+            </div>
+          )}
           {/* filters */}
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_auto_auto_auto]">
+          <div className={`grid grid-cols-1 gap-2 sm:grid-cols-2 ${inFolders ? 'lg:grid-cols-[1fr_auto_auto]' : 'lg:grid-cols-[1fr_auto_auto_auto]'}`}>
             <label className="relative">
               <Search size={16} className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-slate-400" />
-              <input className={`${field} pl-9`} placeholder="Search by file name…" value={search} onChange={(e) => setSearch(e.target.value)} />
+              <input className={`${field} pl-9`} placeholder={inFolders ? `Search in ${place && tree ? placeName(tree, place) : 'the Library'}…` : 'Search by file name…'} value={search} onChange={(e) => setSearch(e.target.value)} />
             </label>
             <select className={field} value={kind} onChange={(e) => setKind(e.target.value as MediaKind | '')} aria-label="Type">
               <option value="">Images and videos</option>
               <option value="image">Images only</option>
               <option value="video">Videos only</option>
             </select>
-            <select className={field} value={source} onChange={(e) => setSource(e.target.value as MediaSource | '')} aria-label="Module">
+            {!inFolders && <select className={field} value={source} onChange={(e) => setSource(e.target.value as MediaSource | '')} aria-label="Module">
               <option value="">All modules</option>
               {(Object.keys(SOURCE_LABELS) as MediaSource[]).map((s) => <option key={s} value={s}>{SOURCE_LABELS[s]}</option>)}
-            </select>
+            </select>}
             <select className={field} value={contentId} onChange={(e) => setContentId(e.target.value)} aria-label="Content">
               <option value="">All contents</option>
               {contents.map((c) => <option key={c.id} value={c.id}>{c.title} ({c.item_count})</option>)}
@@ -234,7 +316,7 @@ export function LibraryPage() {
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-500">
             <span>
-              {loading && !items.length ? 'Loading…' : `${total} file${total === 1 ? '' : 's'}${filtered ? ' match' : ''}`}
+              {(loading || !ready) && !items.length ? 'Loading…' : inFolders && !place && !deep ? `${shownFolders.length} folder${shownFolders.length === 1 ? '' : 's'}` : `${total} file${total === 1 ? '' : 's'}${filtered ? ' match' : ''}`}
               {contentId && contentById[contentId] && <> in <b className="text-slate-700">{contentById[contentId].title}</b></>}
             </span>
             <div className="flex items-center gap-3">
@@ -261,6 +343,9 @@ export function LibraryPage() {
                 onClick={() => { shareFiles.current = prepareShareFiles(selectedItems); shareFiles.current.catch(() => {}); setSharePick(true); }}>
                 {sharePreparing ? <Loader2 size={16} className="animate-spin" /> : <Share2 size={16} />}Share
               </button>
+              {tree && may.edit && (
+                <button type="button" className={secondary} disabled={busy} onClick={() => setMoving({ files: selectedItems })}><FolderInput size={16} />Move to…</button>
+              )}
               {contentId && may.edit && (
                 <button type="button" className={secondary} disabled={busy} onClick={removeSelectedFromContent}><FolderMinus size={16} />Remove from this content</button>
               )}
@@ -271,13 +356,23 @@ export function LibraryPage() {
             </div>
           )}
 
+          {shownFolders.length > 0 && tree && (
+            <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
+              {shownFolders.map((n) => (
+                <FolderTile key={n.place} tree={tree} node={n} may={may} rule={dropRule} showPath={n.found} onOpen={() => openFolder(n.place)}
+                  onRename={() => setNamingFolder(n)} onMove={() => setMoving({ folder: n })} onDelete={() => void removeFolder(n)}
+                  onDragStart={() => { dragged.current = { folder: n }; }} onDragEnd={() => { dragged.current = null; }} />
+              ))}
+            </ul>
+          )}
+
           {/* grid */}
-          {!loading && !items.length && !error ? (
+          {!ready || (!items.length && shownFolders.length > 0) ? null : !loading && !items.length && !error ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
               <Images className="mx-auto mb-2 text-slate-300" size={40} />
-              <p className="font-medium text-slate-700">{filtered ? 'Nothing matches these filters.' : 'No images or videos yet.'}</p>
+              <p className="font-medium text-slate-700">{filtered ? 'Nothing matches these filters.' : place ? 'This folder is empty.' : 'No images or videos yet.'}</p>
               <p className="mt-1 text-sm text-slate-500">
-                {filtered ? 'Try another filter.' : 'Images and videos added anywhere in BI show here. You can also upload them here.'}
+                {filtered ? 'Try another filter.' : place ? 'Upload here, or move files here from another folder.' : 'Images and videos added anywhere in BI show here. You can also upload them here.'}
               </p>
             </div>
           ) : (
@@ -286,12 +381,18 @@ export function LibraryPage() {
                 const k = keyOf(m);
                 const isSel = selected.has(k);
                 return (
-                  <li key={k} className={`group relative overflow-hidden rounded-xl border bg-white transition-shadow hover:shadow-md ${isSel ? 'border-brand-500 ring-2 ring-brand-500/40' : 'border-slate-200'}`}>
+                  <li key={k} draggable={!!tree && may.edit} data-file={m.file_name} onDragEnd={() => { dragged.current = null; }}
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData('text/plain', m.file_name);
+                      e.dataTransfer.effectAllowed = 'move';
+                      dragged.current = { files: isSel ? selectedItems : [m] };
+                    }}
+                    className={`group relative overflow-hidden rounded-xl border bg-white transition-shadow hover:shadow-md ${isSel ? 'border-brand-500 ring-2 ring-brand-500/40' : 'border-slate-200'}`}>
                     <button type="button" className="block w-full text-left" onClick={() => (selected.size ? toggle(m) : setOpen(m))}>
                       <Preview item={m} url={urls[k]} className="aspect-square w-full" />
                       <div className="space-y-0.5 p-2">
                         <p className="truncate text-xs font-medium text-slate-800" title={m.file_name}>{m.file_name}</p>
-                        <p className="truncate text-[11px] text-slate-500">{SOURCE_LABELS[m.source]}</p>
+                        <p className="truncate text-[11px] text-slate-500">{tree && m.place && (deep || !inFolders) ? pathName(tree, m.place) : SOURCE_LABELS[m.source]}</p>
                         {m.content_ids.length > 0 && (
                           <p className="truncate text-[11px] text-brand-700">
                             <Layers size={11} className="mr-0.5 inline" />
@@ -302,8 +403,9 @@ export function LibraryPage() {
                     </button>
                     {(may.edit || may.create) && (
                       <div className="flex gap-1 border-t border-slate-100 p-1">
-                        {may.edit && <button type="button" className={`${btn} flex-1 px-1 py-1 text-xs text-slate-600 hover:bg-slate-50`} onClick={() => setRenaming(m)}><Pencil size={13} />Rename</button>}
-                        {may.create && <button type="button" className={`${btn} flex-1 px-1 py-1 text-xs text-slate-600 hover:bg-slate-50`} disabled={!urls[k]} onClick={() => setEditingMedia(m)}><SlidersHorizontal size={13} />Edit</button>}
+                        {may.edit && <button type="button" className={`${btn} flex-1 px-1 py-1 text-xs text-slate-600 hover:bg-slate-50`} onClick={() => setRenaming(m)}>Rename</button>}
+                        {may.create && <button type="button" className={`${btn} flex-1 px-1 py-1 text-xs text-slate-600 hover:bg-slate-50`} disabled={!urls[k]} onClick={() => setEditingMedia(m)}>Edit</button>}
+                        {tree && may.edit && <button type="button" className={`${btn} flex-1 px-1 py-1 text-xs text-slate-600 hover:bg-slate-50`} onClick={() => setMoving({ files: [m] })}>Move</button>}
                       </div>
                     )}
                     <button type="button" aria-label={isSel ? 'Unselect' : 'Select'} onClick={() => toggle(m)}
@@ -339,7 +441,23 @@ export function LibraryPage() {
         <PreviewModal item={open} url={urls[keyOf(open)]} contents={open.content_ids.map((id) => contentById[id]).filter(Boolean)} onClose={() => setOpen(null)}
           onRename={may.edit ? () => { setRenaming(open); setOpen(null); } : undefined}
           onEdit={may.create ? () => { setEditingMedia(open); setOpen(null); } : undefined}
+          onMove={tree && may.edit ? () => { setMoving({ files: [open] }); setOpen(null); } : undefined}
           onSelect={() => { toggle(open); setOpen(null); }} />
+      )}
+      {namingFolder && tree && (
+        <FolderNameModal title={namingFolder === 'new' ? `New folder in ${placeName(tree, place)}` : 'Rename folder'} start={namingFolder === 'new' ? '' : namingFolder.name}
+          action={namingFolder === 'new' ? 'Create' : 'Rename'} onClose={() => setNamingFolder(null)}
+          onSave={async (name) => {
+            if (namingFolder === 'new') await createFolder(companyId, name, place); else await renameFolder(namingFolder.place, name);
+            setNamingFolder(null);
+            ok(namingFolder === 'new' ? `Folder "${name}" created.` : `Folder renamed to "${name}".`);
+            await refreshFolders();
+          }} />
+      )}
+      {moving && tree && (
+        <MoveModal tree={tree} can={(to) => canTake(moving, to)} onClose={() => setMoving(null)}
+          title={'folder' in moving ? `Move folder "${moving.folder.name}"` : moving.files.length === 1 ? 'Move file' : `Move ${moving.files.length} files`}
+          onMove={async (to) => { await moveTo(moving, to); setMoving(null); }} />
       )}
       {renaming && (
         <RenameModal companyId={companyId} item={renaming} onClose={() => setRenaming(null)}
@@ -352,10 +470,16 @@ export function LibraryPage() {
       )}
       {editingMedia && urls[keyOf(editingMedia)] && (
         <MediaEditor item={editingMedia} url={urls[keyOf(editingMedia)]} companyId={companyId} onClose={() => setEditingMedia(null)}
-          onSaved={async (name) => { setEditingMedia(null); ok(`"${name}" saved as a new file in the Library.`); await refreshAll(); }} />
+          onSaved={async (name, file) => {
+            const to = editingMedia.place;
+            setEditingMedia(null);
+            try { if (tree) await placeUploads(companyId, [file], to); } catch (e) { fail(e); await refreshAll(); return; }
+            ok(`"${name}" saved as a new file${tree && to ? ` in "${placeName(tree, to)}"` : ' in the Library'}.`);
+            await refreshAll();
+          }} />
       )}
       {uploadOpen && (
-        <UploadModal companyId={companyId} contents={contents} canCreateContent={may.create}
+        <UploadModal companyId={companyId} place={place || undefined} folderName={tree && place ? placeName(tree, place) : undefined} contents={contents} canCreateContent={may.create}
           onClose={() => setUploadOpen(false)}
           onDone={async (n, contentTitle) => { setUploadOpen(false); ok(`${n} file${n === 1 ? '' : 's'} uploaded${contentTitle ? ` and added to "${contentTitle}"` : ''}.`); await refreshAll(); }} />
       )}
@@ -459,8 +583,8 @@ function ContentsTab({ contents, covers, urls, may, onOpen, onEdit, onDelete, on
 }
 
 // ---------------------------------------------------------------- preview
-function PreviewModal({ item, url, contents, onClose, onSelect, onRename, onEdit }: {
-  item: MediaItem; url?: string; contents: LibraryContent[]; onClose: () => void; onSelect: () => void; onRename?: () => void; onEdit?: () => void;
+function PreviewModal({ item, url, contents, onClose, onSelect, onRename, onEdit, onMove }: {
+  item: MediaItem; url?: string; contents: LibraryContent[]; onClose: () => void; onSelect: () => void; onRename?: () => void; onEdit?: () => void; onMove?: () => void;
 }) {
   return (
     <Modal open onClose={onClose} title={item.file_name} subtitle={SOURCE_LABELS[item.source]} size="lg"
@@ -468,6 +592,7 @@ function PreviewModal({ item, url, contents, onClose, onSelect, onRename, onEdit
         <div className="flex flex-wrap justify-end gap-2">
           {onRename && <button type="button" className={secondary} onClick={onRename}><Pencil size={16} />Rename</button>}
           {url && onEdit && <button type="button" className={secondary} onClick={onEdit}><SlidersHorizontal size={16} />Edit</button>}
+          {onMove && <button type="button" className={secondary} onClick={onMove}><FolderInput size={16} />Move</button>}
           {url && <a className={secondary} href={url} target="_blank" rel="noreferrer" download={item.file_name}><Download size={16} />Download</a>}
           <button type="button" className={primary} onClick={onSelect}><Check size={16} />Select</button>
         </div>
@@ -523,8 +648,8 @@ function RenameModal({ companyId, item, onClose, onDone }: { companyId: string; 
 }
 
 // ---------------------------------------------------------------- upload
-function UploadModal({ companyId, contents, canCreateContent, onClose, onDone }: {
-  companyId: string; contents: LibraryContent[]; canCreateContent: boolean;
+function UploadModal({ companyId, place, folderName, contents, canCreateContent, onClose, onDone }: {
+  companyId: string; place?: string; folderName?: string; contents: LibraryContent[]; canCreateContent: boolean;
   onClose: () => void; onDone: (count: number, contentTitle: string | null) => void;
 }) {
   const [files, setFiles] = useState<File[]>([]);
@@ -557,6 +682,7 @@ function UploadModal({ companyId, contents, canCreateContent, onClose, onDone }:
     }
     let title: string | null = null;
     try {
+      await placeUploads(companyId, done, place);
       if (done.length && target) {
         let id = target;
         if (target === 'new') {
@@ -578,7 +704,7 @@ function UploadModal({ companyId, contents, canCreateContent, onClose, onDone }:
   }
 
   return (
-    <Modal open onClose={running ? () => undefined : onClose} title="Upload images and videos" size="md" isDirty={files.length > 0 && !running}
+    <Modal open onClose={running ? () => undefined : onClose} title="Upload images and videos" subtitle={folderName ? `Into the folder "${folderName}"` : undefined} size="md" isDirty={files.length > 0 && !running}
       footer={(
         <div className="flex justify-end gap-2">
           <button type="button" className={secondary} disabled={running} onClick={onClose}>Close</button>

@@ -16,6 +16,8 @@ export interface MediaItem {
   size: number | null;
   created_at: string;
   content_ids: string[];
+  /** The folder it is in: a folder id or a module (only when folders are set up). */
+  place?: string;
 }
 
 export interface LibraryContent {
@@ -163,6 +165,7 @@ export async function deleteUploads(paths: string[]): Promise<void> {
   if (error) throw new Error(error.message);
   const { error: e2 } = await supabase.from('library_content_items').delete().eq('bucket', UPLOAD_BUCKET).in('path', paths);
   if (e2) explain(e2);
+  await supabase.from('library_file_places').delete().eq('bucket', UPLOAD_BUCKET).in('path', paths);
   await supabase.from('library_file_names').delete().eq('bucket', UPLOAD_BUCKET).in('path', paths); // its own name too (if the SQL is there)
 }
 
