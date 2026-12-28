@@ -67,6 +67,7 @@ import { StockAdjustmentPage } from './pages/inventory/StockAdjustmentPage';
 import { DigitalStorePage } from './pages/inventory/DigitalStorePage';
 import { RetailOrdersPage } from './pages/inventory/RetailOrdersPage';
 import { LedgerPage } from './pages/accounts/LedgerPage';
+import type { LegalArea } from './lib/legalDates';
 import {
   MetalCalculatorPage, CreateQuotationPage, ClientLibraryPage, ProductLibraryPage,
   TermsLibraryPage, QuotationLibraryPage, CompanyProfilePage,
@@ -138,6 +139,7 @@ import { DesktopToasts } from './lib/desktop/toast';
 import { RetailApp } from './retail/app';
 // Leads CRM (/crm): its own screens, loaded only when opened
 const CrmApp = React.lazy(() => import('./crm/CrmApp').then((m) => ({ default: m.CrmApp })));
+const LegalPage = React.lazy(() => import('./pages/legal/LegalPage').then((m) => ({ default: m.LegalPage })));
 import { AttendanceApp } from './modules/ai-attendance';
 import { CallHost } from './pages/chat/components/CallHost';
 
@@ -387,6 +389,11 @@ function MainLayout() {
             <Route path="/quotation/terms-library" element={<TermsLibraryPage />} />
             <Route path="/quotation/library" element={<QuotationLibraryPage />} />
             <Route path="/quotation/company-profile" element={<CompanyProfilePage />} />
+
+            {/* Legal */}
+            {(['agreements', 'documents', 'due-dates', 'cases'] as LegalArea[]).map((a) => (
+              <Route key={a} path={`/legal/${a}`} element={<React.Suspense fallback={null}><LegalPage key={a} area={a} /></React.Suspense>} />
+            ))}
 
             {/* Accounts */}
             <Route path="/accounts/ledger" element={<LedgerPage />} />

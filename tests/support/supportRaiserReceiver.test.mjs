@@ -131,6 +131,7 @@ async function bundleAndImport(relEntries) {
   const plugin = {
     name: 'resolve-alias-and-mocks',
     setup(pluginBuild) {
+      pluginBuild.onResolve({ filter: /^@\/retail\/api$/ }, () => ({ path: '@/retail/api', external: true }));
       pluginBuild.onResolve({ filter: /^@\// }, (args) => {
         if (args.path === '@/lib/supabase') {
           return { path: args.path, namespace: 'mock-sb' };
@@ -167,23 +168,14 @@ async function bundleAndImport(relEntries) {
       pluginBuild.onLoad({ filter: /.*/, namespace: 'mock-react' }, () => ({
         contents: `
           export const useMemo = (fn) => fn();
+          export const useState = (v) => [v, () => {}];
+          export const useEffect = () => {};
           export default new Proxy({}, { get: (_t, k) => String(k) });
         `,
         loader: 'js',
       }));
       pluginBuild.onLoad({ filter: /.*/, namespace: 'mock-icons' }, () => ({
-        contents: `
-          const Icon = () => null;
-          export const Route = Icon, Milestone = Icon, ClipboardList = Icon, LayoutDashboard = Icon,
-            Mail = Icon, TrendingUp = Icon, Users = Icon, FileText = Icon, Cog = Icon, Boxes = Icon,
-            SlidersHorizontal = Icon, ShoppingCart = Icon, Factory = Icon, Calculator = Icon,
-            BarChart3 = Icon, Settings = Icon, Building2 = Icon, BookOpen = Icon, Scale = Icon,
-            Landmark = Icon, Wallet = Icon, LifeBuoy = Icon, Archive = Icon, Store = Icon,
-            Package = Icon, FolderTree = Icon, Receipt = Icon, ShieldCheck = Icon, Tag = Icon,
-            MapPin = Icon, Wrench = Icon, Briefcase = Icon, MessageSquare = Icon, Camera = Icon,
-            Network = Icon, Layers = Icon, PhoneCall = Icon, Smartphone = Icon,
-            MessageCircle = Icon, Contact = Icon, Send = Icon, Inbox = Icon;
-        `,
+        contents: 'module.exports = {};' /* any icon name works */,
         loader: 'js',
       }));
     },
@@ -215,9 +207,7 @@ const [navMod, permMod, activeMod, supportMod] = await bundleAndImport([
 ]);
 
 test('navigation and permissions separate Support into Support Raiser and Support Receiver', () => {
-  const adminSec = navMod.navSections.find((s) => s.label === 'Administration');
-  assert.ok(adminSec);
-  const labels = adminSec.items.map((i) => i.label);
+  const labels = navMod.navSections.filter((s) => ['Management', 'Chat & Support'].includes(s.label)).flatMap((s) => s.items.map((i) => i.label));
   assert.ok(labels.includes('Support Raiser'));
   assert.ok(labels.includes('Support Receiver'));
   assert.equal(labels.includes('Technical Support'), false);

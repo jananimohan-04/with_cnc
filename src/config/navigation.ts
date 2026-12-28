@@ -37,6 +37,18 @@ import {
   Images,
   Layers,
   PhoneCall,
+  Megaphone,
+  PenLine,
+  SquarePen,
+  Workflow,
+  Target,
+  Plug,
+  IndianRupee,
+  Handshake,
+  FileBadge,
+  ScrollText,
+  CalendarClock,
+  Gavel,
   type LucideIcon,
   MessageCircle,
   Contact,
@@ -44,6 +56,7 @@ import {
   Inbox,
 } from 'lucide-react';
 import type { ErpRole } from '@/contexts/AuthContext';
+import { PAGE_MODULE } from '@/config/permissions';
 
 export interface NavItem {
   label: string;
@@ -57,111 +70,144 @@ export interface NavItem {
   module: string;
   /** Hidden when the entry for this page is shown too: two permission rows, one menu. */
   mergedInto?: string;
+  /** Small heading inside the segment. */
+  group?: string;
+  /** Retail Store page: its id in src/retail/menuCatalog.js. Its rights come from the person's Retail Store role. */
+  retailMenu?: string;
 }
 
 export interface NavSection {
   label: string;
+  icon: LucideIcon;
+  /** Not a segment of its own: for everybody, shown beside every segment. */
+  common?: boolean;
   items: NavItem[];
 }
 
 // The menu follows the same groups and module names as Access Management (src/config/permissions.ts).
+// The menu is 7 segments; Access Management uses the same names (src/config/permissions.ts).
+// Every menu sits in one segment. BI Chat and Support Raiser are for everybody, so they show beside every segment.
 export const navSections: NavSection[] = [
+  // The CRM and Retail Store pages below open in their own screens; they stay in those menus too.
   {
-    label: 'Overview',
+    label: 'Marketing',
+    icon: Megaphone,
     items: [
-      { label: 'Dashboard', icon: TrendingUp, page: 'sales/in-house', iconClass: 'text-emerald-400', module: 'sales-pipeline' },
-      { label: 'BI Chat', icon: MessageSquare, page: 'bi-chat', iconClass: 'text-amber-400', module: 'bi-chat' },
-      { label: 'Clarity', icon: Layers, page: 'clarity', iconClass: 'text-fuchsia-400', module: 'clarity' },
-      { label: 'Customer Roadmap', icon: Route, page: 'customer-journey', iconClass: 'text-indigo-300', module: 'customer-journey' },
-      { label: 'Product Roadmap', icon: Milestone, page: 'product-roadmap', iconClass: 'text-teal-300', module: 'product-roadmap' },
-      { label: 'Product Routing', icon: ClipboardList, page: 'product-blueprint', iconClass: 'text-lime-300', module: 'product-blueprint' },
-      { label: 'Mind Map', icon: Network, page: 'mind-map/workspace', iconClass: 'text-cyan-400', module: 'mind-map' },
-      { label: 'Library', icon: Images, page: 'library', iconClass: 'text-pink-400', module: 'library' },
+      { label: 'Library', icon: Images, page: 'library', iconClass: 'text-pink-400', module: 'library', group: 'Content' },
+      { label: 'Content Writer', icon: PenLine, page: 'content', iconClass: 'text-amber-300', module: 'retail-store', group: 'Content', retailMenu: 'content_writer' },
+      { label: 'Product Media', icon: Camera, page: 'admin/media', iconClass: 'text-sky-300', module: 'retail-store', group: 'Content', retailMenu: 'admin_media' },
+      { label: 'Categories', icon: FolderTree, page: 'admin/categories', iconClass: 'text-lime-300', module: 'retail-store', group: 'Content', retailMenu: 'admin_categories' },
+      { label: 'Campaign Manager', icon: Megaphone, page: 'crm/campaigns', iconClass: 'text-rose-400', module: 'crm-campaigns', group: 'Ads and posts' },
+      { label: 'Create Post', icon: SquarePen, page: 'crm/posts', iconClass: 'text-violet-300', module: 'crm-posts', group: 'Ads and posts' },
+      { label: 'Web Forms', icon: FileText, page: 'crm/web-forms', iconClass: 'text-teal-300', module: 'crm-web-forms', group: 'Getting leads' },
+      { label: 'Automations', icon: Workflow, page: 'crm/automations', iconClass: 'text-indigo-300', module: 'crm-automations', group: 'Getting leads' },
+      { label: 'Conversion Tracking', icon: Target, page: 'crm/conversions', iconClass: 'text-orange-300', module: 'crm-conversions', group: 'Getting leads' },
+      { label: 'Integrations', icon: Plug, page: 'crm/integrations', iconClass: 'text-emerald-300', module: 'crm-integrations', group: 'Getting leads' },
     ],
   },
   {
     label: 'Sales',
+    icon: TrendingUp,
     items: [
-      { label: 'Site Visit Sales', icon: MapPin, page: 'sales/site-visits', iconClass: 'text-sky-400', module: 'site-visit-sales' },
-      { label: 'Partner & Online Sales', icon: ShoppingCart, page: 'sales/partner-orders', iconClass: 'text-indigo-400', module: 'partner-online-sales' },
-      { label: 'Quotations', icon: FileText, page: 'sales/quotations', iconClass: 'text-amber-300', module: 'menu-quotations' },
-      { label: 'Sales Orders', icon: ClipboardList, page: 'sales/orders', iconClass: 'text-rose-300', module: 'menu-sales-orders' },
-      { label: 'All Company Library', icon: Building2, page: 'sales/leads', iconClass: 'text-teal-300', module: 'companies' },
-      { label: 'Tele CRM', icon: PhoneCall, page: 'telecrm', iconClass: 'text-emerald-400', module: 'tele-crm' },
-      { label: 'WhatsApp', icon: MessageCircle, page: 'whatsapp', iconClass: 'text-emerald-400', module: 'whatsapp' },
-      { label: 'CRM', icon: Contact, page: 'crm', iconClass: 'text-indigo-300', module: 'leads-crm' },
+      { label: 'Dashboard', icon: TrendingUp, page: 'sales/in-house', iconClass: 'text-emerald-400', module: 'sales-pipeline', group: 'Orders' },
+      { label: 'Quotations', icon: FileText, page: 'sales/quotations', iconClass: 'text-amber-300', module: 'menu-quotations', group: 'Orders' },
+      { label: 'Sales Orders', icon: ClipboardList, page: 'sales/orders', iconClass: 'text-rose-300', module: 'menu-sales-orders', group: 'Orders' },
+      { label: 'All Company Library', icon: Building2, page: 'sales/leads', iconClass: 'text-teal-300', module: 'companies', group: 'Customers' },
+      { label: 'Customer Roadmap', icon: Route, page: 'customer-journey', iconClass: 'text-indigo-300', module: 'customer-journey', group: 'Customers' },
+      { label: 'CRM', icon: Contact, page: 'crm', iconClass: 'text-indigo-300', module: 'leads-crm', group: 'Leads and calls' },
+      { label: 'Tele CRM', icon: PhoneCall, page: 'telecrm', iconClass: 'text-emerald-400', module: 'tele-crm', group: 'Leads and calls' },
+      { label: 'WhatsApp', icon: MessageCircle, page: 'whatsapp', iconClass: 'text-emerald-400', module: 'whatsapp', group: 'Leads and calls' },
+      { label: 'Site Visit Sales', icon: MapPin, page: 'sales/site-visits', iconClass: 'text-sky-400', module: 'site-visit-sales', group: 'Field and partners' },
+      { label: 'Partner & Online Sales', icon: ShoppingCart, page: 'sales/partner-orders', iconClass: 'text-indigo-400', module: 'partner-online-sales', group: 'Field and partners' },
+      { label: 'Retail Store', icon: Store, page: 'store/home', iconClass: 'text-orange-400', module: 'retail-store', group: 'Online store' },
+      { label: 'Retail Orders', icon: ShoppingCart, page: 'inventory/retail-orders', iconClass: 'text-emerald-300', module: 'retail-orders', group: 'Online store' },
+      { label: 'Digital Store', icon: Boxes, page: 'inventory/digital-store', iconClass: 'text-sky-300', module: 'digital-store', group: 'Online store' },
     ],
   },
   {
-    label: 'Production',
+    label: 'Operations',
+    icon: Factory,
     items: [
-      { label: 'Production', icon: Cog, page: 'production/planning', iconClass: 'text-orange-400', module: 'production' },
-      { label: 'Scheduling Logs', icon: ClipboardList, page: 'production/scheduling', iconClass: 'text-violet-400', module: 'scheduling' },
-      { label: 'Machine Log', icon: Cog, page: 'production/tracking', iconClass: 'text-teal-300', module: 'machine-log' },
-      { label: 'Process Master', icon: Factory, page: 'production/process-master', iconClass: 'text-rose-400', module: 'process-master' },
-      { label: 'Finished Goods', icon: Package, page: 'production/finished-goods', iconClass: 'text-emerald-300', module: 'menu-finished-goods' },
-    ],
-  },
-  {
-    label: 'Logistics',
-    items: [
-      { label: 'Delivery Challan', icon: Package, page: 'operations/delivery', iconClass: 'text-sky-300', module: 'menu-delivery' },
+      { label: 'Products and Drawings', icon: FileText, page: 'engineering/cnc-vault', iconClass: 'text-amber-400', module: 'engineering', group: 'Product plan' },
+      { label: 'Product Routing', icon: ClipboardList, page: 'product-blueprint', iconClass: 'text-lime-300', module: 'product-blueprint', group: 'Product plan' },
+      { label: 'Product Roadmap', icon: Milestone, page: 'product-roadmap', iconClass: 'text-teal-300', module: 'product-roadmap', group: 'Product plan' },
+      { label: 'Production', icon: Cog, page: 'production/planning', iconClass: 'text-orange-400', module: 'production', group: 'Production' },
+      { label: 'Scheduling Logs', icon: ClipboardList, page: 'production/scheduling', iconClass: 'text-violet-400', module: 'scheduling', group: 'Production' },
+      { label: 'Machine Log', icon: Cog, page: 'production/tracking', iconClass: 'text-teal-300', module: 'machine-log', group: 'Production' },
+      { label: 'Process Master', icon: Factory, page: 'production/process-master', iconClass: 'text-rose-400', module: 'process-master', group: 'Production' },
+      { label: 'Finished Goods', icon: Package, page: 'production/finished-goods', iconClass: 'text-emerald-300', module: 'menu-finished-goods', group: 'Production' },
+      { label: 'Suppliers', icon: Users, page: 'purchasing/suppliers', iconClass: 'text-lime-300', module: 'suppliers', group: 'Purchase' },
+      { label: 'Purchase Requisitions', icon: ClipboardList, page: 'purchasing/requisitions', iconClass: 'text-violet-300', module: 'purchase-requisitions', group: 'Purchase' },
+      { label: 'Purchase Orders', icon: ShoppingCart, page: 'purchasing/orders', iconClass: 'text-pink-400', module: 'purchase-orders', group: 'Purchase' },
+      { label: 'Goods Receipt / GRN', icon: Archive, page: 'purchasing/goods-receipt', iconClass: 'text-teal-300', module: 'grn', group: 'Purchase' },
+      { label: 'Inventory', icon: Boxes, page: 'inventory/stock', iconClass: 'text-orange-300', module: 'inventory', group: 'Stock and delivery' },
+      { label: 'Stock Adjustment', icon: SlidersHorizontal, page: 'inventory/stock-adjustment', iconClass: 'text-amber-300', module: 'stock-adjustment', group: 'Stock and delivery' },
+      { label: 'Delivery Challan', icon: Package, page: 'operations/delivery', iconClass: 'text-sky-300', module: 'menu-delivery', group: 'Stock and delivery' },
+      { label: 'Quality', icon: ShieldCheck, page: 'quality/inspection-plans', iconClass: 'text-emerald-300', module: 'quality', group: 'Quality and machines' },
+      { label: 'Maintenance', icon: Wrench, page: 'maintenance/machines', iconClass: 'text-orange-300', module: 'maintenance', group: 'Quality and machines' },
     ],
   },
   {
     label: 'Finance',
+    icon: IndianRupee,
     items: [
-      { label: 'Money Flow', icon: Banknote, page: 'accounts/money-flow', iconClass: 'text-emerald-400', module: 'money-flow' },
-      { label: 'Commercial Invoices', icon: Receipt, page: 'finance/invoices', iconClass: 'text-teal-400', module: 'menu-invoices' },
-      { label: 'Bank Entry', icon: Landmark, page: 'finance/bank-entry', iconClass: 'text-lime-400', module: 'bank-entry' },
-      { label: 'Petty Cash', icon: Wallet, page: 'finance/petty-cash', iconClass: 'text-amber-400', module: 'petty-cash' },
-      { label: 'Ledger Statement', icon: BookOpen, page: 'accounts/ledger', iconClass: 'text-amber-300', module: 'ledger' },
-      { label: 'Trial Balance', icon: Scale, page: 'accounts/trial-balance', iconClass: 'text-purple-300', module: 'trial-balance' },
-      { label: 'Profit & Loss', icon: BarChart3, page: 'accounts/profit-loss', iconClass: 'text-blue-400', module: 'profit-loss' },
-      { label: 'Balance Sheet', icon: Landmark, page: 'accounts/balance-sheet', iconClass: 'text-slate-300', module: 'balance-sheet' },
-      { label: 'Opening Balances', icon: Archive, page: 'accounts/opening-balances', iconClass: 'text-rose-300', module: 'opening-balances' },
-      { label: 'Product Costing', icon: Calculator, page: 'costing/job-costing', iconClass: 'text-fuchsia-400', module: 'project-costing' },
-      { label: 'Material Cost', icon: Calculator, page: 'costing/material', iconClass: 'text-pink-300', module: 'product-costing' },
+      { label: 'Commercial Invoices', icon: Receipt, page: 'finance/invoices', iconClass: 'text-teal-400', module: 'menu-invoices', group: 'Daily entries' },
+      { label: 'Bank Entry', icon: Landmark, page: 'finance/bank-entry', iconClass: 'text-lime-400', module: 'bank-entry', group: 'Daily entries' },
+      { label: 'Petty Cash', icon: Wallet, page: 'finance/petty-cash', iconClass: 'text-amber-400', module: 'petty-cash', group: 'Daily entries' },
+      { label: 'Money Flow', icon: Banknote, page: 'accounts/money-flow', iconClass: 'text-emerald-400', module: 'money-flow', group: 'Daily entries' },
+      { label: 'Ledger Statement', icon: BookOpen, page: 'accounts/ledger', iconClass: 'text-amber-300', module: 'ledger', group: 'Accounts' },
+      { label: 'Trial Balance', icon: Scale, page: 'accounts/trial-balance', iconClass: 'text-purple-300', module: 'trial-balance', group: 'Accounts' },
+      { label: 'Profit & Loss', icon: BarChart3, page: 'accounts/profit-loss', iconClass: 'text-blue-400', module: 'profit-loss', group: 'Accounts' },
+      { label: 'Balance Sheet', icon: Landmark, page: 'accounts/balance-sheet', iconClass: 'text-slate-300', module: 'balance-sheet', group: 'Accounts' },
+      { label: 'Opening Balances', icon: Archive, page: 'accounts/opening-balances', iconClass: 'text-rose-300', module: 'opening-balances', group: 'Accounts' },
+      { label: 'Product Costing', icon: Calculator, page: 'costing/job-costing', iconClass: 'text-fuchsia-400', module: 'project-costing', group: 'Costing' },
+      { label: 'Material Cost', icon: Calculator, page: 'costing/material', iconClass: 'text-pink-300', module: 'product-costing', group: 'Costing' },
     ],
   },
   {
-    label: 'Inventory & Purchasing',
+    label: 'HR',
+    icon: Users,
     items: [
-      { label: 'Inventory', icon: Boxes, page: 'inventory/stock', iconClass: 'text-orange-300', module: 'inventory' },
-      { label: 'Stock Adjustment', icon: SlidersHorizontal, page: 'inventory/stock-adjustment', iconClass: 'text-amber-300', module: 'stock-adjustment' },
-      { label: 'Digital Store', icon: Boxes, page: 'inventory/digital-store', iconClass: 'text-sky-300', module: 'digital-store' },
-      { label: 'Retail Orders', icon: ShoppingCart, page: 'inventory/retail-orders', iconClass: 'text-emerald-300', module: 'retail-orders' },
-      { label: 'Suppliers', icon: Users, page: 'purchasing/suppliers', iconClass: 'text-lime-300', module: 'suppliers' },
-      { label: 'Purchase Requisitions', icon: ClipboardList, page: 'purchasing/requisitions', iconClass: 'text-violet-300', module: 'purchase-requisitions' },
-      { label: 'Purchase Orders', icon: ShoppingCart, page: 'purchasing/orders', iconClass: 'text-pink-400', module: 'purchase-orders' },
-      { label: 'Goods Receipt / GRN', icon: Archive, page: 'purchasing/goods-receipt', iconClass: 'text-teal-300', module: 'grn' },
-      { label: 'Products and Drawings', icon: FileText, page: 'engineering/cnc-vault', iconClass: 'text-amber-400', module: 'engineering' },
-      { label: 'Quality', icon: ShieldCheck, page: 'quality/inspection-plans', iconClass: 'text-emerald-300', module: 'quality' },
-      { label: 'Maintenance', icon: Wrench, page: 'maintenance/machines', iconClass: 'text-orange-300', module: 'maintenance' },
-    ],
-  },
-  {
-    label: 'Administration',
-    items: [
-      { label: 'Employee and User Management', icon: Users, page: 'admin/user-admin', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN'], iconClass: 'text-sky-400', module: 'admin-user-admin' },
+      { label: 'Employee and User Management', icon: Users, page: 'admin/user-admin', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN'], iconClass: 'text-sky-400', module: 'admin-user-admin', group: 'People' },
       // the same menu for someone who may see only the Users tab (it hides itself when the one above shows)
-      { label: 'Employee and User Management', icon: Users, page: 'admin/users', roles: ['COMPANY_ADMIN'], iconClass: 'text-sky-400', module: 'admin-users', mergedInto: 'admin/user-admin' },
-      { label: 'JD Build', icon: Briefcase, page: 'admin/jd-build', iconClass: 'text-purple-400', module: 'jd-build' },
-      { label: 'Access Management', icon: Users, page: 'admin/access', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN'], iconClass: 'text-emerald-400', module: 'admin-access' },
-      { label: 'Settings', icon: Settings, page: 'admin/settings', iconClass: 'text-gray-400', module: 'settings' },
-      { label: 'Audit Logs', icon: ShieldCheck, page: 'admin/audit-logs', iconClass: 'text-slate-300', module: 'audit-logs' },
-      { label: 'Mail Integration', icon: Mail, page: 'admin/email-integration', iconClass: 'text-amber-400', module: 'email-integration' },
-      { label: 'Support Raiser', icon: Send, page: 'support/raise', iconClass: 'text-cyan-400', module: 'support' },
-      { label: 'Support Receiver', icon: Inbox, page: 'support/receive', iconClass: 'text-emerald-400', module: 'onsite-support' },
-      { label: 'Retail Store', icon: Store, page: 'store/home', iconClass: 'text-orange-400', module: 'retail-store' },
-      { label: 'AI Attendance', icon: Camera, page: 'attendance/dashboard', iconClass: 'text-orange-500', module: 'ai-attendance' },
+      { label: 'Employee and User Management', icon: Users, page: 'admin/users', roles: ['COMPANY_ADMIN'], iconClass: 'text-sky-400', module: 'admin-users', mergedInto: 'admin/user-admin', group: 'People' },
+      { label: 'JD Build', icon: Briefcase, page: 'admin/jd-build', iconClass: 'text-purple-400', module: 'jd-build', group: 'People' },
+      { label: 'AI Attendance', icon: Camera, page: 'attendance/dashboard', iconClass: 'text-orange-500', module: 'ai-attendance', group: 'Attendance and salary' },
     ],
   },
   {
-    label: 'Reports',
+    label: 'Legal',
+    icon: Scale,
     items: [
-      { label: 'Report', icon: LayoutDashboard, page: 'dashboard', iconClass: 'text-sky-400', module: 'dashboard' },
-      { label: 'Reports', icon: BarChart3, page: 'reports/production', iconClass: 'text-red-400', module: 'reports' },
+      { label: 'Agreements and Contracts', icon: Handshake, page: 'legal/agreements', iconClass: 'text-amber-300', module: 'legal-agreements', group: 'Records' },
+      { label: 'Documents and Licences', icon: FileBadge, page: 'legal/documents', iconClass: 'text-sky-300', module: 'legal-documents', group: 'Records' },
+      { label: 'Terms Library', icon: ScrollText, page: 'quotation/terms-library', iconClass: 'text-lime-300', module: 'menu-quotations', group: 'Records' },
+      { label: 'Due Dates', icon: CalendarClock, page: 'legal/due-dates', iconClass: 'text-rose-300', module: 'legal-due-dates', group: 'To follow' },
+      { label: 'Cases and Notices', icon: Gavel, page: 'legal/cases', iconClass: 'text-violet-300', module: 'legal-cases', group: 'To follow' },
+    ],
+  },
+  {
+    label: 'Management',
+    icon: LayoutDashboard,
+    items: [
+      { label: 'Report', icon: LayoutDashboard, page: 'dashboard', iconClass: 'text-sky-400', module: 'dashboard', group: 'Numbers' },
+      { label: 'Reports', icon: BarChart3, page: 'reports/production', iconClass: 'text-red-400', module: 'reports', group: 'Numbers' },
+      { label: 'Clarity', icon: Layers, page: 'clarity', iconClass: 'text-fuchsia-400', module: 'clarity', group: 'Planning' },
+      { label: 'Mind Map', icon: Network, page: 'mind-map/workspace', iconClass: 'text-cyan-400', module: 'mind-map', group: 'Planning' },
+      { label: 'Access Management', icon: Users, page: 'admin/access', roles: ['SUPER_ADMIN', 'COMPANY_ADMIN'], iconClass: 'text-emerald-400', module: 'admin-access', group: 'Control' },
+      { label: 'Audit Logs', icon: ShieldCheck, page: 'admin/audit-logs', iconClass: 'text-slate-300', module: 'audit-logs', group: 'Control' },
+      { label: 'Settings', icon: Settings, page: 'admin/settings', iconClass: 'text-gray-400', module: 'settings', group: 'Control' },
+      { label: 'Mail Integration', icon: Mail, page: 'admin/email-integration', iconClass: 'text-amber-400', module: 'email-integration', group: 'Control' },
+      { label: 'Support Receiver', icon: Inbox, page: 'support/receive', iconClass: 'text-emerald-400', module: 'onsite-support', group: 'Control' },
+    ],
+  },
+  {
+    label: 'Chat & Support',
+    icon: MessageSquare,
+    common: true,
+    items: [
+      { label: 'BI Chat', icon: MessageSquare, page: 'bi-chat', iconClass: 'text-amber-400', module: 'bi-chat' },
+      { label: 'Support Raiser', icon: Send, page: 'support/raise', iconClass: 'text-cyan-400', module: 'support' },
     ],
   },
 ];
@@ -237,6 +283,10 @@ export const pageTitles: Record<string, string> = {
   'costing/overhead': 'Overhead Cost',
   'costing/job-costing': 'Product Costing',
   'costing/quote-costing': 'Quotation Costing',
+  'legal/agreements': 'Agreements and Contracts',
+  'legal/documents': 'Documents and Licences',
+  'legal/due-dates': 'Due Dates',
+  'legal/cases': 'Cases and Notices',
   'reports/production': 'Production Reports',
   'reports/order-tracking': 'Order Quantity Tracking',
   'reports/sales': 'Sales Reports',
@@ -298,14 +348,33 @@ export const pageTitles: Record<string, string> = {
   'attendance/kiosk': 'Attendance Kiosk Terminal',
 };
 
+/** The segment a page belongs to: the page's own menu, else the menu with the same rights, else the nearest page beside it. */
+export function segmentOfPage(page: string, sections: NavSection[] = navSections): NavSection | undefined {
+  const find = (hit: (i: NavItem) => boolean) => sections.find((s) => s.items.some(hit));
+  const mod = PAGE_MODULE[page];
+  const folder = `${page.split('/')[0]}/`;
+  return find((i) => i.page === page)
+    ?? find((i) => page.startsWith(`${i.page}/`))
+    ?? (mod ? find((i) => i.module === mod) : undefined)
+    // the CRM and Retail Store pages share their first word with BI pages (admin/...), so they do not count here
+    ?? find((i) => i.page.startsWith(folder) && !i.retailMenu && !i.page.startsWith('crm/'));
+}
+
+/** The menus of a segment under their small headings, in order. */
+export function navGroups(items: NavItem[]): { group: string; items: NavItem[] }[] {
+  const out: { group: string; items: NavItem[] }[] = [];
+  for (const item of items) {
+    const last = out[out.length - 1];
+    if (last && last.group === (item.group ?? '')) last.items.push(item);
+    else out.push({ group: item.group ?? '', items: [item] });
+  }
+  return out;
+}
+
 export function getBreadcrumbs(page: string): { label: string; page?: string }[] {
   const title = pageTitles[page] || page;
   if (page === 'dashboard') return [{ label: 'Dashboard' }];
-  const parts = page.split('/');
-  const module = parts[0];
-  const moduleLabel = navSections.find((s) =>
-    s.items.some((i) => i.page.startsWith(module + '/'))
-  )?.label || module;
+  const moduleLabel = segmentOfPage(page)?.label ?? page.split('/')[0];
   return [
     { label: 'Dashboard', page: 'dashboard' },
     { label: moduleLabel },

@@ -98,15 +98,17 @@ export function subMenuForPath(menus: SubMenu[], pathname: string): SubMenu | un
   return best;
 }
 
+/** The 7 segments of the menu (src/config/navigation.ts), plus what is not a menu of one segment. */
 export const PERM_CATEGORIES = [
-  'Overview',
+  'Marketing',
   'Sales',
   'Sales Pipeline Columns',
-  'Production',
-  'Logistics',
+  'Operations',
   'Finance',
-  'Inventory & Purchasing',
-  'Administration',
+  'HR',
+  'Legal',
+  'Management',
+  'Chat & Support',
   'AI Assistants',
 ] as const;
 
@@ -115,15 +117,15 @@ const VCED: PermAction[] = ['view', 'create', 'edit', 'delete'];
 const VCEDX: PermAction[] = ['view', 'create', 'edit', 'delete', 'export'];
 
 export const MODULE_CATALOG: ModuleDef[] = [
-  { key: 'dashboard', label: 'Dashboard', category: 'Overview', actions: [...V], pages: ['dashboard'] },
-  { key: 'bi-chat', label: 'BI Chat', category: 'Overview', actions: [...VCED], pages: ['bi-chat'], defaultOn: true },
-  { key: 'clarity', label: 'Clarity (Vision, Mission, Goals, To Do)', category: 'Overview', actions: [...VCED], pages: ['clarity'], defaultOn: true },
-  { key: 'customer-journey', label: 'Customer Roadmap (history of a customer)', category: 'Overview', actions: [...V], pages: ['customer-journey'], defaultOn: true },
-  { key: 'product-roadmap', label: 'Product Roadmap (how a product was made, per company)', category: 'Overview', actions: [...V], pages: ['product-roadmap'], defaultOn: true },
-  { key: 'product-blueprint', label: 'Product Routing (the plan for making each product)', category: 'Overview', actions: [...VCED], pages: ['product-blueprint'], defaultOn: true },
-  { key: 'mind-map', label: 'Mind Map', category: 'Overview', actions: [...VCEDX], pages: ['mind-map', 'mind-map/workspace', 'mind-map/create', 'mind-map/editor', 'mind-map/bi'], defaultOn: true },
-  { key: 'library', label: 'Library (every image and video, and contents)', category: 'Overview', actions: [...VCED], pages: ['library'] },
-  { key: 'reports', label: 'Reports', category: 'Overview', actions: ['view', 'export'], pages: [] },
+  { key: 'dashboard', label: 'Dashboard', category: 'Management', actions: [...V], pages: ['dashboard'] },
+  { key: 'bi-chat', label: 'BI Chat', category: 'Chat & Support', actions: [...VCED], pages: ['bi-chat'], defaultOn: true },
+  { key: 'clarity', label: 'Clarity (Vision, Mission, Goals, To Do)', category: 'Management', actions: [...VCED], pages: ['clarity'], defaultOn: true },
+  { key: 'customer-journey', label: 'Customer Roadmap (history of a customer)', category: 'Sales', actions: [...V], pages: ['customer-journey'], defaultOn: true },
+  { key: 'product-roadmap', label: 'Product Roadmap (how a product was made, per company)', category: 'Operations', actions: [...V], pages: ['product-roadmap'], defaultOn: true },
+  { key: 'product-blueprint', label: 'Product Routing (the plan for making each product)', category: 'Operations', actions: [...VCED], pages: ['product-blueprint'], defaultOn: true },
+  { key: 'mind-map', label: 'Mind Map', category: 'Management', actions: [...VCEDX], pages: ['mind-map', 'mind-map/workspace', 'mind-map/create', 'mind-map/editor', 'mind-map/bi'], defaultOn: true },
+  { key: 'library', label: 'Library (every image and video, and contents)', category: 'Marketing', actions: [...VCED], pages: ['library'] },
+  { key: 'reports', label: 'Reports', category: 'Management', actions: ['view', 'export'], pages: [] },
 
   { key: 'sales-pipeline', label: 'Sales Pipelines', category: 'Sales', actions: [...VCED], pages: ['sales/pipeline', 'sales/in-house'] },
   { key: 'site-visit-sales', label: 'Site Visit Sales', category: 'Sales', actions: [...VCED], pages: ['sales/site-visits'], parent: 'sales-pipeline' },
@@ -139,15 +141,15 @@ export const MODULE_CATALOG: ModuleDef[] = [
   { key: 'leads-crm', label: 'CRM (leads, pipeline, follow-ups; roles are set on the CRM Team page)', category: 'Sales', actions: ['view'], pages: ['crm'] },
   { key: 'enquiries', label: 'Enquiry column', category: 'Sales Pipeline Columns', actions: [...VCEDX], pages: [] },
 
-  { key: 'production', label: 'Production', category: 'Production', actions: [...VCED], pages: ['production/planning', 'production/work-orders', 'production/job-cards'] },
-  { key: 'scheduling', label: 'Scheduling', category: 'Production', actions: [...VCED], pages: ['production/scheduling'] },
-  { key: 'machine-log', label: 'Machine Log', category: 'Production', actions: [...VCED], pages: ['production/cnc-operations', 'production/shop-floor', 'production/tracking'] },
-  { key: 'process-master', label: 'Process Master', category: 'Production', actions: [...VCED], pages: ['production/process-master'] },
-  { key: 'menu-finished-goods', label: 'Finished Goods', category: 'Production', actions: ['view', 'create', 'edit', 'delete', 'approve'], pages: ['production/finished-goods'], parent: 'finished-goods' },
+  { key: 'production', label: 'Production', category: 'Operations', actions: [...VCED], pages: ['production/planning', 'production/work-orders', 'production/job-cards'] },
+  { key: 'scheduling', label: 'Scheduling', category: 'Operations', actions: [...VCED], pages: ['production/scheduling'] },
+  { key: 'machine-log', label: 'Machine Log', category: 'Operations', actions: [...VCED], pages: ['production/cnc-operations', 'production/shop-floor', 'production/tracking'] },
+  { key: 'process-master', label: 'Process Master', category: 'Operations', actions: [...VCED], pages: ['production/process-master'] },
+  { key: 'menu-finished-goods', label: 'Finished Goods', category: 'Operations', actions: ['view', 'create', 'edit', 'delete', 'approve'], pages: ['production/finished-goods'], parent: 'finished-goods' },
   { key: 'finished-goods', label: 'Finished Goods column', category: 'Sales Pipeline Columns', actions: ['view', 'create', 'edit', 'delete', 'approve'], pages: [] },
   { key: 'rejected', label: 'Rejected column', category: 'Sales Pipeline Columns', actions: [...VCED], pages: [] },
   { key: 'menu-invoices', label: 'Commercial Invoices', category: 'Finance', actions: [...VCEDX], pages: ['finance/invoices'], parent: 'invoices' },
-  { key: 'menu-delivery', label: 'Delivery Challan', category: 'Logistics', actions: [...VCEDX], pages: ['operations/delivery', 'operations/challan'], parent: 'delivery' },
+  { key: 'menu-delivery', label: 'Delivery Challan', category: 'Operations', actions: [...VCEDX], pages: ['operations/delivery', 'operations/challan'], parent: 'delivery' },
 
   { key: 'inward', label: 'Inward column', category: 'Sales Pipeline Columns', actions: [...VCEDX], pages: [] },
   { key: 'delivery', label: 'DC column', category: 'Sales Pipeline Columns', actions: [...VCEDX], pages: [] },
@@ -164,44 +166,49 @@ export const MODULE_CATALOG: ModuleDef[] = [
   { key: 'project-costing', label: 'Product Costing', category: 'Finance', actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'], pages: ['costing/job-costing', 'costing/job_costing'] },
   { key: 'product-costing', label: 'Material Cost', category: 'Finance', actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'], pages: ['costing/material', 'costing/machine', 'costing/labour', 'costing/tooling', 'costing/overhead', 'costing/quote-costing'] },
 
-  { key: 'inventory', label: 'Inventory', category: 'Inventory & Purchasing', actions: [...VCEDX], pages: ['inventory/raw-materials', 'inventory/components', 'inventory/stock', 'inventory/movements', 'inventory/requests', 'inventory/warehouse', 'inventory/alerts'] },
-  { key: 'stock-adjustment', label: 'Stock Adjustment', category: 'Inventory & Purchasing', actions: ['view', 'edit', 'export'], pages: ['inventory/stock-adjustment'] },
-  { key: 'digital-store', label: 'Digital Store', category: 'Inventory & Purchasing', actions: ['view'], pages: ['inventory/digital-store'] },
-  { key: 'retail-orders', label: 'Retail Orders', category: 'Inventory & Purchasing', actions: ['view'], pages: ['inventory/retail-orders'] },
-  { key: 'suppliers', label: 'Suppliers', category: 'Inventory & Purchasing', actions: [...VCEDX], pages: ['purchasing/suppliers', 'purchasing/supplier-performance'] },
-  { key: 'purchase-requisitions', label: 'Purchase Requisitions', category: 'Inventory & Purchasing', actions: [...VCEDX], pages: ['purchasing/requisitions'] },
-  { key: 'purchase-orders', label: 'Purchase Orders', category: 'Inventory & Purchasing', actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'], pages: ['purchasing/orders'] },
-  { key: 'grn', label: 'Goods Receipt / GRN', category: 'Inventory & Purchasing', actions: [...VCEDX], pages: ['purchasing/goods-receipt'] },
-  { key: 'engineering', label: 'Products and Drawings', category: 'Inventory & Purchasing', actions: [...VCED], pages: ['engineering/parts', 'engineering/drawings', 'engineering/bom', 'engineering/work-instructions', 'engineering/cnc-vault'] },
-  { key: 'quality', label: 'Quality', category: 'Inventory & Purchasing', actions: [...VCED], pages: ['quality/inspection-plans', 'quality/incoming', 'quality/in-process', 'quality/final', 'quality/ncr', 'quality/corrective-actions'] },
-  { key: 'maintenance', label: 'Maintenance', category: 'Inventory & Purchasing', actions: [...VCED], pages: ['maintenance/machines', 'maintenance/preventive', 'maintenance/breakdown', 'maintenance/history', 'maintenance/downtime'] },
+  { key: 'inventory', label: 'Inventory', category: 'Operations', actions: [...VCEDX], pages: ['inventory/raw-materials', 'inventory/components', 'inventory/stock', 'inventory/movements', 'inventory/requests', 'inventory/warehouse', 'inventory/alerts'] },
+  { key: 'stock-adjustment', label: 'Stock Adjustment', category: 'Operations', actions: ['view', 'edit', 'export'], pages: ['inventory/stock-adjustment'] },
+  { key: 'digital-store', label: 'Digital Store', category: 'Sales', actions: ['view'], pages: ['inventory/digital-store'] },
+  { key: 'retail-orders', label: 'Retail Orders', category: 'Sales', actions: ['view'], pages: ['inventory/retail-orders'] },
+  { key: 'suppliers', label: 'Suppliers', category: 'Operations', actions: [...VCEDX], pages: ['purchasing/suppliers', 'purchasing/supplier-performance'] },
+  { key: 'purchase-requisitions', label: 'Purchase Requisitions', category: 'Operations', actions: [...VCEDX], pages: ['purchasing/requisitions'] },
+  { key: 'purchase-orders', label: 'Purchase Orders', category: 'Operations', actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'], pages: ['purchasing/orders'] },
+  { key: 'grn', label: 'Goods Receipt / GRN', category: 'Operations', actions: [...VCEDX], pages: ['purchasing/goods-receipt'] },
+  { key: 'engineering', label: 'Products and Drawings', category: 'Operations', actions: [...VCED], pages: ['engineering/parts', 'engineering/drawings', 'engineering/bom', 'engineering/work-instructions', 'engineering/cnc-vault'] },
+  { key: 'quality', label: 'Quality', category: 'Operations', actions: [...VCED], pages: ['quality/inspection-plans', 'quality/incoming', 'quality/in-process', 'quality/final', 'quality/ncr', 'quality/corrective-actions'] },
+  { key: 'maintenance', label: 'Maintenance', category: 'Operations', actions: [...VCED], pages: ['maintenance/machines', 'maintenance/preventive', 'maintenance/breakdown', 'maintenance/history', 'maintenance/downtime'] },
 
-  { key: 'admin-users', label: 'Employee and User Management · Users', category: 'Administration', actions: [...V], pages: ['admin/users'] },
-  { key: 'admin-user-admin', label: 'Employee and User Management · Employees (Directory & Biometrics)', category: 'Administration', actions: ['view', 'create', 'edit', 'delete', 'export'], pages: ['admin/user-admin'] },
-  { key: 'jd-build', label: 'JD Build', category: 'Administration', actions: [...VCEDX], pages: ['admin/jd-build'] },
-  { key: 'admin-access', label: 'Access Management', category: 'Administration', actions: [...V], pages: ['admin/access', 'admin/roles', 'admin/permissions'] },
-  { key: 'admin-companies', label: 'Company Management', category: 'Administration', actions: [...V], pages: ['admin/companies'] },
-  { key: 'settings', label: 'Settings', category: 'Administration', actions: [...V], pages: ['admin/settings'] },
-  { key: 'audit-logs', label: 'Audit Logs', category: 'Administration', actions: [...V], pages: ['admin/audit-logs'] },
-  { key: 'email-integration', label: 'Mail Integration', category: 'Administration', actions: [...VCEDX], pages: ['admin/email-integration'] },
+  { key: 'legal-agreements', label: 'Agreements and Contracts', category: 'Legal', actions: [...VCED], pages: ['legal/agreements'] },
+  { key: 'legal-documents', label: 'Documents and Licences (GST, Udyam, ISO ...)', category: 'Legal', actions: [...VCED], pages: ['legal/documents'] },
+  { key: 'legal-due-dates', label: 'Due Dates (renewals and filings)', category: 'Legal', actions: [...VCED], pages: ['legal/due-dates'] },
+  { key: 'legal-cases', label: 'Cases and Notices', category: 'Legal', actions: [...VCED], pages: ['legal/cases'] },
 
-  { key: 'support', label: 'Support Raiser (send queries & track yours)', category: 'Administration', actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'], pages: ['support/center', 'support/raise', 'support/technical'] },
-  { key: 'retail-store', label: 'Retail Store', category: 'Administration', actions: [...V], pages: ['store/home'], defaultOn: true, platform: 'retail' },
-  { key: 'ai-attendance', label: 'AI Attendance', category: 'Administration', actions: [...V], pages: ['attendance/dashboard'], defaultOn: true, platform: 'attendance' },
+  { key: 'admin-users', label: 'Employee and User Management · Users', category: 'HR', actions: [...V], pages: ['admin/users'] },
+  { key: 'admin-user-admin', label: 'Employee and User Management · Employees (Directory & Biometrics)', category: 'HR', actions: ['view', 'create', 'edit', 'delete', 'export'], pages: ['admin/user-admin'] },
+  { key: 'jd-build', label: 'JD Build', category: 'HR', actions: [...VCEDX], pages: ['admin/jd-build'] },
+  { key: 'admin-access', label: 'Access Management', category: 'Management', actions: [...V], pages: ['admin/access', 'admin/roles', 'admin/permissions'] },
+  { key: 'admin-companies', label: 'Company Management', category: 'HR', actions: [...V], pages: ['admin/companies'] },
+  { key: 'settings', label: 'Settings', category: 'Management', actions: [...V], pages: ['admin/settings'] },
+  { key: 'audit-logs', label: 'Audit Logs', category: 'Management', actions: [...V], pages: ['admin/audit-logs'] },
+  { key: 'email-integration', label: 'Mail Integration', category: 'Management', actions: [...VCEDX], pages: ['admin/email-integration'] },
+
+  { key: 'support', label: 'Support Raiser (send queries & track yours)', category: 'Chat & Support', actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'], pages: ['support/center', 'support/raise', 'support/technical'] },
+  { key: 'retail-store', label: 'Retail Store', category: 'Sales', actions: [...V], pages: ['store/home'], defaultOn: true, platform: 'retail' },
+  { key: 'ai-attendance', label: 'AI Attendance', category: 'HR', actions: [...V], pages: ['attendance/dashboard'], defaultOn: true, platform: 'attendance' },
   { key: 'ai-teaching', label: 'Teaching (AI)', category: 'AI Assistants', actions: [...V], pages: [], defaultOn: true },
   { key: 'ai-guide', label: 'Guide (AI)', category: 'AI Assistants', actions: [...V], pages: [], defaultOn: true },
   { key: 'ai-coworker', label: 'Co-worker (AI)', category: 'AI Assistants', actions: [...V], pages: [], defaultOn: true },
   { key: 'ai-adviser', label: 'Assistant (AI)', category: 'AI Assistants', actions: [...V], pages: [], defaultOn: true },
-  { key: 'onsite-support', label: 'Support Receiver (view all raised queries & resolve)', category: 'Administration', actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'], pages: ['support/receive', 'support/onsite'], parent: 'support' },
+  { key: 'onsite-support', label: 'Support Receiver (view all raised queries & resolve)', category: 'Management', actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'], pages: ['support/receive', 'support/onsite'], parent: 'support' },
 ];
 
 // the menus inside AI Attendance, CRM and Reports: a row each, under their heading
 const subRows = (parent: string, category: string, menus: SubMenu[], actions: PermAction[], pageOf: (m: SubMenu) => string[]): ModuleDef[] =>
   menus.map((m) => ({ key: m.key, label: m.label, category, actions: [...actions], pages: pageOf(m), parent, sub: true }));
 MODULE_CATALOG.push(
-  ...subRows('reports', 'Overview', REPORT_MENUS, ['view', 'export'], (m) => [m.path.slice(1)]),
+  ...subRows('reports', 'Management', REPORT_MENUS, ['view', 'export'], (m) => [m.path.slice(1)]),
   ...subRows('leads-crm', 'Sales', CRM_MENUS, ['view'], () => []),
-  ...subRows('ai-attendance', 'Administration', ATTENDANCE_MENUS, ['view'], () => []),
+  ...subRows('ai-attendance', 'HR', ATTENDANCE_MENUS, ['view'], () => []),
 );
 
 /** The menus inside a heading, in their order. */

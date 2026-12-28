@@ -422,18 +422,7 @@ async function bundleFrontendModules(relEntries) {
         loader: 'js',
       }));
       pluginBuild.onLoad({ filter: /.*/, namespace: 'mock-icons' }, () => ({
-        contents: `
-          const Icon = () => null;
-          export const Route = Icon, Milestone = Icon, ClipboardList = Icon, LayoutDashboard = Icon,
-            Mail = Icon, TrendingUp = Icon, Users = Icon, FileText = Icon, Cog = Icon, Boxes = Icon,
-            SlidersHorizontal = Icon, ShoppingCart = Icon, Factory = Icon, Calculator = Icon,
-            BarChart3 = Icon, Settings = Icon, Building2 = Icon, BookOpen = Icon, Scale = Icon,
-            Landmark = Icon, Wallet = Icon, Archive = Icon, Store = Icon, Package = Icon,
-            FolderTree = Icon, Receipt = Icon, ShieldCheck = Icon, Tag = Icon, MapPin = Icon,
-            Wrench = Icon, Briefcase = Icon, MessageSquare = Icon, Camera = Icon, Network = Icon,
-            Layers = Icon, PhoneCall = Icon, Smartphone = Icon, MessageCircle = Icon,
-            Contact = Icon, Send = Icon, Inbox = Icon;
-        `,
+        contents: 'module.exports = {};' /* any icon name works */,
         loader: 'js',
       }));
     },
@@ -461,20 +450,20 @@ const [navMod, permMod, empSvcMod] = await bundleFrontendModules([
   'modules/ai-attendance/services/employeeService.ts',
 ]);
 
-test('User Admin is registered in Administration navigation, pageTitles, and permissions catalog', () => {
-  const adminSec = navMod.navSections.find((s) => s.label === 'Administration');
+test('User Admin is registered in HR navigation, pageTitles, and permissions catalog', () => {
+  const adminSec = navMod.navSections.find((s) => s.label === 'HR');
   assert.ok(adminSec);
   const userAdminItem = adminSec.items.find((i) => i.page === 'admin/user-admin');
   assert.ok(userAdminItem);
-  assert.equal(userAdminItem.label, 'User Admin');
+  assert.equal(userAdminItem.label, 'Employee and User Management');
   assert.deepEqual(userAdminItem.roles, ['SUPER_ADMIN', 'COMPANY_ADMIN']);
   assert.equal(userAdminItem.module, 'admin-user-admin');
-  assert.equal(navMod.pageTitles['admin/user-admin'], 'User Admin');
+  assert.equal(navMod.pageTitles['admin/user-admin'], 'Employee and User Management');
 
   assert.equal(permMod.PAGE_MODULE['admin/user-admin'], 'admin-user-admin');
   const modEntry = permMod.MODULE_CATALOG.find((m) => m.key === 'admin-user-admin');
   assert.ok(modEntry);
-  assert.equal(modEntry.category, 'Administration');
+  assert.equal(modEntry.category, 'HR');
 });
 
 test('employeeService normalises unpacked profile salaries and uses backend attendance endpoints with auth header', async () => {
