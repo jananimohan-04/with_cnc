@@ -4,7 +4,7 @@ import { useVisibleNavSections, isNavItemActive } from '@/lib/useVisibleNavSecti
 import type { SegmentKey } from '@/config/navigation';
 
 /** The segments in the first column of the menu; the others are in the second one. */
-const LEFT_SEGMENTS: SegmentKey[] = ['marketing', 'sales', 'finance', 'chat'];
+const LEFT_SEGMENTS: SegmentKey[] = ['sales', 'marketing', 'finance', 'chat'];
 
 export function Sidebar({
   collapsed: pinnedClosed,
@@ -125,7 +125,7 @@ export function Sidebar({
               onNavigate(item.page);
               if (onCloseMobile) onCloseMobile();
             }}
-            title={item.label}
+            title={item.label.length > 26 ? item.label : undefined}
             className={`flex w-full items-center px-2 text-left text-[13px] leading-none outline-none transition-colors duration-150 h-9 lg:h-[var(--row)] focus-visible:ring-2 focus-visible:ring-inset ${
               active
                 ? 'rounded-md bg-white font-bold text-brand-700 focus-visible:ring-brand-600'

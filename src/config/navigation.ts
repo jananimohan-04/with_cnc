@@ -83,23 +83,6 @@ export interface NavSection {
 // Access Management uses the same segments (src/config/permissions.ts).
 export const navSections: NavSection[] = [
   {
-    label: 'Marketing',
-    key: 'marketing',
-    items: [
-      { label: 'Library', icon: Images, page: 'library', module: 'library' },
-      // these open in the CRM and Retail Store screens; they stay in those menus too
-      { label: 'Content Writer', icon: PenLine, page: 'content', module: 'retail-store', retailMenu: 'content_writer' },
-      { label: 'Product Media', icon: Camera, page: 'admin/media', module: 'retail-store', retailMenu: 'admin_media' },
-      { label: 'Categories', icon: FolderTree, page: 'admin/categories', module: 'retail-store', retailMenu: 'admin_categories' },
-      { label: 'Campaign Manager', icon: Megaphone, page: 'crm/campaigns', module: 'crm-campaigns' },
-      { label: 'Create Post', icon: SquarePen, page: 'crm/posts', module: 'crm-posts' },
-      { label: 'Web Forms', icon: FileText, page: 'crm/web-forms', module: 'crm-web-forms' },
-      { label: 'Automations', icon: Workflow, page: 'crm/automations', module: 'crm-automations' },
-      { label: 'Conversion Tracking', icon: Target, page: 'crm/conversions', module: 'crm-conversions' },
-      { label: 'Integrations', icon: Plug, page: 'crm/integrations', module: 'crm-integrations' },
-    ],
-  },
-  {
     label: 'Sales',
     key: 'sales',
     items: [
@@ -116,6 +99,23 @@ export const navSections: NavSection[] = [
       { label: 'Retail Store', icon: Store, page: 'store/home', module: 'retail-store' },
       { label: 'Retail Orders', icon: ShoppingCart, page: 'inventory/retail-orders', module: 'retail-orders' },
       { label: 'Digital Store', icon: Boxes, page: 'inventory/digital-store', module: 'digital-store' },
+    ],
+  },
+  {
+    label: 'Marketing',
+    key: 'marketing',
+    items: [
+      { label: 'Library', icon: Images, page: 'library', module: 'library' },
+      // these open in the CRM and Retail Store screens; they stay in those menus too
+      { label: 'Content Writer', icon: PenLine, page: 'content', module: 'retail-store', retailMenu: 'content_writer' },
+      { label: 'Product Media', icon: Camera, page: 'admin/media', module: 'retail-store', retailMenu: 'admin_media' },
+      { label: 'Categories', icon: FolderTree, page: 'admin/categories', module: 'retail-store', retailMenu: 'admin_categories' },
+      { label: 'Campaign Manager', icon: Megaphone, page: 'crm/campaigns', module: 'crm-campaigns' },
+      { label: 'Create Post', icon: SquarePen, page: 'crm/posts', module: 'crm-posts' },
+      { label: 'Web Forms', icon: FileText, page: 'crm/web-forms', module: 'crm-web-forms' },
+      { label: 'Automations', icon: Workflow, page: 'crm/automations', module: 'crm-automations' },
+      { label: 'Conversion Tracking', icon: Target, page: 'crm/conversions', module: 'crm-conversions' },
+      { label: 'Integrations', icon: Plug, page: 'crm/integrations', module: 'crm-integrations' },
     ],
   },
   {

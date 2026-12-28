@@ -38,7 +38,7 @@ test('no menu is lost and none is there twice', () => {
 });
 
 test('7 segments and Chat & Support, each with its colour', () => {
-  assert.deepEqual(t.navSections.map((s) => s.label), ['Marketing', 'Sales', 'Operations', 'Finance', 'HR', 'Legal', 'Management', 'Chat & Support']);
+  assert.deepEqual(t.navSections.map((s) => s.label), ['Sales', 'Marketing', 'Operations', 'Finance', 'HR', 'Legal', 'Management', 'Chat & Support']);
   const css = fs.readFileSync(path.join(ROOT, 'src/segments.css'), 'utf8');
   for (const s of t.navSections) assert.ok(css.includes(`[data-segment="${s.key}"] {`), s.key);
 });
