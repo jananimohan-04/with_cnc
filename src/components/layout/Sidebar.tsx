@@ -112,7 +112,7 @@ export function Sidebar({
   const rowHeight = `clamp(14.5px, calc((100dvh - ${98 + gapsIn(longest)}px) / ${rowsIn(longest).toFixed(2)}), 24px)`;
 
   const renderSection = (section: (typeof visibleSections)[number]) => (
-    <section key={section.key} data-segment={section.key} aria-label={section.label} className="min-w-0 overflow-hidden rounded-lg bg-brand-600/25">
+    <section key={section.key} data-segment={section.key} aria-label={section.label} className="min-w-0 overflow-hidden rounded-lg bg-brand-100">
       <h2 className="flex items-center bg-brand-600 px-2 text-[13px] font-bold leading-none text-white h-8 lg:h-[calc(var(--row)*1.15)]">{section.label}</h2>
       {section.items.map((item) => {
         const active = isItemActive(item.page);
@@ -128,8 +128,8 @@ export function Sidebar({
             title={item.label.length > 26 ? item.label : undefined}
             className={`flex w-full items-center px-2 text-left text-[13px] leading-none outline-none transition-colors duration-150 h-9 lg:h-[var(--row)] focus-visible:ring-2 focus-visible:ring-inset ${
               active
-                ? 'rounded-md bg-white font-bold text-brand-700 focus-visible:ring-brand-600'
-                : 'font-medium text-slate-100 hover:bg-brand-600/60 hover:text-white focus-visible:bg-brand-600/60 focus-visible:ring-white'
+                ? 'rounded-md bg-white font-bold text-brand-700 ring-2 ring-inset ring-brand-600 focus-visible:ring-slate-900'
+                : 'font-medium text-slate-800 hover:bg-brand-200 hover:text-brand-900 focus-visible:bg-brand-200 focus-visible:ring-brand-600'
             }`}
           >
             <span className="truncate py-px">{item.label}</span>
@@ -162,7 +162,7 @@ export function Sidebar({
       {!mobileOnly && closed && (
         <div
           onMouseEnter={() => setHovered(true)}
-          className={`hidden lg:flex fixed ${isRight ? 'right-0 rounded-l-lg' : 'left-0 rounded-r-lg'} top-1/2 -translate-y-1/2 z-50 h-14 w-4 items-center justify-center bg-navy-950 text-navy-300 shadow-lg cursor-pointer hover:w-5 hover:text-white transition-all`}
+          className={`hidden lg:flex fixed ${isRight ? 'right-0 rounded-l-lg' : 'left-0 rounded-r-lg'} top-1/2 -translate-y-1/2 z-50 h-14 w-4 items-center justify-center border border-slate-200 bg-white text-slate-600 shadow-lg cursor-pointer hover:w-5 hover:text-brand-700 transition-all`}
           aria-label="Open menu"
         >
           {isRight ? <ChevronLeft size={14} /> : <ChevronRight size={14} />}
@@ -176,7 +176,7 @@ export function Sidebar({
         onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null) && !e.currentTarget.matches(':hover')) setHovered(false); }}
         className={`w-[min(400px,88vw)] ${transform} ${slideClass} ${
           mobileOnly ? 'lg:hidden' : ''
-        } bi-menu fixed bg-[#1c232e] text-white flex flex-col overflow-x-hidden h-[100dvh] top-0 ${overlayOpen ? 'z-[62]' /* above the AI tab (AssistantDock) */ : 'z-50'} transition-transform duration-300 ease-out ${
+        } bi-menu fixed bg-white text-slate-800 flex flex-col overflow-x-hidden h-[100dvh] top-0 ${overlayOpen ? 'z-[62]' /* above the AI tab (AssistantDock) */ : 'z-50'} transition-transform duration-300 ease-out ${
           isRight
             ? 'right-0 shadow-[-4px_0_24px_rgba(0,0,0,0.15)]'
             : 'left-0 shadow-[4px_0_24px_rgba(0,0,0,0.15)]'
@@ -196,19 +196,19 @@ export function Sidebar({
       </nav>
 
       {/* One line at the bottom: pin / close the menu, and who made it */}
-      <div className="flex h-9 flex-shrink-0 items-center gap-2 border-t border-white/10 px-2 relative z-10">
+      <div className="flex h-9 flex-shrink-0 items-center gap-2 border-t border-slate-200 px-2 relative z-10">
         {!mobileOnly && (
           <button
             onClick={onToggle}
-            className="flex h-7 items-center gap-1.5 rounded-md border border-white/15 px-2.5 text-[11px] font-medium text-slate-200 transition-colors hover:bg-white/10 hover:text-white"
+            className="flex h-7 items-center gap-1.5 rounded-md border border-slate-300 px-2.5 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-100"
           >
             <ChevronRight size={13} className={`transition-transform duration-300 ${pinnedClosed ? (isRight ? '-rotate-180' : '') : (isRight ? '' : 'rotate-180')}`} />
             {pinnedClosed ? 'Pin Menu Open' : 'Collapse Menu'}
           </button>
         )}
         <div className="ml-auto flex items-center gap-2 select-none">
-          <span className="text-[11px] text-slate-300">Powered by</span>
-          <img src="/argus-logo-white.png" alt="ARGUS CNC" className="h-[20px] w-auto object-contain opacity-80 brightness-110" />
+          <span className="text-[11px] text-slate-500">Powered by</span>
+          <img src="/argus-logo.png" alt="ARGUS CNC" className="h-[20px] w-auto object-contain" />
         </div>
       </div>
     </aside>

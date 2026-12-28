@@ -53,18 +53,18 @@ export function BottomNav({
   return (
     <div
       ref={rootRef}
-      className="relative flex-shrink-0 z-40 bg-navy-950 text-white border-t border-navy-800 shadow-[0_-4px_24px_rgba(0,0,0,0.15)] animate-nav-in-bottom"
+      className="relative flex-shrink-0 z-40 bg-white text-slate-800 border-t border-slate-200 shadow-[0_-4px_24px_rgba(0,0,0,0.08)] animate-nav-in-bottom"
       style={{ paddingBottom: "var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))" }}
     >
       {/* Expandable panel — opens upward from the bar */}
       {panelOpen && (
-        <div className="absolute bottom-full inset-x-0 max-h-[70dvh] overflow-y-auto scrollbar-dark bg-[#1c232e] rounded-t-2xl shadow-[0_-12px_32px_rgba(0,0,0,0.35)] animate-fade-in">
+        <div className="absolute bottom-full inset-x-0 max-h-[70dvh] overflow-y-auto scrollbar-dark border-t border-slate-200 bg-white rounded-t-2xl shadow-[0_-12px_32px_rgba(0,0,0,0.35)] animate-fade-in">
           <div className="flex items-center justify-between px-4 pt-3 pb-1">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-navy-400">All Modules</p>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">All Modules</p>
             <button
               onClick={() => setPanelOpen(false)}
               aria-label="Close menu"
-              className="p-1 rounded-md text-navy-400 hover:text-white hover:bg-navy-900 transition-colors"
+              className="p-1 rounded-md text-slate-500 hover:bg-slate-100 transition-colors"
             >
               <X size={14} />
             </button>
@@ -72,7 +72,7 @@ export function BottomNav({
           {/* the segments as coloured blocks, every menu in view */}
           <div className="columns-1 gap-2 px-2 pb-1 pt-1 sm:columns-2 xl:columns-4">
             {visibleSections.map((section) => (
-              <section key={section.key} data-segment={section.key} aria-label={section.label} className="mb-2 break-inside-avoid overflow-hidden rounded-lg bg-brand-600/25">
+              <section key={section.key} data-segment={section.key} aria-label={section.label} className="mb-2 break-inside-avoid overflow-hidden rounded-lg bg-brand-100">
                 <h2 className="bg-brand-600 px-2.5 py-1.5 text-[13px] font-bold text-white">{section.label}</h2>
                 {section.items.map((item) => {
                   const active = isNavItemActive(currentPage, item.page);
@@ -81,10 +81,10 @@ export function BottomNav({
                       key={item.page}
                       onClick={() => navigateAndClose(item.page)}
                       className={`flex w-full items-center gap-2 px-2.5 py-2.5 text-left transition-colors sm:py-1 ${
-                        active ? 'rounded-md bg-white font-bold text-brand-700' : 'text-slate-100 hover:bg-brand-600/60 hover:text-white'
+                        active ? 'rounded-md bg-white font-bold text-brand-700 ring-2 ring-inset ring-brand-600' : 'text-slate-800 hover:bg-brand-200 hover:text-brand-900'
                       }`}
                     >
-                      <item.icon size={14} className={`shrink-0 ${active ? 'text-brand-700' : 'text-white/80'}`} />
+                      <item.icon size={14} className="shrink-0 text-brand-700" />
                       <span className="truncate text-[14px] leading-tight sm:text-[12.5px]">{item.label}</span>
                     </button>
                   );
@@ -101,7 +101,7 @@ export function BottomNav({
           onClick={() => setPanelOpen((v) => !v)}
           aria-expanded={panelOpen}
           className={`shrink-0 flex items-center gap-1.5 px-2.5 sm:px-3 h-9 rounded-lg text-xs font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
-            panelOpen ? 'bg-brand-600 text-white shadow-md shadow-brand-500/25' : 'text-navy-300 hover:text-white hover:bg-navy-900'
+            panelOpen ? 'bg-brand-600 text-white shadow-md shadow-brand-500/25' : 'text-slate-700 hover:bg-brand-100'
           }`}
         >
           <LayoutGrid size={16} />
@@ -109,7 +109,7 @@ export function BottomNav({
           <ChevronDown size={12} className={`transition-transform duration-200 ${panelOpen ? 'rotate-180' : ''}`} />
         </button>
 
-        <span className="w-px h-6 bg-navy-800 mx-1 shrink-0" aria-hidden="true" />
+        <span className="w-px h-6 bg-slate-200 mx-1 shrink-0" aria-hidden="true" />
 
         <div className="flex-1 flex items-center gap-1 min-w-0 overflow-hidden">
           {quickItems.map((item, idx) => {
@@ -123,10 +123,10 @@ export function BottomNav({
                 onClick={() => navigateAndClose(item.page)}
                 title={item.label}
                 className={`${hideClass} shrink-0 min-w-0 flex items-center gap-1.5 px-2.5 h-9 rounded-lg text-xs font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
-                  active ? 'bg-brand-600 text-white shadow-md shadow-brand-500/25' : 'text-navy-300 hover:text-white hover:bg-navy-900'
+                  active ? 'bg-brand-600 text-white shadow-md shadow-brand-500/25' : 'text-slate-700 hover:bg-brand-100'
                 }`}
               >
-                <item.icon size={15} className={`${active ? 'text-white' : 'text-brand-400'} shrink-0`} />
+                <item.icon size={15} className={`${active ? 'text-white' : 'text-brand-600'} shrink-0`} />
                 <span className="truncate max-w-[110px] hidden sm:inline">{item.label}</span>
               </button>
             );

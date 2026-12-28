@@ -123,10 +123,10 @@ export function TopNav({
         key={item.page}
         onClick={() => navigateAndClose(item.page)}
         className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-xs text-left transition-colors ${
-          active ? 'rounded-md bg-white font-bold text-brand-700' : 'font-medium text-slate-100 hover:bg-brand-600/60 hover:text-white'
+          active ? 'rounded-md bg-white font-bold text-brand-700 ring-2 ring-inset ring-brand-600' : 'font-medium text-slate-800 hover:bg-brand-200 hover:text-brand-900'
         }`}
       >
-        <item.icon size={15} className={`shrink-0 ${active ? 'text-brand-700' : 'text-white/80'}`} />
+        <item.icon size={15} className="shrink-0 text-brand-700" />
         <span className="truncate">{item.label}</span>
       </button>
     );
@@ -135,13 +135,13 @@ export function TopNav({
   return (
     <header
       ref={rootRef}
-      className="relative flex-shrink-0 h-14 bg-navy-950 text-white flex items-center gap-2 px-2 sm:px-3 border-b border-navy-800 shadow-lg z-40 animate-nav-in-top"
+      className="relative flex-shrink-0 h-14 bg-white text-slate-800 flex items-center gap-2 px-2 sm:px-3 border-b border-slate-200 shadow-sm z-40 animate-nav-in-top"
     >
       {/* Mobile: menu toggle opens the slide-in navigation drawer */}
       <button
         onClick={onMenuClick}
         aria-label="Open menu"
-        className="lg:hidden p-2 -ml-1 rounded-lg text-navy-300 hover:text-white hover:bg-navy-900 transition-colors"
+        className="lg:hidden p-2 -ml-1 rounded-lg text-slate-600 hover:bg-slate-100 transition-colors"
       >
         <Menu size={18} />
       </button>
@@ -171,9 +171,9 @@ export function TopNav({
               tabIndex={hidden ? -1 : 0}
               aria-expanded={single ? undefined : isOpen}
               onClick={() => (single ? navigateAndClose(section.items[0].page) : toggleCategory(section, index))}
-              className={`shrink-0 flex items-center gap-1.5 px-3 h-9 rounded-lg text-xs font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+              className={`shrink-0 flex items-center gap-1.5 px-3 h-9 rounded-lg text-xs font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 ${
                 hidden ? 'invisible pointer-events-none' : ''
-              } ${sectionActive || isOpen ? 'bg-white text-brand-700' : 'bg-brand-600 text-white hover:bg-brand-700'}`}
+              } ${sectionActive || isOpen ? 'bg-white text-brand-700 ring-2 ring-inset ring-brand-600' : 'bg-brand-600 text-white hover:bg-brand-700'}`}
             >
               {section.label}
               {!single && <ChevronDown size={12} className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />}
@@ -186,7 +186,7 @@ export function TopNav({
           <button
             onClick={openOverflow}
             aria-expanded={!!overflow}
-            className="absolute right-0 top-0 h-full flex items-center gap-1.5 pl-5 pr-1.5 text-xs font-bold text-navy-300 hover:text-white bg-navy-950 hover:bg-navy-900/60 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+            className="absolute right-0 top-0 h-full flex items-center gap-1.5 pl-5 pr-1.5 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
           >
             More
             <ChevronDown size={12} className={`transition-transform duration-200 ${overflow ? 'rotate-180' : ''}`} />
@@ -201,9 +201,9 @@ export function TopNav({
             ref={dropdownPanelRef}
             style={{ position: 'fixed', top: dropdown.rect.bottom + 6, left: clampX(dropdown.rect.left, PANEL_W) } satisfies CSSProperties}
             data-segment={dropdown.section.key}
-            className="w-[264px] bg-[#1c232e] rounded-xl shadow-2xl overflow-hidden z-[120] animate-scale-in"
+            className="w-[264px] border border-slate-200 bg-white rounded-xl shadow-2xl overflow-hidden z-[120] animate-scale-in"
           >
-            <div className="bg-brand-600/25 pb-1">
+            <div className="bg-brand-100 pb-1">
             <p className="mb-1 bg-brand-600 px-3 py-1.5 text-xs font-bold text-white">{dropdown.section.label}</p>
             {dropdown.section.items.map(menuRow)}
             </div>
@@ -221,10 +221,10 @@ export function TopNav({
               top: overflow.rect.bottom + 6,
               left: clampX(window.innerWidth - OVERFLOW_PANEL_W - 12, OVERFLOW_PANEL_W),
             } satisfies CSSProperties}
-            className="w-[300px] max-h-[70vh] overflow-y-auto scrollbar-dark bg-[#1c232e] rounded-xl shadow-2xl z-[120] animate-scale-in space-y-1.5 p-1.5"
+            className="w-[300px] max-h-[70vh] overflow-y-auto scrollbar-dark border border-slate-200 bg-white rounded-xl shadow-2xl z-[120] animate-scale-in space-y-1.5 p-1.5"
           >
             {visibleSections.slice(overflowFrom).map((section) => (
-              <div key={section.key} data-segment={section.key} className="overflow-hidden rounded-lg bg-brand-600/25 pb-1">
+              <div key={section.key} data-segment={section.key} className="overflow-hidden rounded-lg bg-brand-100 pb-1">
                 <p className="mb-1 bg-brand-600 px-3 py-1.5 text-xs font-bold text-white">{section.label}</p>
                 {section.items.map(menuRow)}
               </div>
