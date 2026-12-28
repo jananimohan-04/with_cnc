@@ -1,11 +1,6 @@
 import {
   PenLine,
   FolderTree,
-  Megaphone,
-  SquarePen,
-  Workflow,
-  Target,
-  Plug,
   ScrollText,
   Banknote,
   Route,
@@ -91,7 +86,6 @@ export const navSections: NavSection[] = [
       { label: 'Sales Orders', icon: ClipboardList, page: 'sales/orders', module: 'menu-sales-orders' },
       { label: 'All Company Library', icon: Building2, page: 'sales/leads', module: 'companies' },
       { label: 'Customer Roadmap', icon: Route, page: 'customer-journey', module: 'customer-journey' },
-      { label: 'CRM', icon: Contact, page: 'crm', module: 'leads-crm' },
       { label: 'Tele CRM', icon: PhoneCall, page: 'telecrm', module: 'tele-crm' },
       { label: 'WhatsApp', icon: MessageCircle, page: 'whatsapp', module: 'whatsapp' },
       { label: 'Site Visit Sales', icon: MapPin, page: 'sales/site-visits', module: 'site-visit-sales' },
@@ -106,16 +100,11 @@ export const navSections: NavSection[] = [
     key: 'marketing',
     items: [
       { label: 'Library', icon: Images, page: 'library', module: 'library' },
-      // these open in the CRM and Retail Store screens; they stay in those menus too
+      // Retail Store pages and the CRM (campaigns, posts, web forms, leads ...) open in their own screens
       { label: 'Content Writer', icon: PenLine, page: 'content', module: 'retail-store', retailMenu: 'content_writer' },
       { label: 'Product Media', icon: Camera, page: 'admin/media', module: 'retail-store', retailMenu: 'admin_media' },
       { label: 'Categories', icon: FolderTree, page: 'admin/categories', module: 'retail-store', retailMenu: 'admin_categories' },
-      { label: 'Campaign Manager', icon: Megaphone, page: 'crm/campaigns', module: 'crm-campaigns' },
-      { label: 'Create Post', icon: SquarePen, page: 'crm/posts', module: 'crm-posts' },
-      { label: 'Web Forms', icon: FileText, page: 'crm/web-forms', module: 'crm-web-forms' },
-      { label: 'Automations', icon: Workflow, page: 'crm/automations', module: 'crm-automations' },
-      { label: 'Conversion Tracking', icon: Target, page: 'crm/conversions', module: 'crm-conversions' },
-      { label: 'Integrations', icon: Plug, page: 'crm/integrations', module: 'crm-integrations' },
+      { label: 'CRM', icon: Contact, page: 'crm', module: 'leads-crm' },
     ],
   },
   {
@@ -352,8 +341,8 @@ export function segmentOfPage(page: string): NavSection | undefined {
     if (s) return s;
   }
   const folder = `${clean.split('/')[0]}/`;
-  // the CRM and Retail Store links share their first word with BI pages (admin/...), so they do not count here
-  return find((i) => i.page.startsWith(folder) && !i.retailMenu && !i.page.startsWith('crm/'));
+  // the Retail Store links share their first word with BI pages (admin/...), so they do not count here
+  return find((i) => i.page.startsWith(folder) && !i.retailMenu);
 }
 
 export function getBreadcrumbs(page: string): { label: string; page?: string }[] {

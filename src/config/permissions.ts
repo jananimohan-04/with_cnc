@@ -138,7 +138,7 @@ export const MODULE_CATALOG: ModuleDef[] = [
   { key: 'tele-crm', label: 'Tele CRM (calls, contacts, recordings, follow-ups)', category: 'Sales', actions: [...VCEDX], pages: ['telecrm'] },
   { key: 'sim-calls', label: "Calls in CRM > Call Reports (company SIM call history from the mobile app; Approve = see everyone's calls)", category: 'Sales', actions: ['view', 'approve', 'export'], pages: [] },
   { key: 'whatsapp', label: 'WhatsApp (View = read chats, Create = send messages and documents, Edit = templates, Approve = link the number and bulk send)', category: 'Sales', actions: ['view', 'create', 'edit', 'approve'], pages: ['whatsapp'] },
-  { key: 'leads-crm', label: 'CRM (leads, pipeline, follow-ups; roles are set on the CRM Team page)', category: 'Sales', actions: ['view'], pages: ['crm'] },
+  { key: 'leads-crm', label: 'CRM (leads, pipeline, follow-ups; roles are set on the CRM Team page)', category: 'Marketing', actions: ['view'], pages: ['crm'] },
   { key: 'enquiries', label: 'Enquiry column', category: 'Sales Pipeline Columns', actions: [...VCEDX], pages: [] },
 
   { key: 'production', label: 'Production', category: 'Operations', actions: [...VCED], pages: ['production/planning', 'production/work-orders', 'production/job-cards'] },
@@ -207,7 +207,7 @@ const subRows = (parent: string, category: string, menus: SubMenu[], actions: Pe
   menus.map((m) => ({ key: m.key, label: m.label, category, actions: [...actions], pages: pageOf(m), parent, sub: true }));
 MODULE_CATALOG.push(
   ...subRows('reports', 'Management', REPORT_MENUS, ['view', 'export'], (m) => [m.path.slice(1)]),
-  ...subRows('leads-crm', 'Sales', CRM_MENUS, ['view'], () => []),
+  ...subRows('leads-crm', 'Marketing', CRM_MENUS, ['view'], () => []),
   ...subRows('ai-attendance', 'HR', ATTENDANCE_MENUS, ['view'], () => []),
 );
 

@@ -11,7 +11,7 @@ import { BI_PRODUCTS, type TreeItem } from './projectProducts';
 /** Title the BI Mind Map is saved under, one per company. */
 export const BI_MIND_MAP_TITLE = 'BI Mind Map - Argus CNC Platform';
 /** Bump when the tree changes: an older saved BI Mind Map is replaced by the new one on the next open. */
-export const BI_MIND_MAP_VERSION = 'map v9';
+export const BI_MIND_MAP_VERSION = 'map v10';
 
 /** What this company has switched off: Full off modules, and the Retail / AI Attendance platforms. */
 export interface MapScope { off: string[]; retail: boolean; attendance: boolean }
