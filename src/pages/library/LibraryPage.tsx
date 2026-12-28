@@ -24,6 +24,7 @@ const field = 'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text
 const btn = 'inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50';
 const primary = `${btn} bg-brand-600 text-white hover:bg-brand-700`;
 const secondary = `${btn} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`;
+const pick = 'min-w-0 max-w-[150px] rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20';
 const PAGE = 60;
 
 type Tab = 'media' | 'contents';
@@ -248,8 +249,8 @@ export function LibraryPage() {
 
   return (
     <div className="space-y-4 p-4 sm:p-6">
-      {/* one line: name, tabs, folder path, view, buttons (wraps on a small screen) */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 pb-2">
+      {/* one line: name, tabs, search, filters, view, buttons (wraps on a small screen) */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
         <h1 className="text-xl font-bold text-slate-800">Library</h1>
         <div className="flex gap-1">
           {([['media', 'Images & videos', Images], ['contents', 'Contents', Layers]] as const).map(([key, label, Icon]) => (
@@ -260,10 +261,28 @@ export function LibraryPage() {
             </button>
           ))}
         </div>
-        <div className={`min-w-0 xl:order-none xl:block xl:flex-1 xl:basis-0 ${place && tab === 'media' ? 'order-last basis-full' : 'hidden'}`}>
-          {tab === 'media' && tree && place && <PathLine tree={tree} place={place} onOpen={openFolder} rule={dropRule} />}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+        {tab === 'media' && (
+          <>
+            <label className="relative min-w-[180px] flex-1">
+              <Search size={16} className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-slate-400" />
+              <input className={`${field} pl-9`} placeholder={inFolders ? `Search in ${place && tree ? placeName(tree, place) : 'the Library'}…` : 'Search by file name…'} value={search} onChange={(e) => setSearch(e.target.value)} />
+            </label>
+            <select className={pick} value={kind} onChange={(e) => setKind(e.target.value as MediaKind | '')} aria-label="Type">
+              <option value="">Images and videos</option>
+              <option value="image">Images only</option>
+              <option value="video">Videos only</option>
+            </select>
+            {!inFolders && <select className={pick} value={source} onChange={(e) => setSource(e.target.value as MediaSource | '')} aria-label="Module">
+              <option value="">All modules</option>
+              {(Object.keys(SOURCE_LABELS) as MediaSource[]).map((s) => <option key={s} value={s}>{SOURCE_LABELS[s]}</option>)}
+            </select>}
+            <select className={pick} value={contentId} onChange={(e) => setContentId(e.target.value)} aria-label="Content">
+              <option value="">All contents</option>
+              {contents.map((c) => <option key={c.id} value={c.id}>{c.title} ({c.item_count})</option>)}
+            </select>
+          </>
+        )}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           {tab === 'media' && tree && (
             <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-sm">
               {([['Folders', true], ['All files', false]] as const).map(([label, on]) => (
@@ -289,29 +308,9 @@ export function LibraryPage() {
           {tree === null && may.edit && !error && (
             <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Folders are ready to use after your administrator runs the SQL file {FOLDER_SQL} in Supabase.</div>
           )}
-          {/* filters */}
-          <div className={`grid grid-cols-1 gap-2 sm:grid-cols-2 ${inFolders ? 'lg:grid-cols-[1fr_auto_auto]' : 'lg:grid-cols-[1fr_auto_auto_auto]'}`}>
-            <label className="relative">
-              <Search size={16} className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-slate-400" />
-              <input className={`${field} pl-9`} placeholder={inFolders ? `Search in ${place && tree ? placeName(tree, place) : 'the Library'}…` : 'Search by file name…'} value={search} onChange={(e) => setSearch(e.target.value)} />
-            </label>
-            <select className={field} value={kind} onChange={(e) => setKind(e.target.value as MediaKind | '')} aria-label="Type">
-              <option value="">Images and videos</option>
-              <option value="image">Images only</option>
-              <option value="video">Videos only</option>
-            </select>
-            {!inFolders && <select className={field} value={source} onChange={(e) => setSource(e.target.value as MediaSource | '')} aria-label="Module">
-              <option value="">All modules</option>
-              {(Object.keys(SOURCE_LABELS) as MediaSource[]).map((s) => <option key={s} value={s}>{SOURCE_LABELS[s]}</option>)}
-            </select>}
-            <select className={field} value={contentId} onChange={(e) => setContentId(e.target.value)} aria-label="Content">
-              <option value="">All contents</option>
-              {contents.map((c) => <option key={c.id} value={c.id}>{c.title} ({c.item_count})</option>)}
-            </select>
-          </div>
-
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-500">
-            <span>
+            {tree && place && <PathLine tree={tree} place={place} onOpen={openFolder} rule={dropRule} />}
+            <span className={place ? 'mr-auto' : ''}>
               {(loading || !ready) && !items.length ? 'Loading…' : inFolders && !place && !deep ? `${shownFolders.length} folder${shownFolders.length === 1 ? '' : 's'}` : `${total} file${total === 1 ? '' : 's'}${filtered ? ' match' : ''}`}
               {contentId && contentById[contentId] && <> in <b className="text-slate-700">{contentById[contentId].title}</b></>}
             </span>
