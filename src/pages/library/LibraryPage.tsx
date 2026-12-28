@@ -9,7 +9,6 @@ import { RecipientPicker } from '@/components/RecipientPicker';
 import { prepareShareFiles, type ShareFile } from '@/lib/shareMedia';
 import { useAuth } from '@/contexts/AuthContext';
 import { Modal } from '@/components/ui/Modal';
-import { PageHeader } from '@/components/ui/PageHeader';
 import {
   SOURCE_LABELS, MAX_UPLOAD_BYTES, keyOf, listMedia, urlsFor, checkUpload, uploadFile, deleteUploads, listContents,
   renameMedia, contentCovers, saveContent, deleteContent, addToContent, removeFromContent, formatSize,
@@ -249,31 +248,39 @@ export function LibraryPage() {
 
   return (
     <div className="space-y-4 p-4 sm:p-6">
-      <PageHeader
-        title="Library"
-        description="Every image and video in BI for this company, and contents that group them."
-        actions={(
-          <div className="flex flex-wrap gap-2">
-            {may.create && <button type="button" className={secondary} onClick={() => setEditing('new')}><Plus size={16} />New content</button>}
-            {may.create && inFolders && tab === 'media' && <button type="button" className={secondary} onClick={() => setNamingFolder('new')}><FolderPlus size={16} />New folder</button>}
-            {may.create && <button type="button" className={primary} onClick={() => setUploadOpen(true)}><Upload size={16} />Upload</button>}
-          </div>
-        )}
-      />
+      {/* one line: name, tabs, folder path, view, buttons (wraps on a small screen) */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 pb-2">
+        <h1 className="text-xl font-bold text-slate-800">Library</h1>
+        <div className="flex gap-1">
+          {([['media', 'Images & videos', Images], ['contents', 'Contents', Layers]] as const).map(([key, label, Icon]) => (
+            <button key={key} type="button" onClick={() => setTab(key)} aria-pressed={tab === key}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium ${tab === key ? 'bg-brand-50 text-brand-700' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'}`}>
+              <Icon size={16} />{label}
+              {key === 'contents' && contents.length > 0 && <span className="rounded-full bg-slate-100 px-1.5 text-xs text-slate-600">{contents.length}</span>}
+            </button>
+          ))}
+        </div>
+        <div className={`min-w-0 xl:order-none xl:block xl:flex-1 xl:basis-0 ${place && tab === 'media' ? 'order-last basis-full' : 'hidden'}`}>
+          {tab === 'media' && tree && place && <PathLine tree={tree} place={place} onOpen={openFolder} rule={dropRule} />}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {tab === 'media' && tree && (
+            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-sm">
+              {([['Folders', true], ['All files', false]] as const).map(([label, on]) => (
+                <button key={label} type="button" aria-pressed={inFolders === on} onClick={() => { if (inFolders !== on) go(on ? {} : { view: 'all' }); }}
+                  className={`whitespace-nowrap rounded-md px-3 py-1.5 font-medium ${inFolders === on ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>{label}</button>
+              ))}
+            </div>
+          )}
+          {may.create && <button type="button" className={`${secondary} whitespace-nowrap`} onClick={() => setEditing('new')}><Plus size={16} />New content</button>}
+          {may.create && inFolders && tab === 'media' && <button type="button" className={`${secondary} whitespace-nowrap`} onClick={() => setNamingFolder('new')}><FolderPlus size={16} />New folder</button>}
+          {may.create && <button type="button" className={primary} onClick={() => setUploadOpen(true)}><Upload size={16} />Upload</button>}
+        </div>
+      </div>
 
       {notice && (
         <div className={`rounded-lg px-3 py-2 text-sm ${notice.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700'}`}>{notice.text}</div>
       )}
-
-      <div className="flex gap-1 border-b border-slate-200">
-        {([['media', 'Images & videos', Images], ['contents', 'Contents', Layers]] as const).map(([key, label, Icon]) => (
-          <button key={key} type="button" onClick={() => setTab(key)}
-            className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
-            <Icon size={16} />{label}
-            {key === 'contents' && contents.length > 0 && <span className="rounded-full bg-slate-100 px-1.5 text-xs text-slate-600">{contents.length}</span>}
-          </button>
-        ))}
-      </div>
 
       {error && <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
 
@@ -281,17 +288,6 @@ export function LibraryPage() {
         <>
           {tree === null && may.edit && !error && (
             <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Folders are ready to use after your administrator runs the SQL file {FOLDER_SQL} in Supabase.</div>
-          )}
-          {tree && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              {inFolders ? <PathLine tree={tree} place={place} onOpen={openFolder} rule={dropRule} /> : <span className="text-sm font-semibold text-slate-800">All files</span>}
-              <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-sm">
-                {([['Folders', true], ['All files', false]] as const).map(([label, on]) => (
-                  <button key={label} type="button" aria-pressed={inFolders === on} onClick={() => { if (inFolders !== on) go(on ? {} : { view: 'all' }); }}
-                    className={`rounded-md px-3 py-1 font-medium ${inFolders === on ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>{label}</button>
-                ))}
-              </div>
-            </div>
           )}
           {/* filters */}
           <div className={`grid grid-cols-1 gap-2 sm:grid-cols-2 ${inFolders ? 'lg:grid-cols-[1fr_auto_auto]' : 'lg:grid-cols-[1fr_auto_auto_auto]'}`}>
