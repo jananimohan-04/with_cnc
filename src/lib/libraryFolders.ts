@@ -1,9 +1,13 @@
-// Library folders in the database: supabase/migrations/20270114000000_library_folders.sql. The files themselves never move.
+// Library folders in the database: 20270114000000_library_folders.sql (images and videos; the files themselves never
+// move) and 20270115000000_library_content_folders.sql (contents). Both in supabase/migrations.
 import { supabase } from '@/lib/supabase';
 import { SOURCE_LABELS, displayName, type MediaFilters, type MediaItem } from '@/lib/library';
 import type { FolderTree } from '@/lib/folderTree';
 
 export const FOLDER_SQL = '20270114000000_library_folders.sql';
+export const CONTENT_FOLDER_SQL = '20270115000000_library_content_folders.sql';
+export type Area = 'files' | 'contents';
+const TABLE: Record<Area, string> = { files: 'library_folders', contents: 'library_content_folders' };
 const MODULES = Object.entries(SOURCE_LABELS).map(([place, name]) => ({ place, name }));
 const isModule = (place: string) => place in SOURCE_LABELS;
 
@@ -11,7 +15,7 @@ type Failure = { message?: string; code?: string };
 const isMissing = (e: Failure) => /PGRST20[25]|42883|42P01/.test(e.code ?? '') || /schema cache|does not exist/i.test(e.message ?? '');
 
 function explain(e: Failure): never {
-  if (isMissing(e)) throw new Error(`Folders are not set up in the database yet. Ask your administrator to run the SQL file ${FOLDER_SQL}.`);
+  if (isMissing(e)) throw new Error(`Folders are not set up in the database yet. Ask your administrator to run the SQL file ${/library_content_/.test(e.message ?? '') ? CONTENT_FOLDER_SQL : FOLDER_SQL}.`);
   if (e.code === '23505') throw new Error('There is already a folder with this name here.');
   if (e.code === '23503') throw new Error('This folder is not there any more. Refresh the page.');
   if (e.code === '42501' || /row-level security/i.test(e.message ?? '')) throw new Error('You do not have the right for this in the Library. Ask your administrator (Access Management → Library).');
@@ -47,24 +51,25 @@ export async function listFolderMedia(companyId: string, place: string, deep: bo
   };
 }
 
-const parentOf = (place: string) => ({ parent_id: place && !isModule(place) ? place : null, parent_source: isModule(place) ? place : null });
+const parentOf = (place: string, area: Area) => (area === 'contents' ? { parent_id: place || null } : { parent_id: place && !isModule(place) ? place : null, parent_source: isModule(place) ? place : null });
 
-export async function createFolder(companyId: string, name: string, parent: string): Promise<void> {
-  const { error } = await supabase.from('library_folders').insert({ company_id: companyId, name: name.trim(), ...parentOf(parent) });
+export async function createFolder(companyId: string, name: string, parent: string, area: Area = 'files'): Promise<void> {
+  const { error } = await supabase.from(TABLE[area]).insert({ company_id: companyId, name: name.trim(), ...parentOf(parent, area) });
   if (error) explain(error);
 }
 
-async function changeFolder(id: string, patch: Record<string, unknown>) {
-  const { data, error } = await supabase.from('library_folders').update(patch).eq('id', id).select('id');
+async function changeFolder(id: string, patch: Record<string, unknown>, area: Area) {
+  const { data, error } = await supabase.from(TABLE[area]).update(patch).eq('id', id).select('id');
   if (error) explain(error);
   if (!data?.length) explain({ code: '42501' });
 }
-export const renameFolder = (id: string, name: string) => changeFolder(id, { name: name.trim() });
-export const moveFolder = (id: string, to: string) => changeFolder(id, parentOf(to));
+export const renameFolder = (id: string, name: string, area: Area = 'files') => changeFolder(id, { name: name.trim() }, area);
+export const moveFolder = (id: string, to: string, area: Area = 'files') => changeFolder(id, parentOf(to, area), area);
 
-/** Deletes the folder and the folders inside it. No file is deleted: they show in the folder of their module again. */
-export async function deleteFolder(id: string): Promise<void> {
-  const { data, error } = await supabase.from('library_folders').delete().eq('id', id).select('id');
+/** Deletes the folder and the folders inside it. Nothing in it is deleted: files show in the folder of their module
+ *  again, contents on the first level. */
+export async function deleteFolder(id: string, area: Area = 'files'): Promise<void> {
+  const { data, error } = await supabase.from(TABLE[area]).delete().eq('id', id).select('id');
   if (error) explain(error);
   if (!data?.length) explain({ code: '42501' });
 }
@@ -84,5 +89,34 @@ export async function moveFiles(companyId: string, files: Ref[], place: string):
 export async function placeUploads(companyId: string, files: Ref[], place: string | undefined): Promise<void> {
   if (!files.length || !place || place === 'library') return;
   const { error } = await supabase.from('library_file_places').insert(placeRows(companyId, files, place));
+  if (error) explain(error);
+}
+
+// ---------------------------------------------------------------- folders for contents
+/** The folders and, for each content inside one, its folder. null: the SQL file has not been run yet. */
+export async function loadContentFolders(companyId: string): Promise<{ folders: FolderTree['folders']; where: Record<string, string> } | null> {
+  const [f, p] = await Promise.all([
+    supabase.from('library_content_folders').select('id, name, parent_id').eq('company_id', companyId).order('created_at').limit(1000),
+    supabase.from('library_content_places').select('content_id, folder_id').eq('company_id', companyId).limit(1000),
+  ]);
+  const error = f.error ?? p.error;
+  if (error) { if (isMissing(error)) return null; explain(error); }
+  return {
+    folders: ((f.data ?? []) as { id: string; name: string; parent_id: string | null }[]).map((r) => ({ id: r.id, name: r.name, parent: r.parent_id ?? '' })),
+    where: Object.fromEntries(((p.data ?? []) as { content_id: string; folder_id: string }[]).map((r) => [r.content_id, r.folder_id])),
+  };
+}
+
+type ContentRef = { id: string; company_id: string };
+export async function moveContent(c: ContentRef, to: string): Promise<void> {
+  const { error } = to
+    ? await supabase.from('library_content_places').upsert({ content_id: c.id, company_id: c.company_id, folder_id: to }, { onConflict: 'content_id' })
+    : await supabase.from('library_content_places').delete().eq('content_id', c.id);
+  if (error) explain(error);
+}
+/** A new content: the right "Create" is enough. */
+export async function placeNewContent(c: ContentRef, folder: string): Promise<void> {
+  if (!folder) return;
+  const { error } = await supabase.from('library_content_places').insert({ content_id: c.id, company_id: c.company_id, folder_id: folder });
   if (error) explain(error);
 }

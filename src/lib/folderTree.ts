@@ -7,6 +7,8 @@ export interface FolderTree {
   folders: LibraryFolder[];
   counts: Record<string, number>;     // files directly in each place
   modules: { place: string; name: string }[]; // in the order shown
+  root?: string;                      // name of the first level (Library)
+  unit?: string;                      // what is counted (file)
 }
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
@@ -30,7 +32,7 @@ export function within(t: FolderTree, place: string): string[] {
 export const filesIn = (t: FolderTree, place: string) => within(t, place).reduce((n, p) => n + (t.counts[p] ?? 0), 0);
 
 export function placeName(t: FolderTree, place: string): string {
-  if (!place) return 'Library';
+  if (!place) return t.root ?? 'Library';
   return t.modules.find((m) => m.place === place)?.name ?? t.folders.find((f) => f.id === place)?.name ?? 'Library';
 }
 export const placeExists = (t: FolderTree, place: string) => !place || t.modules.some((m) => m.place === place) || t.folders.some((f) => f.id === place);

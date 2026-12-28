@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Images, Film, Image as ImageIcon, Upload, Plus, Search, Check, X, FolderPlus, FolderMinus, Trash2, Pencil,
-  Download, Layers, Loader2, Play, Tag, Share2, SlidersHorizontal, FolderInput,
+  Download, Layers, Loader2, Share2, SlidersHorizontal, FolderInput,
 } from 'lucide-react';
 import { BulkSendModal, type BulkChannel, type BulkPerson } from '@/components/BulkSendModal';
 import { RecipientPicker } from '@/components/RecipientPicker';
@@ -16,8 +16,10 @@ import {
 } from '@/lib/library';
 import { splitName } from '@/lib/mediaEdit';
 import { canMoveFolder, foldersIn, pathName, placeExists, placeName, within, type FolderNode, type FolderTree } from '@/lib/folderTree';
-import { FOLDER_SQL, createFolder, deleteFolder, listFolderMedia, loadFolders, moveFiles, moveFolder, placeUploads, renameFolder } from '@/lib/libraryFolders';
+import { FOLDER_SQL, CONTENT_FOLDER_SQL, createFolder, deleteFolder, listFolderMedia, loadContentFolders, loadFolders, placeNewContent, moveFiles, moveFolder, placeUploads, renameFolder } from '@/lib/libraryFolders';
+import { ContentsTab } from './ContentsTab';
 import { MediaEditor } from './MediaEditor';
+import { Preview } from './Preview';
 import { FolderNameModal, FolderTile, MoveModal, PathLine, type DropRule } from './Folders';
 
 const field = 'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20';
@@ -34,22 +36,6 @@ function useNotice() {
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => { if (!notice) return; const t = setTimeout(() => setNotice(null), 5000); return () => clearTimeout(t); }, [notice]);
   return { notice, ok: (text: string) => setNotice({ ok: true, text }), fail: (e: unknown) => setNotice({ ok: false, text: e instanceof Error ? e.message : String(e) }) };
-}
-
-/** A picture or the first frame of a video. */
-function Preview({ item, url, className = '' }: { item: { kind: MediaKind }; url?: string; className?: string }) {
-  if (!url) {
-    return <div className={`flex items-center justify-center bg-slate-100 text-slate-400 ${className}`}>{item.kind === 'video' ? <Film size={28} /> : <ImageIcon size={28} />}</div>;
-  }
-  if (item.kind === 'video') {
-    return (
-      <div className={`relative bg-slate-900 ${className}`}>
-        <video src={`${url}#t=0.5`} preload="metadata" muted playsInline className="h-full w-full object-cover" />
-        <span className="absolute inset-0 flex items-center justify-center"><span className="rounded-full bg-black/55 p-2.5 text-white"><Play size={16} fill="currentColor" /></span></span>
-      </div>
-    );
-  }
-  return <img src={url} alt="" draggable={false} loading="lazy" className={`bg-slate-100 object-cover ${className}`} />;
 }
 
 export function LibraryPage() {
@@ -121,12 +107,29 @@ export function LibraryPage() {
   // ---- contents
   const [contents, setContents] = useState<LibraryContent[]>([]);
   const [covers, setCovers] = useState<Record<string, FileRef>>({});
+  // folders for contents: undefined = still loading, null = the SQL file has not been run
+  const [contentFolders, setContentFolders] = useState<Awaited<ReturnType<typeof loadContentFolders>> | undefined>(undefined);
+  const [contentSearch, setContentSearch] = useState('');
+  const [newContentFolder, setNewContentFolder] = useState(false);
+  const contentTree = useMemo<FolderTree | null>(() => {
+    if (!contentFolders) return null;
+    const counts: Record<string, number> = {};
+    for (const c of contents) { const p = contentFolders.where[c.id] ?? ''; counts[p] = (counts[p] ?? 0) + 1; }
+    return { modules: [], folders: contentFolders.folders, counts, root: 'Contents', unit: 'content' };
+  }, [contentFolders, contents]);
+  const wantedContentFolder = params.get('cfolder') ?? '';
+  const contentPlace = contentTree && placeExists(contentTree, wantedContentFolder) ? wantedContentFolder : '';
+  const openContentFolder = (p: string) => {
+    setContentSearch('');
+    setParams((prev) => { const n = new URLSearchParams(prev); if (p) n.set('cfolder', p); else n.delete('cfolder'); return n; });
+  };
   const contentById = useMemo(() => Object.fromEntries(contents.map((c) => [c.id, c])), [contents]);
 
   const loadContents = useCallback(async () => {
     if (!companyId) return;
     try {
-      const [list, cov] = await Promise.all([listContents(companyId), contentCovers(companyId)]);
+      const [list, cov, fol] = await Promise.all([listContents(companyId), contentCovers(companyId), loadContentFolders(companyId)]);
+      setContentFolders(fol);
       setContents(list);
       setCovers(cov);
       const u = await urlsFor(Object.values(cov));
@@ -282,6 +285,12 @@ export function LibraryPage() {
             </select>
           </>
         )}
+        {tab === 'contents' && (
+          <label className="relative min-w-[180px] flex-1">
+            <Search size={16} className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-slate-400" />
+            <input className={`${field} pl-9`} placeholder={contentPlace && contentTree ? `Search in ${placeName(contentTree, contentPlace)}…` : 'Search contents or tags…'} value={contentSearch} onChange={(e) => setContentSearch(e.target.value)} />
+          </label>
+        )}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {tab === 'media' && tree && (
             <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-sm">
@@ -293,6 +302,7 @@ export function LibraryPage() {
           )}
           {may.create && <button type="button" className={`${secondary} whitespace-nowrap`} onClick={() => setEditing('new')}><Plus size={16} />New content</button>}
           {may.create && inFolders && tab === 'media' && <button type="button" className={`${secondary} whitespace-nowrap`} onClick={() => setNamingFolder('new')}><FolderPlus size={16} />New folder</button>}
+          {may.create && contentTree && tab === 'contents' && <button type="button" className={`${secondary} whitespace-nowrap`} onClick={() => setNewContentFolder(true)}><FolderPlus size={16} />New folder</button>}
           {may.create && <button type="button" className={primary} onClick={() => setUploadOpen(true)}><Upload size={16} />Upload</button>}
         </div>
       </div>
@@ -420,8 +430,13 @@ export function LibraryPage() {
           )}
         </>
       ) : (
+        <>
+        {contentFolders === null && may.edit && !error && (
+          <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Folders for contents are ready to use after your administrator runs the SQL file {CONTENT_FOLDER_SQL} in Supabase.</div>
+        )}
         <ContentsTab
-          contents={contents} covers={covers} urls={urls} may={may}
+          contents={contents} covers={covers} urls={urls} may={may} search={contentSearch} tree={contentTree} where={contentFolders?.where ?? {}}
+          place={contentPlace} onFolder={openContentFolder} onChanged={loadContents} ok={ok} fail={fail}
           onOpen={showContent}
           onEdit={(c) => setEditing(c)}
           onDelete={async (c) => {
@@ -430,6 +445,16 @@ export function LibraryPage() {
           }}
           onNew={() => setEditing('new')}
         />
+        </>
+      )}
+      {newContentFolder && contentTree && (
+        <FolderNameModal title={`New folder in ${placeName(contentTree, contentPlace)}`} start="" action="Create" onClose={() => setNewContentFolder(false)}
+          onSave={async (name) => {
+            await createFolder(companyId, name, contentPlace, 'contents');
+            setNewContentFolder(false);
+            ok(`Folder "${name}" created.`);
+            await loadContents();
+          }} />
       )}
 
       {open && (
@@ -506,73 +531,13 @@ export function LibraryPage() {
           onClose={() => setEditing(null)}
           onSaved={async (c, isNew, added) => {
             setEditing(null);
+            const to = isNew && tab === 'contents' ? contentPlace : ''; // made inside a folder: it stays there
+            try { await placeNewContent(c, to); } catch (e) { fail(e); await refreshAll(); return; }
             ok(`${isNew ? `Content "${c.title}" created` : 'Content saved'}${added ? ` with ${added} new file${added === 1 ? '' : 's'}` : ''}.`);
             await refreshAll();
           }}
           onError={fail} />
       )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------- contents tab
-function ContentsTab({ contents, covers, urls, may, onOpen, onEdit, onDelete, onNew }: {
-  contents: LibraryContent[]; covers: Record<string, FileRef>; urls: Record<string, string>;
-  may: { create: boolean; edit: boolean; remove: boolean };
-  onOpen: (id: string) => void; onEdit: (c: LibraryContent) => void; onDelete: (c: LibraryContent) => void; onNew: () => void;
-}) {
-  const [q, setQ] = useState('');
-  const shown = contents.filter((c) => {
-    const s = q.trim().toLowerCase();
-    return !s || c.title.toLowerCase().includes(s) || (c.description ?? '').toLowerCase().includes(s) || c.tags.some((t) => t.toLowerCase().includes(s));
-  });
-  if (!contents.length) {
-    return (
-      <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
-        <Layers className="mx-auto mb-2 text-slate-300" size={40} />
-        <p className="font-medium text-slate-700">No contents yet.</p>
-        <p className="mt-1 text-sm text-slate-500">A content groups images and videos, for example "Diwali offer" or "Product brochure".</p>
-        {may.create && <button type="button" className={`${primary} mt-4`} onClick={onNew}><Plus size={16} />New content</button>}
-      </div>
-    );
-  }
-  return (
-    <div className="space-y-3">
-      <label className="relative block max-w-md">
-        <Search size={16} className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-slate-400" />
-        <input className={`${field} pl-9`} placeholder="Search contents or tags…" value={q} onChange={(e) => setQ(e.target.value)} />
-      </label>
-      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {shown.map((c) => {
-          const cover = covers[c.id];
-          const coverKind: MediaKind = cover && /\.(mp4|mov|webm|m4v|avi|mkv|3gp|mpe?g)$/i.test(cover.path) ? 'video' : 'image';
-          return (
-            <li key={c.id} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-              <button type="button" className="block w-full text-left" onClick={() => onOpen(c.id)}>
-                {cover ? <Preview item={{ kind: coverKind }} url={urls[keyOf(cover)]} className="aspect-video w-full" />
-                  : <div className="flex aspect-video items-center justify-center bg-slate-50 text-slate-300"><Layers size={32} /></div>}
-                <div className="p-3">
-                  <p className="truncate font-medium text-slate-800">{c.title}</p>
-                  <p className="text-xs text-slate-500">{c.item_count} file{c.item_count === 1 ? '' : 's'}</p>
-                  {c.description && <p className="mt-1 line-clamp-2 text-sm text-slate-600">{c.description}</p>}
-                  {c.tags.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      {c.tags.map((t) => <span key={t} className="inline-flex items-center gap-0.5 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600"><Tag size={10} />{t}</span>)}
-                    </div>
-                  )}
-                </div>
-              </button>
-              {(may.edit || may.remove) && (
-                <div className="flex justify-end gap-1 border-t border-slate-100 px-2 py-1.5">
-                  {may.edit && <button type="button" className={`${btn} px-2 py-1 text-slate-600 hover:bg-slate-50`} onClick={() => onEdit(c)}><Pencil size={14} />Edit</button>}
-                  {may.remove && <button type="button" className={`${btn} px-2 py-1 text-red-600 hover:bg-red-50`} onClick={() => onDelete(c)}><Trash2 size={14} />Delete</button>}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      {!shown.length && <p className="text-sm text-slate-500">No content matches “{q}”.</p>}
     </div>
   );
 }

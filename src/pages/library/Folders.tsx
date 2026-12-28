@@ -66,7 +66,7 @@ export function FolderTile({ tree, node, may, rule, showPath, onOpen, onRename, 
         <span className="min-w-0">
           <span className="block truncate text-sm font-medium text-slate-800" title={node.name}>{node.name}</span>
           <span className="block truncate text-xs text-slate-500">
-            {showPath ? pathName(tree, node.place) : `${files} file${files === 1 ? '' : 's'}${inside ? `, ${inside} folder${inside === 1 ? '' : 's'}` : ''}`}
+            {showPath ? pathName(tree, node.place) : `${files} ${tree.unit ?? 'file'}${files === 1 ? '' : 's'}${inside ? `, ${inside} folder${inside === 1 ? '' : 's'}` : ''}`}
           </span>
         </span>
       </button>
@@ -112,7 +112,7 @@ export function MoveModal({ tree, title, can, onClose, onMove }: { tree: FolderT
   const [to, setTo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const rows: FolderNode[] = [...(can('') ? [{ place: '', name: 'Library (first level)', auto: true, depth: 0 }] : []), ...allFolders(tree)];
+  const rows: FolderNode[] = [...(can('') ? [{ place: '', name: `${placeName(tree, '')} (first level)`, auto: true, depth: 0 }] : []), ...allFolders(tree)];
   async function move() {
     if (to === null) return;
     setBusy(true); setError(null);
