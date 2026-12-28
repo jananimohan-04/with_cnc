@@ -63,7 +63,7 @@ export function StatCard({
 
   if (compact) {
     return (
-      <Card className="px-3 py-2 flex items-center justify-between gap-2.5 shadow-xs border border-slate-200/90 hover:shadow-sm transition-all duration-200 group overflow-hidden">
+      <Card className="stat-card px-3 py-2 flex items-center justify-between gap-2.5 shadow-xs border border-slate-200/90 hover:shadow-sm transition-all duration-200 group overflow-hidden">
         <div className="min-w-0 flex-1">
           <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider truncate leading-tight mb-0.5">{label}</p>
           <p className="text-base font-bold text-slate-900 tracking-tight leading-tight group-hover:text-brand-600 transition-colors">{value}</p>
@@ -76,7 +76,7 @@ export function StatCard({
   }
 
   return (
-    <Card className="p-5 hover:shadow-premium-hover hover:-translate-y-1 transition-all duration-300 group overflow-hidden relative">
+    <Card className="stat-card p-5 hover:shadow-premium-hover hover:-translate-y-1 transition-all duration-300 group overflow-hidden relative">
       <div className="absolute top-0 right-0 w-32 h-32 bg-gradient-to-br from-white/40 to-transparent rounded-full -translate-y-1/2 translate-x-1/2 pointer-events-none" />
       <div className="flex items-start justify-between relative z-10">
         <div>

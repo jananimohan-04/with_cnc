@@ -130,7 +130,7 @@ import { RequireModule, moduleForPage } from '@/components/auth/RequireModule';
 import { displayScale as scaleOf, useDisplaySize, useDisplaySizeShortcuts } from '@/lib/displaySize';
 import { useFitPage } from '@/lib/fitPage';
 import { MODULE_CATALOG } from '@/config/permissions';
-import { getPageTheme } from './lib/pageThemes';
+import { useSegmentColour } from '@/lib/useSegmentColour';
 import { isTauri } from './lib/desktop/isTauri';
 import { UpdateCenter } from './components/desktop/UpdateCenter';
 import { UpdatesSettingsPage } from './components/desktop/UpdatesSettingsPage';
@@ -197,6 +197,7 @@ function MainLayout() {
 
   // Remove leading slash for matching with Lovable's navigation config
   const currentPage = location.pathname.substring(1) || 'sales/in-house';
+  useSegmentColour(currentPage);
 
 
   const handleNavigate = (page: string) => {
@@ -274,7 +275,7 @@ function MainLayout() {
           </div>
         )}
         {/* Keyed by company so every page refetches when the Super Admin switches company */}
-        <main ref={mainRef} key={company?.id ?? 'all-companies'} className="flex-1 overflow-y-auto scrollbar-dark transition-[background] duration-500" style={{ background: getPageTheme(location.pathname).gradient }}>
+        <main ref={mainRef} key={company?.id ?? 'all-companies'} className="flex-1 overflow-y-auto scrollbar-dark">
           {/* Display size: the page content is scaled. useFitPage keeps this box exactly as tall as the screen, and the grid
               stretches the page inside it, so every page reaches the bottom at every size. */}
           <div ref={pageRef} style={{ ...(displayScale !== 1 ? { zoom: displayScale } : {}), display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', ['--table-max-h' as string]: `${Math.max(320, Math.round((winH - 210) / (displayScale || 1)))}px` }}>

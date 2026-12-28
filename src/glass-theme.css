@@ -11,7 +11,7 @@
   --g-glass-strong: rgba(255, 255, 255, .80);
   --g-edge: rgba(255, 255, 255, .78);
   --g-line: rgba(148, 163, 184, .28);
-  --g-glow: 0 14px 40px -16px rgba(124, 58, 237, .30), 0 6px 18px -10px rgba(234, 88, 12, .22);
+  --g-glow: 0 14px 40px -16px var(--glow-a, rgba(124, 58, 237, .30)), 0 6px 18px -10px var(--glow-b, rgba(234, 88, 12, .22));
   --g-ease: cubic-bezier(.2, .8, .2, 1);
   --g-brand-a: #fb923c;
   --g-brand-b: #ea580c;
@@ -55,14 +55,14 @@ main .bg-grid { background-color: #ffffff !important; background-image: none !im
 :is(body:not(.ai-attendance-active) main, .retail-shell, .retail-app) :is(.shadow-premium, .card) { transition: transform .35s var(--g-ease), box-shadow .35s var(--g-ease); }
 :is(body:not(.ai-attendance-active) main, .retail-shell, .retail-app) :is(.shadow-premium, .card):hover {
   transform: translateY(-3px);
-  box-shadow: 0 24px 54px -18px rgba(124, 58, 237, .38), 0 10px 26px -12px rgba(234, 88, 12, .30), inset 0 1px 0 #fff !important;
+  box-shadow: 0 24px 54px -18px var(--glow-a, rgba(124, 58, 237, .38)), 0 10px 26px -12px var(--glow-b, rgba(234, 88, 12, .30)), inset 0 1px 0 #fff !important;
 }
 
 /* other white / pale surfaces: translucent, no blur (cheap, still glassy) */
 :is(main, .retail-shell, .retail-app) .bg-white:not(:hover):not(button):not(input):not(select):not(textarea):not([class*="rounded-xl"]):not([class*="rounded-2xl"]):not([class*="rounded-3xl"]) { background-color: rgba(255, 255, 255, .50); }
 :is(main, .retail-shell, .retail-app) :is(.bg-slate-50, .bg-gray-50, .bg-slate-100\/50, .bg-slate-50\/50, .bg-slate-50\/30):not(:hover) { background-color: rgba(255, 255, 255, .32); }
 :is(main, .retail-shell, .retail-app) :is(thead, .bg-slate-100):not(:hover) { background-color: rgba(255, 255, 255, .45); }
-:is(main, .retail-shell, .retail-app) tbody tr:hover { background-color: rgba(251, 146, 60, .10); }
+:is(main, .retail-shell, .retail-app) tbody tr:hover { background-color: rgb(var(--brand-400, 251 146 60) / .10); }
 
 /* hairlines get softer */
 :is(main, .retail-shell, .retail-app) :is([class*="border-slate-100"], [class*="border-slate-200"], [class*="border-gray-200"], .border-b, .border-t, .divide-y > *) { border-color: var(--g-line); }
@@ -97,13 +97,13 @@ header.sticky.app-topbar:not(.app-topbar-light) :is(span, p, label, h2, h3, a, d
   :not([class*="bg-"]) {
   color: #e2e8f0 !important;
 }
-aside:not(.attendance-sidebar):not(.att-sidebar):not(.crm-sidebar) {
+aside:not(.bi-menu):not(.attendance-sidebar):not(.att-sidebar):not(.crm-sidebar) {
   background: linear-gradient(180deg, rgba(30, 18, 54, .78), rgba(24, 12, 20, .74)) !important;
   -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%);
   border-color: rgba(255, 255, 255, .10) !important;
 }
-aside:not(.attendance-sidebar):not(.att-sidebar):not(.crm-sidebar) :is(.bg-navy-950, .bg-navy-900, [class*="bg-navy-9"]) { background-color: transparent !important; }
-aside:not(.attendance-sidebar):not(.att-sidebar):not(.crm-sidebar) nav button:hover { background: rgba(255, 255, 255, .10) !important; }
+aside:not(.bi-menu):not(.attendance-sidebar):not(.att-sidebar):not(.crm-sidebar) :is(.bg-navy-950, .bg-navy-900, [class*="bg-navy-9"]) { background-color: transparent !important; }
+aside:not(.bi-menu):not(.attendance-sidebar):not(.att-sidebar):not(.crm-sidebar) nav button:hover { background: rgba(255, 255, 255, .10) !important; }
 
 /* AI Attendance Suite — Clean Blueprint Theme Isolation */
 .attendance-suite,
@@ -179,7 +179,7 @@ body:not(.ai-attendance-active) .modal {
 body:not(.ai-attendance-active) .fixed.inset-0:is([class*="bg-slate-900"], [class*="bg-black"], [class*="bg-gray-900"]),
 body:not(.ai-attendance-active) .modal-bg,
 body:not(.ai-attendance-active) [role="dialog"] > [class*="absolute inset-0"] {
-  background: radial-gradient(circle at 25% 15%, rgba(251, 146, 60, .30), rgba(20, 10, 40, .62) 62%) !important;
+  background: radial-gradient(circle at 25% 15%, rgb(var(--brand-400, 251 146 60) / .30), rgba(20, 10, 40, .62) 62%) !important;
 }
 /* the page behind a popup stays sharp (only dimmed), also where a popup asks for backdrop-blur itself */
 body:not(.ai-attendance-active) .fixed.inset-0:is([class*="bg-slate-900"], [class*="bg-black"], [class*="bg-gray-900"], [class*="backdrop-blur"]),
@@ -187,12 +187,12 @@ body:not(.ai-attendance-active) .modal-bg,
 body:not(.ai-attendance-active) [role="dialog"] > [class*="absolute inset-0"] {
   -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
 }
-body:not(.ai-attendance-active) .modal-head { background: linear-gradient(90deg, rgba(255, 237, 213, .75), rgba(255, 255, 255, .35)) !important; }
+body:not(.ai-attendance-active) .modal-head { background: linear-gradient(90deg, rgb(var(--brand-100, 255 237 213) / .75), rgba(255, 255, 255, .35)) !important; }
 
 /* ---------- buttons: glossy gradients with lift ---------- */
 :is(body:not(.ai-attendance-active) main, .retail-shell, .retail-app) :is(.bg-brand-600, .bg-brand-500, .bg-orange-600, .bg-orange-500, .btn-primary):not(:disabled) {
   background-image: linear-gradient(135deg, var(--g-brand-a), var(--g-brand-b)) !important;
-  box-shadow: 0 8px 20px -8px rgba(234, 88, 12, .65), inset 0 1px 0 rgba(255, 255, 255, .45);
+  box-shadow: 0 8px 20px -8px rgb(var(--brand-600, 234 88 12) / .65), inset 0 1px 0 rgba(255, 255, 255, .45);
   border-color: rgba(255, 255, 255, .25) !important;
   transition: transform .2s var(--g-ease), box-shadow .2s var(--g-ease), filter .2s;
 }
@@ -208,7 +208,7 @@ body:not(.ai-attendance-active) .modal-head { background: linear-gradient(90deg,
   transform: translateY(-2px) scale(1.02); filter: brightness(1.06) saturate(1.1);
 }
 .btn-ghost { background: rgba(255, 255, 255, .6) !important; border: 1px solid var(--g-edge) !important; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
-.btn-ghost:hover { background: rgba(255, 247, 237, .85) !important; }
+.btn-ghost:hover { background: rgb(var(--brand-50, 255 247 237) / .85) !important; }
 .btn-dark { background: linear-gradient(135deg, #2e1065, #1e1b4b) !important; box-shadow: 0 8px 20px -8px rgba(46, 16, 101, .6); }
 
 /* ---------- inputs ---------- */
@@ -220,7 +220,7 @@ body:not(.ai-attendance-active) .modal-head { background: linear-gradient(90deg,
 }
 :is(body:not(.ai-attendance-active) main, .retail-shell, .retail-app) :is(input, select, textarea):focus {
   background-color: rgba(255, 255, 255, .95);
-  border-color: #fb923c; box-shadow: 0 0 0 4px rgba(251, 146, 60, .22), 0 8px 20px -10px rgba(251, 146, 60, .5); outline: none;
+  border-color: rgb(var(--brand-500, 251 146 60)); box-shadow: 0 0 0 4px rgb(var(--brand-500, 251 146 60) / .22), 0 8px 20px -10px rgb(var(--brand-500, 251 146 60) / .5); outline: none;
 }
 
 /* ---------- KPI tiles & hero strips keep their colour, gain gloss ---------- */
@@ -232,7 +232,7 @@ body:not(.ai-attendance-active) .modal-head { background: linear-gradient(90deg,
 body:not(.ai-attendance-active) ::-webkit-scrollbar { width: 16px !important; height: 16px !important; }
 body:not(.ai-attendance-active) ::-webkit-scrollbar-track { background: rgba(148, 163, 184, .20) !important; border-radius: 999px !important; }
 body:not(.ai-attendance-active) ::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, rgba(251, 146, 60, .86), rgba(139, 92, 246, .78)) !important;
+  background: linear-gradient(180deg, var(--sb-a, rgba(251, 146, 60, .86)), var(--sb-b, rgba(139, 92, 246, .78))) !important;
   border: 2px solid transparent !important;
   background-clip: padding-box !important;
   border-radius: 999px !important;
@@ -240,16 +240,16 @@ body:not(.ai-attendance-active) ::-webkit-scrollbar-thumb {
   min-width: 48px !important;
 }
 body:not(.ai-attendance-active) ::-webkit-scrollbar-thumb:horizontal {
-  background: linear-gradient(90deg, rgba(251, 146, 60, .86), rgba(139, 92, 246, .78)) !important;
+  background: linear-gradient(90deg, var(--sb-a, rgba(251, 146, 60, .86)), var(--sb-b, rgba(139, 92, 246, .78))) !important;
 }
 body:not(.ai-attendance-active) ::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, rgba(234, 88, 12, .96), rgba(109, 40, 217, .92)) !important;
+  background: linear-gradient(180deg, var(--sb-b, rgba(234, 88, 12, .96)), var(--sb-b, rgba(109, 40, 217, .92))) !important;
 }
 body:not(.ai-attendance-active) ::-webkit-scrollbar-thumb:horizontal:hover {
-  background: linear-gradient(90deg, rgba(234, 88, 12, .96), rgba(109, 40, 217, .92)) !important;
+  background: linear-gradient(90deg, var(--sb-b, rgba(234, 88, 12, .96)), var(--sb-b, rgba(109, 40, 217, .92))) !important;
 }
 body:not(.ai-attendance-active) ::-webkit-scrollbar-corner { background: transparent !important; }
-::selection { background: rgba(251, 146, 60, .35); }
+::selection { background: rgb(var(--brand-400, 251 146 60) / .35); }
 
 /* soft entrance for panels (page-level motion already exists in animations.css) */
 @media screen { :is(main, .retail-app) :is(.shadow-premium, .card) { animation: g-rise .6s var(--g-ease) backwards; } }

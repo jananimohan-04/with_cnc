@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { createPortal } from 'react-dom';
 import { ChevronDown, Menu } from 'lucide-react';
 import { useVisibleNavSections, isNavItemActive, isSectionActive } from '@/lib/useVisibleNavSections';
-import type { NavSection } from '@/config/navigation';
+import type { NavItem, NavSection } from '@/config/navigation';
 
 /** Width reserved for the "More" overflow button when categories don't all fit. */
 const MORE_RESERVED = 110;
@@ -115,7 +115,22 @@ export function TopNav({
     closeMenus();
   };
 
-  const underline = <span className="absolute -bottom-2.5 left-2 right-2 h-0.5 bg-brand-500 rounded-full" aria-hidden="true" />;
+  /** One menu of a segment, in the segment's colour. */
+  const menuRow = (item: NavItem) => {
+    const active = isNavItemActive(currentPage, item.page);
+    return (
+      <button
+        key={item.page}
+        onClick={() => navigateAndClose(item.page)}
+        className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-xs text-left transition-colors ${
+          active ? 'rounded-md bg-white font-bold text-brand-700' : 'font-medium text-slate-100 hover:bg-brand-600/60 hover:text-white'
+        }`}
+      >
+        <item.icon size={15} className={`shrink-0 ${active ? 'text-brand-700' : 'text-white/80'}`} />
+        <span className="truncate">{item.label}</span>
+      </button>
+    );
+  };
 
   return (
     <header
@@ -146,45 +161,22 @@ export function TopNav({
           const hidden = index >= overflowFrom;
           const sectionActive = isSectionActive(section, currentPage);
           const isOpen = dropdown?.section.label === section.label;
-          const shared = `relative shrink-0 flex items-center gap-1.5 px-3 h-9 rounded-lg text-xs font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
-            hidden ? 'invisible pointer-events-none' : ''
-          }`;
-
-          // Single-page category: navigate directly.
-          if (section.items.length === 1) {
-            const item = section.items[0];
-            const active = isNavItemActive(currentPage, item.page);
-            return (
-              <button
-                key={section.label}
-                ref={(el) => { btnRefs.current[index] = el; }}
-                aria-hidden={hidden}
-                tabIndex={hidden ? -1 : 0}
-                onClick={() => navigateAndClose(item.page)}
-                className={`${shared} ${active ? 'bg-navy-900 text-white' : 'text-navy-300 hover:text-white hover:bg-navy-900/60'}`}
-              >
-                {section.label}
-                {active && underline}
-              </button>
-            );
-          }
-
-          // Multi-page category: dropdown.
+          const single = section.items.length === 1; // one menu only: opens it directly
           return (
             <button
-              key={section.label}
+              key={section.key}
+              data-segment={section.key}
               ref={(el) => { btnRefs.current[index] = el; }}
               aria-hidden={hidden}
               tabIndex={hidden ? -1 : 0}
-              aria-expanded={isOpen}
-              onClick={() => toggleCategory(section, index)}
-              className={`${shared} ${
-                sectionActive || isOpen ? 'bg-navy-900 text-white' : 'text-navy-300 hover:text-white hover:bg-navy-900/60'
-              }`}
+              aria-expanded={single ? undefined : isOpen}
+              onClick={() => (single ? navigateAndClose(section.items[0].page) : toggleCategory(section, index))}
+              className={`shrink-0 flex items-center gap-1.5 px-3 h-9 rounded-lg text-xs font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                hidden ? 'invisible pointer-events-none' : ''
+              } ${sectionActive || isOpen ? 'bg-white text-brand-700' : 'bg-brand-600 text-white hover:bg-brand-700'}`}
             >
               {section.label}
-              <ChevronDown size={12} className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
-              {(sectionActive || isOpen) && underline}
+              {!single && <ChevronDown size={12} className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />}
             </button>
           );
         })}
@@ -208,24 +200,13 @@ export function TopNav({
           <div
             ref={dropdownPanelRef}
             style={{ position: 'fixed', top: dropdown.rect.bottom + 6, left: clampX(dropdown.rect.left, PANEL_W) } satisfies CSSProperties}
-            className="w-[264px] bg-navy-900 border border-navy-700 rounded-xl shadow-2xl overflow-hidden z-[120] animate-scale-in py-1.5"
+            data-segment={dropdown.section.key}
+            className="w-[264px] bg-[#1c232e] rounded-xl shadow-2xl overflow-hidden z-[120] animate-scale-in"
           >
-            <p className="px-3 pt-0.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-navy-400">{dropdown.section.label}</p>
-            {dropdown.section.items.map((item) => {
-              const active = isNavItemActive(currentPage, item.page);
-              return (
-                <button
-                  key={item.page}
-                  onClick={() => navigateAndClose(item.page)}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium transition-colors text-left ${
-                    active ? 'bg-brand-600 text-white' : 'text-navy-200 hover:bg-navy-800 hover:text-white'
-                  }`}
-                >
-                  <item.icon size={15} className={active ? 'text-white shrink-0' : `${item.iconClass ?? 'text-navy-300'} shrink-0`} />
-                  <span className="truncate">{item.label}</span>
-                </button>
-              );
-            })}
+            <div className="bg-brand-600/25 pb-1">
+            <p className="mb-1 bg-brand-600 px-3 py-1.5 text-xs font-bold text-white">{dropdown.section.label}</p>
+            {dropdown.section.items.map(menuRow)}
+            </div>
           </div>,
           document.body,
         )}
@@ -240,26 +221,12 @@ export function TopNav({
               top: overflow.rect.bottom + 6,
               left: clampX(window.innerWidth - OVERFLOW_PANEL_W - 12, OVERFLOW_PANEL_W),
             } satisfies CSSProperties}
-            className="w-[300px] max-h-[70vh] overflow-y-auto scrollbar-dark bg-navy-900 border border-navy-700 rounded-xl shadow-2xl z-[120] animate-scale-in py-1.5"
+            className="w-[300px] max-h-[70vh] overflow-y-auto scrollbar-dark bg-[#1c232e] rounded-xl shadow-2xl z-[120] animate-scale-in space-y-1.5 p-1.5"
           >
             {visibleSections.slice(overflowFrom).map((section) => (
-              <div key={section.label} className="px-1.5 py-0.5">
-                <p className="px-2 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-navy-400">{section.label}</p>
-                {section.items.map((item) => {
-                  const active = isNavItemActive(currentPage, item.page);
-                  return (
-                    <button
-                      key={item.page}
-                      onClick={() => navigateAndClose(item.page)}
-                      className={`w-full flex items-center gap-2.5 px-2 py-1.5 text-xs font-medium transition-colors text-left rounded-md ${
-                        active ? 'bg-brand-600 text-white' : 'text-navy-200 hover:bg-navy-800 hover:text-white'
-                      }`}
-                    >
-                      <item.icon size={15} className={active ? 'text-white shrink-0' : `${item.iconClass ?? 'text-navy-300'} shrink-0`} />
-                      <span className="truncate">{item.label}</span>
-                    </button>
-                  );
-                })}
+              <div key={section.key} data-segment={section.key} className="overflow-hidden rounded-lg bg-brand-600/25 pb-1">
+                <p className="mb-1 bg-brand-600 px-3 py-1.5 text-xs font-bold text-white">{section.label}</p>
+                {section.items.map(menuRow)}
               </div>
             ))}
           </div>,

@@ -73,7 +73,7 @@ function VaultHeader() {
                   to={item.path}
                   className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
                     isMatch
-                      ? 'bg-[#ff6600] text-white shadow-sm'
+                      ? 'bg-brand-600 text-white shadow-sm'
                       : 'text-slate-300 hover:bg-[#333d48] hover:text-white'
                   }`}
                 >

@@ -1,0 +1,117 @@
+/* ============================================================================
+   SEGMENT COLOURS. The menu is 7 segments (and Chat & Support), each with its own colour: the menu block and every
+   page of the segment use it. Picture: docs/BI_SEGMENT_COLOURS.png
+   - data-segment on any element gives the Tailwind `brand-*` classes inside it that segment's colour (tailwind.config.js).
+   - <html data-segment> is set for the open page (src/lib/useSegmentColour.ts), only in Business Intelligence.
+   Red (delete, late), green (paid, done) and the Sales Pipeline stage colours are not touched.
+   ========================================================================== */
+[data-segment="marketing"] { /* pink */
+  --brand-50: 253 242 248; --brand-100: 252 231 243; --brand-200: 251 207 232; --brand-300: 249 168 212;
+  --brand-400: 244 114 182; --brand-500: 236 72 153; --brand-600: 219 39 119; --brand-700: 190 24 93;
+  --brand-800: 157 23 77; --brand-900: 131 24 67; --brand-950: 80 7 36;
+}
+[data-segment="sales"] { /* orange */
+  --brand-50: 255 247 237; --brand-100: 255 237 213; --brand-200: 254 215 170; --brand-300: 253 186 116;
+  --brand-400: 251 146 60; --brand-500: 249 115 22; --brand-600: 234 88 12; --brand-700: 194 65 12;
+  --brand-800: 154 52 18; --brand-900: 124 45 18; --brand-950: 67 20 7;
+}
+[data-segment="operations"] { /* blue */
+  --brand-50: 239 246 255; --brand-100: 219 234 254; --brand-200: 191 219 254; --brand-300: 147 197 253;
+  --brand-400: 96 165 250; --brand-500: 59 130 246; --brand-600: 37 99 235; --brand-700: 29 78 216;
+  --brand-800: 30 64 175; --brand-900: 30 58 138; --brand-950: 23 37 84;
+}
+[data-segment="finance"] { /* green */
+  --brand-50: 240 253 244; --brand-100: 220 252 231; --brand-200: 187 247 208; --brand-300: 134 239 172;
+  --brand-400: 74 222 128; --brand-500: 34 197 94; --brand-600: 22 163 74; --brand-700: 21 128 61;
+  --brand-800: 22 101 52; --brand-900: 20 83 45; --brand-950: 5 46 22;
+}
+[data-segment="hr"] { /* violet */
+  --brand-50: 245 243 255; --brand-100: 237 233 254; --brand-200: 221 214 254; --brand-300: 196 181 253;
+  --brand-400: 167 139 250; --brand-500: 139 92 246; --brand-600: 124 58 237; --brand-700: 109 40 217;
+  --brand-800: 91 33 182; --brand-900: 76 29 149; --brand-950: 46 16 101;
+}
+[data-segment="legal"] { /* brown */
+  --brand-50: 253 249 240; --brand-100: 249 239 217; --brand-200: 242 225 186; --brand-300: 227 192 109;
+  --brand-400: 209 160 58; --brand-500: 185 127 24; --brand-600: 161 98 7; --brand-700: 133 77 14;
+  --brand-800: 113 63 18; --brand-900: 92 53 16; --brand-950: 54 29 6;
+}
+[data-segment="management"] { /* grey */
+  --brand-50: 248 250 252; --brand-100: 241 245 249; --brand-200: 226 232 240; --brand-300: 203 213 225;
+  --brand-400: 148 163 184; --brand-500: 100 116 139; --brand-600: 71 85 105; --brand-700: 51 65 85;
+  --brand-800: 30 41 59; --brand-900: 15 23 42; --brand-950: 2 6 23;
+}
+[data-segment="chat"] { /* teal */
+  --brand-50: 240 253 250; --brand-100: 204 251 241; --brand-200: 153 246 228; --brand-300: 94 234 212;
+  --brand-400: 45 212 191; --brand-500: 20 145 138; --brand-600: 15 118 110; --brand-700: 17 94 89;
+  --brand-800: 19 78 74; --brand-900: 15 63 60; --brand-950: 4 47 46;
+}
+
+html[data-segment] {
+  /* table headings (index.css) */
+  --seg-head: rgb(var(--brand-600));
+  --seg-head-line: rgb(var(--brand-700));
+  /* bars above the lists (index.css .head-bar): white, like the top bar */
+  --bar-bg: #ffffff;
+  --bar-ink: #334155;
+  --bar-line: rgb(var(--brand-200));
+  --bar-hover: rgb(var(--brand-100));
+  --bar-hover-ink: rgb(var(--brand-800));
+  --bar-field-line: #cbd5e1;
+  --bar-tab: rgb(var(--brand-700));
+  /* buttons and scroll bars (glass-theme.css) */
+  --g-brand-a: rgb(var(--brand-600));
+  --g-brand-b: rgb(var(--brand-600));
+  --sb-a: rgb(var(--brand-400) / .85);
+  --sb-b: rgb(var(--brand-600) / .85);
+  /* card shadows */
+  --glow-a: rgb(var(--brand-600) / .22);
+  --glow-b: rgb(var(--brand-600) / .16);
+}
+
+/* page background: a light wash of the segment colour */
+html[data-segment] main {
+  background: linear-gradient(135deg, rgb(var(--brand-200)) 0%, rgb(var(--brand-100)) 45%, rgb(var(--brand-50)) 100%) !important;
+}
+html[data-segment] main .bg-grid { background-color: transparent !important; }
+
+/* top bar: coloured edge */
+html[data-segment] header.sticky.app-topbar { border-left: 6px solid rgb(var(--brand-600)) !important; }
+
+/* count cards: coloured top edge */
+html[data-segment] body main .stat-card.stat-card.stat-card.stat-card.stat-card.stat-card { border-top: 4px solid rgb(var(--brand-600)) !important; }
+
+/* page title */
+html[data-segment] main h1:is([class*="text-slate-9"], [class*="text-slate-8"]) { color: rgb(var(--brand-700)); }
+
+/* grey column titles turn white on the coloured heading (not inside its drop-down menus and boxes) */
+html[data-segment] main thead th :is(span, button, div, p):is(.text-slate-400, .text-slate-500, .text-slate-600, .text-slate-700):not([class*="bg-"], th [class*="bg-"] *, th .absolute *) { color: inherit !important; }
+
+/* list rows: white, every second one lightly tinted */
+html[data-segment] main table:not(.no-stripe) > tbody > tr:nth-child(n) { background-color: #ffffff; }
+html[data-segment] main table:not(.no-stripe) > tbody > tr:nth-child(even) { background-color: rgb(var(--brand-100) / .6); }
+html[data-segment] main table:not(.no-stripe) > tbody > tr:nth-child(n):hover { background-color: rgb(var(--brand-200) / .75); }
+
+/* main buttons that a page paints orange, blue or indigo itself. Red, green, amber and dark ones keep their colour. */
+html[data-segment] body :is(button, a):is(.bg-orange-600, .bg-orange-500, .bg-blue-600, .bg-blue-500, .bg-blue-700, .bg-indigo-600, .bg-indigo-500, .from-orange-500.to-orange-600, .btn-primary-action):not(:disabled) {
+  background-image: none !important;
+  background-color: rgb(var(--brand-600)) !important;
+  border-color: rgb(var(--brand-600)) !important;
+  box-shadow: 0 6px 16px -8px rgb(var(--brand-600) / .7);
+}
+html[data-segment] body :is(button, a):is(.bg-orange-600, .bg-orange-500, .bg-blue-600, .bg-blue-500, .bg-blue-700, .bg-indigo-600, .bg-indigo-500, .from-orange-500.to-orange-600, .btn-primary-action):not(:disabled):hover { background-color: rgb(var(--brand-700)) !important; }
+
+/* light orange buttons and links, and orange icons beside a heading */
+html[data-segment] main :is(button, a, label):is(.text-orange-600, .text-orange-700, .text-orange-500),
+html[data-segment] main :is(h1, h2, h3, h4) > svg:is(.text-orange-600, .text-orange-500) { color: rgb(var(--brand-700)); }
+html[data-segment] main :is(button, a, label):is(.bg-orange-50, .bg-orange-100) { background-color: rgb(var(--brand-50)); }
+html[data-segment] main :is(button, a, label):is(.border-orange-200, .border-orange-300, .border-orange-400, .border-orange-500, .border-orange-600) { border-color: rgb(var(--brand-300)); }
+
+/* Employee and User Management: its icon box */
+html[data-segment] main .banner-icon-badge { background-color: rgb(var(--brand-100)); }
+html[data-segment] main .banner-icon-badge svg { color: rgb(var(--brand-600)) !important; }
+
+/* BI Chat is dark: dark teal instead of dark blue */
+html[data-segment="chat"] main .bg-\[\#0c1427\] { background-color: #0b2927; }
+html[data-segment="chat"] main .bg-\[\#0e172e\] { background-color: #0d312e; }
+html[data-segment="chat"] main :is(.bg-\[\#080d1a\], .bg-\[\#090f1e\]) { background-color: #071c1b; }
+html[data-segment="chat"] main .border-slate-800 { border-color: #17403c; }

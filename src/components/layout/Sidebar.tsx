@@ -1,6 +1,10 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useVisibleNavSections, isNavItemActive } from '@/lib/useVisibleNavSections';
+import type { SegmentKey } from '@/config/navigation';
+
+/** The segments in the first column of the menu; the others are in the second one. */
+const LEFT_SEGMENTS: SegmentKey[] = ['marketing', 'sales', 'finance', 'legal'];
 
 export function Sidebar({
   collapsed: pinnedClosed,
@@ -30,7 +34,6 @@ export function Sidebar({
   // Closed by default: an icon rail that opens (over the page, without pushing it) while the mouse is on it.
   const [hovered, setHovered] = useState(false);
   const closed = !mobileOnly && pinnedClosed && !hovered && !mobileOpen;
-  const collapsed = false; // when visible the menu always shows full labels; 'closed' hides it entirely
 
   const isItemActive = (itemPage: string) => isNavItemActive(currentPage, itemPage);
 
@@ -99,65 +102,42 @@ export function Sidebar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [overlayOpen]);
 
-  // Two columns of the same height without section headings, split by item (not by whole section), so a long
-  // section such as Finance cannot push the last items below the screen. The order stays: left column first.
-  type NavItem = (typeof visibleSections)[number]['items'][number];
-  const balancedColumns = (() => {
-    const flat: { item: NavItem; gap: boolean }[] = [];
-    visibleSections.forEach((sec) => sec.items.forEach((item, k) => flat.push({ item, gap: k === 0 && flat.length > 0 })));
-    const weight = (from: number, to: number) => flat.slice(from, to).reduce((t, x, n) => t + 1 + (x.gap && n > 0 ? 0.4 : 0), 0);
-    let best = Math.ceil(flat.length / 2);
-    let bestMax = Infinity;
-    for (let k = 1; k < flat.length; k++) {
-      const m = Math.max(weight(0, k), weight(k, flat.length));
-      if (m < bestMax - 0.01) { bestMax = m; best = k; }
-    }
-    return [flat.slice(0, best), flat.slice(best).map((x, n) => (n === 0 ? { ...x, gap: false } : x))];
-  })();
+  // Two columns of coloured segment blocks, every menu always in view. The row height follows the screen, so the longer
+  // column just fits without scrolling (a short screen scrolls once the rows would get too small to read).
+  const columns = [visibleSections.filter((s) => LEFT_SEGMENTS.includes(s.key)), visibleSections.filter((s) => !LEFT_SEGMENTS.includes(s.key))]
+    .filter((col) => col.length > 0);
+  const rowsIn = (col: typeof visibleSections) => col.reduce((n, s) => n + s.items.length + 1.15, 0);
+  const gapsIn = (col: typeof visibleSections) => (col.length - 1) * 6;
+  const longest = columns.reduce((a, b) => (rowsIn(b) > rowsIn(a) ? b : a), columns[0] ?? []);
+  const rowHeight = `clamp(16px, calc((100dvh - ${98 + gapsIn(longest)}px) / ${rowsIn(longest).toFixed(2)}), 24px)`;
 
-  const renderSection = (section: (typeof visibleSections)[number]) => {
-    if (!section.items.length) return null;
-    return (
-      <div key={section.label} className="min-w-0">
-        <div className="flex flex-col gap-px">
-          {section.items.map((item) => renderItem(item))}
-        </div>
-      </div>
-    );
-  };
-
-  const renderItem = (item: NavItem, gap = false) => {
-            const active = isItemActive(item.page);
-            return (
-              <button
-                key={item.page}
-                data-nav-item
-                style={gap ? { marginTop: 6 } : undefined}
-                data-active={active ? '1' : undefined}
-                onClick={() => {
-                  onNavigate(item.page);
-                  if (onCloseMobile) onCloseMobile();
-                }}
-                title={collapsed ? item.label : undefined}
-                className={`w-full flex items-center px-2 py-0.5 rounded text-xs transition-all duration-150 group relative outline-none ${
-                  active
-                    // the page you are on stays orange, also while the keyboard is on it (then with a white outline)
-                    ? 'bg-brand-600 text-white font-bold shadow-sm shadow-brand-500/25 ring-1 ring-white/20 focus-visible:ring-2 focus-visible:ring-white'
-                    // the item the keyboard is on: orange outline
-                    : 'text-navy-300 hover:bg-navy-900 hover:text-white focus-visible:bg-navy-900 focus-visible:text-white focus-visible:ring-2 focus-visible:ring-brand-500'
-                }`}
-              >
-                {active && (
-                  <div className={`absolute ${isRight ? 'right-0 rounded-l-full' : 'left-0 rounded-r-full'} top-1/2 -translate-y-1/2 w-1 h-3.5 bg-white shadow-sm`} />
-                )}
-                {!collapsed && (
-                  <span className="text-[13px] leading-tight text-left py-px font-medium truncate">
-                    {item.label}
-                  </span>
-                )}
-              </button>
-            );
-  };
+  const renderSection = (section: (typeof visibleSections)[number]) => (
+    <section key={section.key} data-segment={section.key} aria-label={section.label} className="min-w-0 overflow-hidden rounded-lg bg-brand-600/25">
+      <h2 className="flex items-center bg-brand-600 px-2 text-[13px] font-bold leading-none text-white h-8 lg:h-[calc(var(--row)*1.15)]">{section.label}</h2>
+      {section.items.map((item) => {
+        const active = isItemActive(item.page);
+        return (
+          <button
+            key={item.page}
+            data-nav-item
+            data-active={active ? '1' : undefined}
+            onClick={() => {
+              onNavigate(item.page);
+              if (onCloseMobile) onCloseMobile();
+            }}
+            title={item.label}
+            className={`flex w-full items-center px-2 text-left text-[13px] leading-none outline-none transition-colors duration-150 h-9 lg:h-[var(--row)] focus-visible:ring-2 focus-visible:ring-inset ${
+              active
+                ? 'rounded-md bg-white font-bold text-brand-700 focus-visible:ring-brand-600'
+                : 'font-medium text-slate-100 hover:bg-brand-600/60 hover:text-white focus-visible:bg-brand-600/60 focus-visible:ring-white'
+            }`}
+          >
+            <span className="truncate py-px">{item.label}</span>
+          </button>
+        );
+      })}
+    </section>
+  );
 
   // Slide-in when the menu position changes to left/right (skipped while pinned
   // closed and for the mobile-only drawer, which slides via its transition).
@@ -177,7 +157,7 @@ export function Sidebar({
         />
       )}
       {/* Keeps the page's edge fixed while the rail opens over it. */}
-      <div className={`flex-shrink-0 w-0 ${!mobileOnly && !pinnedClosed ? 'lg:w-[360px]' : ''}`}>
+      <div className={`flex-shrink-0 w-0 ${!mobileOnly && !pinnedClosed ? 'lg:w-[400px]' : ''}`}>
       {/* Closed: only a small arrow tab on the edge; the mouse on it opens the menu. */}
       {!mobileOnly && closed && (
         <div
@@ -194,61 +174,41 @@ export function Sidebar({
         onMouseLeave={(e) => { const a = document.activeElement; if (!(a && e.currentTarget.contains(a) && a.matches(':focus-visible'))) setHovered(false); }}
         onFocus={(e) => { if ((e.target as HTMLElement).matches(':focus-visible')) setHovered(true); }}
         onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null) && !e.currentTarget.matches(':hover')) setHovered(false); }}
-        className={`w-[min(360px,88vw)] ${transform} ${slideClass} ${
+        className={`w-[min(400px,88vw)] ${transform} ${slideClass} ${
           mobileOnly ? 'lg:hidden' : ''
-        } fixed bg-navy-950 text-white flex flex-col overflow-x-hidden h-[100dvh] top-0 z-50 transition-transform duration-300 ease-out ${
+        } bi-menu fixed bg-[#1c232e] text-white flex flex-col overflow-x-hidden h-[100dvh] top-0 z-50 transition-transform duration-300 ease-out ${
           isRight
             ? 'right-0 shadow-[-4px_0_24px_rgba(0,0,0,0.15)]'
             : 'left-0 shadow-[4px_0_24px_rgba(0,0,0,0.15)]'
         }`}
       >
       {/* Logo */}
-      <div className={`flex items-center gap-3 px-3 h-11 border-b border-navy-800 flex-shrink-0 bg-navy-950 shadow-sm relative z-10 ${isRight ? 'justify-end' : ''}`}>
-        {!collapsed ? (
-          <img src="/argus-bi-logo.svg" alt="Argus Business Intelligence" className="w-full h-9 object-contain" />
-        ) : (
-          <div className="w-8 h-8 flex items-center justify-center flex-shrink-0">
-            <img src="/argus-mark.svg" alt="Argus Business Intelligence" className="w-full h-full object-contain" />
-          </div>
-        )}
+      <div className={`flex items-center gap-3 px-3 h-11 flex-shrink-0 relative z-10 ${isRight ? 'justify-end' : ''}`}>
+        <img src="/argus-bi-logo.svg" alt="Argus Business Intelligence" className="w-full h-9 object-contain" />
       </div>
 
       {/* Navigation */}
       <nav ref={navRef} onKeyDown={onNavKeyDown} aria-label="Main menu" className="flex-1 overflow-y-auto scrollbar-none py-1 px-2 relative z-0">
-        <div>
-          <div className="flex flex-col gap-y-1 lg:hidden">{visibleSections.map(renderSection)}</div>
-          {/* Wide menu: two balanced columns in menu order, so there are no gaps and no scrolling */}
-          <div className="hidden lg:flex items-start gap-x-2">
-            {balancedColumns.map((col, i) => (
-              <div key={i} className="flex min-w-0 flex-1 flex-col gap-px">{col.map((x) => renderItem(x.item, x.gap))}</div>
-            ))}
-          </div>
+        <div className="flex flex-col gap-1.5 lg:hidden">{visibleSections.map(renderSection)}</div>
+        <div className="hidden items-start gap-x-2 lg:flex" style={{ '--row': rowHeight } as CSSProperties}>
+          {columns.map((col, i) => <div key={i} className="flex min-w-0 flex-1 flex-col gap-1.5">{col.map(renderSection)}</div>)}
         </div>
       </nav>
 
-      {/* Collapse / pin toggle (desktop sidebars only) */}
-      {!mobileOnly && (
-        <div className="px-3 py-1.5 border-t border-navy-800 bg-navy-950 flex-shrink-0 relative z-10">
+      {/* One line at the bottom: pin / close the menu, and who made it */}
+      <div className="flex h-9 flex-shrink-0 items-center gap-2 border-t border-white/10 px-2 relative z-10">
+        {!mobileOnly && (
           <button
             onClick={onToggle}
-            className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1 text-[11px] text-navy-400 hover:text-white bg-navy-900/50 hover:bg-navy-800 border border-navy-800 hover:border-navy-700 rounded-md transition-all"
+            className="flex h-7 items-center gap-1.5 rounded-md border border-white/15 px-2.5 text-[11px] font-medium text-slate-200 transition-colors hover:bg-white/10 hover:text-white"
           >
             <ChevronRight size={13} className={`transition-transform duration-300 ${pinnedClosed ? (isRight ? '-rotate-180' : '') : (isRight ? '' : 'rotate-180')}`} />
-            {!collapsed && <span className="font-medium tracking-wide">{pinnedClosed ? 'Pin Menu Open' : 'Collapse Menu'}</span>}
+            {pinnedClosed ? 'Pin Menu Open' : 'Collapse Menu'}
           </button>
-        </div>
-      )}
-
-      {/* Brand signature footer */}
-      <div className="py-2 px-3 border-t border-navy-900 bg-navy-950 text-center flex-shrink-0 relative z-10">
-        <div className="flex items-center justify-center gap-2 select-none">
-          <span className="font-normal text-xs text-navy-300">Powered by</span>
-          <img
-            src="/argus-logo-white.png"
-            alt="ARGUS CNC"
-            className="inline-block object-contain opacity-80 brightness-110"
-            style={{ height: '22px', maxHeight: '22px', width: 'auto' }}
-          />
+        )}
+        <div className="ml-auto flex items-center gap-2 select-none">
+          <span className="text-[11px] text-slate-300">Powered by</span>
+          <img src="/argus-logo-white.png" alt="ARGUS CNC" className="h-[20px] w-auto object-contain opacity-80 brightness-110" />
         </div>
       </div>
     </aside>

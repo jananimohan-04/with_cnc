@@ -34,8 +34,22 @@ test('no menu is lost and none is there twice', () => {
   assert.equal(pages.length, BEFORE.length + 4); // the 4 Legal pages
 });
 
-test('every menu has its row in Access Management', () => {
-  for (const i of items) assert.ok(t.MODULE_CATALOG.some((m) => m.key === i.module), i.label);
+test('7 segments and Chat & Support, each with its colour', () => {
+  assert.deepEqual(t.navSections.map((s) => s.label), ['Marketing', 'Sales', 'Operations', 'Finance', 'HR', 'Legal', 'Management', 'Chat & Support']);
+  const css = fs.readFileSync(path.join(ROOT, 'src/segments.css'), 'utf8');
+  for (const s of t.navSections) assert.ok(css.includes(`[data-segment="${s.key}"] {`), s.key);
+});
+
+test('every page opens in the colour of its segment', () => {
+  const seg = (p) => t.segmentOfPage(p)?.label;
+  for (const i of items) assert.equal(seg(i.page), i.segment, i.page);
+  for (const [page, label] of [['sales/quotations/12', 'Sales'], ['quotation/create', 'Sales'], ['quotation/terms-library', 'Sales'], ['admin/companies', 'HR'],
+    ['production/job-cards', 'Operations'], ['reports/sales', 'Management'], ['finance/ledger-dashboard', 'Finance'], ['mind-map/editor/abc', 'Management'], ['support/center', 'Chat & Support']]) assert.equal(seg(page), label, page);
+  assert.equal(seg('updates'), undefined);
+});
+
+test('every menu has its row in Access Management, in the same segment', () => {
+  for (const i of items) assert.equal(t.MODULE_CATALOG.find((m) => m.key === i.module)?.category, i.segment, i.label);
   for (const m of t.MODULE_CATALOG) assert.ok(t.PERM_CATEGORIES.includes(m.category), `${m.key}: ${m.category}`);
 });
 

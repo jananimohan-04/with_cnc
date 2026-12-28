@@ -496,7 +496,7 @@ export function QuotationsPage() {
       {/* Always-visible New Quotation card, directly above the table so the list sits
           immediately below the entry row. Edit still opens in the popup below. */}
       {showAdd && !editId && (
-        <section className={`rounded-xl border shadow-sm ${tint('Quotation').panel}`} data-testid="quotation-entry-form">
+        <section className={`rounded-xl border shadow-sm ${tint('Page').panel}`} data-testid="quotation-entry-form">
           <div className="space-y-2.5 p-3">
             {savedNote && (
               <div role="status" data-testid="quotation-saved-note" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">

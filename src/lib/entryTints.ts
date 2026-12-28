@@ -22,6 +22,13 @@ export interface EntryTint {
 }
 
 export const ENTRY_TINT: Record<string, EntryTint> = {
+  // a form on a page of its own (not in a pipeline stage): the colour of the page's segment (src/segments.css)
+  Page: {
+    panel: 'border-brand-300 bg-brand-100 [--entry-border:rgb(var(--brand-300))]',
+    head: 'bg-brand-700 border-b-brand-800',
+    title: 'text-white',
+    note: 'text-white/85',
+  },
   Enquiry: {
     panel: 'border-blue-400 bg-blue-200 [--entry-border:theme(colors.blue.400)]',
     head: 'bg-gradient-to-br from-blue-800 to-blue-950 border-b-blue-950',

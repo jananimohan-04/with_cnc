@@ -1647,7 +1647,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
  
   if (entryOnly) {
     return (
-      <section className={`rounded-lg border shadow-sm ${tint('Invoice').panel} p-2 text-xs`} data-testid="invoice-entry-form">
+      <section className={`rounded-lg border shadow-sm ${tint('Page').panel} p-2 text-xs`} data-testid="invoice-entry-form">
         <div className="space-y-1.5">
           {error && <div className="rounded border border-rose-200 bg-rose-50 p-2 text-sm text-rose-700">{error}</div>}
           {invoiceFormBody}
@@ -1718,7 +1718,7 @@ export function InvoicesPage({ onBack, onView, onEdit, onDelete, entryOnly = fal
         the page opens, directly above the invoice table. Fields, validation, the item
         rows and save() are the same code as before - only the modal chrome is gone. */}
     {formOpen && !editId && (
-      <section className={`rounded-lg border shadow-sm ${tint('Invoice').panel} p-2 text-xs`} data-testid="invoice-entry-form">
+      <section className={`rounded-lg border shadow-sm ${tint('Page').panel} p-2 text-xs`} data-testid="invoice-entry-form">
         <div className="space-y-1.5">
           {savedNote && (
             <div role="status" data-testid="invoice-saved-note" className="flex items-center justify-between gap-2 rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
@@ -1997,7 +1997,7 @@ function Metric({title,value,color,compact}:{title:string;value:string;color:str
   const s = styles[color] || styles.blue;
   // in the title bar: the name above the figure, so five fit beside the buttons
   if (compact) return (
-    <div title={`${title}: ${value}`} className={`flex min-w-0 flex-col justify-center rounded-lg border px-2.5 py-1 shadow-xs ${s.bg} ${s.border}`}>
+    <div title={`${title}: ${value}`} className={`stat-card flex min-w-0 flex-col justify-center rounded-lg border bg-white px-2.5 py-1 shadow-xs ${s.border}`}>
       <span className={`truncate text-[9px] font-bold uppercase leading-tight tracking-wider ${s.label}`}>{title}</span>
       <span className={`truncate text-sm font-black leading-tight tabular-nums ${s.text}`}>{value}</span>
     </div>

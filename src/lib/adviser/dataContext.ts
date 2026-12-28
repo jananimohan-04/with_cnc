@@ -28,6 +28,7 @@ const PROJECT_ARCHITECTURE = `ARGUS BI COMPLETE PROJECT MAP (every module, scree
    - PRODUCTION SCHEDULING (/production/scheduling): Planned Timeline (plan operations by machine & operator, and tasks for people), Actual Timeline (what really ran), Comparison (planned vs actual), Unscheduled Tasks (save unscheduled tasks without a slot and schedule them later), Actual / Planned list views. The Dashboard's Team Performance shows who finished on time, late or missed.
    - MIND MAPS (/mind-map): visual mind maps; the Adviser can draw one in the chat and save it here.
    - LEGAL (/legal/agreements, /legal/documents, /legal/due-dates, /legal/cases): agreements and contracts with their end dates and scans; company documents and licences (GST, Udyam, ISO, factory licence ...) with expiry dates; Due Dates (GST, TDS, PF / ESI filing and renewals, repeating ones come back by themselves); cases and notices with reply-by and hearing dates.
+   - THE MENU has 7 segments, each with its own colour: Marketing (pink), Sales (orange), Operations (blue), Finance (green), HR (violet), Legal (brown), Management (grey); BI Chat and Support Raiser sit under Chat & Support. A page has the colour of its segment.
 8. AI Suite (Adviser + Embedded Co-worker): Adviser acts as full ChatGPT analyst with live DB access, charts, PDF reports, Email/WhatsApp drafting, and embedded Co-worker for oral/text data entry across all pipeline stages.`;
 
 async function load(table: string, order = 'created_at', lim = 2000): Promise<Row[] | null> {

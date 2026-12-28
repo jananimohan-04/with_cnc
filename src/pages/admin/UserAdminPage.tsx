@@ -59,7 +59,7 @@ export const UserAdminPage: React.FC = () => {
 
   if (!activeCompanyId) {
     return (
-      <div className="att-view-split-2080 p-4 sm:p-6 bg-[#f1f5f9] min-h-full">
+      <div className="att-view-split-2080 p-4 sm:p-6 min-h-full">
         <div className="bg-white border border-slate-200 rounded-xl p-8 text-center max-w-lg mx-auto mt-10 shadow-sm">
           <Building2 className="w-8 h-8 text-slate-400 mx-auto mb-3" />
           <h2 className="text-base font-bold text-slate-900 mb-1">User Admin</h2>
@@ -72,7 +72,7 @@ export const UserAdminPage: React.FC = () => {
   }
 
   return (
-    <div className="att-view-split-2080 p-3 sm:p-4 bg-[#f1f5f9] min-h-full">
+    <div className="att-view-split-2080 p-3 sm:p-4 min-h-full">
       {/* employees and their Argus BI sign-ins in one list (the Users page gives its forms and checks) */}
       <UsersPage
         embeddedCompanyId={activeCompanyId}

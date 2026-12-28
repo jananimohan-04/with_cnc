@@ -17,6 +17,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { isTauri } from '@/lib/desktop/isTauri';
 import { checkAndUpdateNow } from '@/lib/desktop/updater';
 import { useHeaderKpis } from '@/contexts/HeaderKpiContext';
+import { segmentOfPage } from '@/config/navigation';
 import { useDateRange } from '@/contexts/DateRangeContext';
 import { displayDay } from '@/lib/globalDate';
 import { GlobalDateFilterPopup } from './GlobalDateFilter';
@@ -72,6 +73,7 @@ export function Topbar({
   }, [showDateFilter]);
 
   const { kpis, header, tabs, tabActions, headerCenter } = useHeaderKpis();
+  const segment = segmentOfPage(currentPage)?.label;
   // Live clock: date + time, ticking every second.
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -82,22 +84,25 @@ export function Topbar({
   const timePart = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 
   return (
-    <header style={{ paddingTop: 'var(--safe-area-inset-top, env(safe-area-inset-top, 0px))' }} className={`app-topbar ${/sales\/(pipeline|in-house)/.test(currentPage) ? 'app-topbar-light' : ''} sticky top-0 z-30 bg-[#111c33] border-b border-white/10 shadow-md min-h-[50px] flex items-center px-2 sm:px-3 md:px-4 gap-2 sm:gap-3`}>
+    <header style={{ paddingTop: 'var(--safe-area-inset-top, env(safe-area-inset-top, 0px))' }} className={`app-topbar app-topbar-light sticky top-0 z-30 bg-white border-b border-slate-200 shadow-sm min-h-[50px] flex items-center px-2 sm:px-3 md:px-4 gap-2 sm:gap-3`}>
       {/* Mobile Menu Toggle (side positions; top/bottom positions own their mobile menu) */}
       {!hideMobileMenu && (
         <div className="flex items-center lg:hidden">
-          <button type="button" aria-label="Open menu" onClick={onMenuClick} className="-ml-1 flex h-10 w-10 items-center justify-center rounded-lg text-white hover:bg-white/10 active:bg-white/20"><Menu size={22} className="flex-shrink-0" /></button>
+          <button type="button" aria-label="Open menu" onClick={onMenuClick} className="-ml-1 flex h-10 w-10 items-center justify-center rounded-lg text-brand-700 hover:bg-brand-50 active:bg-brand-100"><Menu size={22} className="flex-shrink-0" /></button>
         </div>
       )}
 
       {/* Opt-in page title — same line as date/profile (page hides its own header) */}
       {header && (
         <div className="tb-title flex items-center gap-2 min-w-0 shrink">
-          <h1 className="text-sm font-bold text-white whitespace-nowrap shrink-0">{header.title}</h1>
-          {header.subtitle && <span className="text-[11px] text-slate-300 truncate hidden md:inline">{header.subtitle}</span>}
-          {(tabs.length > 0 || headerCenter) && <span className="h-5 w-px bg-white/20 mx-1 hidden lg:inline shrink-0" aria-hidden="true" />}
+          <h1 className="text-sm font-bold text-brand-700 whitespace-nowrap shrink-0">{header.title}</h1>
+          {header.subtitle && <span className="text-[11px] text-slate-500 truncate hidden md:inline">{header.subtitle}</span>}
+          {(tabs.length > 0 || headerCenter) && <span className="h-5 w-px bg-slate-300 mx-1 hidden lg:inline shrink-0" aria-hidden="true" />}
         </div>
       )}
+
+      {/* a page with its own title inside: the bar names the segment */}
+      {!header && kpis.length === 0 && segment && <p className="tb-title shrink-0 text-sm font-bold text-brand-700">{segment}</p>}
 
       {/* Opt-in center content (e.g. Process Master KPI chips) */}
       {headerCenter && (
@@ -114,7 +119,7 @@ export function Topbar({
               key={t.label}
               type="button"
               onClick={t.onClick}
-              className={`px-2 py-1 text-xs font-semibold rounded-md whitespace-nowrap transition-colors shrink-0 ${t.active ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-200 hover:bg-white/10 hover:text-white'}`}
+              className={`px-2 py-1 text-xs font-semibold rounded-md whitespace-nowrap transition-colors shrink-0 ${t.active ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-700 hover:bg-brand-50 hover:text-brand-700'}`}
             >
               {t.label}
             </button>

@@ -786,7 +786,7 @@ function BiChatInner() {
               onBackMobile={() => setMobileView('list')}
             />
           ) : (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center bg-[#090f1e]">
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
               <div className="w-20 h-20 rounded-3xl bg-brand-50 border border-brand-200 flex items-center justify-center text-brand-600 mb-5 shadow-lg shadow-brand-500/10">
                 <MessageSquare size={38} />
               </div>

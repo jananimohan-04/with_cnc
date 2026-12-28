@@ -12,6 +12,7 @@ import { installSearchDropdowns } from './lib/searchDropdowns';
 import './index.css';
 import './animations.css';
 import './glass-theme.css';
+import './segments.css';
 
 // Desktop shell only: install compatibility shims (popups/print/downloads) before
 // any application code can open one, brand the window, and start update checks.

@@ -207,7 +207,7 @@ const [navMod, permMod, activeMod, supportMod] = await bundleAndImport([
 ]);
 
 test('navigation and permissions separate Support into Support Raiser and Support Receiver', () => {
-  const labels = navMod.navSections.filter((s) => s.label === 'Administration').flatMap((s) => s.items.map((i) => i.label));
+  const labels = navMod.navSections.filter((s) => ['Management', 'Chat & Support'].includes(s.label)).flatMap((s) => s.items.map((i) => i.label));
   assert.ok(labels.includes('Support Raiser'));
   assert.ok(labels.includes('Support Receiver'));
   assert.equal(labels.includes('Technical Support'), false);
