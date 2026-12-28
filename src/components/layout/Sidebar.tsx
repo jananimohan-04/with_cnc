@@ -4,7 +4,7 @@ import { useVisibleNavSections, isNavItemActive } from '@/lib/useVisibleNavSecti
 import type { SegmentKey } from '@/config/navigation';
 
 /** The segments in the first column of the menu; the others are in the second one. */
-const LEFT_SEGMENTS: SegmentKey[] = ['marketing', 'sales', 'finance', 'legal'];
+const LEFT_SEGMENTS: SegmentKey[] = ['marketing', 'sales', 'finance', 'chat'];
 
 export function Sidebar({
   collapsed: pinnedClosed,
@@ -109,7 +109,7 @@ export function Sidebar({
   const rowsIn = (col: typeof visibleSections) => col.reduce((n, s) => n + s.items.length + 1.15, 0);
   const gapsIn = (col: typeof visibleSections) => (col.length - 1) * 6;
   const longest = columns.reduce((a, b) => (rowsIn(b) > rowsIn(a) ? b : a), columns[0] ?? []);
-  const rowHeight = `clamp(16px, calc((100dvh - ${98 + gapsIn(longest)}px) / ${rowsIn(longest).toFixed(2)}), 24px)`;
+  const rowHeight = `clamp(14.5px, calc((100dvh - ${98 + gapsIn(longest)}px) / ${rowsIn(longest).toFixed(2)}), 24px)`;
 
   const renderSection = (section: (typeof visibleSections)[number]) => (
     <section key={section.key} data-segment={section.key} aria-label={section.label} className="min-w-0 overflow-hidden rounded-lg bg-brand-600/25">
@@ -176,7 +176,7 @@ export function Sidebar({
         onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null) && !e.currentTarget.matches(':hover')) setHovered(false); }}
         className={`w-[min(400px,88vw)] ${transform} ${slideClass} ${
           mobileOnly ? 'lg:hidden' : ''
-        } bi-menu fixed bg-[#1c232e] text-white flex flex-col overflow-x-hidden h-[100dvh] top-0 z-50 transition-transform duration-300 ease-out ${
+        } bi-menu fixed bg-[#1c232e] text-white flex flex-col overflow-x-hidden h-[100dvh] top-0 ${overlayOpen ? 'z-[62]' /* above the AI tab (AssistantDock) */ : 'z-50'} transition-transform duration-300 ease-out ${
           isRight
             ? 'right-0 shadow-[-4px_0_24px_rgba(0,0,0,0.15)]'
             : 'left-0 shadow-[4px_0_24px_rgba(0,0,0,0.15)]'

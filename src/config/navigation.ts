@@ -1,4 +1,12 @@
 import {
+  PenLine,
+  FolderTree,
+  Megaphone,
+  SquarePen,
+  Workflow,
+  Target,
+  Plug,
+  ScrollText,
   Banknote,
   Route,
   Milestone,
@@ -58,6 +66,8 @@ export interface NavItem {
   module: string;
   /** Hidden when the entry for this page is shown too: two permission rows, one menu. */
   mergedInto?: string;
+  /** Retail Store page: its id in src/retail/menuCatalog.js. Its rights come from the person's Retail Store role. */
+  retailMenu?: string;
 }
 
 export type SegmentKey = 'marketing' | 'sales' | 'operations' | 'finance' | 'hr' | 'legal' | 'management' | 'chat';
@@ -77,6 +87,16 @@ export const navSections: NavSection[] = [
     key: 'marketing',
     items: [
       { label: 'Library', icon: Images, page: 'library', module: 'library' },
+      // these open in the CRM and Retail Store screens; they stay in those menus too
+      { label: 'Content Writer', icon: PenLine, page: 'content', module: 'retail-store', retailMenu: 'content_writer' },
+      { label: 'Product Media', icon: Camera, page: 'admin/media', module: 'retail-store', retailMenu: 'admin_media' },
+      { label: 'Categories', icon: FolderTree, page: 'admin/categories', module: 'retail-store', retailMenu: 'admin_categories' },
+      { label: 'Campaign Manager', icon: Megaphone, page: 'crm/campaigns', module: 'crm-campaigns' },
+      { label: 'Create Post', icon: SquarePen, page: 'crm/posts', module: 'crm-posts' },
+      { label: 'Web Forms', icon: FileText, page: 'crm/web-forms', module: 'crm-web-forms' },
+      { label: 'Automations', icon: Workflow, page: 'crm/automations', module: 'crm-automations' },
+      { label: 'Conversion Tracking', icon: Target, page: 'crm/conversions', module: 'crm-conversions' },
+      { label: 'Integrations', icon: Plug, page: 'crm/integrations', module: 'crm-integrations' },
     ],
   },
   {
@@ -155,6 +175,7 @@ export const navSections: NavSection[] = [
     items: [
       { label: 'Agreements and Contracts', icon: Handshake, page: 'legal/agreements', module: 'legal-agreements' },
       { label: 'Documents and Licences', icon: FileBadge, page: 'legal/documents', module: 'legal-documents' },
+      { label: 'Terms Library', icon: ScrollText, page: 'quotation/terms-library', module: 'menu-quotations' },
       { label: 'Due Dates', icon: CalendarClock, page: 'legal/due-dates', module: 'legal-due-dates' },
       { label: 'Cases and Notices', icon: Gavel, page: 'legal/cases', module: 'legal-cases' },
     ],
@@ -331,7 +352,8 @@ export function segmentOfPage(page: string): NavSection | undefined {
     if (s) return s;
   }
   const folder = `${clean.split('/')[0]}/`;
-  return find((i) => i.page.startsWith(folder));
+  // the CRM and Retail Store links share their first word with BI pages (admin/...), so they do not count here
+  return find((i) => i.page.startsWith(folder) && !i.retailMenu && !i.page.startsWith('crm/'));
 }
 
 export function getBreadcrumbs(page: string): { label: string; page?: string }[] {

@@ -31,7 +31,10 @@ test('no menu is lost and none is there twice', () => {
   const pages = items.map((i) => i.page);
   assert.equal(new Set(pages).size, pages.length);
   assert.deepEqual(BEFORE.filter((p) => !pages.includes(p)), []);
-  assert.equal(pages.length, BEFORE.length + 4); // the 4 Legal pages
+  assert.equal(pages.length, BEFORE.length + 9 + 5); // 9 CRM and Retail Store links in Marketing, 5 in Legal
+  // the approved diagram: docs/BI_SEGMENTS.png
+  const count = Object.fromEntries(t.navSections.map((s) => [s.key, s.items.filter((i) => !i.mergedInto).length]));
+  assert.deepEqual(count, { marketing: 10, sales: 13, operations: 17, finance: 11, hr: 3, legal: 5, management: 9, chat: 2 });
 });
 
 test('7 segments and Chat & Support, each with its colour', () => {
@@ -43,13 +46,18 @@ test('7 segments and Chat & Support, each with its colour', () => {
 test('every page opens in the colour of its segment', () => {
   const seg = (p) => t.segmentOfPage(p)?.label;
   for (const i of items) assert.equal(seg(i.page), i.segment, i.page);
-  for (const [page, label] of [['sales/quotations/12', 'Sales'], ['quotation/create', 'Sales'], ['quotation/terms-library', 'Sales'], ['admin/companies', 'HR'],
+  for (const [page, label] of [['sales/quotations/12', 'Sales'], ['quotation/create', 'Sales'], ['quotation/terms-library', 'Legal'], ['admin/roles', 'Management'], ['admin/companies', 'HR'],
     ['production/job-cards', 'Operations'], ['reports/sales', 'Management'], ['finance/ledger-dashboard', 'Finance'], ['mind-map/editor/abc', 'Management'], ['support/center', 'Chat & Support']]) assert.equal(seg(page), label, page);
   assert.equal(seg('updates'), undefined);
 });
 
 test('every menu has its row in Access Management, in the same segment', () => {
-  for (const i of items) assert.equal(t.MODULE_CATALOG.find((m) => m.key === i.module)?.category, i.segment, i.label);
+  for (const i of items) {
+    const row = t.MODULE_CATALOG.find((m) => m.key === i.module);
+    assert.ok(row, i.label);
+    // links to CRM, Retail Store and Quotations pages keep the rights row of those
+    if (!i.retailMenu && !i.page.startsWith('crm/') && i.page !== 'quotation/terms-library') assert.equal(row.category, i.segment, i.label);
+  }
   for (const m of t.MODULE_CATALOG) assert.ok(t.PERM_CATEGORIES.includes(m.category), `${m.key}: ${m.category}`);
 });
 
