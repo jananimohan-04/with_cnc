@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { useSegments, isNavItemActive } from '@/lib/useVisibleNavSections';
-import { navGroups, type NavItem } from '@/config/navigation';
+import { useVisibleNavSections, isNavItemActive } from '@/lib/useVisibleNavSections';
 
 export function Sidebar({
   collapsed: pinnedClosed,
@@ -27,7 +26,7 @@ export function Sidebar({
   const isRight = side === 'right';
   // Permission-filtered tree (role gates AND module view access); empty until
   // permissions load so unauthorized menus never flash.
-  const { segments, common, here, open: openSegment, pick } = useSegments(currentPage);
+  const visibleSections = useVisibleNavSections();
   // Closed by default: an icon rail that opens (over the page, without pushing it) while the mouse is on it.
   const [hovered, setHovered] = useState(false);
   const closed = !mobileOnly && pinnedClosed && !hovered && !mobileOpen;
@@ -100,20 +99,47 @@ export function Sidebar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [overlayOpen]);
 
-  // Left: the segments (and the menus for everybody); right: the menus of the open segment under small headings.
-  const renderItem = (item: NavItem) => {
+  // Two columns of the same height without section headings, split by item (not by whole section), so a long
+  // section such as Finance cannot push the last items below the screen. The order stays: left column first.
+  type NavItem = (typeof visibleSections)[number]['items'][number];
+  const balancedColumns = (() => {
+    const flat: { item: NavItem; gap: boolean }[] = [];
+    visibleSections.forEach((sec) => sec.items.forEach((item, k) => flat.push({ item, gap: k === 0 && flat.length > 0 })));
+    const weight = (from: number, to: number) => flat.slice(from, to).reduce((t, x, n) => t + 1 + (x.gap && n > 0 ? 0.4 : 0), 0);
+    let best = Math.ceil(flat.length / 2);
+    let bestMax = Infinity;
+    for (let k = 1; k < flat.length; k++) {
+      const m = Math.max(weight(0, k), weight(k, flat.length));
+      if (m < bestMax - 0.01) { bestMax = m; best = k; }
+    }
+    return [flat.slice(0, best), flat.slice(best).map((x, n) => (n === 0 ? { ...x, gap: false } : x))];
+  })();
+
+  const renderSection = (section: (typeof visibleSections)[number]) => {
+    if (!section.items.length) return null;
+    return (
+      <div key={section.label} className="min-w-0">
+        <div className="flex flex-col gap-px">
+          {section.items.map((item) => renderItem(item))}
+        </div>
+      </div>
+    );
+  };
+
+  const renderItem = (item: NavItem, gap = false) => {
             const active = isItemActive(item.page);
             return (
               <button
                 key={item.page}
                 data-nav-item
+                style={gap ? { marginTop: 6 } : undefined}
                 data-active={active ? '1' : undefined}
                 onClick={() => {
                   onNavigate(item.page);
                   if (onCloseMobile) onCloseMobile();
                 }}
                 title={collapsed ? item.label : undefined}
-                className={`w-full flex items-center px-2 py-[3px] rounded text-xs transition-all duration-150 group relative outline-none ${
+                className={`w-full flex items-center px-2 py-0.5 rounded text-xs transition-all duration-150 group relative outline-none ${
                   active
                     // the page you are on stays orange, also while the keyboard is on it (then with a white outline)
                     ? 'bg-brand-600 text-white font-bold shadow-sm shadow-brand-500/25 ring-1 ring-white/20 focus-visible:ring-2 focus-visible:ring-white'
@@ -190,35 +216,12 @@ export function Sidebar({
       {/* Navigation */}
       <nav ref={navRef} onKeyDown={onNavKeyDown} aria-label="Main menu" className="flex-1 overflow-y-auto scrollbar-none py-1 px-2 relative z-0">
         <div>
-          <div className="flex items-stretch gap-x-2">
-            <div className="flex w-[140px] shrink-0 flex-col gap-0.5 border-r border-navy-800 pr-2">
-              {segments.map((s) => {
-                const on = s === openSegment;
-                return (
-                  <button
-                    key={s.label}
-                    type="button"
-                    data-nav-item
-                    data-segment={s.label}
-                    aria-pressed={on}
-                    onClick={() => pick(s.label)}
-                    className={`flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-[13px] font-semibold leading-tight outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-500 ${on ? 'bg-navy-700 text-white' : 'text-navy-300 hover:bg-navy-900 hover:text-white'}`}
-                  >
-                    <s.icon size={15} className={`shrink-0 ${s === here ? 'text-brand-400' : 'text-navy-400'}`} />
-                    <span className="min-w-0 truncate">{s.label}</span>
-                  </button>
-                );
-              })}
-              {common.length > 0 && <div className="mt-2 flex flex-col gap-px border-t border-navy-800 pt-2">{common.map(renderItem)}</div>}
-            </div>
-            <div className="flex min-w-0 flex-1 flex-col gap-px" aria-label={openSegment?.label}>
-              {navGroups(openSegment?.items ?? []).map((g, i) => (
-                <div key={g.group} className={i > 0 ? 'mt-2' : ''}>
-                  {g.group && <p className="px-2 pb-0.5 text-[11px] font-medium text-navy-400">{g.group}</p>}
-                  {g.items.map(renderItem)}
-                </div>
-              ))}
-            </div>
+          <div className="flex flex-col gap-y-1 lg:hidden">{visibleSections.map(renderSection)}</div>
+          {/* Wide menu: two balanced columns in menu order, so there are no gaps and no scrolling */}
+          <div className="hidden lg:flex items-start gap-x-2">
+            {balancedColumns.map((col, i) => (
+              <div key={i} className="flex min-w-0 flex-1 flex-col gap-px">{col.map((x) => renderItem(x.item, x.gap))}</div>
+            ))}
           </div>
         </div>
       </nav>

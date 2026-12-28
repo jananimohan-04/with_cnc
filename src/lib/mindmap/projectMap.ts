@@ -11,7 +11,7 @@ import { BI_PRODUCTS, type TreeItem } from './projectProducts';
 /** Title the BI Mind Map is saved under, one per company. */
 export const BI_MIND_MAP_TITLE = 'BI Mind Map - Argus CNC Platform';
 /** Bump when the tree changes: an older saved BI Mind Map is replaced by the new one on the next open. */
-export const BI_MIND_MAP_VERSION = 'map v5';
+export const BI_MIND_MAP_VERSION = 'map v6';
 
 /** What this company has switched off: Full off modules, and the Retail / AI Attendance platforms. */
 export interface MapScope { off: string[]; retail: boolean; attendance: boolean }
@@ -62,7 +62,7 @@ function biTree(scope: MapScope): TreeItem {
     .map((s) => ({
       title: s.label,
       children: s.items
-        .filter((i) => !PRODUCT_PAGES.has(i.page) && !(i.module && off.has(i.module)) && !(i.module === 'retail-store' && !scope.retail))
+        .filter((i) => !PRODUCT_PAGES.has(i.page) && !(i.module && off.has(i.module)) && !(i.page === 'store/home' && !scope.retail))
         .map((i) => ({ title: i.label, description: `Opens /${i.page}` })),
     }))
     .filter((s) => s.children.length > 0)

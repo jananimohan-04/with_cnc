@@ -1,4 +1,4 @@
-// The 7 segments of the menu, and the dates of the Legal pages.
+// The menu (nothing lost, every entry has its row in Access Management) and the dates of the Legal pages.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -19,7 +19,7 @@ require('esbuild').buildSync({
 const t = require(outfile);
 const items = t.navSections.flatMap((s) => s.items.map((i) => ({ ...i, segment: s.label })));
 
-// every menu BI had before the segments
+// every menu BI had before Legal
 const BEFORE = `sales/in-house bi-chat clarity customer-journey product-roadmap product-blueprint mind-map/workspace library sales/site-visits sales/partner-orders
 sales/quotations sales/orders sales/leads telecrm whatsapp crm production/planning production/scheduling production/tracking production/process-master production/finished-goods
 operations/delivery accounts/money-flow finance/invoices finance/bank-entry finance/petty-cash accounts/ledger accounts/trial-balance accounts/profit-loss accounts/balance-sheet
@@ -27,40 +27,16 @@ accounts/opening-balances costing/job-costing costing/material inventory/stock i
 purchasing/requisitions purchasing/orders purchasing/goods-receipt engineering/cnc-vault quality/inspection-plans maintenance/machines admin/user-admin admin/users admin/jd-build admin/access
 admin/settings admin/audit-logs admin/email-integration support/raise support/receive store/home attendance/dashboard dashboard reports/production`.split(/\s+/);
 
-test('7 segments, and the menus for everybody beside them', () => {
-  assert.deepEqual(t.navSections.filter((s) => !s.common).map((s) => s.label), ['Marketing', 'Sales', 'Operations', 'Finance', 'HR', 'Legal', 'Management']);
-  assert.deepEqual(t.navSections.filter((s) => s.common).flatMap((s) => s.items.map((i) => i.page)), ['bi-chat', 'support/raise']);
-});
-
 test('no menu is lost and none is there twice', () => {
   const pages = items.map((i) => i.page);
   assert.equal(new Set(pages).size, pages.length);
   assert.deepEqual(BEFORE.filter((p) => !pages.includes(p)), []);
-  assert.equal(pages.length, BEFORE.length + 9 + 5); // 9 direct links in Marketing, 5 in Legal
+  assert.equal(pages.length, BEFORE.length + 4); // the 4 Legal pages
 });
 
-test('every menu has its row in Access Management, in the same segment', () => {
-  const linked = new Set(['quotation/terms-library']); // a page of Quotations, shown in Legal too
-  for (const i of items) {
-    const row = t.MODULE_CATALOG.find((m) => m.key === i.module);
-    assert.ok(row, i.label);
-    assert.ok(t.PERM_CATEGORIES.includes(row.category), row.category);
-    if (!i.retailMenu && !i.page.startsWith('crm/') && !linked.has(i.page)) assert.equal(row.category, i.segment, i.label);
-  }
+test('every menu has its row in Access Management', () => {
+  for (const i of items) assert.ok(t.MODULE_CATALOG.some((m) => m.key === i.module), i.label);
   for (const m of t.MODULE_CATALOG) assert.ok(t.PERM_CATEGORIES.includes(m.category), `${m.key}: ${m.category}`);
-});
-
-test('the segment of a page', () => {
-  const seg = (p) => t.segmentOfPage(p)?.label;
-  assert.equal(seg('admin/companies'), 'HR'); // opens inside Employee and User Management
-  assert.equal(seg('admin/users'), 'HR');
-  assert.equal(seg('admin/media'), 'Marketing');
-  assert.equal(seg('quotation/create'), 'Sales');
-  assert.equal(seg('quotation/terms-library'), 'Legal');
-  assert.equal(seg('production/job-cards'), 'Operations');
-  assert.equal(seg('reports/sales'), 'Management');
-  assert.equal(seg('legal/cases'), 'Legal');
-  assert.equal(seg('updates'), undefined);
 });
 
 test('new Legal menus are given to nobody but administrators until they are switched on', () => {

@@ -450,8 +450,8 @@ const [navMod, permMod, empSvcMod] = await bundleFrontendModules([
   'modules/ai-attendance/services/employeeService.ts',
 ]);
 
-test('User Admin is registered in HR navigation, pageTitles, and permissions catalog', () => {
-  const adminSec = navMod.navSections.find((s) => s.label === 'HR');
+test('User Admin is registered in Administration navigation, pageTitles, and permissions catalog', () => {
+  const adminSec = navMod.navSections.find((s) => s.label === 'Administration');
   assert.ok(adminSec);
   const userAdminItem = adminSec.items.find((i) => i.page === 'admin/user-admin');
   assert.ok(userAdminItem);
@@ -463,7 +463,7 @@ test('User Admin is registered in HR navigation, pageTitles, and permissions cat
   assert.equal(permMod.PAGE_MODULE['admin/user-admin'], 'admin-user-admin');
   const modEntry = permMod.MODULE_CATALOG.find((m) => m.key === 'admin-user-admin');
   assert.ok(modEntry);
-  assert.equal(modEntry.category, 'HR');
+  assert.equal(modEntry.category, 'Administration');
 });
 
 test('employeeService normalises unpacked profile salaries and uses backend attendance endpoints with auth header', async () => {

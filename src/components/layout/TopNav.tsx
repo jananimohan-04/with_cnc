@@ -2,13 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { createPortal } from 'react-dom';
 import { ChevronDown, Menu } from 'lucide-react';
 import { useVisibleNavSections, isNavItemActive, isSectionActive } from '@/lib/useVisibleNavSections';
-import { navGroups, segmentOfPage, type NavSection } from '@/config/navigation';
+import type { NavSection } from '@/config/navigation';
 
 /** Width reserved for the "More" overflow button when categories don't all fit. */
 const MORE_RESERVED = 110;
 const PANEL_W = 264;
-/** A segment with many menus opens in two columns. */
-const panelWidth = (s: NavSection) => (s.items.length > 9 ? 500 : PANEL_W);
 const OVERFLOW_PANEL_W = 300;
 
 const clampX = (left: number, width: number) =>
@@ -31,7 +29,6 @@ export function TopNav({
   onMenuClick?: () => void;
 }) {
   const visibleSections = useVisibleNavSections();
-  const here = visibleSections.find((s) => isSectionActive(s, currentPage)) ?? segmentOfPage(currentPage, visibleSections);
   const [dropdown, setDropdown] = useState<{ section: NavSection; rect: DOMRect } | null>(null);
   const [overflow, setOverflow] = useState<{ rect: DOMRect } | null>(null);
   const [overflowFrom, setOverflowFrom] = useState(Number.MAX_SAFE_INTEGER);
@@ -147,7 +144,7 @@ export function TopNav({
       <div ref={listRef} className="relative hidden lg:flex items-center gap-1 flex-1 min-w-0 overflow-hidden">
         {visibleSections.map((section, index) => {
           const hidden = index >= overflowFrom;
-          const sectionActive = section === here;
+          const sectionActive = isSectionActive(section, currentPage);
           const isOpen = dropdown?.section.label === section.label;
           const shared = `relative shrink-0 flex items-center gap-1.5 px-3 h-9 rounded-lg text-xs font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
             hidden ? 'invisible pointer-events-none' : ''
@@ -210,31 +207,25 @@ export function TopNav({
         createPortal(
           <div
             ref={dropdownPanelRef}
-            style={{ position: 'fixed', top: dropdown.rect.bottom + 6, left: clampX(dropdown.rect.left, panelWidth(dropdown.section)), width: panelWidth(dropdown.section), maxHeight: window.innerHeight - dropdown.rect.bottom - 16 } satisfies CSSProperties}
-            className="bg-navy-900 border border-navy-700 rounded-xl shadow-2xl overflow-y-auto scrollbar-dark z-[120] animate-scale-in py-1.5"
+            style={{ position: 'fixed', top: dropdown.rect.bottom + 6, left: clampX(dropdown.rect.left, PANEL_W) } satisfies CSSProperties}
+            className="w-[264px] bg-navy-900 border border-navy-700 rounded-xl shadow-2xl overflow-hidden z-[120] animate-scale-in py-1.5"
           >
-            <div className={dropdown.section.items.length > 9 ? 'columns-2 gap-0' : ''}>
-              {navGroups(dropdown.section.items).map((g) => (
-                <div key={g.group} className="mb-1.5 break-inside-avoid">
-                  {g.group && <p className="px-3 pb-0.5 pt-1 text-[11px] font-medium text-navy-400">{g.group}</p>}
-                  {g.items.map((item) => {
-                  const active = isNavItemActive(currentPage, item.page);
-                  return (
-                    <button
-                      key={item.page}
-                      onClick={() => navigateAndClose(item.page)}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium transition-colors text-left ${
-                        active ? 'bg-brand-600 text-white' : 'text-navy-200 hover:bg-navy-800 hover:text-white'
-                      }`}
-                    >
-                      <item.icon size={15} className={active ? 'text-white shrink-0' : `${item.iconClass ?? 'text-navy-300'} shrink-0`} />
-                      <span className="truncate">{item.label}</span>
-                    </button>
-                  );
-                  })}
-                </div>
-              ))}
-            </div>
+            <p className="px-3 pt-0.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-navy-400">{dropdown.section.label}</p>
+            {dropdown.section.items.map((item) => {
+              const active = isNavItemActive(currentPage, item.page);
+              return (
+                <button
+                  key={item.page}
+                  onClick={() => navigateAndClose(item.page)}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium transition-colors text-left ${
+                    active ? 'bg-brand-600 text-white' : 'text-navy-200 hover:bg-navy-800 hover:text-white'
+                  }`}
+                >
+                  <item.icon size={15} className={active ? 'text-white shrink-0' : `${item.iconClass ?? 'text-navy-300'} shrink-0`} />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
           </div>,
           document.body,
         )}

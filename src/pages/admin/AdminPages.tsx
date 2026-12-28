@@ -2199,7 +2199,7 @@ const CATEGORY_THEMES: Record<string, {
   accent: string;
   toggleOn: string;
 }> = {
-  Management: {
+  Overview: {
     cardBg: 'bg-indigo-50/40',
     cardBorder: 'border-indigo-200/80',
     headerBg: 'bg-indigo-100/70',
@@ -2225,7 +2225,7 @@ const CATEGORY_THEMES: Record<string, {
     accent: 'accent-emerald-600',
     toggleOn: 'bg-emerald-600',
   },
-  Operations: {
+  Production: {
     cardBg: 'bg-amber-50/40',
     cardBorder: 'border-amber-200/80',
     headerBg: 'bg-amber-100/70',
@@ -2242,7 +2242,7 @@ const CATEGORY_THEMES: Record<string, {
     cardBg: 'bg-rose-50/40', cardBorder: 'border-rose-200/80', headerBg: 'bg-rose-100/70', headerBorder: 'border-rose-200', headerText: 'text-rose-900',
     badgeBg: 'bg-rose-200/60', badgeText: 'text-rose-800', divider: 'divide-rose-100/70', rowHover: 'hover:bg-rose-100/30', accent: 'accent-rose-600', toggleOn: 'bg-rose-600',
   },
-  HR: {
+  Logistics: {
     cardBg: 'bg-sky-50/40',
     cardBorder: 'border-sky-200/80',
     headerBg: 'bg-sky-100/70',
@@ -2268,7 +2268,7 @@ const CATEGORY_THEMES: Record<string, {
     accent: 'accent-violet-600',
     toggleOn: 'bg-violet-600',
   },
-  'Chat & Support': {
+  'Inventory & Purchasing': {
     cardBg: 'bg-teal-50/40',
     cardBorder: 'border-teal-200/80',
     headerBg: 'bg-teal-100/70',
@@ -2281,7 +2281,7 @@ const CATEGORY_THEMES: Record<string, {
     accent: 'accent-teal-600',
     toggleOn: 'bg-teal-600',
   },
-  Marketing: {
+  Administration: {
     cardBg: 'bg-rose-50/40',
     cardBorder: 'border-rose-200/80',
     headerBg: 'bg-rose-100/70',
@@ -2698,8 +2698,8 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
         };
 
         // Distribute categories across two vertical columns so cards stack tightly with no blank gaps below shorter boxes
-        const leftCategories = ['Marketing', 'Operations', 'HR', 'Management', 'AI Assistants'];
-        const rightCategories = ['Sales', 'Sales Pipeline Columns', 'Finance', 'Legal', 'Chat & Support'];
+        const leftCategories = ['Overview', 'Production', 'Inventory & Purchasing', 'Administration', 'AI Assistants'];
+        const rightCategories = ['Sales', 'Sales Pipeline Columns', 'Logistics', 'Finance', 'Legal'];
 
         if (findText && !activeModules.some((m) => m.label.toLowerCase().includes(findText) || m.category.toLowerCase().includes(findText))) {
           return <p className="rounded-xl border border-slate-200 bg-white px-3 py-6 text-center text-sm text-slate-500">No menu matches “{find.trim()}”.</p>;
