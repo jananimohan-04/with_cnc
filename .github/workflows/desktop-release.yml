@@ -116,6 +116,18 @@ jobs:
           releaseDraft: false
           prerelease: false
 
+      # A second installer for old Windows (8.1, and any 32-bit Windows): the normal one is 64-bit, Windows 10 or newer.
+      # Rust's normal Windows targets need Windows 10, so this uses the i686-win7 target, which has no ready-made
+      # standard library (nightly + build-std). If this step fails, the normal release above still goes out.
+      - name: Installer for old Windows (32-bit)
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: bash scripts/build-old-windows.sh
+
       # Installed apps look at the website's latest.json first, so refresh it with the new release.
       - name: Update latest.json on the website
         shell: bash

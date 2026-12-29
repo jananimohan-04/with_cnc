@@ -27,6 +27,7 @@
     p{color:#64748b;margin:6px 0}
     a.btn{display:inline-block;margin:18px 0 8px;background:#f97316;color:#fff;text-decoration:none;font-weight:700;padding:14px 28px;border-radius:10px;font-size:16px}
     a.btn:hover{background:#ea580c}
+    a.btn[hidden]{display:none}
     .help{font-size:13px;text-align:left;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;margin-top:16px;color:#475569}
     .help b{color:#0f172a}
   </style>
@@ -36,10 +37,12 @@
     <img class="logo" src="/argus-bi-logo.svg" alt="Argus Business Intelligence" />
     <h1>Argus Business Intelligence™</h1>
     <p id="ver">Latest version</p>
-    <a class="btn" href="/api/desktop/setup">Download for Windows</a>
+    <a class="btn" href="/api/desktop/setup">Download for Windows 10 / 11</a>
+    <a class="btn" id="old" hidden style="margin-top:10px;background:#475569" href="/api/desktop/setup-old">Download for old Windows (8.1 or 32-bit)</a>
     <a class="btn" style="margin-top:10px;background:#16a34a" href="/downloads/business-intelligence.apk" download="Argus Business Intelligence.apk">Download for Android phone</a>
     <div class="help">
       <b>If Windows says "Windows protected your PC":</b> click <b>More info</b>, then <b>Run anyway</b>.<br />
+      <b>If Windows says "This app can't run on your PC":</b> use the <b>old Windows</b> download, or open <a href="/">this website</a> in Chrome.<br />
       <b>If the file is blocked:</b> right-click it → Properties → tick <b>Unblock</b> → OK.<br />
       <b>Android:</b> open the downloaded file and allow <b>Install unknown apps</b> for your browser / WhatsApp when asked.<br />
       <b>No installer needed:</b> open <a href="/">this website</a> in Edge or Chrome and click the Install icon in the address bar.
@@ -49,6 +52,7 @@
     // show the newest version number (the button always downloads the newest installer)
     fetch('/api/desktop/latest', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
       if (j && j.version) document.getElementById('ver').textContent = 'Version ' + j.version;
+      if (j && j.oldUrl) document.getElementById('old').hidden = false;
     }).catch(function () {});
   </script>
 </body>

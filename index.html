@@ -2,6 +2,16 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      /* Windows 7 / 8 / 8.1 stop at browser engine 109: these array functions came in 110. */
+      (function (p) {
+        function add(n, f) { if (!p[n]) Object.defineProperty(p, n, { value: f, writable: true, configurable: true }); }
+        add('toSorted', function (c) { return Array.from(this).sort(c); });
+        add('toReversed', function () { return Array.from(this).reverse(); });
+        add('toSpliced', function () { var a = Array.from(this); a.splice.apply(a, arguments); return a; });
+        add('with', function (i, v) { var a = Array.from(this); var k = i < 0 ? a.length + i : i; if (k < 0 || k >= a.length) throw new RangeError('Invalid index'); a[k] = v; return a; });
+      })(Array.prototype);
+    </script>
     <link rel="icon" type="image/x-icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />

@@ -438,7 +438,8 @@ app.use(express.urlencoded({ limit: '10mb', extended: true, verify: keepRawBody 
    installed apps update from). Old download links (/downloads/cncforge-erp-setup.exe, business-intelligence-setup.exe)
    are redirected here in vercel.json, so nobody installs an old version under an old name any more.
    GET /api/desktop/setup        -> 302 to the newest installer
-   GET /api/desktop/latest       -> { version, url, notes }                                                     */
+   GET /api/desktop/setup-old    -> 302 to the newest installer for old Windows (8.1, and any 32-bit Windows)
+   GET /api/desktop/latest       -> { version, url, notes, oldUrl }                                             */
 async function latestDesktop(req) {
   const host = req.headers['x-forwarded-host'] || req.headers.host;
   const proto = req.headers['x-forwarded-proto'] || 'https';
@@ -452,7 +453,8 @@ async function latestDesktop(req) {
       if (!r.ok) continue;
       const j = await r.json();
       const p = (j.platforms || {})['windows-x86_64-nsis'] || (j.platforms || {})['windows-x86_64'];
-      if (p && p.url) return { version: String(j.version || ''), url: String(p.url), notes: String(j.notes || '') };
+      const old = (j.platforms || {})['windows-i686-nsis'] || (j.platforms || {})['windows-i686'];
+      if (p && p.url) return { version: String(j.version || ''), url: String(p.url), notes: String(j.notes || ''), oldUrl: String((old && old.url) || '') };
     } catch { /* try the next source */ }
   }
   return null;
@@ -468,6 +470,12 @@ app.get('/api/desktop/setup', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   if (!l) return res.redirect(302, 'https://github.com/jananimohan-04/with_cnc/releases/latest');
   res.redirect(302, l.url);
+});
+app.get('/api/desktop/setup-old', async (req, res) => {
+  const l = await latestDesktop(req);
+  res.setHeader('Cache-Control', 'no-store');
+  if (!l || !l.oldUrl) return res.status(503).type('text/plain').send('The installer for old Windows is not ready yet. Please open this website in Chrome or Edge instead.');
+  res.redirect(302, l.oldUrl);
 });
 
 // Middleware: keep db synchronized across Vercel serverless instances and ensure saves complete
