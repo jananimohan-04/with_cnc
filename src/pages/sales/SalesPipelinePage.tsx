@@ -46,6 +46,8 @@ import { FinishedGoodsModule } from './FinishedGoodsModule';
 import { DeliveryChallanModule } from './DeliveryChallanModule';
 import { PipelineTrashBoard } from './PipelineTrashBoard';
 import { CostToCompanyBoard } from './CostToCompanyBoard';
+import { CardMenu } from './CardMenu';
+import { openJobs } from '@/lib/openJobs';
 import { moveToTrash, TRASH_MIGRATION, TRASH_STAGE_OF_TYPE } from './pipelineTrash';
 import { InvoiceModule } from './InvoiceModule';
 import { QuantityTrackingPage } from '../reports/QuantityTrackingPage';
@@ -201,34 +203,33 @@ export function formatOrderDateTimeStamp(order?: any, fallbackDate?: Date): stri
   return `${dd}-${mm}-${yyyy} ${hh}:${min}`;
 }
 
-/** Inward card: the product, then every part received for it, names in full. */
+const cardName = (n: any) => getProductBaseName(String(n ?? '')) || String(n ?? '').trim();
+
+/** Inward card: the product(s), names in full. */
+function InwardCardProduct({ card }: { card: KanbanCard }) {
+  const products = Array.from(new Set(inwardRows(card.raw).map((x: any) => cardName(x?.product_name || x?.part_name)).filter(Boolean)));
+  return <p className="mb-3 break-words text-xs text-slate-800" title={card.part}>{products.join(', ') || card.part}</p>;
+}
+
+/** Bottom of an inward card: every part received, with its quantity. */
 function InwardCardParts({ card }: { card: KanbanCard }) {
-  const rows = inwardRows(card.raw);
-  const nice = (n: any) => getProductBaseName(String(n ?? '')) || String(n ?? '').trim();
-  const products = Array.from(new Set(rows.map((x: any) => nice(x?.product_name || x?.part_name)).filter(Boolean)));
-  const shown = new Set(products.map((p) => p.toLowerCase()));
   const parts = new Map<string, { name: string; qty: number }>();
-  for (const x of rows) {
-    const name = nice(x?.part_name);
-    if (!name || shown.has(name.toLowerCase())) continue;
+  for (const x of inwardRows(card.raw)) {
+    const name = cardName(x?.part_name || x?.product_name);
+    if (!name) continue;
     const p = parts.get(name.toLowerCase()) ?? { name, qty: 0 };
     p.qty += Number(x?.quantity) || 0;
     parts.set(name.toLowerCase(), p);
   }
+  if (!parts.size) return null;
   return (
-    <div className="mb-3 text-xs text-slate-800">
-      <p className="break-words" title={card.part}>{products.join(', ') || card.part}</p>
-      {parts.size > 0 && (
-        <ul className="mt-1 space-y-0.5 text-[11px] leading-tight" aria-label="Parts">
-          {[...parts.values()].map((p) => (
-            <li key={p.name} className="flex items-start justify-between gap-2">
-              <span className="min-w-0 break-words font-semibold">{p.name}</span>
-              {p.qty > 0 && <span className="shrink-0 tabular-nums">{p.qty} in</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <ul className="min-w-0 flex-1 space-y-0.5 text-[11px] leading-tight text-slate-900" aria-label="Part names">
+      {[...parts.values()].map((p) => (
+        <li key={p.name} className="break-words font-semibold">
+          {p.name}{p.qty > 0 && <span className="whitespace-nowrap font-medium tabular-nums"> · {p.qty} in</span>}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -4854,6 +4855,32 @@ export function SalesPipelinePage() {
     return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
   }, [rawLeadsList]);
 
+  /** The product list of the inward form: only what is in the Sales Order and Inward columns now. A product that moved on to
+   *  Finished Goods is not offered. Shown as "Product - Company - date time - Qty". */
+  const inwardOpenOptions = useMemo(() => {
+    const names = allKnownCompanies.map((c: any) => c.company || c.name);
+    const shown = new Set<string>();
+    return openJobs(cards, salesOrdersList, getProductBaseName, baseUniqueNo).flatMap(({ product, quantity, customer, order, row }) => {
+      const name = attachDateTimeToProduct(product, order || (row && { created_at: row.created_at || row.inward_date }));
+      const leadNo = String(order?.lead_no || row?.project_name || order?.order_no || '').trim();
+      const lead = (rawLeadsList || []).find((l: any) => (row?.enquiry_id && String(l.id) === String(row.enquiry_id))
+        || (leadNo && [l.lead_no, l.enquiry_no].some((n) => n && baseUniqueNo(n) === baseUniqueNo(leadNo))));
+      const s = splitProductAndRef(name, names, customer);
+      const display = formatFullReference(s.original, customer, s.dateTime, quantity);
+      if (!display || shown.has(display.toLowerCase())) return [];
+      shown.add(display.toLowerCase());
+      return [{
+        key: order ? `order:${order.id || order.order_no}:${normStr(product)}` : `inward:${normStr(product)}`,
+        name, display, quantity, customer, leadNo, enquiryId: lead?.id || '',
+        saleOrderRef: order?.order_no || '', saleStamp: order?.lead_no || '', saleOrderDate: order?.order_date || null,
+      }];
+    });
+  }, [cards, salesOrdersList, rawLeadsList, allKnownCompanies]);
+  /** The same list for a form opened from one card: only that job's products. */
+  const inwardPickOptions = () => {
+    const job = baseUniqueNo((inwardForm.projectName || '').trim());
+    return job ? inwardOpenOptions.filter((o) => baseUniqueNo(o.leadNo) === job) : inwardOpenOptions;
+  };
   // Products available when adding/editing an inward: includes Components & Raw Materials catalogue items,
   // plus all pipeline products from enquiries and sales orders (matching the options available when adding inward).
   const inwardEditProductOptions = useMemo(() => {
@@ -8361,7 +8388,8 @@ export function SalesPipelinePage() {
     } else {
       const split = splitProductAndRef(v, allKnownCompanies.map((c: any) => c.company || c.name), group.partyName);
       const rawProduct = split.original || v;
-      const leg = inwardLegacyOptions(group).find((o: any) =>
+      // the row picked from the list, exactly; else a product typed by hand
+      const leg = inwardPickOptions().find((o) => normStr(o.display) === normStr(v)) ?? [...inwardPickOptions(), ...inwardLegacyOptions(group)].find((o: any) =>
         normStr(o.display) === normStr(v) ||
         normStr(o.name) === normStr(v) ||
         normStr(o.name) === normStr(rawProduct) ||
@@ -9645,7 +9673,7 @@ export function SalesPipelinePage() {
               const setGroup = (patch: any) => { const parts=[...inwardForm.parts]; parts[index]={...group, ...patch}; setInwardForm({...inwardForm, parts}); };
               const setItem = (ii: number, patch: any) => { const items=[...(group.items || [])]; items[ii]={...items[ii], ...patch}; setGroup({ items }); };
               const lineTotal = (it: any) => inwardLineTotal(it.quantity, it.price, it.discount, it.gst);
-              const productOptions = inwardLegacyOptions(group);
+              const productOptions = inwardPickOptions();
               const addPartBtn = (
                 <button type="button" className="flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-medium text-brand-600 hover:text-brand-800" onClick={() => setGroup({ items: [...(group.items || []), emptyInwardItem()] })}>
                   <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
@@ -9783,12 +9811,7 @@ export function SalesPipelinePage() {
                             onInwardProductInput(index, ii, e.target.value);
                           }} />
                         <datalist id={`inward-products-${index}-${ii}`}>
-                          {eligibleCatalogue.map((m: any) => <option key={m.key} value={m.name}>{[m.code, m.unit ? `per ${m.unit}` : '', m.unitPrice ? `₹${m.unitPrice}` : ''].filter(Boolean).join(' · ')}</option>)}
-                          {productOptions.map((option: any) => {
-                            const s = splitProductAndRef(option.name, allKnownCompanies.map((c: any) => c.company || c.name), option.customer);
-                            const ref = formatFullReference(s.original, option.customer, s.dateTime || option.saleLabel, option.quantity ?? option.qty);
-                            return <option key={option.key} value={ref}>{ref}</option>;
-                          })}
+                          {productOptions.map((option) => <option key={option.key} value={option.display}>{option.display}</option>)}
                         </datalist>
                       </div>
                     )}
@@ -9893,7 +9916,7 @@ export function SalesPipelinePage() {
                   </Fragment>
                 );
               })}
-                {(inwardForm.productOptions || []).length === 0 && eligibleCatalogue.length === 0 && (group.category || 'GOODS PURCHASE') !== 'EXPENSES' && <span className="mt-1 block text-xs text-amber-700">No products found. Add the product to the Components / Raw Materials master or to an Enquiry first.</span>}
+                {cards.length > 0 && productOptions.length === 0 && (group.category || 'GOODS PURCHASE') !== 'EXPENSES' && <span className="mt-1 block text-xs text-amber-700">No product is in Sales Order or Inward now. Add a sales order first. For a stock item, type its full name or code.</span>}
               </div>);
             })}
           </div>
@@ -10591,7 +10614,7 @@ export function SalesPipelinePage() {
                         <span className="mb-1 inline-block rounded bg-amber-400 px-1.5 py-px text-[9px] font-black uppercase tracking-wide text-amber-950 ring-1 ring-amber-600" title="Category TO BE RETURNED: these goods must come back. Press Returned when they are back.">To be returned</span>
                       )}
                       <h4 className="font-bold text-[13px] text-slate-900 mb-0.5 line-clamp-1">{card.customer}</h4>
-                      {card.type === 'inward' ? <InwardCardParts card={card} /> : <p className="text-xs text-slate-800 mb-3 line-clamp-1">{card.part}</p>}
+                      {card.type === 'inward' ? <InwardCardProduct card={card} /> : <p className="text-xs text-slate-800 mb-3 line-clamp-1">{card.part}</p>}
                       
                       <div className="flex justify-between items-end">
                         <div>
@@ -10768,14 +10791,24 @@ export function SalesPipelinePage() {
                           Invoiced {card.qtyTrack.invoiced} · Invoiceable left {card.qtyTrack.invoiceable}
                         </p>
                       )}
-                      <div className="mt-2 pt-2 border-t border-slate-50 flex justify-between items-center transition-opacity">
+                      <div className={`mt-2 pt-2 border-t border-slate-50 flex justify-between transition-opacity ${card.type === 'inward' ? 'items-start gap-2' : 'items-center'}`}>
                         <span 
-                          className="text-[10px] font-medium text-slate-800 flex items-center gap-1 hover:text-brand-600 transition-colors z-[1] relative"
+                          className="shrink-0 text-[10px] font-medium text-slate-800 flex items-center gap-1 hover:text-brand-600 transition-colors z-[1] relative"
                           onClick={(e) => { e.stopPropagation(); setActiveCommentTarget(card); }}
                         >
                           <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path></svg> 
                           {commentCounts[card.id] || 0}
                         </span>
+                        {card.type === 'inward' ? (
+                          <>
+                            <InwardCardParts card={card} />
+                            <CardMenu label={`Actions for ${card.refNo}`} items={[
+                              { label: 'View', icon: <Eye size={14} />, onClick: () => openViewModal(card) },
+                              ...(canDo(STAGE_MODULE[card.stage] ?? 'sales-pipeline', 'edit') ? [{ label: 'Edit', icon: <Edit2 size={14} />, onClick: () => { setViewEditMode(true); openViewModal(card); } }] : []),
+                              ...(canDo(STAGE_MODULE[card.stage] ?? 'sales-pipeline', 'delete') ? [{ label: 'Delete', icon: <Trash2 size={14} />, danger: true, onClick: (e: React.MouseEvent) => handleDeleteCard(e, card) }] : []),
+                            ]} />
+                          </>
+                        ) : (
                         <div className="flex items-center gap-3 z-[2] relative">
                           <button onClick={(e) => { e.stopPropagation(); openViewModal(card); }} className="text-slate-700 hover:text-brand-600 transition-colors" title="View">
                             <Eye size={14} />
@@ -10806,6 +10839,7 @@ export function SalesPipelinePage() {
                           </button>
                           )}
                         </div>
+                        )}
                       </div>
                     </div>
                   ))}
