@@ -27,7 +27,7 @@ export function Modal({
   description?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
-  size?: "sm" | "md" | "lg" | "xl";
+  size?: "sm" | "md" | "lg" | "xl" | "full";
   closeOnBackdrop?: boolean;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -41,6 +41,7 @@ export function Modal({
     md: "max-w-xl",
     lg: "max-w-3xl",
     xl: "max-w-5xl",
+    full: "max-w-7xl",
   } as const;
 
   const handleKeyDown = useCallback(

@@ -57,7 +57,7 @@ export const STATUS_LABELS: Record<LeadStatus, string> = {
   qualified: "Qualified",
   demo: "Demo Scheduled",
   quotation: "Quotation",
-  proforma: "Proforma Invoice",
+  proforma: "Sales Invoice",
   proposal: "Proposal Sent",
   negotiation: "Negotiation",
   paid: "Payment Done",

@@ -24,6 +24,7 @@ import { supabase } from '@/lib/supabase';
 import { API_BASE } from '@/retail/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { blobToDataUrl, quoteShareDoc, type ShareDoc } from '@/lib/shareDoc';
+import { PayLinkChoice } from './PayLinkChoice';
 import { partyContacts } from '@/lib/quoteClients';
 
 interface EmailQuoteModalProps {
@@ -65,6 +66,7 @@ export function EmailQuoteModal({
   const [message, setMessage] = useState('');
   const [withWorkings, setWithWorkings] = useState(false);
   const [sending, setSending] = useState(false);
+  const [linkBusy, setLinkBusy] = useState(false); // the payment link is being made: nothing is sent without it
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [pdfLoading, setPdfLoading] = useState(false);
@@ -546,6 +548,8 @@ export function EmailQuoteModal({
                 </div>
               </div>
 
+              <PayLinkChoice share={sd} email={getSelectedEmails()[0]} message={message} onMessage={setMessage} onBusy={setLinkBusy} />
+
               {/* Message Body */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Message Body</label>
@@ -676,6 +680,7 @@ export function EmailQuoteModal({
               <button
                 type="button"
                 onClick={handleOpenGmail}
+                disabled={linkBusy}
                 title="Compose in Gmail (downloads PDF to attach)"
                 className="px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:text-blue-700 hover:bg-white rounded-lg transition-all cursor-pointer"
               >
@@ -684,6 +689,7 @@ export function EmailQuoteModal({
               <button
                 type="button"
                 onClick={handleOpenOutlook}
+                disabled={linkBusy}
                 title="Compose in Outlook (downloads PDF to attach)"
                 className="px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:text-blue-700 hover:bg-white rounded-lg transition-all cursor-pointer"
               >
@@ -692,6 +698,7 @@ export function EmailQuoteModal({
               <button
                 type="button"
                 onClick={handleOpenMailApp}
+                disabled={linkBusy}
                 title="Open in default mail client (mailto:)"
                 className="px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:text-blue-700 hover:bg-white rounded-lg transition-all cursor-pointer"
               >
@@ -703,7 +710,7 @@ export function EmailQuoteModal({
             <button
               type="button"
               onClick={handleSendEmail}
-              disabled={sending}
+              disabled={sending || linkBusy}
               className="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 rounded-xl shadow-sm transition-all cursor-pointer"
             >
               {sending ? (

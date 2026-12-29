@@ -35,7 +35,6 @@ const CustomerRequests = lazy(() => import("./pages/CustomerRequests"));
 const Conversions = lazy(() => import("./pages/Conversions"));
 const Products = lazy(() => import("./pages/Products"));
 const Quotations = lazy(() => import("./pages/Quotations"));
-const QuoteEditor = lazy(() => import("./pages/QuoteEditor"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 function RoutePending() {
@@ -131,7 +130,7 @@ export function CrmApp() {
           element={
             <Lazy>
               <RequirePermission anyOf={[PERMISSIONS.LEAD_READ]}>
-                <QuoteEditor />
+                <Quotations />
               </RequirePermission>
             </Lazy>
           }
@@ -141,7 +140,7 @@ export function CrmApp() {
           element={
             <Lazy>
               <RequirePermission anyOf={[PERMISSIONS.LEAD_READ]}>
-                <QuoteEditor />
+                <Quotations />
               </RequirePermission>
             </Lazy>
           }

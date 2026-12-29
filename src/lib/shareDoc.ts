@@ -25,7 +25,22 @@ export interface ShareDoc {
   emailMessage: string;
   /** Offers "With / Without Workings" (quotations only). */
   workings?: boolean;
+  /** The amount to pay. When set, the windows offer "With payment link" (the company's own Razorpay account). */
+  payAmount?: number;
   getPdf: (withWorkings: boolean) => Promise<{ blob: Blob; filename: string }>;
+}
+
+const payLine = (link: string, amount: number) => `Pay ${formatINR(amount)} online here:\n${link}\n\n`;
+/** The message with the payment link put just above the closing words (or at the end when they were removed). */
+export function addPayLink(message: string, link: string, amount: number): string {
+  const at = message.lastIndexOf('Best regards,');
+  return at >= 0 ? message.slice(0, at) + payLine(link, amount) + message.slice(at) : `${message.trimEnd()}\n\n${payLine(link, amount).trimEnd()}`;
+}
+/** Takes the payment link out again; everything else the person typed stays. */
+export function removePayLink(message: string, link: string): string {
+  const esc = link.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const line = `(?:Pay [^\\n]* online here:\\n)?${esc}`;
+  return message.replace(new RegExp(`\\n*${line}\\s*$`), '').replace(new RegExp(`${line}(?:\\n\\n)?`, 'g'), '');
 }
 
 const dmy = (iso: string) => (iso ? iso.split('-').reverse().join('-') : new Date().toLocaleDateString('en-IN'));
@@ -154,6 +169,7 @@ export function quoteShareDoc(doc: QuoteDoc, seller: QuoteSeller | undefined, th
     emailSubject: `Quotation #${doc.quoteNo || 'DRAFT'} from ${sellerName}`,
     emailMessage: quoteEmailMessage(doc, seller),
     workings: true,
+    payAmount: calcTotals(doc.lines, doc.tax).total,
     getPdf: async (withWorkings) => {
       const built = await buildQuotePdf(doc, withWorkings, (theme as PdfThemeId) || 'orange', seller, templateId || 'template-1');
       return { blob: built.output('blob'), filename: getQuotePdfFilename(doc, withWorkings) };
@@ -167,6 +183,8 @@ export function quoteShareDoc(doc: QuoteDoc, seller: QuoteSeller | undefined, th
 export function salesDocShareDoc(a: {
   kind: string; no: string; date: string; clientName: string; sellerName: string; sellerPhone?: string; sellerEmail?: string;
   phones: string[]; emails: (string | { email: string; person?: string })[]; items: { name: string; qty: string | number; unit?: string }[]; total?: number;
+  /** The amount for "With payment link"; leave out for documents nobody pays on (a DC, a credit note). */
+  payAmount?: number;
   getPdf: () => Promise<{ blob: Blob; filename: string }>;
 }): ShareDoc {
   const kindLower = a.kind.toLowerCase();
@@ -214,6 +232,6 @@ export function salesDocShareDoc(a: {
   for (const p of a.phones.flatMap(x => parts(x, /[,/;]+/))) if (p.replace(/\D/g, '').length >= 10 && !phones.includes(p)) phones.push(p);
   return {
     kind: a.kind, no: a.no, clientName: a.clientName, sellerName: a.sellerName, phones, emails, ccEmail: a.sellerEmail || '',
-    waMessage, emailSubject: `${a.kind} #${a.no || '-'} from ${a.sellerName}`, emailMessage, getPdf: () => a.getPdf(),
+    waMessage, emailSubject: `${a.kind} #${a.no || '-'} from ${a.sellerName}`, emailMessage, payAmount: a.payAmount, getPdf: () => a.getPdf(),
   };
 }

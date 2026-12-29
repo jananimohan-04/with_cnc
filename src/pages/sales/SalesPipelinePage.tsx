@@ -4275,6 +4275,7 @@ export function SalesPipelinePage() {
       emails: contacts.emails,
       items: (Array.isArray(input.items) ? input.items : []).map((i: any) => ({ name: String(i.partName || i.description || ''), qty: i.qty, unit: i.unit })),
       total: isDc ? undefined : Number(input.grandTotal) || undefined,
+      payAmount: isDc || /credit note/i.test(String(input.docType || '')) || viewModalData?.invoice?.cancelled ? undefined : Number(input.grandTotal) || undefined,
       getPdf: async () => {
         const pdf = await previewWhatsAppPdf();
         if (!pdf) throw new Error('The document could not be made.');

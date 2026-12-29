@@ -35,3 +35,59 @@ test('only managers and above change products; viewers make no quotations', asyn
   for (const role of ['salesperson', 'viewer', 'marketing']) await assert.rejects(run('POST', '/products', role), /owners, admins and managers/);
   for (const role of ['viewer', 'marketing']) await assert.rejects(run('POST', '/quotes', role), /not make them/);
 });
+
+// ---- the payment link in the WhatsApp / e-mail text
+const shareOut = path.join(OUT, 'share.cjs');
+require('esbuild').buildSync({
+  stdin: { contents: "export * from './src/lib/shareDoc'; export { KIND_LABEL } from './src/crm/lib/quotes';", resolveDir: ROOT, loader: 'ts' },
+  outfile: shareOut, bundle: true, platform: 'node', format: 'cjs', logLevel: 'silent', external: ['canvas'], loader: { '.png': 'dataurl', '.svg': 'dataurl', '.jpg': 'dataurl', '.css': 'empty' },
+  alias: { '@': path.join(ROOT, 'src') }, define: { 'import.meta.env': '{"VITE_SUPABASE_URL":"http://localhost","VITE_SUPABASE_ANON_KEY":"test"}' },
+});
+const { addPayLink, removePayLink, salesDocShareDoc, KIND_LABEL } = require(shareOut);
+test('a CRM invoice is called Sales Invoice', () => assert.equal(KIND_LABEL.proforma, 'Sales Invoice'));
+test('the payment link goes above the closing words and comes out again without a trace', () => {
+  const sd = salesDocShareDoc({ kind: 'Sales Invoice', no: 'SI-1', date: '2026-12-29', clientName: 'A', sellerName: 'B', phones: ['9000000001'], emails: ['a@b.in'], items: [{ name: 'Lathe', qty: '1' }], total: 1180, payAmount: 1180, getPdf: async () => ({}) });
+  const link = 'https://rzp.io/i/a.b?x=1';
+  for (const m of [sd.waMessage, sd.emailMessage, 'my own words']) {
+    const withLink = addPayLink(m, link, 1180);
+    assert.match(withLink, /Pay ₹ 1,180 online here:\nhttps:\/\/rzp\.io\/i\/a\.b\?x=1/);
+    if (m.includes('Best regards,')) assert.ok(withLink.indexOf(link) < withLink.lastIndexOf('Best regards,'));
+    assert.equal(removePayLink(withLink, link), m);
+  }
+});
+
+// ---- POST /api/digital-pay/link, run from the server file with a stand-in Razorpay
+const src = fs.readFileSync(path.join(ROOT, 'server/retail_backend/server.cjs'), 'utf8');
+const start = src.indexOf("app.post('/api/digital-pay/link'");
+const routeSrc = src.slice(start, src.indexOf("app.post('/api/digital-pay/status'", start));
+function payRoute({ cfg = { keyId: 'rzp_test_1' }, manual = '', links = [], user = { companyId: 'c1', isSuper: false } } = {}) {
+  let handler; const posted = [];
+  const rzpCall = async (_c, method, p, body) => {
+    if (method === 'GET') return { ok: true, j: { payment_links: links.filter((l) => p.endsWith('=' + l.reference_id)) } };
+    posted.push(body); links.push({ reference_id: body.reference_id, status: 'created', short_url: 'https://rzp.io/' + posted.length }); return { ok: true, j: links.at(-1) };
+  };
+  new Function('app', 'require', 'adviserMailUser', 'r2', 'loadPayCfg', 'payLinkFor', 'rzpCall', 'rzpProblem', routeSrc)(
+    { post: (_p, h) => { handler = h; } }, require, async () => ({ mailUser: user }), (n) => Math.round(n * 100) / 100, async (id) => { posted.company = id; return cfg; }, async () => ({ link: manual }), rzpCall, () => 'bad');
+  const call = async (body) => { const out = { status: 200 }; const res = { status: (s) => { out.status = s; return res; }, json: (j) => Object.assign(out, j) }; await handler({ body }, res); return out; };
+  return { call, posted, links };
+}
+const ask = { company_id: 'c1', kind: 'Sales Invoice', doc_no: 'SI-1', amount: 1180.5, phone: '90000 00001', email: 'a@b.in', name: 'A' };
+test('payment link: the exact amount on the company\'s own account, and the same link when asked again', async () => {
+  const r = payRoute();
+  const one = await r.call(ask), two = await r.call(ask);
+  assert.equal(one.link, 'https://rzp.io/1'); assert.equal(two.link, one.link); assert.equal(one.test, true);
+  assert.equal(r.posted.length, 1);
+  assert.deepEqual([r.posted[0].amount, r.posted[0].customer.contact, r.posted.company], [118050, '+919000000001', 'c1']);
+  assert.ok(r.posted[0].reference_id.length <= 40);
+  assert.equal((await r.call({ ...ask, amount: 500 })).link, 'https://rzp.io/2');
+});
+test('payment link: paid documents, expired links, other companies, no account and bad amounts', async () => {
+  const r = payRoute();
+  await r.call(ask);
+  r.links[0].status = 'expired'; assert.equal((await r.call(ask)).link, 'https://rzp.io/2'); assert.notEqual(r.posted[1].reference_id, r.posted[0].reference_id);
+  r.links[0].status = 'paid'; assert.equal((await r.call(ask)).code, 'PAID');
+  assert.equal((await r.call({ ...ask, company_id: 'c2' })).status, 403);
+  for (const amount of [0, 'x', -5, undefined]) assert.equal((await r.call({ ...ask, amount })).status, 400);
+  assert.equal((await payRoute({ cfg: null }).call(ask)).code, 'NOT_LINKED');
+  assert.equal((await payRoute({ cfg: null, manual: 'https://pay.me' }).call(ask)).link, 'https://pay.me');
+});

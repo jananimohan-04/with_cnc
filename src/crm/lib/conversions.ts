@@ -10,7 +10,7 @@ export type ConversionStage = (typeof CONVERSION_STAGES)[number];
 
 export const STAGE_LABEL: Record<string, string> = {
   contacted: 'Contacted', interested: 'Interested', qualified: 'Qualified', demo: 'Demo Scheduled', quotation: 'Quotation',
-  proforma: 'Proforma Invoice', proposal: 'Proposal sent', negotiation: 'Negotiation', paid: 'Payment Done', converted: 'Won',
+  proforma: 'Sales Invoice', proposal: 'Proposal sent', negotiation: 'Negotiation', paid: 'Payment Done', converted: 'Won',
 };
 
 /** The event name Meta shows for each stage (must match server/crm/conversions.cjs). */

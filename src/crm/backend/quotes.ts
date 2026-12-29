@@ -1,4 +1,4 @@
-// Products (price list) and the quotations / proforma invoices made for leads.
+// Products (price list) and the quotations / sales invoices (kind 'proforma') made for leads.
 // Tables: crm_products, crm_quotes (supabase/migrations/20270112000000_crm_products_quotes.sql), under row security.
 //
 //   GET    /products        -> { ready, message?, data: CrmProduct[] }
@@ -90,7 +90,7 @@ async function saveQuote(ctx: Ctx, req: Req) {
   const b = req.body ?? {};
   const row = quoteBody(b);
   const t = ctx.db.from('crm_quotes');
-  if (!req.params.id && !['quotation', 'proforma'].includes(b.kind)) invalid('Choose Quotation or Proforma.');
+  if (!req.params.id && !['quotation', 'proforma'].includes(b.kind)) invalid('Choose Quotation or Sales Invoice.');
   const res = req.params.id
     ? await t.update(row).eq('company_id', ctx.companyId).eq('id', req.params.id).select('*')
     : await t.insert({ ...row, kind: b.kind, lead_id: b.lead_id || null, company_id: ctx.companyId, created_by: ctx.userId }).select('*');

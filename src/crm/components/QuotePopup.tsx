@@ -1,11 +1,15 @@
-// One quotation or proforma invoice: customer, items (picked from the product list or typed), GST, terms, and the PDF.
-//   /crm/quotations/new?type=quotation|proforma&lead=<id>     /crm/quotations/<id>
+// The popup of one quotation or sales invoice: customer, items (picked from the product list or typed), GST, terms, the
+// PDF, and sending it on WhatsApp or by e-mail (with or without a payment link). Opened with useQuotePopup (QuoteBits.tsx).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Download, Eye, Palette, Plus, Save, Trash2 } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Link } from "react-router-dom";
+import { Download, Eye, Mail, MessageCircle, Palette, Plus, Save, Trash2 } from "lucide-react";
 import { calcLine, calcTotals, QUOTE_UNITS, type QuoteLine } from "@/lib/quotationCalc";
 import { defaultTermsText } from "@/lib/termsLibrary";
 import type { QuoteSeller } from "@/lib/companyProfile";
+import type { ShareDoc } from "@/lib/shareDoc";
+import { EmailQuoteModal } from "@/pages/quotation/EmailQuoteModal";
+import { WhatsappQuoteModal } from "@/pages/quotation/WhatsappQuoteModal";
 import { GlobalPdfPreviewModal } from "@/pages/quotation/GlobalPdfPreviewModal";
 import { PdfTemplateSelectorModal } from "@/pages/quotation/PdfTemplateSelectorModal";
 import { api } from "../lib/api";
@@ -13,35 +17,39 @@ import { useAsync } from "../lib/hooks";
 import { can, PERMISSIONS } from "../lib/permissions";
 import type { Lead } from "../lib/types";
 import {
-  DESIGN_KEYS, emptyClient, findProduct, getDesign, KIND_LABEL, lineFrom, loadSeller, newLine, quoteFileName, quotePdf, taxFrom, taxRate,
+  DESIGN_KEYS, emptyClient, findProduct, getDesign, KIND_LABEL, lineFrom, loadSeller, newLine, quoteFileName, quotePdf, quoteShare, taxFrom, taxRate,
   type CrmProduct, type CrmQuote, type CrmQuoteClient, type QuoteKind,
 } from "../lib/quotes";
 import { useAuth } from "../providers/AuthProvider";
 import { useToast } from "../providers/ToastProvider";
-import { ConfirmDialog } from "../components/ui/Modal";
-import { PageHeader, TableWrap, Td, Th } from "../components/ui/pagebits";
-import { Button, Card, CardHeader, ErrorState, Field, Input, PageLoader, Select, Textarea } from "../components/ui/primitives";
-import { QuotesSetupCard, rupees, type QuoteList } from "../components/QuoteBits";
+import { ConfirmDialog, Modal } from "./ui/Modal";
+import { TableWrap, Td, Th } from "./ui/pagebits";
+import { Button, Card, CardHeader, ErrorState, Field, Input, PageLoader, Select, Textarea } from "./ui/primitives";
+import { QuotesSetupCard, rupees, type QuoteList, type QuoteTarget } from "./QuoteBits";
 
 interface Draft { doc_date: string; client: CrmQuoteClient; lines: QuoteLine[]; rate: string; igst: boolean; terms: string; notes: string }
 interface Loaded { ready: boolean; message?: string; products: CrmProduct[]; quote: CrmQuote | null; kind: QuoteKind; leadId: string | null; start: Draft; from?: string; seller: QuoteSeller; complete: boolean }
+
+type Action = "save" | "download" | "preview" | "whatsapp" | "email";
 
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10); };
 const toDraft = (q: CrmQuote): Draft => {
   const { rate, igst } = taxRate(q.tax);
   return { doc_date: q.doc_date, client: { ...emptyClient(), ...q.client }, lines: q.lines, rate, igst, terms: q.terms ?? "", notes: q.notes ?? "" };
 };
+/** The last document's customer details over the lead's; what is empty there (a phone, an e-mail) stays from the lead. */
+const over = (lead: CrmQuoteClient, last: CrmQuoteClient): CrmQuoteClient =>
+  ({ ...lead, ...Object.fromEntries(Object.entries(last).filter(([, v]) => v)) });
 /** The first line of an item is the product name, the rest are its details. */
 const nameOf = (l: QuoteLine) => l.description.split("\n")[0];
 const detailsOf = (l: QuoteLine) => l.description.split("\n").slice(1).join("\n");
 const describe = (name: string, details: string) => (details ? `${name}\n${details}` : name);
 const fill = (p: CrmProduct, l: QuoteLine): QuoteLine => ({ ...lineFrom(p, l), description: describe(p.name, p.description ?? "") });
 
-export default function QuoteEditor() {
-  const { quoteId } = useParams();
-  const [query] = useSearchParams();
-  const leadParam = query.get("lead");
-  const kindParam: QuoteKind = query.get("type") === "proforma" ? "proforma" : "quotation";
+interface PopupProps { onClose: () => void; /** saved or deleted: the lists behind the popup read again */ onChanged: () => void }
+
+export default function QuotePopup({ target, onClose, onChanged }: PopupProps & { target: QuoteTarget }) {
+  const { quoteId, leadId: leadParam = null, kind: kindParam } = target;
   const { currentCompany, companyId } = useAuth();
 
   const res = useAsync<Loaded>(async (signal) => {
@@ -62,32 +70,38 @@ export default function QuoteEditor() {
       start.client = { ...emptyClient(), name: lead.organization || lead.full_name, contact: lead.full_name, phone: lead.phone ?? "", email: lead.email ?? "", address: lead.location ?? "" };
       const wanted = findProduct(list.data, lead.interested_in);
       if (wanted) start.lines = [fill(wanted, start.lines[0])];
-      // the customer details (GSTIN, address) come from the last document; a proforma also takes over the last quotation's items
+      // the customer details (GSTIN, address) come from the last document; an invoice also takes over the last quotation's items
       const quotation = kindParam === "proforma" ? made.data.find((q) => q.kind === "quotation") : undefined;
       if (quotation) {
         const q = toDraft(await api.get<CrmQuote>(`/quotes/${quotation.id}`, undefined, { signal }));
-        Object.assign(start, q, { doc_date: start.doc_date });
+        Object.assign(start, q, { doc_date: start.doc_date, client: over(start.client, q.client) });
         from = quotation.doc_no;
-      } else if (made.data[0]) start.client = { ...start.client, ...made.data[0].client };
+      } else if (made.data[0]) start.client = over(start.client, made.data[0].client);
     }
     return { ...base, quote: null, kind: kindParam, leadId: leadParam, start, from };
   }, [quoteId, leadParam, kindParam, companyId], { enabled: Boolean(currentCompany) });
 
-  if (res.error) return <ErrorState description={res.errorMessage} onRetry={() => void res.refetch()} />;
-  if (!res.data || res.loading) return <PageLoader label="Loading" />;
-  if (!res.data.ready) return <div className="space-y-3"><PageHeader title={KIND_LABEL[res.data.kind]} /><QuotesSetupCard message={res.data.message} /></div>;
-  return <Editor key={quoteId ?? `${kindParam}-${leadParam}`} loaded={res.data} />;
+  if (res.data?.ready && !res.loading && !res.error) return <Editor loaded={res.data} onClose={onClose} onChanged={onChanged} />;
+  return (
+    <Modal open onClose={onClose} title={KIND_LABEL[kindParam]} size="full">
+      {res.error ? <ErrorState description={res.errorMessage} onRetry={() => void res.refetch()} />
+        : res.data && !res.data.ready ? <QuotesSetupCard message={res.data.message} />
+        : <PageLoader label="Loading" />}
+    </Modal>
+  );
 }
 
-function Editor({ loaded }: { loaded: Loaded }) {
+function Editor({ loaded, onClose, onChanged }: PopupProps & { loaded: Loaded }) {
   const { products, kind, leadId, seller, complete } = loaded;
   const { role, user } = useAuth();
   const toast = useToast();
-  const navigate = useNavigate();
   const [saved, setSaved] = useState(loaded.quote);
   const [d, setD] = useState<Draft>(loaded.start);
   const [dirty, setDirty] = useState(!loaded.quote);
-  const [busy, setBusy] = useState<"" | "save" | "download" | "preview">("");
+  const [touched, setTouched] = useState(false); // something was typed since the last save: ask before closing
+  const [leaving, setLeaving] = useState(false);
+  const [busy, setBusy] = useState<Action | "">("");
+  const [share, setShare] = useState<{ by: "whatsapp" | "email"; doc: ShareDoc } | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [designOpen, setDesignOpen] = useState(false);
   const [design, setDesign] = useState(getDesign);
@@ -102,15 +116,16 @@ function Editor({ loaded }: { loaded: Loaded }) {
 
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
   useEffect(() => {
-    if (!dirty || !canEdit) return;
+    if (!touched || !canEdit) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty, canEdit]);
+  }, [touched, canEdit]);
 
-  const change = (patch: Partial<Draft>) => { setD((v) => ({ ...v, ...patch })); setDirty(true); };
-  const client = (key: keyof CrmQuoteClient, value: string) => { setD((v) => ({ ...v, client: { ...v.client, [key]: value } })); setDirty(true); };
-  const line = (id: string, next: (l: QuoteLine) => QuoteLine) => { setD((v) => ({ ...v, lines: v.lines.map((l) => (l.id === id ? next(l) : l)) })); setDirty(true); };
+  const edit = (next: (v: Draft) => Draft) => { setD(next); setDirty(true); setTouched(true); };
+  const change = (patch: Partial<Draft>) => edit((v) => ({ ...v, ...patch }));
+  const client = (key: keyof CrmQuoteClient, value: string) => edit((v) => ({ ...v, client: { ...v.client, [key]: value } }));
+  const line = (id: string, next: (l: QuoteLine) => QuoteLine) => edit((v) => ({ ...v, lines: v.lines.map((l) => (l.id === id ? next(l) : l)) }));
   /** Picking (or fully typing) a product name fills its HSN, unit, amount and details. */
   const rename = (id: string, name: string) => line(id, (l) => {
     const p = findProduct(products, name);
@@ -123,13 +138,14 @@ function Editor({ loaded }: { loaded: Loaded }) {
     const q = saved ? await api.patch<CrmQuote>(`/quotes/${saved.id}`, body()) : await api.post<CrmQuote>("/quotes", body());
     setSaved(q);
     setDirty(false);
+    setTouched(false);
+    onChanged();
     return q;
   }
-  async function run(what: "save" | "download" | "preview") {
+  async function run(what: Action) {
     if (working.current) return;
     working.current = true;
     setBusy(what);
-    let made: string | null = null; // a new document moves to its own address, also when its PDF then fails
     try {
       if (what === "preview") {
         const pdf = await quotePdf({ ...body(), doc_no: saved?.doc_no ?? "Draft" }, seller);
@@ -137,22 +153,22 @@ function Editor({ loaded }: { loaded: Loaded }) {
         return;
       }
       const q = canEdit ? await store() : saved!;
-      if (!saved) made = q.id;
       if (what === "save") toast.success(`${KIND_LABEL[kind]} ${q.doc_no} saved.`);
+      else if (what === "whatsapp" || what === "email") setShare({ by: what, doc: quoteShare(q, seller) });
       else (await quotePdf(q, seller)).save(quoteFileName(q));
     } catch (e) {
-      toast.fromError(e, what === "save" ? "Could not save." : "Could not make the PDF.");
+      toast.fromError(e, what === "download" || what === "preview" ? "Could not make the PDF." : "Could not save.");
     } finally {
       working.current = false;
       setBusy("");
-      if (made) navigate(`/crm/quotations/${made}`, { replace: true });
     }
   }
   async function remove() {
     if (!saved) return;
     try {
       await api.delete(`/quotes/${saved.id}`);
-      navigate("/crm/quotations", { replace: true });
+      onChanged();
+      onClose();
     } catch (e) {
       toast.fromError(e, "Could not delete.");
     }
@@ -162,22 +178,32 @@ function Editor({ loaded }: { loaded: Loaded }) {
     setDesign(getDesign());
   };
 
+  const close = () => {
+    if (preview || designOpen || share) return; // Escape belongs to the window on top
+    if (touched && canEdit) setLeaving(true);
+    else onClose();
+  };
+
   return (
-    <div className="space-y-3">
-      <PageHeader
+    <>
+      <Modal open onClose={close} closeOnBackdrop={false} size="full"
         title={`${saved ? "" : "New "}${KIND_LABEL[kind]}${saved ? ` ${saved.doc_no}` : ""}`}
-        actions={<>
-          <Link to={leadId ? "/crm/pipeline" : "/crm/quotations"}><Button variant="ghost" icon={<ArrowLeft className="size-3.5" />}>Back</Button></Link>
+        footer={<>
           {saved && manager ? <Button variant="ghost" icon={<Trash2 className="size-3.5 text-rose-600" />} onClick={() => setRemoving(true)}>Delete</Button> : null}
           <Button icon={<Palette className="size-3.5" />} onClick={() => setDesignOpen(true)}>PDF design</Button>
           <Button icon={<Eye className="size-3.5" />} loading={busy === "preview"} disabled={busy !== ""} onClick={() => void run("preview")}>Preview</Button>
           {canEdit ? <Button icon={<Save className="size-3.5" />} loading={busy === "save"} disabled={busy !== "" || !dirty} onClick={() => void run("save")}>Save</Button> : null}
-          {canEdit || saved ? <Button variant="primary" icon={<Download className="size-3.5" />} loading={busy === "download"} disabled={busy !== ""} onClick={() => void run("download")}>{canEdit && dirty ? "Save & download" : "Download PDF"}</Button> : null}
+          {canEdit || saved ? <>
+            <Button icon={<MessageCircle className="size-3.5 text-emerald-600" />} loading={busy === "whatsapp"} disabled={busy !== ""} onClick={() => void run("whatsapp")}>Send on WhatsApp</Button>
+            <Button icon={<Mail className="size-3.5 text-blue-600" />} loading={busy === "email"} disabled={busy !== ""} onClick={() => void run("email")}>Send by e-mail</Button>
+            <Button variant="primary" icon={<Download className="size-3.5" />} loading={busy === "download"} disabled={busy !== ""} onClick={() => void run("download")}>{canEdit && dirty ? "Save & download" : "Download PDF"}</Button>
+          </> : null}
         </>}
-      />
+      >
+      <div className="space-y-3">
       {!complete ? (
         <Card className="border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-          Your company details (GSTIN, address, phone, bank, logo) are empty, so the PDF prints only the company name. <a href="/quotation/company-profile" className="font-bold underline">Fill the Company Profile</a>
+          Your company details (GSTIN, address, phone, bank, logo) are empty, so the PDF prints only the company name. <a href="/quotation/company-profile" target="_blank" rel="noreferrer" className="font-bold underline">Fill the Company Profile</a>
         </Card>
       ) : null}
       {loaded.from ? <p className="text-xs text-ink-2">Filled from quotation <b>{loaded.from}</b>. Change anything you need.</p> : null}
@@ -199,7 +225,7 @@ function Editor({ loaded }: { loaded: Loaded }) {
 
         <Card>
           <CardHeader title="Products" subtitle={products.length ? "Type or choose a product name; its amount is filled in." : "Your product list is empty. Type the items here, or add products first."}
-            actions={<Link to="/crm/products" className="text-xs font-semibold text-brand-700 hover:underline">Product list</Link>} />
+            actions={<Link to="/crm/products" target="_blank" className="text-xs font-semibold text-brand-700 hover:underline">Product list</Link>} />
           <datalist id="crm-products">{products.map((p) => <option key={p.id} value={p.name}>{rupees(p.price)}</option>)}</datalist>
           <TableWrap className="border-0 shadow-none">
             <thead><tr><Th className="w-8">#</Th><Th>Product name</Th><Th className="w-28 min-w-28">HSN / SAC</Th><Th className="w-20 min-w-20">Qty</Th><Th className="w-28 min-w-28">Unit</Th><Th className="w-32 min-w-32">Amount ₹</Th><Th className="w-24 min-w-24">Disc. %</Th><Th className="w-32 min-w-32 text-right">Total</Th><Th className="w-10"> </Th></tr></thead>
@@ -247,12 +273,19 @@ function Editor({ loaded }: { loaded: Loaded }) {
           <Card className="p-3"><Field label="Notes" htmlFor="q-notes"><Textarea id="q-notes" rows={7} maxLength={4000} value={d.notes} onChange={(e) => change({ notes: e.target.value })} /></Field></Card>
         </div>
       </fieldset>
+      </div>
+      </Modal>
 
-      <GlobalPdfPreviewModal open={Boolean(preview)} onClose={() => setPreview(null)} blobUrl={preview} filename={quoteFileName({ kind, doc_no: saved?.doc_no ?? "", client: d.client })} clientName={d.client.name} quoteNo={saved?.doc_no} />
+      {createPortal(<>
+      <GlobalPdfPreviewModal open={Boolean(preview)} onClose={() => setPreview(null)} blobUrl={preview} filename={quoteFileName({ kind, doc_no: saved?.doc_no ?? "", client: d.client })} clientName={d.client.name} quoteNo={kind === "quotation" ? saved?.doc_no : undefined} />
       <PdfTemplateSelectorModal open={designOpen} onClose={() => setDesignOpen(false)} companyName={seller.name}
         activeTemplateId={design.templateId} onSelectTemplate={(id) => pickDesign("template", id)} activeColorId={design.colorId} onSelectColor={(id) => pickDesign("color", id)} />
+      </>, document.body)}
+      {share?.by === "whatsapp" ? <WhatsappQuoteModal open onClose={() => setShare(null)} share={share.doc} /> : null}
+      {share?.by === "email" ? <EmailQuoteModal open onClose={() => setShare(null)} share={share.doc} /> : null}
+      <ConfirmDialog open={leaving} onClose={() => setLeaving(false)} onConfirm={onClose} title="Close without saving?" description="What you typed is not saved yet." confirmLabel="Close without saving" tone="danger" />
       <ConfirmDialog open={removing} onClose={() => setRemoving(false)} onConfirm={remove} title={`Delete ${saved?.doc_no ?? ""}?`} description="The document is removed for everyone. This cannot be undone." confirmLabel="Delete" tone="danger" />
-    </div>
+    </>
   );
 }
 

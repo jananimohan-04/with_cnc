@@ -1343,6 +1343,52 @@ app.post('/api/digital-pay/payments', async (req, res) => {
     } });
   } catch (e) { res.status(500).json({ ok: false, error: String(e.message || e) }); }
 });
+/* "With payment link" when a quotation / invoice is sent (WhatsApp or e-mail): a link for the amount, made with the
+   company's own Razorpay account. The same document and amount gives the same link again (found by its reference), so
+   opening the window twice never makes two links a customer could pay twice. The company's fixed link is used only
+   when no Razorpay account is linked. Any active person of the company may ask; the money always goes to the company. */
+app.post('/api/digital-pay/link', async (req, res) => {
+  try {
+    const a = await adviserMailUser(req, res); if (!a) return;
+    const b = req.body || {};
+    const wanted = String(b.company_id || '');
+    const companyId = a.mailUser.isSuper ? (wanted || a.mailUser.companyId) : a.mailUser.companyId;
+    if (!companyId) return res.status(400).json({ ok: false, error: 'Choose a company first.' });
+    if (wanted && wanted !== companyId) return res.status(403).json({ ok: false, error: 'This document belongs to another company.' });
+    const amount = r2(Number(b.amount));
+    if (!(amount >= 1) || amount > 100000000) return res.status(400).json({ ok: false, error: 'Enter an amount of at least \u20B91.' });
+    const kind = String(b.kind || 'Invoice').trim().slice(0, 40), docNo = String(b.doc_no || '').trim().slice(0, 60);
+    const cfg = await loadPayCfg(companyId);
+    if (!cfg) {
+      const manual = await payLinkFor(companyId, amount, docNo);
+      if (manual.link) return res.json({ ok: true, link: manual.link, amount, source: 'manual' });
+      return res.status(400).json({ ok: false, code: 'NOT_LINKED', error: 'No Razorpay account is linked for this company yet. Link it in Digital Store \u2192 Payment, then try again.' });
+    }
+    const ref = 'bi' + require('crypto').createHash('sha256').update([companyId, kind.toLowerCase(), docNo.toLowerCase(), amount].join('|')).digest('hex').slice(0, 24);
+    let again = false;
+    if (docNo) {
+      const old = await rzpCall(cfg, 'GET', '/payment_links?reference_id=' + ref);
+      const list = old.ok && Array.isArray(old.j.payment_links) ? old.j.payment_links.filter((l) => l.reference_id === ref) : [];
+      if (list.some((l) => l.status === 'paid')) return res.status(409).json({ ok: false, code: 'PAID', error: `${kind} ${docNo} is already paid with its payment link. Send it without a link.` });
+      const open = list.find((l) => l.status === 'created' && l.short_url);
+      if (open) return res.json({ ok: true, link: open.short_url, amount, source: 'razorpay', test: cfg.keyId.startsWith('rzp_test_') });
+      if (list.length) again = true;   // expired or cancelled: a reference is used only once
+    }
+    const digits = String(b.phone || '').replace(/\D/g, ''), email = String(b.email || '').trim();
+    const contact = digits.length === 10 ? '+91' + digits : (digits.length > 10 && digits.length <= 15 ? '+' + digits : '');
+    const out = await rzpCall(cfg, 'POST', '/payment_links', {
+      amount: Math.round(amount * 100), currency: 'INR', accept_partial: false,
+      reference_id: docNo && !again ? ref : ref + '-' + Date.now().toString(36),
+      description: `${kind} ${docNo}`.trim(),
+      customer: { name: String(b.name || '').trim().slice(0, 60) || undefined, email: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? email : undefined, contact: contact || undefined },
+      notify: { sms: false, email: false }, reminder_enable: false,
+    });
+    if (!out.ok || !out.j.short_url) return res.status(502).json({ ok: false, error: rzpProblem(out.j, out.status) });
+    res.json({ ok: true, link: out.j.short_url, amount, source: 'razorpay', test: cfg.keyId.startsWith('rzp_test_') });
+  } catch (e) {
+    res.status(502).json({ ok: false, error: /fetch failed|network|timeout/i.test(String(e && e.message)) ? 'Razorpay could not be reached. Try again in a moment.' : String((e && e.message) || e) });
+  }
+});
 app.post('/api/digital-pay/status', async (req, res) => {
   try {
     const a = await mailAdminFor(req, res); if (!a) return;

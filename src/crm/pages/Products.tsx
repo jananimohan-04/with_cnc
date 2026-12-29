@@ -1,4 +1,4 @@
-// Products and their amount: what the quotations and proforma invoices are filled from.
+// Products and their amount: what the quotations and sales invoices are filled from.
 import { useMemo, useState, type FormEvent } from "react";
 import { Package, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { QUOTE_UNITS } from "@/lib/quotationCalc";
@@ -65,7 +65,7 @@ export default function Products() {
 
   return (
     <div className="space-y-3">
-      <PageHeader title="Products" subtitle="Add your products and their amount. Quotations and proforma invoices are filled from this list." />
+      <PageHeader title="Products" subtitle="Add your products and their amount. Quotations and sales invoices are filled from this list." />
       {res.error ? <ErrorState description={res.errorMessage} onRetry={() => void res.refetch()} /> : null}
       {res.data && !res.data.ready ? <QuotesSetupCard message={res.data.message} /> : null}
       {res.data?.ready && canEdit ? (

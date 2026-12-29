@@ -667,7 +667,7 @@ const STATUS_ALIASES: Record<string, string> = {
   qualified: 'qualified', qualify: 'qualified',
   proposal: 'proposal', proposed: 'proposal', 'proposal sent': 'proposal',
   'demo scheduled': 'demo', 'demo scheduling': 'demo', quote: 'quotation', 'quotation sent': 'quotation',
-  'proforma invoice': 'proforma', 'payment done': 'paid', 'payment received': 'paid',
+  'proforma invoice': 'proforma', 'sales invoice': 'proforma', 'payment done': 'paid', 'payment received': 'paid',
   negotiation: 'negotiation', negotiating: 'negotiation',
   converted: 'converted', won: 'converted', closed: 'converted',
   'closed won': 'converted', customer: 'converted',

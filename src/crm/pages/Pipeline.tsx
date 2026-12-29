@@ -21,7 +21,7 @@ import { SOURCE_LABELS, STATUS_LABELS, type FollowUp, type Lead, type LeadStatus
 import { Button, Card, EmptyState, ErrorState, Field, Input, Skeleton, StatusBadge } from "../components/ui/primitives";
 import { Modal } from "../components/ui/Modal";
 import { Avatar } from "../components/layout/Shell";
-import { QuoteOnCard, type QuoteList } from "../components/QuoteBits";
+import { QuoteOnCard, useQuotePopup, type QuoteList, type QuoteTarget } from "../components/QuoteBits";
 import type { CrmQuoteRow } from "../lib/quotes";
 import { displayName, formatDateTime, formatDue, formatRelative } from "../lib/format";
 
@@ -91,7 +91,7 @@ const stageOf = (status: LeadStatus) => ALL_STAGES.find((s) => s.statuses.includ
 /** In the Quotation / Invoice column each card is one of these; a click on the other one changes it. */
 const DOC_TYPES: { status: LeadStatus; label: string }[] = [
   { status: "quotation", label: "Quotation" },
-  { status: "proforma", label: "Proforma" },
+  { status: "proforma", label: "Sales Invoice" },
 ];
 
 const PAGE = 200;
@@ -110,12 +110,14 @@ const inrShort = (n: number) =>
   n >= 1e7 ? `₹${(n / 1e7).toFixed(n >= 1e8 ? 0 : 1)}Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(n >= 1e6 ? 0 : 1)}L` : inr(n);
 
 // ================================================================== one card
-function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd, onNext, onLost, onHover, onDocType, onDemoDate, onCall, where, quotes }: {
+function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd, onNext, onLost, onHover, onDocType, onDemoDate, onCall, where, quotes, onQuote }: {
   lead: Lead;
   /** where the planned demo happens (address or meeting link) */
   where?: DemoWhere | null;
-  /** the quotations and proformas made for this lead, newest first */
+  /** the quotations and sales invoices made for this lead, newest first */
   quotes?: CrmQuoteRow[];
+  /** opens the quotation / sales invoice popup */
+  onQuote: (target: QuoteTarget) => void;
   stage: Stage;
   movable: boolean;
   busy: boolean;
@@ -200,7 +202,7 @@ function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd
           })}
         </div>
       ) : null}
-      {stage.key === "docs" ? <QuoteOnCard lead={lead} kind={docKind} latest={quotes?.find((q) => q.kind === docKind)} /> : null}
+      {stage.key === "docs" ? <QuoteOnCard lead={lead} kind={docKind} latest={quotes?.find((q) => q.kind === docKind)} onOpen={onQuote} /> : null}
 
       <div className="mt-2 flex items-center justify-between gap-2">
         <span className="flex min-w-0 items-center gap-1.5">
@@ -292,6 +294,7 @@ export default function Pipeline() {
     return map;
   }, [demos.data]);
   const quoteList = useAsync<QuoteList>((signal) => api.get("/quotes", undefined, { signal }), []);
+  const quote = useQuotePopup({ onChanged: () => void quoteList.refetch() });
   const quotesByLead = useMemo(() => {
     const map = new Map<string, CrmQuoteRow[]>();
     for (const q of quoteList.data?.data ?? []) if (q.lead_id) map.set(q.lead_id, [...(map.get(q.lead_id) ?? []), q]);
@@ -411,7 +414,7 @@ export default function Pipeline() {
   // Shortcut: L moves the card under the mouse (or the one reached with Tab) to Lost.
   const onKey = useRef<(event: KeyboardEvent) => void>(() => {});
   onKey.current = (event) => {
-    if (event.key.toLowerCase() !== "l" || event.repeat || event.ctrlKey || event.metaKey || event.altKey || demo || movingId) return;
+    if (event.key.toLowerCase() !== "l" || event.repeat || event.ctrlKey || event.metaKey || event.altKey || demo || quote.isOpen || movingId) return;
     const el = event.target as HTMLElement | null;
     if (el && (["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || el.isContentEditable)) return;
     const id = hoverId.current ?? el?.closest?.("[data-lead]")?.getAttribute("data-lead");
@@ -676,6 +679,7 @@ export default function Pipeline() {
                         onDemoDate={() => openDemo(lead, null)}
                         where={stage.key === "demo" ? whereOf(lead) : null}
                         quotes={quotesByLead.get(lead.id)}
+                        onQuote={quote.open}
                         onCall={() => void claimOnCall(role, lead).then((mine) => { if (mine) void board.refetch(); })}
                       />
                     </div>
@@ -766,6 +770,7 @@ export default function Pipeline() {
           </Field>
         </div>
       </Modal>
+      {quote.popup}
     </div>
   );
 }

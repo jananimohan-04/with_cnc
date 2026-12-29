@@ -7,6 +7,7 @@ import { desktopToast } from '@/lib/desktop/toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { sendWhatsAppDocument, waApi } from '@/lib/whatsapp';
 import { quoteShareDoc, type ShareDoc } from '@/lib/shareDoc';
+import { PayLinkChoice } from './PayLinkChoice';
 import { partyContacts } from '@/lib/quoteClients';
 
 interface WhatsappQuoteModalProps {
@@ -42,6 +43,7 @@ export function WhatsappQuoteModal({
   const [withWorkings, setWithWorkings] = useState(false);
   const [copied, setCopied] = useState(false);
   const [sending, setSending] = useState(false);
+  const [linkBusy, setLinkBusy] = useState(false); // the payment link is being made: nothing is sent without it
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [pdfErr, setPdfErr] = useState<string | null>(null);
@@ -369,6 +371,8 @@ export function WhatsappQuoteModal({
                 />
               </div>
 
+              <PayLinkChoice share={sd} phone={phone} message={message} onMessage={setMessage} onBusy={setLinkBusy} />
+
               {/* How it is sent */}
               {wa?.ready ? (
                 <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200/70 text-xs text-emerald-900 flex items-start gap-2.5">
@@ -474,7 +478,7 @@ export function WhatsappQuoteModal({
               <button
                 type="button"
                 onClick={() => void handleNativeSharePdf()}
-                disabled={pdfLoading || !pdfUrl}
+                disabled={pdfLoading || !pdfUrl || linkBusy}
                 className="px-4 py-2.5 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <Share2 size={15} /> Share PDF Directly
@@ -482,7 +486,7 @@ export function WhatsappQuoteModal({
             )}
             <button
               type="button"
-              disabled={sending || pdfLoading}
+              disabled={sending || pdfLoading || linkBusy}
               onClick={() => void handleOpenInWhatsapp()}
               className={wa?.ready
                 ? 'px-4 py-2.5 text-xs font-bold text-emerald-700 bg-white hover:bg-emerald-50 border border-emerald-300 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50'
@@ -493,7 +497,7 @@ export function WhatsappQuoteModal({
             {wa?.ready && (
               <button
                 type="button"
-                disabled={directSending || pdfLoading || !pdfUrl}
+                disabled={directSending || pdfLoading || !pdfUrl || linkBusy}
                 onClick={() => void handleSendDirect()}
                 className="px-5 py-2.5 text-xs font-bold text-white bg-[#25D366] hover:bg-[#20ba59] rounded-xl transition-all shadow-md shadow-emerald-500/20 flex items-center gap-2 cursor-pointer disabled:opacity-50"
               >
