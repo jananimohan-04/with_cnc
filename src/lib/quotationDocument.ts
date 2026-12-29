@@ -586,6 +586,37 @@ async function buildQuotePdfOnce(
     words: showMoney ? 'Value (in words)' : 'Quantity (in words)',
   };
 
+  const hasSignature = orgSignature.startsWith('data:image');
+  /** The saved signature / stamp, centred on `cx` and standing on `bottomY`, in its own proportions (a round stamp stays round). */
+  const drawSignature = (cx: number, bottomY: number, maxW: number, maxH: number) => {
+    if (!hasSignature) return;
+    try {
+      const props = pdf.getImageProperties(orgSignature);
+      const k = Math.min(maxW / props.width, maxH / props.height);
+      if (!(k > 0) || !Number.isFinite(k)) return;
+      const w = props.width * k;
+      const h = props.height * k;
+      pdf.addImage(orgSignature, orgSignature.includes('image/png') ? 'PNG' : 'JPEG', cx - w / 2, bottomY - h, w, h, undefined, 'FAST');
+    } catch { /* unreadable picture: the document is printed without it */ }
+  };
+  const signs = isInvoiceDoc && hasSignature;
+  // Templates 2, 4, 6, 8 and 10 close with the "digitally signed" notice. On an invoice / challan the saved signature is
+  // printed above it; returns the y below the block, or null when there is nothing to sign with.
+  const signedInvoiceBlock = (lineY: number): number | null => {
+    if (!signs) return null;
+    const cx = frameEndX - 25;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(30, 41, 59);
+    pdf.text(`For ${displayCompanyName}`, cx, lineY - 18, { align: 'center', maxWidth: 60 });
+    drawSignature(cx, lineY - 0.8, 42, 15.5);
+    pdf.setDrawColor(148, 163, 184);
+    pdf.setLineWidth(0.35);
+    pdf.line(frameEndX - 50, lineY, frameEndX, lineY);
+    pdf.text('Authorized Signature', cx, lineY + 4.2, { align: 'center' });
+    return lineY + 9;
+  };
+
   const primaryClient = targetClient || doc.clients[0] || {
     name: 'Valued Client',
     address: '',
@@ -983,7 +1014,7 @@ async function buildQuotePdfOnce(
 
     // @ts-expect-error lastAutoTable is injected by plugin
     let afterTableY = pdf.lastAutoTable.finalY + 4;
-    const requiredBottomH9_10 = 66;
+    const requiredBottomH9_10 = signs && selectedThemeId === 'template-10' ? 80 : 66;
     if (afterTableY + requiredBottomH9_10 > 270) {
       pdf.addPage();
       afterTableY = topY + 6;
@@ -1067,12 +1098,7 @@ async function buildQuotePdfOnce(
       pdf.setFontSize(7.5);
       pdf.setTextColor(30, 41, 59);
       pdf.text(`For ${displayCompanyName}`, frameEndX - 24, sigLineY - 17, { align: 'center', maxWidth: 60 });
-      if (orgSignature && orgSignature.startsWith('data:image')) {
-        try {
-          const sigFormat = orgSignature.includes('image/png') ? 'PNG' : 'JPEG';
-          pdf.addImage(orgSignature, sigFormat, frameEndX - 42, sigLineY - 14, 36, 12, undefined, 'FAST');
-        } catch {}
-      }
+      drawSignature(frameEndX - 24, sigLineY - 1, 36, 13);
       pdf.setDrawColor(148, 163, 184);
       pdf.setLineWidth(0.35);
       pdf.line(frameEndX - 48, sigLineY, frameEndX, sigLineY);
@@ -1082,7 +1108,7 @@ async function buildQuotePdfOnce(
       pdf.setTextColor(30, 41, 59);
       pdf.text('Authorized Signature', frameEndX - 24, sigLineY + 4.2, { align: 'center' });
     } else {
-      const discY = Math.max(curTotalsY + 6, bankBoxY + bankBoxH - 8);
+      const discY = signedInvoiceBlock(curTotalsY + 20) ?? Math.max(curTotalsY + 6, bankBoxY + bankBoxH - 8);
       pdf.setFont('helvetica', 'italic');
       pdf.setFontSize(7.0);
       pdf.setTextColor(100, 116, 139);
@@ -1232,7 +1258,7 @@ async function buildQuotePdfOnce(
 
     // @ts-expect-error lastAutoTable is injected by plugin
     let afterTableY = pdf.lastAutoTable.finalY + 4;
-    const requiredBottomH7_8 = (selectedThemeId === 'template-7') ? 78 : 70;
+    const requiredBottomH7_8 = (selectedThemeId === 'template-7') ? 78 : signs ? 84 : 70;
     if (afterTableY + requiredBottomH7_8 > 270) {
       pdf.addPage();
       afterTableY = topY + 6;
@@ -1330,12 +1356,7 @@ async function buildQuotePdfOnce(
         pdf.setTextColor(30, 41, 59);
         pdf.text(`For ${displayCompanyName}`, frameEndX - 24, custSigY - 17, { align: 'center', maxWidth: 60 });
       }
-      if (isInvoiceDoc && orgSignature && orgSignature.startsWith('data:image')) {
-        try {
-          const sigFormat = orgSignature.includes('image/png') ? 'PNG' : 'JPEG';
-          pdf.addImage(orgSignature, sigFormat, frameEndX - 42, custSigY - 14, 36, 12, undefined, 'FAST');
-        } catch {}
-      }
+      if (isInvoiceDoc) drawSignature(frameEndX - 24, custSigY - 1, 36, 13);
       pdf.setDrawColor(148, 163, 184);
       pdf.setLineWidth(0.35);
       pdf.line(frameEndX - 48, custSigY, frameEndX, custSigY);
@@ -1345,7 +1366,7 @@ async function buildQuotePdfOnce(
       pdf.setTextColor(30, 41, 59);
       pdf.text(isInvoiceDoc ? 'Authorized Signature' : 'Customer Signature', frameEndX - 24, custSigY + 4.2, { align: 'center' });
     } else {
-      const discY = Math.max(t7WordsY + 6, t7BankY + t7BankBoxH - 8);
+      const discY = signedInvoiceBlock(t7WordsY + 24) ?? Math.max(t7WordsY + 6, t7BankY + t7BankBoxH - 8);
       pdf.setFont('helvetica', 'italic');
       pdf.setFontSize(7.0);
       pdf.setTextColor(100, 116, 139);
@@ -1501,7 +1522,7 @@ async function buildQuotePdfOnce(
 
     // @ts-expect-error lastAutoTable is injected by plugin
     let afterTableY = pdf.lastAutoTable.finalY + 3;
-    const requiredBottomH5_6 = 68;
+    const requiredBottomH5_6 = signs && selectedThemeId === 'template-6' ? 92 : 68;
     if (afterTableY + requiredBottomH5_6 > 270) {
       pdf.addPage();
       afterTableY = topY + 6;
@@ -1559,14 +1580,10 @@ async function buildQuotePdfOnce(
       curTaxY += wl.length * 3.2;
     }
 
+    let signedBottomY = 0;
     if (selectedThemeId === 'template-5') {
       const sigLineY = Math.max(curTaxY + 20, bottomSplitY + bankBoxH - 6);
-      if (orgSignature && orgSignature.startsWith('data:image')) {
-        try {
-          const sigFormat = orgSignature.includes('image/png') ? 'PNG' : 'JPEG';
-          pdf.addImage(orgSignature, sigFormat, frameEndX - 38, sigLineY - 13, 34, 11, undefined, 'FAST');
-        } catch {}
-      }
+      drawSignature(frameEndX - 21, sigLineY - 1, 34, 12);
       pdf.setDrawColor(148, 163, 184);
       pdf.setLineWidth(0.35);
       pdf.line(frameEndX - 44, sigLineY, frameEndX, sigLineY);
@@ -1581,15 +1598,17 @@ async function buildQuotePdfOnce(
       pdf.text(`For ${displayCompanyName}`, frameEndX - 22, sigLineY - 16, { align: 'center', maxWidth: 60 });
 
     } else {
-      const discY = Math.max(curTaxY + 6, bottomSplitY + bankBoxH - 8);
+      const signedY = signedInvoiceBlock(curTaxY + 21);
+      const discY = signedY ?? Math.max(curTaxY + 6, bottomSplitY + bankBoxH - 8);
       pdf.setFont('helvetica', 'italic');
       pdf.setFontSize(7.0);
       pdf.setTextColor(100, 116, 139);
       const discLines = pdf.splitTextToSize(L.electronic, taxBoxWidth);
       pdf.text(discLines, taxBoxX, discY);
+      if (signedY) signedBottomY = discY + discLines.length * 3 + 3;
     }
 
-    let curTermsBottomY = Math.max(bottomSplitY + bankBoxH + 4, curTaxY + 18);
+    let curTermsBottomY = Math.max(bottomSplitY + bankBoxH + 4, curTaxY + 18, signedBottomY);
     if (activeQuoteTerms) {
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(7.5);
@@ -1761,7 +1780,7 @@ async function buildQuotePdfOnce(
 
     // @ts-expect-error lastAutoTable is injected by plugin
     let afterTableY = pdf.lastAutoTable.finalY + 3;
-    const requiredBottomH3_4 = (selectedThemeId === 'template-3') ? 85 : 76;
+    const requiredBottomH3_4 = (selectedThemeId === 'template-3' || signs) ? 85 : 76;
     if (afterTableY + requiredBottomH3_4 > 270) {
       pdf.addPage();
       afterTableY = topY + 6;
@@ -1853,12 +1872,7 @@ async function buildQuotePdfOnce(
       pdf.text(`For ${displayCompanyName}`, declBoxX, curDeclY);
       curDeclY += 14;
 
-      if (orgSignature && orgSignature.startsWith('data:image')) {
-        try {
-          const sigFormat = orgSignature.includes('image/png') ? 'PNG' : 'JPEG';
-          pdf.addImage(orgSignature, sigFormat, frameEndX - 38, curDeclY - 14, 34, 11, undefined, 'FAST');
-        } catch {}
-      }
+      drawSignature(frameEndX - 21, curDeclY - 1, 34, 13);
 
       pdf.setDrawColor(148, 163, 184);
       pdf.setLineWidth(0.35);
@@ -1869,7 +1883,7 @@ async function buildQuotePdfOnce(
       pdf.setTextColor(30, 41, 59);
       pdf.text('Authorized Signatory', frameEndX - 22, curDeclY + 4, { align: 'center' });
     } else {
-      let curDeclY = bankBoxY + 5;
+      let curDeclY = signedInvoiceBlock(bankBoxY + 23) ?? bankBoxY + 5;
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(7.5);
       pdf.setTextColor(colorPalette.cardHeaderText[0], colorPalette.cardHeaderText[1], colorPalette.cardHeaderText[2]);
@@ -2070,7 +2084,7 @@ async function buildQuotePdfOnce(
 
     // @ts-expect-error lastAutoTable is injected by plugin
     let afterTableY = pdf.lastAutoTable.finalY + 4;
-    const requiredBottomH1_2 = (selectedThemeId === 'template-1') ? 96 : 86;
+    const requiredBottomH1_2 = (selectedThemeId === 'template-1' || signs) ? 96 : 86;
     if (afterTableY + requiredBottomH1_2 > 270) {
       pdf.addPage();
       afterTableY = topY + 6;
@@ -2166,6 +2180,7 @@ async function buildQuotePdfOnce(
     curWordsY += (wordsLines.length * 3.2);
 
     if (selectedThemeId === 'template-2') {
+      signedInvoiceBlock(Math.min(268, Math.max(curWordsY + 22, curTermY + 12)));
       pdf.setFont('helvetica', 'italic');
       pdf.setFontSize(7.5);
       pdf.setTextColor(100, 116, 139);
@@ -2181,12 +2196,7 @@ async function buildQuotePdfOnce(
       pdf.setFontSize(7.5);
       pdf.setTextColor(30, 41, 59);
       pdf.text(`For ${displayCompanyName}`, frameEndX - 25, sigLineY - 17, { align: 'center', maxWidth: 60 });
-      if (orgSignature && orgSignature.startsWith('data:image')) {
-        try {
-          const sigFormat = orgSignature.includes('image/png') ? 'PNG' : 'JPEG';
-          pdf.addImage(orgSignature, sigFormat, frameEndX - 44, sigLineY - 14, 38, 13, undefined, 'FAST');
-        } catch {}
-      }
+      drawSignature(frameEndX - 25, sigLineY - 1, 38, 13);
 
       pdf.setDrawColor(148, 163, 184);
       pdf.setLineWidth(0.35);
