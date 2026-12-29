@@ -531,7 +531,7 @@ export default function Pipeline() {
         // title, view switch and stage counts: one line in the top bar, before the bell (on this page when there is no top bar)
         const titleLine = (
           <div className="flex min-w-0 flex-1 items-center gap-2">
-            <h1 className="shrink-0 whitespace-nowrap font-display text-lg font-extrabold text-ink">Sales Pipeline</h1>
+            <h1 className="sr-only">Sales Pipeline</h1>
             <ViewTabs view={view} onChange={setView} compact />
             {hasLeads ? (
               <StageCounts stages={ALL_STAGES} counts={stageCounts} values={stageValues} active={stagePick}
