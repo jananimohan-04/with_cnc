@@ -126,10 +126,9 @@ const LibraryPage = React.lazy(() => import('./pages/library/LibraryPage').then(
 import { BiMindMapPage } from './pages/mindmap/BiMindMapPage';
 import { MindMapEditorPage } from './pages/mindmap/MindMapEditorPage';
 import { AssistantDock } from '@/components/AssistantDock';
-import { RequireModule, moduleForPage } from '@/components/auth/RequireModule';
+import { OpenLandingPage, RequireModule, moduleForPage } from '@/components/auth/RequireModule';
 import { displayScale as scaleOf, useDisplaySize, useDisplaySizeShortcuts } from '@/lib/displaySize';
 import { useFitPage } from '@/lib/fitPage';
-import { MODULE_CATALOG } from '@/config/permissions';
 import { useSegmentColour } from '@/lib/useSegmentColour';
 import { isTauri } from './lib/desktop/isTauri';
 import { UpdateCenter } from './components/desktop/UpdateCenter';
@@ -281,7 +280,7 @@ function MainLayout() {
           <div ref={pageRef} style={{ ...(displayScale !== 1 ? { zoom: displayScale } : {}), display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', ['--table-max-h' as string]: `${Math.max(320, Math.round((winH - 210) / (displayScale || 1)))}px` }}>
           <RequireModule module={moduleForPage(currentPage)}>
           <Routes>
-            <Route path="/" element={<HomeRedirect />} />
+            <Route path="/" element={<OpenLandingPage />} />
             <Route path="/dashboard" element={<Dashboard onNavigate={handleNavigate} />} />
             <Route path="/bi-chat" element={<BiChatPage />} />
             <Route path="/sales/archived" element={<ArchivedPage />} />
@@ -549,15 +548,6 @@ const isRetailRoute = (path: string) =>
 const isAttendanceRoute = (path: string) =>
   path.startsWith('/attendance') ||
   path.startsWith('/kiosk');
-
-// "/" opens the first page this user can actually see (Sales Pipelines when allowed, as before), not a lock screen.
-function HomeRedirect() {
-  const { canView, permissions } = useAuth();
-  if (permissions === null) return null;
-  if (canView('sales-pipeline')) return <Navigate to="/sales/in-house" replace />;
-  const first = MODULE_CATALOG.find((m) => m.pages.length > 0 && !m.platform && canView(m.key));   // never straight into the Retail Store or AI Attendance
-  return <Navigate to={first ? `/${first.pages[0]}` : '/dashboard'} replace />;
-}
 
 function AttendanceOff({ company }: { company: boolean }) {
   return (

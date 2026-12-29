@@ -2,6 +2,15 @@ import type { ReactElement } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { MODULE_CATALOG, PAGE_MODULE, subModulesOf } from '@/config/permissions';
+import { landingPage, useVisibleNavSections } from '@/lib/useVisibleNavSections';
+
+/** Opens the first page this person has (the Dashboard when it is on for them). */
+export function OpenLandingPage() {
+  const { permissions } = useAuth();
+  const sections = useVisibleNavSections();
+  if (permissions === null) return null;
+  return <Navigate to={`/${landingPage(sections)}`} replace />;
+}
 
 // Route-level module guard: same effective permissions as the sidebar/KPIs.
 // Unmapped pages keep the previous behaviour (authorized users may open them).
@@ -23,6 +32,8 @@ export function RequireModule({ module, action = 'view', children }: {
     );
   }
   const allowed = action === 'view' ? canView(module) : canDo(module, action);
+  // BI opens with the Dashboard (Sales Pipeline): switched off for this person, their own first page opens instead
+  if (!allowed && action === 'view' && module === 'sales-pipeline') return <OpenLandingPage />;
   if (!allowed && action === 'view') {
     // a menu inside a heading (a report tab ...) that is not given: open the first one of that heading that is
     const def = MODULE_CATALOG.find((d) => d.key === module);

@@ -64,6 +64,15 @@ export function useVisibleNavSections(): NavSection[] {
   }, [permissions, profile, canView, retailEnabled, attendanceEnabled, retailMenus]);
 }
 
+// Apps with a screen of their own: BI never opens straight into them.
+const OWN_SCREEN = ['retail-store', 'ai-attendance', 'leads-crm'];
+
+/** The page BI opens with: the Dashboard (Sales Pipeline), or without it the first menu this person has. Always a page they may open. */
+export function landingPage(sections: NavSection[]): string {
+  const first = sections.flatMap((s) => s.items).find((i) => !OWN_SCREEN.includes(i.module));
+  return first?.page ?? 'dashboard';
+}
+
 /** True when a nav entry reads as "current" for the given route. */
 export function isNavItemActive(currentPage: string, itemPage: string): boolean {
   if (currentPage === itemPage) return true;
