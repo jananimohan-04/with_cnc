@@ -583,7 +583,7 @@ function ThisPhone({ onChange }: { onChange: () => void }) {
               {rec === 'off' && <button onClick={() => void simNative.requestRecordings().then((r) => { if (!r.granted) setMsg('Allow "Music and audio" for Argus in the phone Settings → Apps → Permissions.'); void refresh(); })} className="h-8 px-3 rounded-lg bg-indigo-600 text-white font-semibold shrink-0">Allow</button>}
               <button onClick={() => setHelp(!(help ?? rec !== 'on'))} className="h-8 px-2 rounded-lg bg-white/70 border border-slate-200 font-semibold shrink-0 flex items-center gap-1">{rec === 'on' ? 'Steps' : 'How to switch on'}{(help ?? rec !== 'on') ? <ChevronUp size={12} /> : <ChevronDown size={12} />}</button>
             </div>
-            {(help ?? rec !== 'on') && <div className="bg-white rounded-lg p-2"><RecordingSteps deviceModel={st.deviceModel} /></div>}
+            {(help ?? rec !== 'on') && <div className="bg-white rounded-lg p-2"><RecordingSteps deviceModel={st.deviceModel} dialer={st.dialer} /></div>}
           </div>
         );
       })()}

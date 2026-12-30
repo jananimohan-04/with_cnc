@@ -17,6 +17,8 @@ export interface SimStatus {
   recordingsAllowed: boolean; recordingsWaiting: number; lastRecordingAt: number; lastRecordingError: string;
   /** why waiting calls have no recording yet (what audio the phone has) */
   recordingInfo?: string;
+  /** the app that handles this phone's calls (from the app version after 1.1.610) */
+  dialer?: string;
 }
 
 interface SimCallsPlugin {

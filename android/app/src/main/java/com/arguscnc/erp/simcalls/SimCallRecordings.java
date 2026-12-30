@@ -112,7 +112,9 @@ final class SimCallRecordings {
         java.util.Map<String, Integer> folders = new java.util.LinkedHashMap<>();
         for (Audio a : recent) { String f = a.folder.isEmpty() ? "(phone storage)" : a.folder.replaceAll("/+$", ""); folders.put(f, folders.getOrDefault(f, 0) + 1); }
         String text;
-        if (recent.isEmpty()) {
+        if (GOOGLE_PHONE.equals(dialer(c))) {
+            text = "This phone's calls go through Google's Phone app. It keeps its recordings locked, so they cannot come to BI by themselves. Open the call in the Phone app, tap Share on the recording and choose Argus.";
+        } else if (recent.isEmpty()) {
             text = "No audio saved on this phone in the last 3 days, so the phone's dialer is not recording calls here (or keeps its recordings private, like the Google Phone app). Turn on call recording in the phone's own Phone app.";
         } else {
             StringBuilder sb = new StringBuilder("Audio saved on this phone in the last 3 days: ");
@@ -195,12 +197,12 @@ final class SimCallRecordings {
             }
             String result = best == null ? "none" : upload(c, p, api, token, call, best);
             if (best != null && !"retry".equals(result)) used.add(best.id);
-            boolean finished = "done".equals(result) || "skip".equals(result);
+            boolean finished = !"none".equals(result) && !"retry".equals(result);
             boolean tooOld = now - end > KEEP_LOOKING_MS;
             if (!finished && !tooOld) keep.put(call);
         }
         p.edit().putString(PENDING, keep.toString()).apply();
-        if (keep.length() > 0) { diagnose(c, p); p.edit().putString("recDiag", p.getString("recDiag", "") + nearestNote).apply(); }
+        if (keep.length() > 0) { diagnose(c, p); if (!GOOGLE_PHONE.equals(dialer(c))) p.edit().putString("recDiag", p.getString("recDiag", "") + nearestNote).apply(); }
         else p.edit().putString("recDiag", "").apply();
     }
 
@@ -238,13 +240,16 @@ final class SimCallRecordings {
         return 0;
     }
 
-    /** "done", "skip" (company off / not a usable file) or "retry". */
+    /** "done", "has" (already has one), "missing" (call not in BI), "skip" (company off / not a usable file) or "retry". */
     private static String upload(Context c, SharedPreferences p, String db, String token, JSONObject call, Audio a) {
+        String ext = a.name.contains(".") ? a.name.substring(a.name.lastIndexOf('.') + 1).toLowerCase() : "m4a";
+        return upload(c, p, db, token, call, ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, a.id), a.mime, ext);
+    }
+
+    private static String upload(Context c, SharedPreferences p, String db, String token, JSONObject call, Uri uri, String mime, String ext) {
         String anon = p.getString("anon", "");
         try {
-            String ext = a.name.contains(".") ? a.name.substring(a.name.lastIndexOf('.') + 1).toLowerCase() : "m4a";
             // the real file size (the media list's size can be out of date)
-            Uri uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, a.id);
             long size = -1;
             try (android.os.ParcelFileDescriptor fd = c.getContentResolver().openFileDescriptor(uri, "r")) { if (fd != null) size = fd.getStatSize(); }
             catch (Exception ignored) { }
@@ -266,8 +271,8 @@ final class SimCallRecordings {
             start.put("p_token", token); start.put("p_call_id", call.getLong("id")); start.put("p_ext", ext); start.put("p_size", size);
             JSONObject r = postJson(db + "/rest/v1/rpc/sim_recording_ticket", start, anon);
             if (r == null) return "retry";
-            if (r.optBoolean("missing")) return "skip";   // the call is not in BI (made before the SIM was connected)
-            if (r.optBoolean("done") || r.optBoolean("skip")) return r.optBoolean("done") ? "done" : "skip";
+            if (r.optBoolean("missing")) return "missing";   // the call is not in BI (made before the SIM was connected)
+            if (r.optBoolean("done") || r.optBoolean("skip")) return r.optBoolean("done") ? "has" : "skip";
             String path = r.optString("path", "");
             if (path.isEmpty()) return "retry";
 
@@ -277,7 +282,7 @@ final class SimCallRecordings {
             con.setDoOutput(true);
             con.setConnectTimeout(20000);
             con.setReadTimeout(120000);
-            con.setRequestProperty("Content-Type", a.mime);
+            con.setRequestProperty("Content-Type", mime);
             con.setRequestProperty("apikey", anon);
             con.setRequestProperty("Authorization", "Bearer " + anon);
             con.setRequestProperty("x-upsert", "false");
@@ -310,6 +315,63 @@ final class SimCallRecordings {
             p.edit().putString("lastRecError", "Recording upload failed: " + e.getMessage()).apply();
             return "retry";
         }
+    }
+
+    // ------------------------------------------------------------------ a recording shared from the phone's dialer
+    static final String GOOGLE_PHONE = "com.google.android.dialer";
+
+    /** The app that handles this phone's calls ("" when unknown). */
+    static String dialer(Context c) {
+        try { String s = c.getSystemService(android.telecom.TelecomManager.class).getDefaultDialerPackage(); return s == null ? "" : s; }
+        catch (Exception e) { return ""; }
+    }
+
+    static String extOf(String name, String mime) {
+        String e = name.contains(".") ? name.substring(name.lastIndexOf('.') + 1).toLowerCase() : "";
+        if (e.matches("m4a|amr|mp3|aac|wav|3gp|ogg|opus|awb|mp4")) return e;
+        String m = mime.toLowerCase();
+        return m.contains("wav") ? "wav" : m.equals("audio/mpeg") || m.contains("mp3") ? "mp3" : m.contains("ogg") || m.contains("opus") ? "ogg"
+                : m.contains("amr") ? "amr" : m.contains("3gp") ? "3gp" : m.contains("aac") ? "aac" : "m4a";
+    }
+
+    /** Which call a shared recording is most likely from (its place in the list), or -1 when it is not clear. */
+    static int likelyCall(JSONArray calls, String fileName, long durMs) {
+        long fileTime = timeInName(fileName);
+        String nameDigits = fileName.replaceAll("\\D", ""), nameText = simplify(fileName);
+        int best = -1, bestScore = 0; boolean tie = false;
+        for (int i = 0; i < calls.length(); i++) {
+            JSONObject c = calls.optJSONObject(i);
+            long talk = c.optLong("duration") * 1000, start = c.optLong("date");
+            long ring = "incoming".equals(c.optString("type")) ? 0 : RING_MS;
+            if (durMs > 0 && durMs > talk + 15_000 + ring) continue;   // longer than the call can be
+            String digits = c.optString("number").replaceAll("\\D", "");
+            String tail = digits.length() > 6 ? digits.substring(digits.length() - 6) : digits;
+            String who = simplify(c.optString("name"));
+            int score = 0;
+            if (fileTime > 0 && fileTime >= start - 90_000 && fileTime <= start + talk + ring + 60_000) score += 4;
+            if (tail.length() >= 6 && nameDigits.contains(tail)) score += 3;
+            if (who.length() >= 3 && nameText.contains(who)) score += 3;
+            if (durMs > 0 && Math.abs(durMs - talk) <= 3_000) score += 2;
+            if (score > bestScore) { best = i; bestScore = score; tie = false; }
+            else if (score == bestScore && score > 0) tie = true;
+        }
+        return tie ? -1 : best;
+    }
+
+    /** Saves a shared recording on the chosen call. Same replies as upload(). */
+    static String uploadShared(Context c, JSONObject call, java.io.File file, String mime, String ext) {
+        SharedPreferences p = SimCallSync.prefs(c);
+        String db = p.getString("url", "").replaceAll("/+$", ""), token = p.getString("token", "");
+        if (db.isEmpty() || token.isEmpty() || file == null) return "retry";
+        String r = upload(c, p, db, token, call, Uri.fromFile(file), mime, ext);
+        if ("done".equals(r) || "has".equals(r)) synchronized (SimCallSync.class) {   // no need to look for it any more
+            try {
+                JSONArray list = new JSONArray(p.getString(PENDING, "[]")), keep = new JSONArray();
+                for (int i = 0; i < list.length(); i++) if (list.getJSONObject(i).optLong("id") != call.optLong("id")) keep.put(list.get(i));
+                p.edit().putString(PENDING, keep.toString()).apply();
+            } catch (Exception ignored) { }
+        }
+        return r;
     }
 
     private static String readAll(InputStream in) {

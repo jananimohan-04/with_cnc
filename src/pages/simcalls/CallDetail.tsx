@@ -297,7 +297,8 @@ const BRANDS: { key: string; label: string; match: RegExp; steps: string[] }[] =
     'Open the Phone app (the blue phone icon).',
     'Tap ⋮ (top right) → Settings → Call recording.',
     'Under "Always record", switch on "Numbers not in your contacts" and "Selected numbers" (add your customers), or the option for all calls if shown.',
-    'The other person hears that the call is recorded.',
+    'This app keeps its recordings locked, so they cannot come to BI by themselves. After a call: Phone app → open the call → Share on the recording → Argus → pick the call → Save in BI.',
+    'Oppo, Realme or OnePlus phone? To make it automatic, install "ODialer" (by ColorOS) from the Play Store, make it the default phone app and switch on "Auto record all calls".',
   ] },
   { key: 'samsung', label: 'Samsung', match: /samsung/i, steps: [
     'Open the Phone app.',
@@ -314,7 +315,7 @@ const BRANDS: { key: string; label: string; match: RegExp; steps: string[] }[] =
     'Open the Phone app.',
     'Tap ⋮ → Settings → Call recording (or Auto call recording).',
     'Switch on "Auto record all calls" (or "Record all calls").',
-    'If you see Google\'s Phone app, follow the Google Phone app steps instead.',
+    'If you see Google\'s Phone app: its recordings are locked and cannot come to BI by themselves. Install "ODialer" (by ColorOS) from the Play Store, make it the default phone app, then do the steps above in it.',
   ] },
   { key: 'vivo', label: 'Vivo / iQOO', match: /vivo|iqoo/i, steps: [
     'Open the Phone app.',
@@ -334,8 +335,8 @@ export function brandOf(deviceModel?: string | null): { key: string; label: stri
 }
 
 /** Steps to switch on call recording; the brand of this phone (if known) opens first. */
-export function RecordingSteps({ deviceModel }: { deviceModel?: string }) {
-  const mine = BRANDS.find((b) => deviceModel && b.match.test(deviceModel));
+export function RecordingSteps({ deviceModel, dialer }: { deviceModel?: string; dialer?: string }) {
+  const mine = dialer === 'com.google.android.dialer' ? BRANDS[0] : BRANDS.find((b) => deviceModel && b.match.test(deviceModel));
   const [open, setOpen] = useState<string>(mine?.key ?? '');
   return (
     <div className="space-y-1.5">

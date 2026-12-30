@@ -41,6 +41,21 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+        <!-- SIM Calls: "Share" a call recording from the phone's dialer to Argus (Google's Phone app keeps its files locked) -->
+        <activity
+            android:name=".simcalls.ShareRecordingActivity"
+            android:label="Argus BI: save call recording"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+        </activity>
         <!-- SIM Calls: a call ended, send it to BI shortly (only when a company SIM is chosen) -->
         <receiver android:name=".simcalls.CallEndReceiver" android:exported="false">
             <intent-filter>
