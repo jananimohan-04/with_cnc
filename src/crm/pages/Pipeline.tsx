@@ -1,5 +1,5 @@
 import { simCallClick } from "@/lib/simcalls/placeCall";
-import { claimOnCall } from "../lib/claim";
+import { claimOnCall, takeLead } from "../lib/claim";
 import { BulkSendModal, type BulkChannel } from "@/components/BulkSendModal";
 import { useAuth as useBiAuth } from "@/contexts/AuthContext";
 import { leadPeople, logBulkOnLeads } from "../lib/bulkSend";
@@ -16,7 +16,7 @@ import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { useToast } from "../providers/ToastProvider";
 import { useAuth } from "../providers/AuthProvider";
-import { can, mayTouchLead, PERMISSIONS } from "../lib/permissions";
+import { can, mayTouchLead, mayWorkLead, PERMISSIONS } from "../lib/permissions";
 import { SOURCE_LABELS, STATUS_LABELS, type FollowUp, type Lead, type LeadStatus } from "../lib/types";
 import { Button, Card, EmptyState, ErrorState, Field, Input, Skeleton, StatusBadge } from "../components/ui/primitives";
 import { Modal } from "../components/ui/Modal";
@@ -369,6 +369,7 @@ export default function Pipeline() {
       const prev = others[at - 1]?.sort_order ?? 0;
       const next = others[at]?.sort_order ?? prev + 2;
       const sort_order = (prev + next) / 2;
+      await takeLead(role, lead, user?.id ?? null);
       const updated = await api.post<Lead>(`/leads/${lead.id}/move`, {
         status,
         sort_order: Number.isFinite(sort_order) && sort_order > 0 ? sort_order : undefined,
@@ -383,12 +384,13 @@ export default function Pipeline() {
     } finally {
       setMovingId(null);
     }
-  }, [columns, putLead, board, toast]);
+  }, [columns, putLead, board, toast, role, user?.id]);
 
   /** To the Lost column, with an Undo that puts the card back exactly where it was. */
   const markLost = async (lead: Lead) => {
     setMovingId(lead.id);
     try {
+      await takeLead(role, lead, user?.id ?? null);
       putLead(await api.post<Lead>(`/leads/${lead.id}/move`, { status: "lost" }));
       toast.push({
         kind: "info", title: "Moved to Lost", description: lead.full_name,
@@ -409,7 +411,7 @@ export default function Pipeline() {
     }
   };
   const mayLose = (lead: Lead) =>
-    canMove && mayTouchLead(role, lead, user?.id ?? null) && !["customers", "lost"].includes(stageOf(lead.status).key);
+    canMove && mayWorkLead(role, lead, user?.id ?? null) && !["customers", "lost"].includes(stageOf(lead.status).key);
 
   // Shortcut: L moves the card under the mouse (or the one reached with Tab) to Lost.
   const onKey = useRef<(event: KeyboardEvent) => void>(() => {});
@@ -443,6 +445,7 @@ export default function Pipeline() {
   /** A card dropped on (or sent to) a column. Inside its own column only the order changes. */
   const moveTo = (lead: Lead, target: Stage, index: number) => {
     if (stageOf(lead.status).key === target.key) {
+      if (!mayTouchLead(role, lead, user?.id ?? null)) return;   // only sorting: that does not take the lead
       const list = columns.get(target.key) ?? [];
       const from = list.findIndex((l) => l.id === lead.id);
       const at = from >= 0 && from < index ? index - 1 : index;
@@ -466,6 +469,7 @@ export default function Pipeline() {
     try {
       if (index !== null && !(await saveMove(lead, "demo", STAGES[1], index))) return;
       if (when) {
+        if (index === null) await takeLead(role, lead, user?.id ?? null);
         const scheduled_at = when.toISOString();
         const planned = await api.get<{ data: FollowUp[] }>("/follow-ups", { lead_id: lead.id, type: "demo", status: ["pending"], page: 1, page_size: 1 });
         const existing = planned.data[0];
@@ -656,7 +660,7 @@ export default function Pipeline() {
                       <LeadCard
                         lead={lead}
                         stage={stage}
-                        movable={canMove && mayTouchLead(role, lead, user?.id ?? null)}
+                        movable={canMove && mayWorkLead(role, lead, user?.id ?? null)}
                         busy={movingId === lead.id}
                         dragging={draggingId === lead.id}
                         onDragStart={(event) => {

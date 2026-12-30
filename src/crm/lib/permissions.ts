@@ -172,6 +172,18 @@ export function mayTouchLead(
   return lead.assigned_to === userId || lead.created_by === userId;
 }
 
+/**
+ * Who may move a card on the pipeline: whoever may change the lead, plus a salesperson on a lead nobody owns yet.
+ * Moving such a lead takes it first (see `takeLead`), the same as calling it does.
+ */
+export function mayWorkLead(
+  role: Role | null | undefined,
+  lead: { assigned_to?: string | null; created_by?: string | null },
+  userId: string | null | undefined,
+): boolean {
+  return mayTouchLead(role, lead, userId) || (role === "salesperson" && Boolean(userId) && !lead.assigned_to);
+}
+
 export function mayTouchFollowUp(
   role: Role | null | undefined,
   followUp: { assigned_to?: string | null; created_by?: string | null },
