@@ -115,7 +115,7 @@ export function GoogleSheetsModal({ open, onClose, onSynced }: { open: boolean; 
 
   const toggleOff = async (l: SheetLink) => {
     const off = !l.off;
-    if (off && !window.confirm(`Turn off "${l.name}"? Its leads will not show anywhere in BI until you turn it on again. Nothing is deleted.`)) return;
+    if (off && !window.confirm(`Turn off "${l.name}"? Everyone in this sheet (old and new leads, matched by phone or e-mail) will not show anywhere in BI until you turn it on again. Nothing is deleted.`)) return;
     setBusy(`off:${l.id}`);
     try {
       const out = await api.patch<{ leads: number; unread: boolean }>(`/google-sheets/${l.id}`, { off });
@@ -199,7 +199,7 @@ export function GoogleSheetsModal({ open, onClose, onSynced }: { open: boolean; 
                         </a>
                       </div>
                       {l.off ? (
-                        <div className="text-xs font-medium text-amber-700">Off: {l.off_leads ? `its ${l.off_leads} lead${l.off_leads === 1 ? "" : "s"} do${l.off_leads === 1 ? "es" : ""} not show anywhere` : "no new rows come in"}</div>
+                        <div className="text-xs font-medium text-amber-700">Off: {l.off_leads ? `its ${l.off_leads} lead${l.off_leads === 1 ? "" : "s"} do${l.off_leads === 1 ? "es" : ""} not show anywhere` : "none of its people was found in the leads"}</div>
                       ) : <div className={`text-xs ${shown.r?.error ? "text-rose-700" : "text-ink-3"}`}>
                         {shown.at ? `Synced ${formatRelative(shown.at)}: ` : ""}{resultText(shown.r)}
                       </div>}

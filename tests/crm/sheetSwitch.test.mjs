@@ -1,4 +1,4 @@
-// Leads > Google Sheets: switching a sheet off hides exactly the leads that came from it.
+// Leads > Google Sheets: switching a sheet off hides everyone who is in it.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -25,7 +25,9 @@ const leads = [
   { id: 'long', external_id: LONG, email: null, phone: null },
   { id: 'short-same', external_id: '2', email: 'b@x.test', phone: null },
   { id: 'short-other', external_id: '3', email: 'someone@else.test', phone: '0000000009' },
-  { id: 'elsewhere', external_id: 'other-list-0001', email: 'a@x.test', phone: null },
+  { id: 'elsewhere', external_id: 'other-list-0001', email: 'A@x.test', phone: null },
+  { id: 'by-phone', external_id: null, email: null, phone: '+91 00000 00003' },
+  { id: 'nobody', external_id: null, email: null, phone: null },
 ];
 const CSV = `id,full_name,email,phone\n${LONG},A,a@x.test,\n2,B,B@x.test,\n3,C,c@x.test,0000000003\n`;
 
@@ -37,7 +39,7 @@ function ctxOf(sheet) {
       : (...a) => { if (k === 'in') rows = rows.filter((l) => a[1].includes(l[a[0]])); return q; }) });
     return q;
   };
-  return { calls, companyId: 'co', userId: 'u', role: 'owner', db: { from, rpc: async (name, args) => { calls.push([name, args]); return { data: 2, error: null }; } } };
+  return { calls, companyId: 'co', userId: 'u', role: 'owner', db: { from, rpc: async (name, args) => { calls.push([name, args]); return { data: /sheet/.test(name) ? 2 : [], error: null }; } } };
 }
 async function withFetch(answer, run) {
   const old = globalThis.fetch;
@@ -51,9 +53,16 @@ test('off: tells which leads are the sheet\'s, then switches', async () => {
   const ctx = ctxOf(sheet);
   const out = await withFetch(async () => new Response(CSV, { headers: { 'content-type': 'text/csv' } }), () => route('PATCH', '/google-sheets/:id')(ctx, req({ off: true })));
   assert.deepEqual(ctx.calls.map((c) => c[0]), ['crm_tag_sheet_leads', 'crm_switch_sheet']);
-  assert.deepEqual(ctx.calls[0][1].p_leads.sort(), ['long', 'short-same']);
+  assert.deepEqual(ctx.calls[0][1].p_leads.sort(), ['by-phone', 'elsewhere', 'long', 'short-same']);
   assert.equal(ctx.calls[1][1].p_off, true);
   assert.deepEqual([out.off, out.leads, out.unread], [true, 2, false]);
+});
+test('a sync marks only the leads its own rows brought in', async () => {
+  const ctx = ctxOf(sheet);
+  const out = await withFetch(async () => new Response(CSV, { headers: { 'content-type': 'text/csv' } }), () => route('POST', '/google-sheets/:id/sync')(ctx, req({})));
+  assert.equal(out.result.error, undefined);
+  const tag = ctx.calls.find((c) => c[0] === 'crm_tag_sheet_leads');
+  assert.deepEqual(tag[1].p_leads.sort(), ['long', 'short-same']);
 });
 test('off still works, and says so, when the sheet can no longer be read', async () => {
   const ctx = ctxOf(sheet);

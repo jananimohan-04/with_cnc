@@ -87,7 +87,7 @@ type Result = NonNullable<SheetLink['last_result']>;
 
 const readSheet = async (l: SheetLink) => parseCsv(await fetchSheet(l), `Google Sheet: ${l.name}`.slice(0, 300), { fingerprintPrefix: 'gs-' });
 
-/** The leads that came in from the rows of this sheet (a person who came from somewhere else first is not one of them). */
+/** The leads that came in from the rows of this sheet. */
 async function leadsOfSheet(ctx: Ctx, parsed: ParsedFile): Promise<string[]> {
   const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
   const rows = new Map<string, { email: string; phone: string }>();
@@ -111,21 +111,34 @@ async function leadsOfSheet(ctx: Ctx, parsed: ParsedFile): Promise<string[]> {
   return found;
 }
 
+/** Every lead of a person who is in this sheet: by the row's id, the e-mail or the phone, wherever the lead came from first. */
+async function peopleOfSheet(ctx: Ctx, parsed: ParsedFile): Promise<string[]> {
+  const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const emails = new Set(parsed.rows.map((r) => text(r.values.email).toLowerCase()).filter(Boolean));
+  const phones = new Set(parsed.rows.map((r) => phoneKey(r.values.phone)).filter(Boolean));
+  const found = new Set(await leadsOfSheet(ctx, parsed));
+  for (let at = 0; ; at += 1000) {
+    const data = must(await ctx.db.from(T.leads).select('id, email, phone').eq('company_id', ctx.companyId).is('deleted_at', null)
+      .order('id').range(at, at + 999)) as { id: string; email: string | null; phone: string | null }[];
+    for (const l of data) if (emails.has(text(l.email).toLowerCase()) || phones.has(phoneKey(l.phone))) found.add(l.id);
+    if (data.length < 1000) return [...found];
+  }
+}
+
 const NEEDS_UPDATE = 'Switching a sheet off needs its database update first (supabase/migrations/20270120000000_crm_sheet_switch.sql).';
 
 /** Tell the database which leads are this sheet's. */
-async function tagLeads(ctx: Ctx, l: SheetLink, parsed: ParsedFile): Promise<void> {
-  const leads = await leadsOfSheet(ctx, parsed);
+async function tagLeads(ctx: Ctx, l: SheetLink, leads: string[]): Promise<void> {
   if (!leads.length) return;
   const { error } = await ctx.db.rpc('crm_tag_sheet_leads', { p_company: ctx.companyId, p_link: l.id, p_leads: leads });
   if (error) fail(422, 'validation_error', /crm_tag_sheet_leads/.test(error.message || '') ? NEEDS_UPDATE : error.message);
 }
 
-/** Off: find the sheet's leads (also those of before) and hide them. On: show them again. */
+/** Off: find everyone who is in the sheet (also leads that were in BI before it) and hide them. On: show them again. */
 async function switchSheet(ctx: Ctx, l: SheetLink, off: boolean): Promise<{ leads: number; unread: boolean }> {
   let parsed: ParsedFile | null = null;
   if (off) { try { parsed = await readSheet(l); } catch { /* no longer shared: the leads known so far are hidden */ } }
-  if (parsed) await tagLeads(ctx, l, parsed);
+  if (parsed) await tagLeads(ctx, l, await peopleOfSheet(ctx, parsed));
   const { data, error } = await ctx.db.rpc('crm_switch_sheet', { p_company: ctx.companyId, p_link: l.id, p_off: off });
   if (error) fail(422, 'validation_error', /crm_switch_sheet/.test(error.message || '') ? NEEDS_UPDATE : error.message);
   return { leads: Number(data) || 0, unread: off && !parsed };
@@ -136,7 +149,7 @@ async function syncOne(ctx: Ctx, l: SheetLink): Promise<Result> {
   try {
     const parsed = await readSheet(l);
     const out = await syncSheetRows(ctx, parsed, `Google Sheet "${l.name}"`);
-    try { await tagLeads(ctx, l, parsed); } catch { /* the leads are in; the next sync tells it again */ }
+    try { await tagLeads(ctx, l, await leadsOfSheet(ctx, parsed)); } catch { /* the leads are in; the next sync tells it again */ }
     return { created: out.created, came_again: out.came_again, skipped: out.skipped + out.invalid, failed: out.failed.length, total: out.total };
   } catch (e) {
     return { created: 0, came_again: 0, skipped: 0, failed: 0, total: 0, error: (e as Error)?.message || 'The sheet could not be read.' };
