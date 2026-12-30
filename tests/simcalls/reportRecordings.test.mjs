@@ -29,7 +29,7 @@ test('the exact call when the report knows it, else every recording of that numb
 test('the server keeps the call of a line only when its phone number agrees', async () => {
   const calls = [['id-1', '+910000000001'], ['id-2', '+910000000002']].map(([id, number]) => ({ id, user_id: 'u', number, number_key: number.slice(-10), contact_name: '', direction: 'outgoing', started_at: '2026-12-30T05:00:00Z', duration_sec: 60, recording_path: 'x.m4a', transcript: 'Hello, please send the price list today.', transcript_summary: '' }));
   let saved;
-  const rows = { sim_calls: calls.map((c) => ({ ...c, company_id: 'co' })), company_users: [{ id: 'u', full_name: 'Caller A' }], crm_leads: [] };
+  const rows = { sim_calls: calls.map((c) => ({ ...c, company_id: 'co' })), company_users: [{ id: 'u', full_name: 'Caller A' }], crm_leads: calls.map((c) => ({ id: `lead-${c.id}`, full_name: 'Lead', phone: c.number })) };
   const from = (t) => {
     const q = new Proxy({}, { get: (_, k) => (k === 'then' ? (ok, no) => Promise.resolve({ data: rows[t] ?? null, error: null }).then(ok, no)
       : k === 'upsert' ? async (row) => { saved = row; return { error: null }; } : () => q) });

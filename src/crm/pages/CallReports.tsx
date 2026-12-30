@@ -1,8 +1,9 @@
 // CRM > Call Reports: what the tele-callers talked about on a day, short and easy to read.
+// Only calls with a lead's phone number count.
 // Made on the server from the SIM call transcripts (POST /api/simcalls/daily-report): recordings not yet turned into
 // text are transcribed first, then the day is summed up. A report is made every night by itself, and again on request;
 // today's report is refreshed when it is more than an hour old. Managers see every caller; others their own calls.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle, CalendarClock, ChevronLeft, ChevronRight, Clock, Flame, Lightbulb, Mic, PhoneCall, PhoneMissed,
   Printer, RefreshCw, Users,
@@ -10,6 +11,8 @@ import {
 import { supabase } from "@/lib/supabase";
 import { SIM_API } from "@/lib/simcalls/native";
 import { recordingsOf, type RecordedCall } from "@/lib/simcalls/reportCalls";
+import type { DayCall } from "@/lib/simcalls/leadCalls";
+import { LeadCallsCard } from "../components/LeadCallsCard";
 import { LineRecordings } from "../components/LineRecordings";
 import { PageHeader } from "../components/ui/pagebits";
 import { Button, Card, EmptyState, Skeleton } from "../components/ui/primitives";
@@ -73,32 +76,45 @@ export default function CallReports() {
   }, [date, scope]);
   useEffect(() => { if (activeView === "report") void load(false); }, [load, activeView]);
 
-  // the recorded calls of the day, to play beside each line (the database gives only the calls this person may see)
-  const [recorded, setRecorded] = useState<RecordedCall[]>([]);
+  // the calls of the day (the database gives only the ones this person may see): to play a recording beside each line
+  // and to count the leads that were called
+  const [dayCalls, setDayCalls] = useState<(DayCall & RecordedCall)[]>([]);
   const myId = bi.profile?.id;
+  const dayStart = new Date(`${date}T00:00:00+05:30`).toISOString();
+  const dayEnd = new Date(Date.parse(dayStart) + 86400000).toISOString();
   useEffect(() => {
-    setRecorded([]);
+    setDayCalls([]);
     if (activeView !== "report") return;
     let off = false;
-    const from = new Date(`${date}T00:00:00+05:30`);
-    let q = supabase.from("sim_calls").select("id, number, user_id, started_at, duration_sec, recording_path")
-      .gte("started_at", from.toISOString()).lt("started_at", new Date(from.getTime() + 86400000).toISOString())
-      .neq("recording_path", "").order("started_at").limit(1000);
-    if (scope === "mine" && myId) q = q.eq("user_id", myId);
-    void q.then(({ data: rows }) => { if (!off) setRecorded((rows ?? []) as unknown as RecordedCall[]); });
+    void (async () => {
+      const all: (DayCall & RecordedCall)[] = [];
+      for (let at = 0; ; at += 1000) {
+        let q = supabase.from("sim_calls").select("id, number, user_id, direction, started_at, duration_sec, recording_path")
+          .gte("started_at", dayStart).lt("started_at", dayEnd).order("started_at").order("id").range(at, at + 999);
+        if (scope === "mine" && myId) q = q.eq("user_id", myId);
+        const { data: rows } = await q;
+        all.push(...((rows ?? []) as unknown as (DayCall & RecordedCall)[]));
+        if ((rows ?? []).length < 1000) break;
+      }
+      if (!off) setDayCalls(all);
+    })();
     return () => { off = true; };
-  }, [activeView, date, scope, myId, data?.generated_at]);
+  }, [activeView, dayStart, dayEnd, scope, myId, data?.generated_at]);
+  const recorded = useMemo(() => dayCalls.filter((c) => c.recording_path), [dayCalls]);
+  const companyId = bi.company?.id ?? bi.profile?.active_company_id ?? bi.profile?.company_id;
 
   const rep = data?.report;
   const st = rep?.stats;
   const isToday = date === todayIst();
   const summaryOf = (name: string) => rep?.callers.find((c) => (c.name || "").trim().toLowerCase() === name.trim().toLowerCase())?.summary;
 
+  const leadsCard = companyId ? <LeadCallsCard companyId={companyId} end={dayEnd} calls={dayCalls} everyone={data?.everyone !== false && scope === "all"} myId={myId} myName={bi.profile?.full_name ?? undefined} /> : null;
+
   return (
     <div className="w-full space-y-3 print:space-y-2">
       <PageHeader
         title="Call Reports"
-        subtitle="What the tele-callers talked about, made from the call recordings every day"
+        subtitle="What the tele-callers talked about with the leads, every day"
         actions={(
           <div className="flex items-center gap-1.5 print:hidden">
             {canSeeCalls ? (
@@ -147,12 +163,15 @@ export default function CallReports() {
       {loading && !rep ? (
         <div className="grid gap-3 sm:grid-cols-3"><Skeleton className="h-24" /><Skeleton className="h-24" /><Skeleton className="h-24" /></div>
       ) : !rep ? null : st && st.calls === 0 ? (
-        <Card><EmptyState icon={<PhoneCall className="size-6" />} title="No calls on this day" description="Calls made from the company SIM with the Argus app show up here." /></Card>
+        <>
+          <Card><EmptyState icon={<PhoneCall className="size-6" />} title="No calls to leads on this day" description="Calls with a lead's phone number, made from the company SIM with the Argus app, show up here." /></Card>
+          {leadsCard}
+        </>
       ) : st ? (
         <>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
             {[
-              { label: "Calls", value: st.calls, Icon: PhoneCall, tone: "text-brand-700" },
+              { label: "Calls to leads", value: st.calls, Icon: PhoneCall, tone: "text-brand-700" },
               { label: "Talked", value: st.talked, Icon: Users, tone: "text-emerald-700" },
               { label: "Missed", value: st.missed, Icon: PhoneMissed, tone: "text-rose-600" },
               { label: "Minutes talked", value: st.minutes, Icon: Clock, tone: "text-violet-700" },
@@ -175,6 +194,8 @@ export default function CallReports() {
             <h2 className="mb-1 text-xs font-extrabold uppercase tracking-wide text-ink-3">The day in short</h2>
             <p className="text-[15px] leading-relaxed text-ink">{rep.overview}</p>
           </Card>
+
+          {leadsCard}
 
           <Card className="overflow-hidden">
             <h2 className="border-b border-line px-4 py-2.5 text-xs font-extrabold uppercase tracking-wide text-ink-3">Each tele-caller</h2>

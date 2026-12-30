@@ -19,6 +19,7 @@
 'use strict';
 const crypto = require('crypto');
 const { createClient } = require('@supabase/supabase-js');
+const { leadKey, onlyLeadCalls } = require('./leadNumbers.cjs');
 
 // formats the speech-to-text service accepts (the rest, e.g. AMR, cannot be turned into text yet)
 const TEXT_EXT = new Set(['m4a', 'mp3', 'mp4', 'wav', 'ogg', 'webm', 'mpeg', 'mpga', 'flac', 'oga', 'aac', 'opus']);
@@ -517,6 +518,7 @@ module.exports = function mountSimCalls(app, SB, deps = {}) {
 
   // ---------------------------------------------------------------- daily call report (CRM > Call Reports)
   // What the tele-callers talked about on one day, short and easy to read: made from the call transcripts.
+  // Only calls with the phone number of a CRM lead count; every other call on the phone is left out.
   // Calls with a recording but no transcript yet are turned into text first (as many as time allows).
   // The whole-company report is for managers (SIM Calls "Approve", or administrators); everyone else gets the
   // report of their own calls. Saved in sim_call_reports and made again every night (cron) and on request.
@@ -596,15 +598,31 @@ module.exports = function mountSimCalls(app, SB, deps = {}) {
   async function buildDailyReport(companyId, date, scopeUser, budgetMs, by) {
     const started = Date.now();
     const [from, to] = dayRange(date);
-    let q = db().from('sim_calls').select('id, user_id, number, number_key, contact_name, direction, started_at, duration_sec, recording_path, transcript, transcript_summary')
-      .eq('company_id', companyId).gte('started_at', from).lt('started_at', to).order('started_at').limit(400);
-    if (scopeUser) q = q.eq('user_id', scopeUser);
-    const { data: calls, error } = await q;
+    // read in pages: the database gives at most 1000 rows at a time
+    const readAll = async (page) => {
+      const rows = [];
+      for (let at = 0; ; at += 1000) {
+        const { data, error } = await page().order('id').range(at, at + 999);
+        if (error) return { data: null, error };
+        rows.push(...(data || []));
+        if ((data || []).length < 1000) return { data: rows, error: null };
+      }
+    };
+    const dayCalls = () => {
+      const q = db().from('sim_calls').select('id, user_id, number, number_key, contact_name, direction, started_at, duration_sec, recording_path, transcript, transcript_summary')
+        .eq('company_id', companyId).gte('started_at', from).lt('started_at', to).order('started_at');
+      return scopeUser ? q.eq('user_id', scopeUser) : q;
+    };
+    const [{ data: calls, error }, { data: leads, error: leadsErr }] = await Promise.all([
+      readAll(dayCalls),
+      readAll(() => db().from('crm_leads').select('id, full_name, organization, phone').eq('company_id', companyId).is('deleted_at', null).is('archived_at', null).lt('created_at', to)),
+    ]);
     if (error) {
       if (/transcript/.test(error.message)) throw new Error('Transcripts are not set up yet. Ask your administrator to run the SIM Calls transcripts update.');
       throw error;
     }
-    const list = calls || [];
+    if (leadsErr) throw leadsErr;
+    const { list, leadOf } = onlyLeadCalls(calls, leads);
     // the recordings not turned into text yet, newest first, while time allows
     for (const c of [...list].reverse()) {
       if (Date.now() - started > budgetMs) break;
@@ -612,17 +630,8 @@ module.exports = function mountSimCalls(app, SB, deps = {}) {
     }
 
     const userIds = [...new Set(list.map((c) => c.user_id).filter(Boolean))];
-    const keys = [...new Set(list.map((c) => c.number_key).filter(Boolean))];
-    const [{ data: people }, leadsRes] = await Promise.all([
-      userIds.length ? db().from('company_users').select('id, full_name, email').in('id', userIds) : { data: [] },
-      keys.length ? db().from('crm_leads').select('id, full_name, organization, phone').eq('company_id', companyId).is('deleted_at', null).limit(5000) : { data: [] },
-    ]);
+    const { data: people } = userIds.length ? await db().from('company_users').select('id, full_name, email').in('id', userIds) : { data: [] };
     const nameOf = new Map((people || []).map((p) => [p.id, p.full_name || p.email || 'Caller']));
-    const leadOf = new Map();
-    for (const l of (leadsRes && leadsRes.data) || []) {
-      const k = String(l.phone || '').replace(/\D/g, '').slice(-10);
-      if (k && keys.includes(k) && !leadOf.has(k)) leadOf.set(k, l);
-    }
 
     const talked = list.filter((c) => c.direction !== 'missed' && c.direction !== 'rejected' && c.duration_sec > 0);
     const withText = list.filter((c) => c.transcript && c.transcript !== '-');
@@ -646,7 +655,7 @@ module.exports = function mountSimCalls(app, SB, deps = {}) {
     let ai = null;
     if (withText.length) {
       const lines = withText.map((c, i) => {
-        const lead = leadOf.get(c.number_key);
+        const lead = leadOf.get(leadKey(c.number));
         const who = (lead && (lead.full_name || lead.organization)) || c.contact_name || 'Unknown';
         const head = `Call ${i + 1} | Caller: ${nameOf.get(c.user_id) || 'Unknown'} | Customer: ${who} | Phone: ${c.number} | ${c.direction} | ${Math.round(c.duration_sec / 60)} min | ${new Date(new Date(c.started_at).getTime() + IST_MS).toISOString().slice(11, 16)}`;
         const body = c.transcript_summary && c.transcript_summary.length > 40 ? c.transcript_summary : String(c.transcript).slice(0, 1500);
@@ -665,8 +674,8 @@ module.exports = function mountSimCalls(app, SB, deps = {}) {
       return c && last10(x.phone) && last10(x.phone) === last10(c.number) ? { ...x, call_id: c.id } : x;
     });
     const report = {
-      date, stats,
-      overview: ai ? String(ai.overview || '') : (list.length ? 'No call has been turned into text yet, so only the numbers are shown.' : 'No calls on this day.'),
+      date, stats, leads_only: true,
+      overview: ai ? String(ai.overview || '') : (list.length ? 'No call has been turned into text yet, so only the numbers are shown.' : 'No calls to leads on this day.'),
       callers: ai ? arr(ai.callers).slice(0, 30) : [],
       interested: ai ? withCall(ai.interested) : [],
       follow_ups: ai ? withCall(ai.follow_ups) : [],
@@ -705,7 +714,9 @@ module.exports = function mountSimCalls(app, SB, deps = {}) {
         if (error && /sim_call_reports/.test(error.message)) return fail(res, new Error('Call reports are not set up yet. Ask your administrator to run the call reports update (20270110000000_sim_call_reports.sql).'), 503);
         // today's report is made again when it is more than an hour old (calls keep coming in during the day)
         const stale = saved && date === istDate() && Date.now() - new Date(saved.generated_at).getTime() > 3600000;
-        if (saved && !stale) return res.json({ ok: true, everyone, manager: !!manager || me.role !== 'USER', ...saved });
+        // a report from before only leads were counted still holds every call, so it is made again
+        const allCalls = saved && !(saved.report && saved.report.leads_only);
+        if (saved && !stale && !allCalls) return res.json({ ok: true, everyone, manager: !!manager || me.role !== 'USER', ...saved });
         // an old day with no report saved: nothing more will come in, so it is made once
       }
       const made = await buildDailyReport(companyId, date, scopeUser, 35000, me.id);
