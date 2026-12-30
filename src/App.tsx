@@ -59,6 +59,7 @@ import { PartnerOrdersPage } from './pages/sales/PartnerOrdersPage';
 import { DeliveriesPage } from './pages/operations/OperationsPages';
 import { BalanceSheetPage } from './pages/accounts/BalanceSheetPage';
 import { OpeningBalancesPage } from './pages/accounts/OpeningBalancesPage';
+import { BudgetPage } from './pages/finance/BudgetPage';
 import { GuideCoach } from './components/GuideCoach';
 import { TeachingTour } from './components/TeachingTour';
 import { Copilot } from './components/Copilot';
@@ -401,6 +402,8 @@ function MainLayout() {
             <Route path="/accounts/profit-loss" element={<ProfitLossPage />} />
             <Route path="/accounts/money-flow" element={<MoneyFlowPage />} />
             <Route path="/accounts/balance-sheet" element={<BalanceSheetPage />} />
+            <Route path="/finance/budget" element={<BudgetPage view="plan" />} />
+            <Route path="/finance/budget-compare" element={<BudgetPage view="compare" />} />
             <Route path="/accounts/opening-balances" element={<OpeningBalancesPage />} />
 
             {/* Reports */}

@@ -324,6 +324,14 @@ export const PAGE_TEACHINGS: Record<string, { en: string; ta: string }> = {
     Export for auditing and reporting.`,
     ta: `Balance Sheet-க்கு வரவேற்கிறோம்!`
   },
+  '/finance/budget': {
+    en: `Welcome to Budget Planning! Choose a month and write what you plan to earn and spend in each account, then press Save.
+
+    "Copy last plan" and "Copy last actual" fill only the empty lines.
+
+    Open "Planned vs Actual" to see the plan beside the real figures of your books.`,
+    ta: `Budget Planning-க்கு வரவேற்கிறோம்!`
+  },
   '/accounts/opening-balances': {
     en: `Welcome to Opening Balances! Here you set starting balances for accounts.
     

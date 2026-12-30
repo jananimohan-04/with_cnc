@@ -91,6 +91,7 @@ const ALIASES: [RegExp, string][] = [
   [/\bopening balances?\b/, 'accounts/opening-balances'],
   [/\bledger\b/, 'accounts/ledger'],
   [/\btrial balance\b/, 'accounts/trial-balance'],
+  [/\bbudget/, 'finance/budget'],
   [/\bprofit\b/, 'accounts/profit-loss'],
   [/\bbalance sheet\b/, 'accounts/balance-sheet'],
   [/\binventory\b|\bstock\b/, 'inventory/stock'],

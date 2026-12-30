@@ -31,10 +31,10 @@ test('no menu is lost and none is there twice', () => {
   const pages = items.map((i) => i.page);
   assert.equal(new Set(pages).size, pages.length);
   assert.deepEqual(BEFORE.filter((p) => !pages.includes(p)), []);
-  assert.equal(pages.length, BEFORE.length + 3 + 5); // 3 Retail Store links in Marketing, 5 in Legal
+  assert.equal(pages.length, BEFORE.length + 3 + 5 + 1); // 3 Retail Store links in Marketing, 5 in Legal, Budget Planning
   // the approved diagram (docs/BI_SEGMENTS.png), with CRM as one menu in Marketing
   const count = Object.fromEntries(t.navSections.map((s) => [s.key, s.items.filter((i) => !i.mergedInto).length]));
-  assert.deepEqual(count, { marketing: 5, sales: 12, operations: 17, finance: 11, hr: 3, legal: 5, management: 9, chat: 2 });
+  assert.deepEqual(count, { marketing: 5, sales: 12, operations: 17, finance: 12, hr: 3, legal: 5, management: 9, chat: 2 });
 });
 
 test('7 segments and Chat & Support, each with its colour', () => {

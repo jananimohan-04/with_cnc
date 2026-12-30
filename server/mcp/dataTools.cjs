@@ -60,6 +60,7 @@ const TABLE_MENUS = [
   [/^clarity_/, ['clarity']],
   [/^mind_map/, ['mind-map']],
   [/^library_/, ['library']],
+  [/^budget_plans$/, ['budget-planning']],
   // legal_files has no line here (one table for four menus), so it is for administrators only
   [/^legal_agreements$/, ['legal-agreements']],
   [/^legal_documents$/, ['legal-documents']],
@@ -100,7 +101,7 @@ const ALSO = [[/tenant|compan|workspace|organi[sz]ation/, ['companies']], [/user
 const TABLES = `additional_external_lead_events additional_integration_logs additional_social_messages additional_social_metrics additional_social_posts
   additional_social_reviews bi_attendance_audit_logs bi_attendance_employees bi_attendance_kiosks bi_attendance_leaves bi_attendance_records
   bi_attendance_settings bi_chat_attachments bi_chat_calls bi_chat_conversations bi_chat_meeting_participants bi_chat_meetings
-  bi_chat_message_receipts bi_chat_messages bi_chat_notifications bi_chat_participants chart_of_accounts clarity_goals clarity_lines
+  bi_chat_message_receipts bi_chat_messages bi_chat_notifications bi_chat_participants budget_plans chart_of_accounts clarity_goals clarity_lines
   clarity_statements clarity_tasks cnc_bank_settings cnc_bank_transactions cnc_bom cnc_company_profiles cnc_cost_to_company cnc_costing_sheets
   cnc_customers cnc_dc_categories cnc_dc_processes cnc_deliveries cnc_disabled_modules cnc_drawing_versions cnc_enquiries
   cnc_goods_receipt_items cnc_goods_receipts cnc_invoice_items cnc_invoices cnc_inwards cnc_job_cards cnc_job_descriptions cnc_machines
