@@ -86,6 +86,10 @@ const LOST: Stage = {
   border: "!border-rose-300", head: "text-rose-900", card: "border-rose-300 bg-rose-50 hover:border-rose-500", tile: "from-rose-400 to-rose-600",
 };
 const ALL_STAGES = [...STAGES, LOST];
+/** The Leads column is always A to Z by name (the other columns keep the order set by dragging); same names: newest first. */
+const NAME_ORDER = new Intl.Collator("en", { sensitivity: "base", ignorePunctuation: true, numeric: true });
+const byName = (a: Lead, b: Lead) =>
+  NAME_ORDER.compare(a.full_name.trim(), b.full_name.trim()) || b.created_at.localeCompare(a.created_at);
 const stageOf = (status: LeadStatus) => ALL_STAGES.find((s) => s.statuses.includes(status)) ?? STAGES[0];
 
 /** In the Quotation / Invoice column each card is one of these; a click on the other one changes it. */
@@ -305,7 +309,7 @@ export default function Pipeline() {
   const columns = useMemo(() => {
     const map = new Map<StageKey, Lead[]>(ALL_STAGES.map((s) => [s.key, []]));
     for (const lead of board.data?.data ?? []) map.get(stageOf(lead.status).key)?.push(lead);
-    for (const list of map.values()) list.sort((a, b) => a.sort_order - b.sort_order);
+    for (const [key, list] of map) list.sort(key === "leads" ? byName : (a, b) => a.sort_order - b.sort_order);
     return map;
   }, [board.data]);
 
@@ -372,7 +376,7 @@ export default function Pipeline() {
       await takeLead(role, lead, user?.id ?? null);
       const updated = await api.post<Lead>(`/leads/${lead.id}/move`, {
         status,
-        sort_order: Number.isFinite(sort_order) && sort_order > 0 ? sort_order : undefined,
+        sort_order: target.key !== "leads" && Number.isFinite(sort_order) && sort_order > 0 ? sort_order : undefined,
       });
       putLead(updated);
       if (lead.status !== status) toast.success(`Moved to ${STATUS_LABELS[status]}`, lead.full_name);
@@ -445,6 +449,7 @@ export default function Pipeline() {
   /** A card dropped on (or sent to) a column. Inside its own column only the order changes. */
   const moveTo = (lead: Lead, target: Stage, index: number) => {
     if (stageOf(lead.status).key === target.key) {
+      if (target.key === "leads") return;   // always A to Z
       if (!mayTouchLead(role, lead, user?.id ?? null)) return;   // only sorting: that does not take the lead
       const list = columns.get(target.key) ?? [];
       const from = list.findIndex((l) => l.id === lead.id);
