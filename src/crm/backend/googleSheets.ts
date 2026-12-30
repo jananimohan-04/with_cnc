@@ -4,12 +4,15 @@
 // kept in external_id). A new row for someone already in (same e-mail or phone) does not make a second lead: that
 // lead is tagged "came again" with a note.
 //
+// A sheet can be switched Off: its leads then show nowhere in BI until it is On again. Each sync tells the database which
+// leads are the sheet's (crm_tag_sheet_leads); the hiding is done there (20270120000000_crm_sheet_switch.sql).
+//
 // The links live in crm_settings under the key 'google_sheets' (only CRM admins may change settings). Syncing needs the
 // import permission only; the last-sync note is saved when the person may write settings (best effort).
 
 import { can, PERMISSIONS } from '../lib/permissions';
 import { fail, must, nowIso, requirePerm, T, type Ctx, type Route } from './core';
-import { parseCsv, syncSheetRows } from './leads';
+import { parseCsv, phoneKey, syncSheetRows, type ParsedFile } from './leads';
 
 const KEY = 'google_sheets';
 /** how old a sheet's last sync must be before the automatic sync reads it again */
@@ -24,6 +27,10 @@ export interface SheetLink {
   published: boolean;
   gid: string;
   auto: boolean;
+  /** switched off: not read, and its leads show nowhere */
+  off?: boolean;
+  /** how many leads that hides */
+  off_leads?: number;
   created_at: string;
   created_by: string;
   last_synced_at: string | null;
@@ -78,12 +85,58 @@ async function fetchSheet(l: Pick<SheetLink, 'sheet_id' | 'published' | 'gid'>):
 
 type Result = NonNullable<SheetLink['last_result']>;
 
+const readSheet = async (l: SheetLink) => parseCsv(await fetchSheet(l), `Google Sheet: ${l.name}`.slice(0, 300), { fingerprintPrefix: 'gs-' });
+
+/** The leads that came in from the rows of this sheet (a person who came from somewhere else first is not one of them). */
+async function leadsOfSheet(ctx: Ctx, parsed: ParsedFile): Promise<string[]> {
+  const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const rows = new Map<string, { email: string; phone: string }>();
+  for (const r of parsed.rows) {
+    const who = { email: text(r.values.email).toLowerCase(), phone: phoneKey(r.values.phone) };
+    for (const id of [text(r.values.external_id), ...(r.alt_ids ?? [])]) if (id) rows.set(id, who);
+  }
+  const ids = [...rows.keys()];
+  const found: string[] = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const data = must(await ctx.db.from(T.leads).select('id, external_id, email, phone').eq('company_id', ctx.companyId)
+      .is('deleted_at', null).in('external_id', ids.slice(i, i + 100))) as { id: string; external_id: string; email: string | null; phone: string | null }[];
+    for (const l of data) {
+      const who = rows.get(l.external_id.trim());
+      // a short id (1, 2, 3 ...) can also be another list's: then the e-mail or phone must agree
+      const sure = l.external_id.trim().length >= 10
+        || (who?.email && who.email === text(l.email).toLowerCase()) || (who?.phone && who.phone === phoneKey(l.phone));
+      if (who && sure) found.push(l.id);
+    }
+  }
+  return found;
+}
+
+const NEEDS_UPDATE = 'Switching a sheet off needs its database update first (supabase/migrations/20270120000000_crm_sheet_switch.sql).';
+
+/** Tell the database which leads are this sheet's. */
+async function tagLeads(ctx: Ctx, l: SheetLink, parsed: ParsedFile): Promise<void> {
+  const leads = await leadsOfSheet(ctx, parsed);
+  if (!leads.length) return;
+  const { error } = await ctx.db.rpc('crm_tag_sheet_leads', { p_company: ctx.companyId, p_link: l.id, p_leads: leads });
+  if (error) fail(422, 'validation_error', /crm_tag_sheet_leads/.test(error.message || '') ? NEEDS_UPDATE : error.message);
+}
+
+/** Off: find the sheet's leads (also those of before) and hide them. On: show them again. */
+async function switchSheet(ctx: Ctx, l: SheetLink, off: boolean): Promise<{ leads: number; unread: boolean }> {
+  let parsed: ParsedFile | null = null;
+  if (off) { try { parsed = await readSheet(l); } catch { /* no longer shared: the leads known so far are hidden */ } }
+  if (parsed) await tagLeads(ctx, l, parsed);
+  const { data, error } = await ctx.db.rpc('crm_switch_sheet', { p_company: ctx.companyId, p_link: l.id, p_off: off });
+  if (error) fail(422, 'validation_error', /crm_switch_sheet/.test(error.message || '') ? NEEDS_UPDATE : error.message);
+  return { leads: Number(data) || 0, unread: off && !parsed };
+}
+
 /** Bring the sheet's new rows in as leads (a person already in is marked "came again" instead of added twice). */
 async function syncOne(ctx: Ctx, l: SheetLink): Promise<Result> {
   try {
-    const bytes = await fetchSheet(l);
-    const parsed = parseCsv(bytes, `Google Sheet: ${l.name}`.slice(0, 300), { fingerprintPrefix: 'gs-' });
+    const parsed = await readSheet(l);
     const out = await syncSheetRows(ctx, parsed, `Google Sheet "${l.name}"`);
+    try { await tagLeads(ctx, l, parsed); } catch { /* the leads are in; the next sync tells it again */ }
     return { created: out.created, came_again: out.came_again, skipped: out.skipped + out.invalid, failed: out.failed.length, total: out.total };
   } catch (e) {
     return { created: 0, came_again: 0, skipped: 0, failed: 0, total: 0, error: (e as Error)?.message || 'The sheet could not be read.' };
@@ -139,7 +192,7 @@ export const googleSheetRoutes: Route[] = [
     handler: async (ctx, req) => {
       requirePerm(ctx, PERMISSIONS.LEAD_IMPORT, 'Your role cannot import leads.');
       const auto = req.query.get('auto') === '1';
-      const links = (await loadLinks(ctx)).filter((l) => !auto || (l.auto && (!l.last_synced_at || Date.now() - Date.parse(l.last_synced_at) >= AUTO_SYNC_MS - 15_000)));
+      const links = (await loadLinks(ctx)).filter((l) => !l.off && (!auto || (l.auto && (!l.last_synced_at || Date.now() - Date.parse(l.last_synced_at) >= AUTO_SYNC_MS - 15_000))));
       const results = new Map<string, Result>();
       for (const l of links) results.set(l.id, await syncOne(ctx, l));
       await noteResults(ctx, results);
@@ -152,6 +205,7 @@ export const googleSheetRoutes: Route[] = [
       requirePerm(ctx, PERMISSIONS.LEAD_IMPORT, 'Your role cannot import leads.');
       const link = (await loadLinks(ctx)).find((l) => l.id === req.params.id);
       if (!link) fail(404, 'not_found', 'That sheet is no longer connected.');
+      if ((link as SheetLink).off) fail(409, 'conflict', 'This sheet is off. Turn it on first.');
       const result = await syncOne(ctx, link as SheetLink);
       await noteResults(ctx, new Map([[(link as SheetLink).id, result]]));
       return { result };
@@ -164,6 +218,10 @@ export const googleSheetRoutes: Route[] = [
       const links = await loadLinks(ctx);
       const i = links.findIndex((l) => l.id === req.params.id);
       if (i < 0) fail(404, 'not_found', 'That sheet is no longer connected.');
+      if (typeof req.body?.off === 'boolean') {
+        const done = await switchSheet(ctx, links[i], req.body.off);
+        return { ...links[i], off: req.body.off, off_leads: req.body.off ? done.leads : 0, ...done };
+      }
       const next = { ...links[i] };
       if (typeof req.body?.auto === 'boolean') next.auto = req.body.auto;
       if (typeof req.body?.name === 'string' && req.body.name.trim()) next.name = req.body.name.trim().slice(0, 120);
@@ -178,7 +236,10 @@ export const googleSheetRoutes: Route[] = [
     handler: async (ctx, req) => {
       requirePerm(ctx, PERMISSIONS.SETTINGS_MANAGE, 'Only a CRM admin can disconnect a sheet.');
       const links = await loadLinks(ctx);
-      if (!links.some((l) => l.id === req.params.id)) fail(404, 'not_found', 'That sheet is no longer connected.');
+      const link = links.find((l) => l.id === req.params.id);
+      if (!link) fail(404, 'not_found', 'That sheet is no longer connected.');
+      // otherwise its leads would stay hidden with no switch left to bring them back
+      if (link?.off) fail(409, 'conflict', 'This sheet is off, so its leads are hidden. Turn it on first, then disconnect it.');
       await saveLinks(ctx, links.filter((l) => l.id !== req.params.id));
       return { id: req.params.id, deleted: true };
     },

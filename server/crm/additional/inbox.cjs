@@ -12,6 +12,7 @@
  * Owners, admins, both managers see everything; a salesperson sees conversations assigned to them or to nobody.
  */
 'use strict';
+const { hiddenLeads } = require('../sheetOff.cjs');
 
 const INBOX_ROLES = ['owner', 'admin', 'manager', 'marketing', 'salesperson'];
 const ASSIGN_ROLES = ['owner', 'admin', 'manager', 'marketing'];
@@ -87,7 +88,7 @@ module.exports = function mountChannelInbox(app, ctx, adapters) {
       let lead = null;
       if (leadId) {
         const { data } = await db().from('crm_leads').select('id, full_name, status, phone, email').eq('id', leadId).eq('company_id', me.companyId).limit(1);
-        lead = data && data[0] ? data[0] : null;
+        lead = data && data[0] && !(await hiddenLeads(db(), me.companyId)).has(data[0].id) ? data[0] : null;
       }
       const a = adapters[provider];
       const { data: connRows } = await db().from('additional_social_connections').select('status, scopes, approved_capabilities').eq('company_id', me.companyId).eq('provider', provider).limit(1);
@@ -191,13 +192,15 @@ module.exports = function mountChannelInbox(app, ctx, adapters) {
       const keys = Object.keys(R.PROVIDERS);
       const c = me.companyId;
 
-      const [leads, msgs, posts, metrics, conns] = await Promise.all([
-        db().from('crm_leads').select('source, status, created_at').eq('company_id', c).in('source', keys).is('deleted_at', null).gte('created_at', sinceIso).limit(20000).then(must),
+      const [allLeads, msgs, posts, metrics, conns, hidden] = await Promise.all([
+        db().from('crm_leads').select('id, source, status, created_at').eq('company_id', c).in('source', keys).is('deleted_at', null).gte('created_at', sinceIso).limit(20000).then(must),
         db().from('additional_social_messages').select('provider, conversation_id, direction, sent_at').eq('company_id', c).gte('sent_at', sinceIso).order('sent_at', { ascending: true }).limit(20000).then(must),
         db().from('additional_social_posts').select('id, provider, body, url, status, published_at, created_at').eq('company_id', c).gte('created_at', sinceIso).limit(5000).then(must),
         db().from('additional_social_metrics').select('provider, object_type, object_id, metric_date, metrics').eq('company_id', c).gte('metric_date', sinceDay).limit(20000).then(must),
         db().from('additional_social_connections').select('provider, status, external_account_name, last_sync_at').eq('company_id', c).then(must),
+        hiddenLeads(db(), c),
       ]);
+      const leads = (allLeads || []).filter((l) => !hidden.has(l.id)); // not those of a switched-off Google Sheet
 
       // website-form leads that came through a tracked link in a post (utm_source = channel, utm_content = post id)
       let tracked = [];

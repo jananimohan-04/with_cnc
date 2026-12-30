@@ -20,6 +20,7 @@
 const crypto = require('crypto');
 const { createClient } = require('@supabase/supabase-js');
 const { leadKey, onlyLeadCalls } = require('./leadNumbers.cjs');
+const { hiddenLeads } = require('../crm/sheetOff.cjs');
 
 // formats the speech-to-text service accepts (the rest, e.g. AMR, cannot be turned into text yet)
 const TEXT_EXT = new Set(['m4a', 'mp3', 'mp4', 'wav', 'ogg', 'webm', 'mpeg', 'mpga', 'flac', 'oga', 'aac', 'opus']);
@@ -613,16 +614,17 @@ module.exports = function mountSimCalls(app, SB, deps = {}) {
         .eq('company_id', companyId).gte('started_at', from).lt('started_at', to).order('started_at');
       return scopeUser ? q.eq('user_id', scopeUser) : q;
     };
-    const [{ data: calls, error }, { data: leads, error: leadsErr }] = await Promise.all([
+    const [{ data: calls, error }, { data: leads, error: leadsErr }, hidden] = await Promise.all([
       readAll(dayCalls),
       readAll(() => db().from('crm_leads').select('id, full_name, organization, phone').eq('company_id', companyId).is('deleted_at', null).is('archived_at', null).lt('created_at', to)),
+      hiddenLeads(db(), companyId),
     ]);
     if (error) {
       if (/transcript/.test(error.message)) throw new Error('Transcripts are not set up yet. Ask your administrator to run the SIM Calls transcripts update.');
       throw error;
     }
     if (leadsErr) throw leadsErr;
-    const { list, leadOf } = onlyLeadCalls(calls, leads);
+    const { list, leadOf } = onlyLeadCalls(calls, leads.filter((l) => !hidden.has(l.id)));
     // the recordings not turned into text yet, newest first, while time allows
     for (const c of [...list].reverse()) {
       if (Date.now() - started > budgetMs) break;

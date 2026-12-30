@@ -26,6 +26,7 @@
  */
 'use strict';
 const crypto = require('crypto');
+const { hiddenLeads } = require('./sheetOff.cjs');
 const fernet = require('./fernet.cjs');
 const P = require('./providers.cjs');
 const metaPage = require('./metaPage.cjs');
@@ -962,12 +963,14 @@ module.exports = function mountCrm(app, SB, mailer) {
     const endToday = new Date(startToday.getTime() + 86400000);
     const since = new Date(startToday.getTime() - 30 * 86400000);
     const { data, error } = await db().from('crm_follow_ups')
-      .select('company_id, assigned_to, created_by, scheduled_at')
+      .select('company_id, lead_id, assigned_to, created_by, scheduled_at')
       .eq('status', 'pending').gte('scheduled_at', since.toISOString()).lt('scheduled_at', endToday.toISOString())
       .limit(20000);
     if (error) throw new Error(error.message);
+    const hidden = await hiddenLeads(db()); // leads of a switched-off Google Sheet
     const groups = new Map();
     for (const f of data || []) {
+      if (hidden.has(f.lead_id)) continue;
       const user = f.assigned_to || f.created_by;
       if (!user) continue;
       const key = f.company_id + '|' + user;

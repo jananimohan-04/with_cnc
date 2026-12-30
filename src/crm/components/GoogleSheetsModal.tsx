@@ -16,6 +16,8 @@ interface SheetLink {
   name: string;
   url: string;
   auto: boolean;
+  off?: boolean;
+  off_leads?: number;
   last_synced_at: string | null;
   last_result: SyncResult | null;
 }
@@ -111,6 +113,24 @@ export function GoogleSheetsModal({ open, onClose, onSynced }: { open: boolean; 
     }
   };
 
+  const toggleOff = async (l: SheetLink) => {
+    const off = !l.off;
+    if (off && !window.confirm(`Turn off "${l.name}"? Its leads will not show anywhere in BI until you turn it on again. Nothing is deleted.`)) return;
+    setBusy(`off:${l.id}`);
+    try {
+      const out = await api.patch<{ leads: number; unread: boolean }>(`/google-sheets/${l.id}`, { off });
+      const count = `${out.leads} lead${out.leads === 1 ? "" : "s"}`;
+      if (out.unread) toast.error(`${l.name} is off: ${count} hidden`, "Google did not give the sheet out, so some older leads of it may still show. Share the sheet again, then turn it on and off once.");
+      else toast.success(off ? `${l.name} is off: ${count} hidden` : `${l.name} is on: ${count} shown again`);
+      onSynced();
+      await load();
+    } catch (e) {
+      toast.fromError(e, "Could not switch the sheet.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const disconnect = async (l: SheetLink) => {
     if (!window.confirm(`Disconnect "${l.name}"? Leads already brought in from it stay.`)) return;
     try {
@@ -172,27 +192,39 @@ export function GoogleSheetsModal({ open, onClose, onSynced }: { open: boolean; 
                   <li key={l.id} className="flex flex-col gap-2 p-2.5 sm:flex-row sm:items-center">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 font-semibold">
-                        <Sheet className="size-4 text-emerald-600" aria-hidden />
-                        <span className="truncate">{l.name}</span>
+                        <Sheet className={`size-4 ${l.off ? "text-ink-3" : "text-emerald-600"}`} aria-hidden />
+                        <span className={`truncate ${l.off ? "text-ink-3" : ""}`}>{l.name}</span>
                         <a href={l.url} target="_blank" rel="noreferrer" className="text-ink-3 hover:text-ink" title="Open the sheet">
                           <ExternalLink className="size-3.5" aria-hidden />
                         </a>
                       </div>
-                      <div className={`text-xs ${shown.r?.error ? "text-rose-700" : "text-ink-3"}`}>
+                      {l.off ? (
+                        <div className="text-xs font-medium text-amber-700">Off: {l.off_leads ? `its ${l.off_leads} lead${l.off_leads === 1 ? "" : "s"} do${l.off_leads === 1 ? "es" : ""} not show anywhere` : "no new rows come in"}</div>
+                      ) : <div className={`text-xs ${shown.r?.error ? "text-rose-700" : "text-ink-3"}`}>
                         {shown.at ? `Synced ${formatRelative(shown.at)}: ` : ""}{resultText(shown.r)}
-                      </div>
+                      </div>}
                     </div>
-                    <label className={`flex items-center gap-1.5 text-xs ${isAdmin ? "cursor-pointer" : "opacity-60"}`} title="Bring new rows in every 5 minutes">
-                      <input type="checkbox" checked={l.auto} disabled={!isAdmin} onChange={() => void toggleAuto(l)} />
+                    <label className={`flex items-center gap-1.5 text-xs ${isAdmin && !l.off ? "cursor-pointer" : "opacity-60"}`} title="Bring new rows in every 5 minutes">
+                      <input type="checkbox" checked={l.auto && !l.off} disabled={!isAdmin || l.off} onChange={() => void toggleAuto(l)} />
                       Auto sync
                     </label>
-                    <Button size="sm" variant="secondary" loading={busy === l.id} onClick={() => void syncOne(l)} icon={<RefreshCw className="size-3.5" aria-hidden />}>
+                    <Button size="sm" variant="secondary" loading={busy === l.id} disabled={l.off} onClick={() => void syncOne(l)} icon={<RefreshCw className="size-3.5" aria-hidden />}>
                       Sync now
                     </Button>
                     {isAdmin ? (
                       <Button size="sm" variant="ghost" onClick={() => void disconnect(l)} title="Disconnect" icon={<Trash2 className="size-3.5 text-rose-600" aria-hidden />}>
                         <span className="sr-only">Disconnect</span>
                       </Button>
+                    ) : null}
+                    {isAdmin ? (
+                      <button type="button" role="switch" aria-checked={!l.off} aria-label={`${l.name}: show its leads`} disabled={busy === `off:${l.id}`} onClick={() => void toggleOff(l)}
+                        title={l.off ? "Turn on: its leads show again" : "Turn off: its leads show nowhere in BI"}
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-2 disabled:opacity-50">
+                        <span className={`relative h-5 w-9 rounded-full transition-colors ${l.off ? "bg-slate-300" : "bg-emerald-500"}`}>
+                          <span className={`absolute left-0.5 top-0.5 size-4 rounded-full bg-white shadow transition-transform ${l.off ? "" : "translate-x-4"}`} />
+                        </span>
+                        <span className="w-6 text-left">{busy === `off:${l.id}` ? "…" : l.off ? "Off" : "On"}</span>
+                      </button>
                     ) : null}
                   </li>
                 );
