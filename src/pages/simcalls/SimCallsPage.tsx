@@ -9,6 +9,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { exportCsv } from '@/lib/reportExport';
 import { missingSimTable, SIM_API, simCallsAvailable, simNative, simTitle, type SimStatus } from '@/lib/simcalls/native';
+import { callTotals, numberKey, onePerNumber } from '@/lib/simcalls/callCounts';
 import { SIM_SYNCED_EVENT, SimSetup } from './SimSetup';
 import { CallDetail, REC_BADGE, RecordingSteps, type RecState } from './CallDetail';
 import { analyseRecording, RecordingCheck } from './RecordingCheck';
@@ -68,6 +69,8 @@ export function SimCallsPage({ embedded = false }: { embedded?: boolean } = {}) 
   const [q, setQ] = useState('');
   const [dir, setDir] = useState('');
   const [person, setPerson] = useState('');
+  const [kept, setKept] = useState<'' | 'recorded' | 'transcript' | 'none'>('');   // recorded calls, calls with a transcript, calls without a recording
+  const [unique, setUnique] = useState(false);   // one row per phone number, and the boxes count numbers
   const [tab, setTab] = useState<'calls' | 'shared' | 'phones' | 'recording'>('calls');
   const [detail, setDetail] = useState<SimCall | null>(null);
   const [shared, setShared] = useState<SharedRow[]>([]);
@@ -209,18 +212,29 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
   // phones whose answered calls are not coming with recordings, explained per phone
   const recProblems = useMemo(() => analyseRecording(lines, calls), [lines, calls]);
 
-  const rows = calls.filter((c) => {
+  // a call whose saved text turned out empty has no transcript to show, so it is not counted as one
+  const hasTranscript = (c: SimCall) => !!c.transcript_at && texts.get(c.id)?.t !== '';
+  const matched = calls.filter((c) => {
     if (!isManager && profile?.id && c.user_id && c.user_id !== profile.id) return false;
     if (dir && c.direction !== dir) return false;
     if (person && c.user_id !== person) return false;
+    if (kept === 'recorded' && !c.recording_path) return false;
+    if (kept === 'none' && c.recording_path) return false;
+    if (kept === 'transcript' && !hasTranscript(c)) return false;
     const s = q.trim().toLowerCase();
     if (!s) return true;
     const digits = s.replace(/\D/g, '');
     return c.contact_name.toLowerCase().includes(s) || (digits.length >= 3 && c.number.replace(/\D/g, '').includes(digits));
   });
 
+  const byNumber = unique ? onePerNumber(matched) : null;
+  const rows = byNumber ? byNumber.rows : matched;
+  const timesOf = (c: SimCall) => byNumber?.times.get(c.id) ?? 1;
+  /** Every call of one number, from its "3 calls" button. */
+  const showNumber = (c: SimCall) => { setUnique(false); setQ(numberKey(c)); };
+
   // fetch the saved text of the recorded calls on screen (in parts, newest first)
-  const needText = rows.filter((c) => c.transcript_at && !texts.has(c.id)).slice(0, 300).map((c) => c.id).join(',');
+  const needText = matched.filter((c) => c.transcript_at && !texts.has(c.id)).slice(0, 300).map((c) => c.id).join(',');
   useEffect(() => {
     if (!needText) return;
     let live = true;
@@ -240,18 +254,12 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
     })();
     return () => { live = false; };
   }, [needText]);
-  const totals = useMemo(() => ({
-    all: rows.length,
-    incoming: rows.filter((r) => r.direction === 'incoming').length,
-    outgoing: rows.filter((r) => r.direction === 'outgoing').length,
-    missed: rows.filter((r) => r.direction === 'missed' || r.direction === 'rejected').length,
-    talk: rows.reduce((a, r) => a + (r.duration_sec || 0), 0),
-  }), [rows]);
+  const totals = callTotals(matched, unique, hasTranscript);
   const callers = useMemo(() => [...new Set(calls.map((c) => c.user_id).filter(Boolean) as string[])], [calls]);
 
   const exportRows = () => exportCsv(`sim-calls-${new Date().toISOString().slice(0, 10)}`, [
-    ['Date & time', 'Person', 'Company SIM', 'Type', 'Number', 'Name', 'Duration (s)'],
-    ...rows.map((c) => { const l = lineOf.get(c.line_id); return [new Date(c.started_at).toLocaleString('en-IN'), nameOf(c.user_id), l ? (l.phone_number || simTitle({ slot: l.sim_slot, carrier: l.carrier, label: l.sim_label, number: '' })) : '', DIR[c.direction]?.label ?? c.direction, c.number, c.contact_name, c.duration_sec]; }),
+    ['Date & time', 'Person', 'Company SIM', 'Type', 'Number', 'Name', 'Duration (s)', 'Recorded', 'Transcript', ...(unique ? ['Calls with this number'] : [])],
+    ...rows.map((c) => { const l = lineOf.get(c.line_id); return [new Date(c.started_at).toLocaleString('en-IN'), nameOf(c.user_id), l ? (l.phone_number || simTitle({ slot: l.sim_slot, carrier: l.carrier, label: l.sim_label, number: '' })) : '', DIR[c.direction]?.label ?? c.direction, c.number, c.contact_name, c.duration_sec, c.recording_path ? 'Yes' : 'No', hasTranscript(c) ? 'Yes' : 'No', ...(unique ? [timesOf(c)] : [])]; }),
   ]);
 
   const saveSettings = async () => {
@@ -270,8 +278,8 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
 
   return (
     <div className={embedded ? "space-y-4" : "p-3 lg:p-6 space-y-4"}>
-      {/* one line: title, the five counts, tab buttons, Refresh (wraps on small screens) */}
-      <div className="flex flex-wrap xl:flex-nowrap items-center gap-2">
+      {/* title, tab buttons, Refresh; the counts are in their own line below, so no number is cut off */}
+      <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-2 min-w-0 shrink-0" title={`Calls on company SIMs, saved from the mobile app${isManager ? ' (whole company)' : ' (your calls)'}`}>
           <div className="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center"><Smartphone size={18} /></div>
           <div>
@@ -279,16 +287,8 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
             <p className="text-[11px] text-slate-500 leading-tight">{isManager ? 'Whole company' : 'Your calls'}</p>
           </div>
         </div>
-        <div className="order-last xl:order-none basis-full xl:basis-auto xl:flex-1 grid grid-cols-5 gap-1.5 sm:gap-2 min-w-0">
-          {[['Calls', totals.all, 'text-slate-800'], ['In', totals.incoming, 'text-emerald-700'], ['Out', totals.outgoing, 'text-sky-700'], ['Missed', totals.missed, 'text-rose-700'], ['Talk', fmtDur(totals.talk), 'text-indigo-700']].map(([l, v, c]) => (
-            <div key={l as string} className="rounded-xl bg-white border border-slate-200 px-1 sm:px-3 py-1.5 shadow-sm flex flex-col sm:flex-row sm:items-baseline sm:gap-2 text-center sm:text-left min-w-0">
-              <div className="text-[10px] sm:text-[11px] font-semibold text-slate-500 uppercase truncate">{l}</div>
-              <div className={`text-base sm:text-lg font-bold truncate ${c}`}>{v}</div>
-            </div>
-          ))}
-        </div>
         {(isManager || shared.length > 0 || recProblems.length > 0) && (
-          <div className="flex gap-1 overflow-x-auto shrink-0">
+          <div className="order-last sm:order-none basis-full sm:basis-auto flex gap-1 overflow-x-auto max-w-full sm:ml-auto">
             {(['calls', 'shared', 'phones', 'recording'] as const)
               .filter((t) => (t !== 'phones' || isManager) && (t !== 'recording' || isManager || recProblems.length > 0))
               .map((t) => (
@@ -299,7 +299,30 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
               ))}
           </div>
         )}
-        <button onClick={() => { setLoading(true); void load(); }} className="ml-auto xl:ml-0 h-9 px-3 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 flex items-center gap-1.5 shrink-0" aria-label="Refresh"><RefreshCw size={14} /><span className="hidden sm:inline">Refresh</span></button>
+        <button onClick={() => { setLoading(true); void load(); }} className="ml-auto sm:ml-0 h-9 px-3 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 flex items-center gap-1.5 shrink-0" aria-label="Refresh"><RefreshCw size={14} /><span className="hidden sm:inline">Refresh</span></button>
+      </div>
+
+      {/* the counts follow every filter below; Recorded and Transcript also filter the list when pressed */}
+      <div className="grid grid-cols-4 lg:grid-cols-7 gap-1.5 sm:gap-2">
+        {([
+          { l: unique ? 'Numbers' : 'Calls', v: totals.all, c: 'text-slate-800' },
+          { l: 'In', v: totals.incoming, c: 'text-emerald-700' },
+          { l: 'Out', v: totals.outgoing, c: 'text-sky-700' },
+          { l: 'Missed', v: totals.missed, c: 'text-rose-700' },
+          { l: 'Recorded', v: totals.recorded, c: 'text-violet-700', k: 'recorded' },
+          { l: 'Transcript', v: totals.transcript, c: 'text-teal-700', k: 'transcript' },
+          { l: 'Talk', v: fmtDur(totals.talk), c: 'text-indigo-700' },
+        ] as { l: string; v: string | number; c: string; k?: 'recorded' | 'transcript' }[]).map(({ l, v, c, k }) => {
+          const on = !!k && kept === k;
+          const cls = `rounded-xl bg-white border px-1 sm:px-3 py-1.5 shadow-sm flex flex-col sm:flex-row sm:items-baseline sm:gap-2 text-center sm:text-left min-w-0 ${on ? 'border-indigo-500 ring-1 ring-indigo-500' : 'border-slate-200'}`;
+          const inside = <>
+            <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 uppercase truncate">{l}</span>
+            <span className={`text-base sm:text-lg font-bold whitespace-nowrap ${c}`}>{v}</span>
+          </>;
+          return k
+            ? <button key={l} type="button" aria-pressed={on} onClick={() => { setKept(on ? '' : k); setTab('calls'); }} title={on ? 'Show all calls again' : `Show only calls with a ${k === 'recorded' ? 'recording' : 'transcript'}`} className={`${cls} hover:border-indigo-400`}>{inside}</button>
+            : <div key={l} className={cls}>{inside}</div>;
+        })}
       </div>
 
       {simCallsAvailable() && <ThisPhone onChange={() => void load()} />}
@@ -341,8 +364,11 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or number" className="w-full h-9 rounded-lg border border-slate-300 pl-8 pr-2 text-sm" />
             </div>
-            <select value={range} onChange={(e) => setRange(e.target.value)} className="flex-1 sm:flex-none h-9 rounded-lg border border-slate-300 px-2 text-xs" aria-label="Period">{RANGES.map((r) => <option key={r.k} value={r.k}>{r.label}</option>)}</select>
+            <button type="button" aria-pressed={range === 'today'} onClick={() => setRange(range === 'today' ? '7' : 'today')} className={`h-9 px-3 rounded-lg border text-xs font-semibold whitespace-nowrap ${range === 'today' ? 'bg-indigo-600 border-indigo-600 text-white' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}`}>Today</button>
+            <button type="button" aria-pressed={unique} onClick={() => setUnique(!unique)} title="Count and show each phone number only once" className={`h-9 px-3 rounded-lg border text-xs font-semibold whitespace-nowrap ${unique ? 'bg-indigo-600 border-indigo-600 text-white' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}`}>No duplicate numbers</button>
+            <select value={range} onChange={(e) => setRange(e.target.value)} className="flex-1 sm:flex-none h-9 rounded-lg border border-slate-300 px-2 text-xs" aria-label="Period"><option value="today" hidden>Other days</option>{RANGES.filter((r) => r.k !== 'today').map((r) => <option key={r.k} value={r.k}>{r.label}</option>)}</select>
             <select value={dir} onChange={(e) => setDir(e.target.value)} className="flex-1 sm:flex-none h-9 rounded-lg border border-slate-300 px-2 text-xs" aria-label="Type"><option value="">All types</option>{Object.entries(DIR).map(([k, d]) => <option key={k} value={k}>{d.label}</option>)}</select>
+            <select value={kept} onChange={(e) => setKept(e.target.value as typeof kept)} className="flex-1 sm:flex-none h-9 rounded-lg border border-slate-300 px-2 text-xs" aria-label="Recording and transcript"><option value="">Recorded or not</option><option value="recorded">Recorded</option><option value="transcript">With transcript</option><option value="none">Not recorded</option></select>
             {isManager && <select value={person} onChange={(e) => setPerson(e.target.value)} className="flex-1 sm:flex-none h-9 rounded-lg border border-slate-300 px-2 text-xs" aria-label="Person"><option value="">Everyone</option>{callers.map((id) => <option key={id} value={id}>{nameOf(id)}</option>)}</select>}
             {canExport && <button onClick={exportRows} className="h-9 px-3 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50">Export</button>}
             {autoLeft > 0 && <span title="Recorded calls are written out one by one while this page is open" className="h-9 px-3 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-semibold flex items-center gap-1.5"><Loader2 size={13} className="animate-spin" />Writing transcripts · {autoLeft} left</span>}
@@ -350,7 +376,7 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
           {/* phones: one compact row per call */}
           <div className="sm:hidden divide-y divide-slate-100">
             {loading && <div className="py-10 text-center text-slate-400"><Loader2 size={18} className="inline animate-spin" /></div>}
-            {!loading && !rows.length && <div className="px-3 py-10 text-center text-xs text-slate-400">No calls in this period. A call shows here a few seconds after it ends.</div>}
+            {!loading && !rows.length && <div className="px-3 py-10 text-center text-xs text-slate-400">{calls.length ? 'No calls match these filters' : 'No calls in this period'}. A call shows here a few seconds after it ends.</div>}
             {!loading && rows.map((c) => {
               const d = DIR[c.direction] ?? DIR.unknown;
               return (
@@ -361,7 +387,7 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
                       <div className="text-sm font-semibold text-slate-800 truncate">{c.contact_name || c.number || 'Private number'}</div>
                       <div className="text-[11px] text-slate-500 truncate">{[c.contact_name ? c.number : '', d.label, fmtDur(c.duration_sec), isManager ? nameOf(c.user_id) : ''].filter(Boolean).join(' · ')}</div>
                     </button>
-                    <div className="text-[11px] text-slate-400 text-right whitespace-nowrap">{fmtTime(c.started_at)}</div>
+                    <div className="text-[11px] text-slate-400 text-right whitespace-nowrap">{fmtTime(c.started_at)}{timesOf(c) > 1 && <div><button type="button" onClick={() => showNumber(c)} title="Show every call of this number" className="mt-1 rounded-full bg-indigo-50 text-indigo-700 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap">{timesOf(c)} calls</button></div>}</div>
                     {c.recording_path && <PlayRecording path={c.recording_path} playing={play?.id === c.id} onPlay={(url) => setPlay(url ? { id: c.id, url } : null)} />}
                     {c.recording_path && !texts.get(c.id)?.t && <button onClick={() => setDetail(c)} className={`p-2 rounded-full shrink-0 ${c.transcript_at ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`} aria-label="Transcript and share">{autoId === c.id ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />}</button>}
                     {isSuperAdmin && <button onClick={() => void deleteCall(c)} className="p-2 rounded-full bg-rose-50 text-rose-600 shrink-0" aria-label="Delete call"><Trash2 size={14} /></button>}
@@ -392,7 +418,7 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
               </thead>
               <tbody>
                 {loading && <tr><td colSpan={9} className="px-3 py-10 text-center text-slate-400"><Loader2 size={18} className="inline animate-spin" /></td></tr>}
-                {!loading && !rows.length && <tr><td colSpan={9} className="px-3 py-10 text-center text-slate-400">No calls in this period{simCallsAvailable() ? '' : '. Calls appear here once staff choose their company SIM in the mobile app.'}</td></tr>}
+                {!loading && !rows.length && <tr><td colSpan={9} className="px-3 py-10 text-center text-slate-400">{calls.length ? 'No calls match these filters' : 'No calls in this period'}{simCallsAvailable() ? '' : '. Calls appear here once staff choose their company SIM in the mobile app.'}</td></tr>}
                 {!loading && rows.map((c) => {
                   const d = DIR[c.direction] ?? DIR.unknown; const l = lineOf.get(c.line_id);
                   const txt = texts.get(c.id);
@@ -401,7 +427,7 @@ Its recording, transcript and shares are deleted too. This cannot be undone.`)) 
                     <tr className="border-t border-slate-100 hover:bg-slate-50">
                       <td className="px-3 py-2 whitespace-nowrap text-slate-700">{fmtTime(c.started_at)}</td>
                       <td className="px-3 py-2"><span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${d.cls}`}><d.Icon size={12} />{d.label}</span></td>
-                      <td className="px-3 py-2 whitespace-nowrap font-medium text-slate-800">{c.number || 'Private number'}</td>
+                      <td className="px-3 py-2 whitespace-nowrap font-medium text-slate-800">{c.number || 'Private number'}{timesOf(c) > 1 && <button type="button" onClick={() => showNumber(c)} title="Show every call of this number" className="ml-2 rounded-full bg-indigo-50 text-indigo-700 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap">{timesOf(c)} calls</button>}</td>
                       <td className="px-3 py-2 text-slate-600">{c.contact_name || '—'}</td>
                       <td className="px-3 py-2 text-right text-slate-700 whitespace-nowrap">{fmtDur(c.duration_sec)}</td>
                       {isManager && <td className="px-3 py-2 text-slate-700 whitespace-nowrap">{nameOf(c.user_id)}</td>}
