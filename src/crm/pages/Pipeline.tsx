@@ -9,7 +9,7 @@ import { createPortal } from "react-dom";
 import { demoDescription, demoHref, demoLabel, parseDemo, type DemoMode, type DemoWhere } from "../lib/demoWhere";
 import { Link } from "react-router-dom";
 import {
-  ArrowRight, CalendarClock, Contact, FileText, GitBranch, GripVertical, IndianRupee, Link2, MapPin, Phone, Plus, RefreshCw, Search, Trophy, Video, XCircle,
+  ArrowRight, CalendarClock, Contact, FileText, GitBranch, GripVertical, IndianRupee, Link2, MapPin, Phone, Plus, RefreshCw, RotateCcw, Search, Trophy, Video, XCircle,
   type LucideIcon,
 } from "lucide-react";
 import { api } from "../lib/api";
@@ -114,7 +114,7 @@ const inrShort = (n: number) =>
   n >= 1e7 ? `₹${(n / 1e7).toFixed(n >= 1e8 ? 0 : 1)}Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(n >= 1e6 ? 0 : 1)}L` : inr(n);
 
 // ================================================================== one card
-function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd, onNext, onLost, onHover, onDocType, onDemoDate, onCall, where, quotes, onQuote }: {
+function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd, onNext, onLost, onRestore, onHover, onDocType, onDemoDate, onCall, where, quotes, onQuote }: {
   lead: Lead;
   /** where the planned demo happens (address or meeting link) */
   where?: DemoWhere | null;
@@ -131,6 +131,8 @@ function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd
   onNext: () => void;
   /** Absent where a card cannot be marked Lost (Customers, and Lost itself). */
   onLost?: () => void;
+  /** Only on a card in Lost: brings the lead back to Leads. */
+  onRestore?: () => void;
   onHover: (over: boolean) => void;
   onDocType: (status: LeadStatus) => void;
   onDemoDate: () => void;
@@ -221,6 +223,12 @@ function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd
         ) : null}
       </div>
 
+      {onRestore ? (
+        <button type="button" onClick={onRestore} disabled={busy} title="Bring this lead back to Leads"
+          className="mt-2 flex w-full items-center justify-center gap-1 rounded-lg border border-emerald-300 bg-white py-1 text-[11px] font-bold text-emerald-700 hover:border-emerald-500 hover:bg-emerald-50 disabled:opacity-50">
+          <RotateCcw className="size-3 shrink-0" aria-hidden /> {busy ? "Saving…" : "Restore"}
+        </button>
+      ) : null}
       {movable && (next || onLost) ? (
         <div className="mt-2 flex gap-1">
           {next ? (
@@ -414,6 +422,22 @@ export default function Pipeline() {
       setMovingId(null);
     }
   };
+  /** From Lost back to Leads, as a New lead again. */
+  const restore = async (lead: Lead) => {
+    setMovingId(lead.id);
+    try {
+      await takeLead(role, lead, user?.id ?? null);
+      putLead(await api.post<Lead>(`/leads/${lead.id}/move`, { status: "new" }));
+      toast.success("Back in Leads", lead.full_name);
+    } catch (error) {
+      toast.fromError(error, "The lead was not brought back.");
+      void board.refetch();
+    } finally {
+      setMovingId(null);
+    }
+  };
+  const mayRestore = (lead: Lead) =>
+    canMove && mayWorkLead(role, lead, user?.id ?? null) && stageOf(lead.status).key === "lost";
   const mayLose = (lead: Lead) =>
     canMove && mayWorkLead(role, lead, user?.id ?? null) && !["customers", "lost"].includes(stageOf(lead.status).key);
 
@@ -622,6 +646,7 @@ export default function Pipeline() {
         </Card>
       ) : view === "list" ? (
         <PipelineList leads={flatLeads} stageFor={(l) => stageOf(l.status)} valueOf={dealValue} onCall={callFromList}
+          mayRestore={mayRestore} onRestore={(lead) => void restore(lead)} busyId={movingId}
           onBulk={(list, channel) => setBulkSend({ leads: list, channel })} />
       ) : view === "calendar" ? (
         <PipelineCalendar leads={flatLeads} stageFor={(l) => stageOf(l.status)} whereFor={whereOf} />
@@ -680,6 +705,7 @@ export default function Pipeline() {
                           if (target) moveTo(lead, target, 0);
                         }}
                         onLost={mayLose(lead) ? () => void markLost(lead) : undefined}
+                        onRestore={mayRestore(lead) ? () => void restore(lead) : undefined}
                         onHover={(over) => {
                           if (over) hoverId.current = lead.id;
                           else if (hoverId.current === lead.id) hoverId.current = null;

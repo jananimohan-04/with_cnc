@@ -3,7 +3,7 @@
 
 import { useMemo, useState, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Download, Mail, MapPin, MessageCircle, Phone, Video, type LucideIcon } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Mail, MapPin, MessageCircle, Phone, RotateCcw, Video, type LucideIcon } from "lucide-react";
 import { SOURCE_LABELS, type Lead } from "../lib/types";
 import { displayName, formatDateTime } from "../lib/format";
 import { demoHref, demoLabel, type DemoWhere } from "../lib/demoWhere";
@@ -81,13 +81,18 @@ export function StageCounts({ stages, counts, values, active, onPick }: {
 // ------------------------------------------------------------------------------------------- list
 type SortKey = "name" | "stage" | "source" | "owner" | "next" | "value" | "created";
 
-export function PipelineList({ leads, stageFor, valueOf, onCall, onBulk }: {
+export function PipelineList({ leads, stageFor, valueOf, onCall, onBulk, mayRestore, onRestore, busyId }: {
   leads: Lead[];
   stageFor: (lead: Lead) => StageInfo;
   valueOf: (lead: Lead) => number;
   onCall: (lead: Lead, event: MouseEvent) => void;
   /** ticked leads: send them one WhatsApp message or e-mail */
   onBulk?: (leads: Lead[], channel: "whatsapp" | "email") => void;
+  /** a lost lead this person may bring back to Leads */
+  mayRestore?: (lead: Lead) => boolean;
+  onRestore?: (lead: Lead) => void;
+  /** the lead being saved */
+  busyId?: string | null;
 }) {
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "created", desc: true });
   const [limit, setLimit] = useState(100);
@@ -205,7 +210,15 @@ export function PipelineList({ leads, stageFor, valueOf, onCall, onBulk }: {
                       </a>
                     ) : <span className="text-ink-3">—</span>}
                   </td>
-                  <td className="px-3 py-2"><span className={`inline-block rounded-full bg-gradient-to-br px-2 py-0.5 text-[11px] font-bold text-white ${st.tile}`}>{st.title}</span></td>
+                  <td className="whitespace-nowrap px-3 py-2">
+                    <span className={`inline-block rounded-full bg-gradient-to-br px-2 py-0.5 text-[11px] font-bold text-white ${st.tile}`}>{st.title}</span>
+                    {onRestore && mayRestore?.(l) ? (
+                      <button type="button" onClick={() => onRestore(l)} disabled={busyId === l.id} title="Bring this lead back to Leads"
+                        className="ml-1.5 inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2 py-0.5 text-[11px] font-bold text-emerald-700 hover:border-emerald-500 hover:bg-emerald-50 disabled:opacity-50">
+                        <RotateCcw className="size-3" aria-hidden />{busyId === l.id ? "Saving…" : "Restore"}
+                      </button>
+                    ) : null}
+                  </td>
                   <td className="whitespace-nowrap px-3 py-2 text-xs text-ink-2">{SOURCE_LABELS[l.source] ?? l.source}</td>
                   <td className="whitespace-nowrap px-3 py-2 text-xs">{l.assigned_to ? displayName(l.assignee ?? null) : <span className="text-amber-700">Unassigned</span>}</td>
                   <td className={`whitespace-nowrap px-3 py-2 text-xs ${overdue ? "font-semibold text-rose-600" : "text-ink-2"}`}>{l.next_follow_up_at ? formatDateTime(l.next_follow_up_at) : "—"}</td>
