@@ -17,12 +17,12 @@ export const PLATFORM_META: Record<string, { label: string; color: string; bg: s
 };
 export const platformMeta = (p: string) => PLATFORM_META[p] ?? PLATFORM_META.other;
 
-export function PlatformBadge({ platform }: { platform: string }) {
+export function PlatformBadge({ platform, label }: { platform: string; label?: string }) {
   const m = platformMeta(platform);
   return (
     <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${m.bg}`}>
       {m.icon}
-      {m.label}
+      {label ?? m.label}
     </span>
   );
 }
@@ -101,7 +101,7 @@ function TileBody({ label, metric, format = "number", currency, hint, icon, sour
 }
 
 /** Stacked daily bars (leads by date, per platform). */
-export function StackedBars({ rows, keys, height = 160 }: { rows: Record<string, number | string>[]; keys: string[]; height?: number }) {
+export function StackedBars({ rows, keys, height = 160, labels }: { rows: Record<string, number | string>[]; keys: string[]; height?: number; labels?: Record<string, string> }) {
   const max = Math.max(1, ...rows.map((r) => keys.reduce((s, k) => s + Number(r[k] || 0), 0)));
   return (
     <div>
@@ -126,7 +126,7 @@ export function StackedBars({ rows, keys, height = 160 }: { rows: Record<string,
         {keys.map((k) => (
           <span key={k} className="inline-flex items-center gap-1.5 text-[11px] text-ink-2">
             <span className="size-2.5 rounded-sm" style={{ background: platformMeta(k).color }} />
-            {platformMeta(k).label}
+            {labels?.[k] ?? platformMeta(k).label}
           </span>
         ))}
       </div>
