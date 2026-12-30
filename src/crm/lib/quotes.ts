@@ -2,7 +2,7 @@
 // (its first name; the database only knows that word). The PDF is BI's own quotation document
 // (src/lib/quotationDocument.ts) with the company details, design and colour chosen in BI.
 import { buildQuotePdf, type QuoteDoc } from "@/lib/quotationDocument";
-import { emptyLine, type QuoteLine, type QuoteTaxInput } from "@/lib/quotationCalc";
+import { calcLine, emptyLine, money, type QuoteLine, type QuoteTaxInput } from "@/lib/quotationCalc";
 import { salesDocShareDoc, type ShareDoc } from "@/lib/shareDoc";
 import { hasContent, resolveSeller, syncProfileStore, type QuoteSeller } from "@/lib/companyProfile";
 
@@ -47,6 +47,23 @@ export const findProduct = (list: CrmProduct[], name: string | null | undefined)
 };
 let lineNo = 0;
 export const newLine = (): QuoteLine => ({ ...emptyLine(`c${Date.now()}-${++lineNo}`), unit: "Nos" });
+
+/** The discount % when every row has the same one ("" = no discount), or null when the rows differ. */
+export const sameDiscount = (lines: QuoteLine[]): string | null => {
+  const first = lines[0]?.discount.trim() ?? "";
+  return lines.every((l) => l.discount.trim() === first || (Number(l.discount) === 0 && Number(first) === 0)) ? first : null;
+};
+/** The items' amount before the discount, and what the discount takes off (rows with a mistake are left out, as in the total). */
+export function discountOf(lines: QuoteLine[]): { before: number; off: number } {
+  let before = 0, after = 0;
+  for (const l of lines) {
+    const r = calcLine(l);
+    if (!r.active || Object.keys(r.issues).length) continue;
+    before += money(num(l.unitPrice) * num(l.qty));
+    after += r.amount;
+  }
+  return { before: money(before), off: money(before - after) };
+}
 
 /** The issuing company as BI's Quotation Profile has it; complete = false while nothing has been filled in there. */
 export async function loadSeller(company: { id: string; name: string }): Promise<{ seller: QuoteSeller; complete: boolean }> {

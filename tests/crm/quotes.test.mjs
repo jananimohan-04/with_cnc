@@ -91,3 +91,22 @@ test('payment link: paid documents, expired links, other companies, no account a
   assert.equal((await payRoute({ cfg: null }).call(ask)).code, 'NOT_LINKED');
   assert.equal((await payRoute({ cfg: null, manual: 'https://pay.me' }).call(ask)).link, 'https://pay.me');
 });
+
+// ---- the discount on the whole bill
+const libOut = path.join(OUT, 'lib.cjs');
+require('esbuild').buildSync({
+  stdin: { contents: "export { sameDiscount, discountOf } from './src/crm/lib/quotes';", resolveDir: ROOT, loader: 'ts' },
+  outfile: libOut, bundle: true, platform: 'node', format: 'cjs', logLevel: 'silent', external: ['canvas'], loader: { '.png': 'dataurl', '.svg': 'dataurl', '.jpg': 'dataurl', '.css': 'empty' },
+  alias: { '@': path.join(ROOT, 'src') }, define: { 'import.meta.env': '{"VITE_SUPABASE_URL":"http://localhost","VITE_SUPABASE_ANON_KEY":"test"}' },
+});
+const { sameDiscount, discountOf } = require(libOut);
+test('one discount for the whole bill is recognised; different ones are not', () => {
+  assert.equal(sameDiscount([line({ discount: '10' }), line({ discount: '10' })]), '10');
+  assert.equal(sameDiscount([line({ discount: '' }), line({ discount: '0' })]), '');
+  assert.equal(sameDiscount([line({ discount: '10' }), line({ discount: '5' })]), null);
+});
+test('the discount amount and the saved total agree', () => {
+  const lines = [line({ qty: '2', unitPrice: '1,000', discount: '10' }), line({ unitPrice: '500', discount: '10' }), line({ unitPrice: 'x', discount: '10' })];
+  assert.deepEqual(discountOf(lines), { before: 2500, off: 250 });
+  assert.equal(quoteBody(doc({ lines: lines.slice(0, 2) })).total, 2655);   // 2250 + 18%
+});

@@ -17,7 +17,7 @@ import { useAsync } from "../lib/hooks";
 import { can, PERMISSIONS } from "../lib/permissions";
 import type { Lead } from "../lib/types";
 import {
-  DESIGN_KEYS, emptyClient, findProduct, getDesign, KIND_LABEL, lineFrom, loadSeller, newLine, quoteFileName, quotePdf, quoteShare, taxFrom, taxRate,
+  DESIGN_KEYS, discountOf, emptyClient, findProduct, getDesign, KIND_LABEL, lineFrom, loadSeller, newLine, quoteFileName, quotePdf, quoteShare, sameDiscount, taxFrom, taxRate,
   type CrmProduct, type CrmQuote, type CrmQuoteClient, type QuoteKind,
 } from "../lib/quotes";
 import { useAuth } from "../providers/AuthProvider";
@@ -112,6 +112,8 @@ function Editor({ loaded, onClose, onChanged }: PopupProps & { loaded: Loaded })
   const canEdit = can(role, PERMISSIONS.LEAD_CREATE) && (!saved || manager || saved.created_by === user?.id);
   const tax = useMemo(() => taxFrom(d.rate, d.igst), [d.rate, d.igst]);
   const totals = useMemo(() => calcTotals(d.lines, tax), [d.lines, tax]);
+  const discount = sameDiscount(d.lines); // null = the rows have different discounts
+  const less = useMemo(() => discountOf(d.lines), [d.lines]);
   const units = [...new Set<string>([...QUOTE_UNITS, ...products.map((p) => p.unit), ...d.lines.map((l) => l.unit)])];
 
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
@@ -224,7 +226,7 @@ function Editor({ loaded, onClose, onChanged }: PopupProps & { loaded: Loaded })
         </Card>
 
         <Card>
-          <CardHeader title="Products" subtitle={products.length ? "Type or choose a product name; its amount is filled in." : "Your product list is empty. Type the items here, or add products first."}
+          <CardHeader title="Products" subtitle={products.length ? "Type or choose a product name; its amount is filled in. Give a discount on one product in Disc. %, or on the whole bill below." : "Your product list is empty. Type the items here, or add products first."}
             actions={<Link to="/crm/products" target="_blank" className="text-xs font-semibold text-brand-700 hover:underline">Product list</Link>} />
           <datalist id="crm-products">{products.map((p) => <option key={p.id} value={p.name}>{rupees(p.price)}</option>)}</datalist>
           <TableWrap className="border-0 shadow-none">
@@ -252,12 +254,21 @@ function Editor({ loaded, onClose, onChanged }: PopupProps & { loaded: Loaded })
             </tbody>
           </TableWrap>
           <div className="flex flex-wrap items-start justify-between gap-4 p-3">
-            <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => change({ lines: [...d.lines, newLine()] })}>Add product</Button>
+            <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => change({ lines: [...d.lines, { ...newLine(), discount: discount ?? "" }] })}>Add product</Button>
             <div className="w-full space-y-1.5 text-xs sm:w-80">
               <div className="flex gap-2">
                 <Field label="GST %" htmlFor="q-gst" className="w-24"><Input id="q-gst" inputMode="decimal" value={d.rate} onChange={(e) => change({ rate: e.target.value })} /></Field>
                 <Field label="GST type" htmlFor="q-gst-type" className="flex-1"><Select id="q-gst-type" value={d.igst ? "igst" : "cgst"} onChange={(e) => change({ igst: e.target.value === "igst" })}><option value="cgst">Same state (CGST + SGST)</option><option value="igst">Other state (IGST)</option></Select></Field>
               </div>
+              <Field label="Discount % on the whole bill" htmlFor="q-discount" hint={discount === null ? "Each product has its own discount now. Typing here gives all of them the same one." : undefined}>
+                <Input id="q-discount" inputMode="decimal" value={discount ?? ""} maxLength={6} placeholder={discount === null ? "Different per product" : "0"}
+                  invalid={Boolean(discount && !(Number(discount) >= 0 && Number(discount) <= 100))}
+                  onChange={(e) => edit((v) => ({ ...v, lines: v.lines.map((l) => ({ ...l, discount: e.target.value })) }))} />
+              </Field>
+              {less.off ? <>
+                <Row label="Amount" value={less.before} />
+                <div className="flex justify-between font-semibold text-emerald-700"><span>Discount{discount ? ` ${discount}%` : ""}</span><span className="tabular-nums" data-off>− {rupees(less.off)}</span></div>
+              </> : null}
               <Row label="Amount before tax" value={totals.subtotal} />
               {totals.cgst ? <Row label={`CGST ${tax.cgst}%`} value={totals.cgst} /> : null}
               {totals.sgst ? <Row label={`SGST ${tax.sgst}%`} value={totals.sgst} /> : null}
