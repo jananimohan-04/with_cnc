@@ -2,7 +2,7 @@
 // View locks it, Enable Inline Editing opens it, and Done Editing saves everything together (through `saveRef`).
 //   * lines / GST / place of supply -> erp_save_invoice, which recalculates the totals and the ledger entry
 //   * other details                 -> the invoice row
-//   * DC Date and Party DC No.      -> the delivery challan and the inward they are printed from
+//   * DC Date                       -> the delivery challan it is printed from
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
@@ -65,14 +65,20 @@ export function InvoiceEditSection({ invoice, dc, editing, saveRef, companyId, c
   const [roundOff, setRoundOff] = useState<string | null>(null);   // null = worked out by itself
   const [dcDate, setDcDate] = useState(s(dc?.delivery_date).slice(0, 10));
   const [party, setParty] = useState<{ value: string; ids: string[]; mixed: boolean }>({ value: '', ids: [], mixed: false });
-  const [partyDc, setPartyDc] = useState('');
+  const [partyDc, setPartyDc] = useState(s(invoice.party_dc_no));
+  // Party DC No / Date and Process Code are columns of the invoice; until 20270118000000 is run they are not there.
+  const hasOwn = 'party_dc_date' in invoice;
+  const ownPartyDc = hasOwn && invoice.party_dc_no != null;
+  const firstPartyDate = s(invoice.party_dc_date).slice(0, 10);
+  const [partyDcDate, setPartyDcDate] = useState(firstPartyDate);
+  const [processCode, setProcessCode] = useState(s(invoice.process_code));
   const [co, setCo] = useState({ state: '', gst: 18 });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     let off = false;
-    void fetchPartyDcInwards(s(invoice.dc_no || invoice.delivery_no)).then((p) => { if (!off) { setParty(p); setPartyDc(p.value); } });
+    void fetchPartyDcInwards(s(invoice.dc_no || invoice.delivery_no)).then((p) => { if (!off) { setParty(p); if (!ownPartyDc) setPartyDc((v) => v || p.value); } });
     if (companyId) {
       void supabase.from('companies').select('state_code,default_gst_rate').eq('id', companyId).maybeSingle().then(({ data }) => {
         const r = data as { state_code?: string | null; default_gst_rate?: number | null } | null;
@@ -80,7 +86,7 @@ export function InvoiceEditSection({ invoice, dc, editing, saveRef, companyId, c
       });
     }
     return () => { off = true; };
-  }, [invoice.dc_no, invoice.delivery_no, companyId]);
+  }, [invoice.dc_no, invoice.delivery_no, ownPartyDc, companyId]);
 
   const put = (patch: Partial<typeof head>) => setHead((h) => ({ ...h, ...patch }));
   const putLine = (i: number, patch: Partial<InvoiceEditLine>) => setLines((l) => l.map((x, k) => (k === i ? { ...x, ...patch } : x)));
@@ -156,7 +162,19 @@ export function InvoiceEditSection({ invoice, dc, editing, saveRef, companyId, c
         fail('The DC date could not be saved', e);
         touched = true;
       }
-      if (party.ids.length && !party.mixed && partyDc.trim() !== party.value) {
+      const own: Record<string, unknown> = {};
+      if (hasOwn) {
+        // '' = left blank on purpose; null (never typed) = the number on the inward
+        if (partyDc.trim() !== (ownPartyDc ? s(invoice.party_dc_no) : party.value)) own.party_dc_no = partyDc.trim();
+        if (partyDcDate !== firstPartyDate) own.party_dc_date = partyDcDate || null;
+        if (processCode.trim() !== s(invoice.process_code)) own.process_code = processCode.trim() || null;
+      }
+      if (Object.keys(own).length) {
+        const { error: e } = await supabase.from('cnc_invoices').update(own).eq('id', invoice.id);
+        fail('The party DC / process code could not be saved', e);
+        touched = true;
+      }
+      if (!hasOwn && party.ids.length && !party.mixed && partyDc.trim() !== party.value) {
         const { error: e } = await supabase.from('cnc_inwards').update({ party_dc_no: partyDc.trim() || null }).in('id', party.ids);
         fail('The party DC number could not be saved', e);
         touched = true;
@@ -174,6 +192,7 @@ export function InvoiceEditSection({ invoice, dc, editing, saveRef, companyId, c
   });
 
   const off = !editing || saving;
+  const ownHint = hasOwn ? undefined : 'Run the SQL file 20270118000000_invoice_party_dc_process_code.sql in Supabase first';
   const text = (label: string, k: keyof typeof head, type = 'text') => (
     <Cell label={label}>
       <input type={type} aria-label={label} disabled={off} className={input} value={head[k]} onChange={(e) => put({ [k]: e.target.value })} />
@@ -226,7 +245,13 @@ export function InvoiceEditSection({ invoice, dc, editing, saveRef, companyId, c
           </select>
         </Cell>
         <Cell label="Party DC No">
-          <input aria-label="Party DC No" disabled={off || !party.ids.length || party.mixed} title={party.mixed ? 'The inwards of this order have different party DC numbers: change them on the inward' : party.ids.length ? 'Also changes the inward' : 'No inward is linked to this invoice'} className={input} value={partyDc} onChange={(e) => setPartyDc(e.target.value)} />
+          <input aria-label="Party DC No" disabled={off || (!hasOwn && (!party.ids.length || party.mixed))} className={input} value={partyDc} onChange={(e) => setPartyDc(e.target.value)} />
+        </Cell>
+        <Cell label="Party DC Date">
+          <input type="date" aria-label="Party DC Date" disabled={off || !hasOwn} title={ownHint} className={input} value={partyDcDate} onChange={(e) => setPartyDcDate(e.target.value)} />
+        </Cell>
+        <Cell label="Process Code">
+          <input aria-label="Process Code" disabled={off || !hasOwn} title={ownHint} className={input} value={processCode} onChange={(e) => setProcessCode(e.target.value)} />
         </Cell>
       </div>
 

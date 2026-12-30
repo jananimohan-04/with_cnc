@@ -15,6 +15,12 @@ export async function invoicePdfInput(
   const company = ctx.company as any;
   const customers = ctx.customers ?? [];
   const comp = await fetchCompanyPrintDetails(company?.id);
+  // the invoice list's own reader leaves these out, so they are read from the invoice row
+  let own: any = inv;
+  if (inv.id) {
+    const { data } = await supabase.from('cnc_invoices').select('*').eq('id', inv.id).maybeSingle();
+    if (data) own = data;
+  }
   const { subtotal: sub, discount: disc, taxable: basic } = printedValues(inv);
   const cg = Number(inv.cgst) || 0;
   const sg = Number(inv.sgst) || 0;
@@ -49,7 +55,10 @@ export async function invoicePdfInput(
     dcNo: inv.dc_no || '',
     dcDate,
     poNo: inv.po_no || '',
-    placeOfSupply: placeOfSupplyFromGstin(stateCode(inv.place_of_supply)),
+    placeOfSupply: placeOfSupplyFromGstin(stateCode(own.place_of_supply)),
+    partyDcNos: own.party_dc_no ?? undefined,
+    partyDcDate: own.party_dc_date || null,
+    processCode: String(own.process_code || ''),
     items: (inv.items || []).map((item: any) => {
       const q = Number(item.quantity) || 0;
       const r = Number(item.rate) || 0;

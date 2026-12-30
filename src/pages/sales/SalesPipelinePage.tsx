@@ -3944,6 +3944,9 @@ export function SalesPipelinePage() {
         dcDate: invDcDate,
         poNo: invPo,
         placeOfSupply: placeOfSupplyFromGstin(stateCode(record.place_of_supply)),
+        partyDcNos: record.party_dc_no ?? undefined,
+        partyDcDate: record.party_dc_date || null,
+        processCode: String(record.process_code || ''),
         items: items.length
           ? items.map((item: any) => {
               const q = Number(item.quantity ?? item.qty ?? 0) || 0;

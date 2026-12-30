@@ -1027,8 +1027,10 @@ export interface SalesInvoiceInput {
   copyLabel?: string;
   /** Internal: rows the item table is padded to (set by buildSalesInvoiceDocument so the invoice stays on one page). */
   minRows?: number;
-  /** Internal: the party DC numbers, looked up once per print. */
+  /** The customer's own DC number(s). Left out = the numbers entered on the inwards, looked up once per print. */
   partyDcNos?: string;
+  partyDcDate?: string | null;
+  processCode?: string;
 }
 
 /** Company printables already stored on the companies row (read-only). */
@@ -1180,6 +1182,8 @@ async function buildTemplatedSalesInvoice(input: SalesInvoiceInput, templateId: 
     { label: 'DC No', value: String(input.dcNo || '') },
     { label: 'DC Date', value: input.dcDate ? challanDate(input.dcDate) : '' },
     { label: 'Party DC No', value: partyDcNos },
+    { label: 'Party DC Date', value: input.partyDcDate ? challanDate(input.partyDcDate) : '' },
+    { label: 'Process Code', value: String(input.processCode || '') },
     ...(input.placeOfSupply ? [{ label: 'Place of Supply', value: input.placeOfSupply }] : []),
   ];
   const title = String(input.docType || input.title || 'Tax Invoice').trim();
@@ -1347,7 +1351,8 @@ async function buildSalesInvoiceOnce(input: SalesInvoiceInput, docInstance?: any
       ['Company Code', val(input.partyCode), docTypeDisplay === 'Quotation' ? 'Quotation Date' : 'Invoice Date', challanDate(input.invDate)],
       ['Company GSTIN', val(input.partyGstin), 'DC Number', val(input.dcNo)],
       ['P.O. Number', val(input.poNo), 'DC Date', challanDate(input.dcDate)],
-      ...(partyDcNos ? [['Party DC No.', partyDcNos, '', '']] : []),
+      ...(partyDcNos || input.partyDcDate ? [['Party DC No.', val(partyDcNos), 'Party DC Date', input.partyDcDate ? challanDate(input.partyDcDate) : '—']] : []),
+      ...(input.processCode ? [['Process Code', input.processCode, '', '']] : []),
     ],
     columnStyles: { 0: labelCell(25), 1: {}, 2: labelCell(26), 3: {} },
     ...gridOpts,
