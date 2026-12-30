@@ -554,10 +554,10 @@ module.exports = function mountSimCalls(app, SB, deps = {}) {
       + 'Calls can be in Tamil, Hindi or English; write the report in simple English. Use only what is in the calls. '
       + 'Reply with JSON only: {"overview": "2 or 3 plain sentences about the day", '
       + '"callers": [{"name": "", "summary": "1 or 2 sentences: how their day went"}], '
-      + '"interested": [{"customer": "", "phone": "", "what": "what they want, prices or quantities", "caller": ""}], '
-      + '"follow_ups": [{"customer": "", "phone": "", "when": "as said, or empty", "what": "", "caller": ""}], '
+      + '"interested": [{"call": 0, "customer": "", "phone": "", "what": "what they want, prices or quantities", "caller": ""}], '
+      + '"follow_ups": [{"call": 0, "customer": "", "phone": "", "when": "as said, or empty", "what": "", "caller": ""}], '
       + '"issues": ["complaints, problems or lost deals, short"], '
-      + '"tips": ["at most 3 short suggestions for tomorrow"]}. Keep every text short. Leave a list empty when there is nothing.';
+      + '"tips": ["at most 3 short suggestions for tomorrow"]}. "call" is the number written after "Call" at the top of the call it comes from. Keep every text short. Leave a list empty when there is nothing.';
     const parse = (t) => { const m = String(t || '').match(/\{[\s\S]*\}/); try { return m ? JSON.parse(m[0]) : null; } catch (_e) { return null; } };
     if (groqKey()) {
       const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
@@ -645,10 +645,10 @@ module.exports = function mountSimCalls(app, SB, deps = {}) {
 
     let ai = null;
     if (withText.length) {
-      const lines = withText.map((c) => {
+      const lines = withText.map((c, i) => {
         const lead = leadOf.get(c.number_key);
         const who = (lead && (lead.full_name || lead.organization)) || c.contact_name || 'Unknown';
-        const head = `Caller: ${nameOf.get(c.user_id) || 'Unknown'} | Customer: ${who} | Phone: ${c.number} | ${c.direction} | ${Math.round(c.duration_sec / 60)} min | ${new Date(new Date(c.started_at).getTime() + IST_MS).toISOString().slice(11, 16)}`;
+        const head = `Call ${i + 1} | Caller: ${nameOf.get(c.user_id) || 'Unknown'} | Customer: ${who} | Phone: ${c.number} | ${c.direction} | ${Math.round(c.duration_sec / 60)} min | ${new Date(new Date(c.started_at).getTime() + IST_MS).toISOString().slice(11, 16)}`;
         const body = c.transcript_summary && c.transcript_summary.length > 40 ? c.transcript_summary : String(c.transcript).slice(0, 1500);
         return `${head}\n${body}`;
       });
@@ -658,12 +658,18 @@ module.exports = function mountSimCalls(app, SB, deps = {}) {
       ai = await askReport(`Date: ${date}\nCalls with text: ${withText.length} of ${list.length}\n\n${prompt}`);
     }
     const arr = (v) => (Array.isArray(v) ? v : []);
+    // the call a line comes from, so its recording can be played beside it (only when the phone number agrees)
+    const last10 = (v) => String(v || '').replace(/\D/g, '').slice(-10);
+    const withCall = (v) => arr(v).filter((x) => x && typeof x === 'object').slice(0, 40).map(({ call, call_id: _drop, ...x }) => {
+      const c = withText[Number(call) - 1];
+      return c && last10(x.phone) && last10(x.phone) === last10(c.number) ? { ...x, call_id: c.id } : x;
+    });
     const report = {
       date, stats,
       overview: ai ? String(ai.overview || '') : (list.length ? 'No call has been turned into text yet, so only the numbers are shown.' : 'No calls on this day.'),
       callers: ai ? arr(ai.callers).slice(0, 30) : [],
-      interested: ai ? arr(ai.interested).slice(0, 40) : [],
-      follow_ups: ai ? arr(ai.follow_ups).slice(0, 40) : [],
+      interested: ai ? withCall(ai.interested) : [],
+      follow_ups: ai ? withCall(ai.follow_ups) : [],
       issues: ai ? arr(ai.issues).map(String).slice(0, 20) : [],
       tips: ai ? arr(ai.tips).map(String).slice(0, 3) : [],
       pending: list.filter((c) => !c.transcript && c.recording_path).length,

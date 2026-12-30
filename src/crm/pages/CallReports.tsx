@@ -9,6 +9,8 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { SIM_API } from "@/lib/simcalls/native";
+import { recordingsOf, type RecordedCall } from "@/lib/simcalls/reportCalls";
+import { LineRecordings } from "../components/LineRecordings";
 import { PageHeader } from "../components/ui/pagebits";
 import { Button, Card, EmptyState, Skeleton } from "../components/ui/primitives";
 import { useAuth as useBiAuth } from "@/contexts/AuthContext";
@@ -20,8 +22,8 @@ interface Report {
   stats: { calls: number; talked: number; missed: number; minutes: number; transcribed: number; recorded: number; callers: CallerStat[] };
   overview: string;
   callers: { name?: string; summary?: string }[];
-  interested: { customer?: string; phone?: string; what?: string; caller?: string }[];
-  follow_ups: { customer?: string; phone?: string; when?: string; what?: string; caller?: string }[];
+  interested: { customer?: string; phone?: string; what?: string; caller?: string; call_id?: string }[];
+  follow_ups: { customer?: string; phone?: string; when?: string; what?: string; caller?: string; call_id?: string }[];
   issues: string[];
   tips: string[];
   pending: number;
@@ -70,6 +72,22 @@ export default function CallReports() {
     }
   }, [date, scope]);
   useEffect(() => { if (activeView === "report") void load(false); }, [load, activeView]);
+
+  // the recorded calls of the day, to play beside each line (the database gives only the calls this person may see)
+  const [recorded, setRecorded] = useState<RecordedCall[]>([]);
+  const myId = bi.profile?.id;
+  useEffect(() => {
+    setRecorded([]);
+    if (activeView !== "report") return;
+    let off = false;
+    const from = new Date(`${date}T00:00:00+05:30`);
+    let q = supabase.from("sim_calls").select("id, number, user_id, started_at, duration_sec, recording_path")
+      .gte("started_at", from.toISOString()).lt("started_at", new Date(from.getTime() + 86400000).toISOString())
+      .neq("recording_path", "").order("started_at").limit(1000);
+    if (scope === "mine" && myId) q = q.eq("user_id", myId);
+    void q.then(({ data: rows }) => { if (!off) setRecorded((rows ?? []) as unknown as RecordedCall[]); });
+    return () => { off = true; };
+  }, [activeView, date, scope, myId, data?.generated_at]);
 
   const rep = data?.report;
   const st = rep?.stats;
@@ -179,10 +197,13 @@ export default function CallReports() {
               {rep.interested.length ? (
                 <ul className="divide-y divide-line">
                   {rep.interested.map((x, i) => (
-                    <li key={i} className="px-4 py-2 text-sm">
+                    <li key={`${date}-${i}`} className="flex flex-col gap-2 px-4 py-2 text-sm sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
                       <p className="font-semibold text-ink">{x.customer || "Customer"}{x.phone ? <span className="ml-1.5 text-xs font-normal text-ink-3">{x.phone}</span> : null}</p>
                       <p className="text-ink-2">{x.what}</p>
                       {x.caller ? <p className="text-[11px] text-ink-3">Talked to {x.caller}</p> : null}
+                      </div>
+                      <LineRecordings calls={recordingsOf(x, recorded)} who={x.customer || "the customer"} />
                     </li>
                   ))}
                 </ul>
@@ -194,10 +215,13 @@ export default function CallReports() {
               {rep.follow_ups.length ? (
                 <ul className="divide-y divide-line">
                   {rep.follow_ups.map((x, i) => (
-                    <li key={i} className="px-4 py-2 text-sm">
+                    <li key={`${date}-${i}`} className="flex flex-col gap-2 px-4 py-2 text-sm sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
                       <p className="font-semibold text-ink">{x.customer || "Customer"}{x.when ? <span className="ml-1.5 rounded bg-blue-50 px-1.5 py-px text-[11px] font-semibold text-blue-700">{x.when}</span> : null}</p>
                       <p className="text-ink-2">{x.what}</p>
                       {x.caller || x.phone ? <p className="text-[11px] text-ink-3">{[x.caller, x.phone].filter(Boolean).join(" · ")}</p> : null}
+                      </div>
+                      <LineRecordings calls={recordingsOf(x, recorded)} who={x.customer || "the customer"} />
                     </li>
                   ))}
                 </ul>
