@@ -1000,6 +1000,8 @@ export interface SalesInvoiceInput {
   dcNo?: string;
   dcDate?: string | null | undefined;
   poNo?: string;
+  /** Place of supply saved on the invoice, e.g. "Tamil Nadu (33)"; left out = read from the party's GSTIN. */
+  placeOfSupply?: string;
   items: SalesInvoiceItem[];
   subtotal?: number;
   discountAmount?: number;
@@ -1122,17 +1124,25 @@ export async function fillMissingHsn<T extends { description: string; hsn: strin
 
 /** The "Party DC No." entered on the inward(s) of the sales order(s) these delivery challans belong to. Empty when none was entered. */
 async function fetchPartyDcNos(dcNos: string | undefined): Promise<string> {
+  return (await fetchPartyDcInwards(dcNos)).value;
+}
+
+/** The same numbers with the inward rows they are saved on, for editing them. `mixed` = the inwards carry different numbers. */
+export async function fetchPartyDcInwards(dcNos: string | undefined): Promise<{ value: string; ids: string[]; mixed: boolean }> {
+  const none = { value: '', ids: [], mixed: false };
   try {
     const list = String(dcNos ?? '').split(/[,;/]+/).map((x) => x.trim()).filter(Boolean);
-    if (!list.length) return '';
+    if (!list.length) return none;
     const { supabase } = await import('@/lib/supabase');
     const d = await supabase.from('cnc_deliveries').select('sales_order_no').in('delivery_no', list);
     const orders = Array.from(new Set(((d.data ?? []) as { sales_order_no: string | null }[]).map((r) => r.sales_order_no).filter((x): x is string => !!x)));
-    if (!orders.length) return '';
-    const i = await supabase.from('cnc_inwards').select('party_dc_no').in('sales_order_ref', orders);
-    if (i.error) return '';   // the party DC column is not in the database yet
-    return Array.from(new Set(((i.data ?? []) as { party_dc_no: string | null }[]).map((r) => String(r.party_dc_no ?? '').trim()).filter(Boolean))).join(', ');
-  } catch { return ''; }
+    if (!orders.length) return none;
+    const i = await supabase.from('cnc_inwards').select('id,party_dc_no').in('sales_order_ref', orders);
+    if (i.error) return none;   // the party DC column is not in the database yet
+    const rows = (i.data ?? []) as { id: string; party_dc_no: string | null }[];
+    const numbers = Array.from(new Set(rows.map((r) => String(r.party_dc_no ?? '').trim()).filter(Boolean)));
+    return { value: numbers.join(', '), ids: rows.map((r) => r.id), mixed: numbers.length > 1 };
+  } catch { return none; }
 }
 
 /** The invoice in one of the quotation layouts (Template 1-10) and colours. */
@@ -1170,6 +1180,7 @@ async function buildTemplatedSalesInvoice(input: SalesInvoiceInput, templateId: 
     { label: 'DC No', value: String(input.dcNo || '') },
     { label: 'DC Date', value: input.dcDate ? challanDate(input.dcDate) : '' },
     { label: 'Party DC No', value: partyDcNos },
+    ...(input.placeOfSupply ? [{ label: 'Place of Supply', value: input.placeOfSupply }] : []),
   ];
   const title = String(input.docType || input.title || 'Tax Invoice').trim();
   return buildQuotePdf({

@@ -69,6 +69,9 @@ import { salesDocShareDoc, type ShareDoc } from '@/lib/shareDoc';
 import type { QuoteSeller } from '@/lib/companyProfile';
 import { quoteFromDb, loadQuotes } from '@/lib/quotationStore';
 import { AddressPick } from '@/components/AddressPick';
+import { InvoiceEditSection } from './InvoiceEditSection';
+import { placeOfSupplyFromGstin } from '@/lib/quotationDocument';
+import { printedValues, renameInDcList, stateCode } from '@/lib/invoiceEdit';
 import { addAddress, looksLikeAddress } from '@/lib/companyAddresses';
 import { groupInwardsByOrder, inwardRaw, inwardRows, mergeOpenInwardCards } from '@/lib/inwardCards';
 import { fillClientDetails, partyContacts } from '@/lib/quoteClients';
@@ -1325,6 +1328,22 @@ async function updateDeliveryTolerant(id: string, patch: Record<string, any>): P
   throw new Error('Delivery update failed after retries.');
 }
 
+/** Gives a challan a new number: every row of it, and the invoices that print that number. */
+async function renameChallan(oldNo: string, newNo: string, rowIds: string[]) {
+  const mine = supabase.from('cnc_deliveries').update({ delivery_no: newNo });
+  const { error } = await (oldNo ? mine.eq('delivery_no', oldNo) : mine.in('id', rowIds));
+  if (error) throw error;
+  if (!oldNo) return;
+  const { data, error: readError } = await supabase.from('cnc_invoices').select('id,dc_no').ilike('dc_no', `%${oldNo.replace(/[%_\\]/g, '\\$&')}%`);
+  if (readError) throw readError;
+  for (const inv of (data ?? []) as { id: string; dc_no: string | null }[]) {
+    const next = renameInDcList(String(inv.dc_no || ''), oldNo, newNo);
+    if (next === inv.dc_no) continue;
+    const { error: e } = await supabase.from('cnc_invoices').update({ dc_no: next }).eq('id', inv.id);
+    if (e) throw e;
+  }
+}
+
 /** Delivery Challan view/edit box mirroring the DC entry form: header rows,
  *  one line per product, signature row. Header edits apply to every row of
  *  the challan; the footer Done Editing button saves via saveRef. */
@@ -1335,11 +1354,23 @@ function DcSection({ rows, qtyTracking, editMode: editing, saveRef, customers, c
   onSaved: () => void;
 }) {
   const first = rows[0] || {};
+  // A challan saved without these prints them from the company library, so the boxes show the same.
+  const partyOf = (r: any) => {
+    const name = String(r.customer_name || r.customer || '').trim().toLowerCase();
+    const m: any = (name && ((customers || []).find((x: any) => String(x.name || '').trim().toLowerCase() === name)
+      || (companies || []).find((x: any) => String(x.company || '').trim().toLowerCase() === name))) || {};
+    return {
+      address: String(r.billing_address || r.customer_address || m.address || ''),
+      gstin: String(r.customer_gstin || m.gst || m.gstin || ''),
+      code: String(r.customer_code || m.id || ''),
+    };
+  };
+  const [dcNo, setDcNo] = useState(String(first.delivery_no || ''));
   const [date, setDate] = useState(String(first.delivery_date || '').slice(0, 10));
   const [partyName, setPartyName] = useState(String(first.customer_name || ''));
-  const [partyAddress, setPartyAddress] = useState(String(first.billing_address || ''));
-  const [partyGstin, setPartyGstin] = useState(String(first.customer_gstin || ''));
-  const [partyCode, setPartyCode] = useState(String(first.customer_code || ''));
+  const [partyAddress, setPartyAddress] = useState(partyOf(first).address);
+  const [partyGstin, setPartyGstin] = useState(partyOf(first).gstin);
+  const [partyCode, setPartyCode] = useState(partyOf(first).code);
   const [ewayBill, setEwayBill] = useState(String(first.eway_bill || ''));
   const [poNumber, setPoNumber] = useState(String(first.po_no || first.sales_order_no || ''));
   const [placeOfSupply, setPlaceOfSupply] = useState(String(first.place_of_supply || ''));
@@ -1371,7 +1402,7 @@ function DcSection({ rows, qtyTracking, editMode: editing, saveRef, customers, c
     unit: r.unit || 'Nos', price: String(r.unit_price ?? r.price ?? ''),
   }));
   const rowsFingerprint = (rows || []).map((r: any) => [
-    r.id, r.delivery_date, r.customer_name, r.billing_address, r.customer_gstin,
+    r.id, r.delivery_no, r.delivery_date, r.customer_name, r.billing_address, r.customer_gstin,
     r.customer_code, r.eway_bill, r.po_no, r.sales_order_no, r.place_of_supply,
     r.packaging_details, r.enquiry_no, r.vehicle_no, r.phone, r.category, r.process,
     r.receiver_name, r.sender_name, r.customer_signature, r.authorized_signature,
@@ -1382,11 +1413,12 @@ function DcSection({ rows, qtyTracking, editMode: editing, saveRef, customers, c
     if (syncGuard.current) { syncGuard.current = false; return; }
     if (editing) return;
     const f = (rows || [])[0] || {};
+    setDcNo(String(f.delivery_no || ''));
     setDate(String(f.delivery_date || '').slice(0, 10));
     setPartyName(String(f.customer_name || ''));
-    setPartyAddress(String(f.billing_address || ''));
-    setPartyGstin(String(f.customer_gstin || ''));
-    setPartyCode(String(f.customer_code || ''));
+    setPartyAddress(partyOf(f).address);
+    setPartyGstin(partyOf(f).gstin);
+    setPartyCode(partyOf(f).code);
     setEwayBill(String(f.eway_bill || ''));
     setPoNumber(String(f.po_no || f.sales_order_no || ''));
     setPlaceOfSupply(String(f.place_of_supply || ''));
@@ -1426,9 +1458,17 @@ function DcSection({ rows, qtyTracking, editMode: editing, saveRef, customers, c
       if (cap != null && qn > cap) { setError(`${l.partName}: quantity exceeds the available ${cap} pcs.`); return false; }
     }
     if (saving) return false;
+    const oldNo = String(first.delivery_no || '').trim();
+    const newNo = dcNo.trim();
+    if (!newNo) { setError('Enter the DC number.'); return false; }
     setSaving(true);
     setError('');
     try {
+      if (newNo !== oldNo) {
+        const used = await supabase.from('cnc_deliveries').select('id').eq('delivery_no', newNo).limit(1);
+        if (used.error) throw used.error;
+        if ((used.data ?? []).length) { setError(`DC number ${newNo} is already used on another challan.`); return false; }
+      }
       const header: any = {
         delivery_date: date || null, customer_name: partyName.trim(),
         billing_address: partyAddress, customer_gstin: partyGstin, customer_code: partyCode,
@@ -1451,6 +1491,7 @@ function DcSection({ rows, qtyTracking, editMode: editing, saveRef, customers, c
       if (dropped.size) {
         alert(`Saved, but these fields have no database column yet and were not stored: ${[...dropped].join(', ')}. Apply the latest database migration (deliveries_challan_fields).`);
       }
+      if (newNo !== oldNo) await renameChallan(oldNo, newNo, rows.map((r: any) => r.id));
       // Refresh the linked sales order totals from live delivery rows.
       const soNo = String(first.sales_order_no || '');
       if (soNo) {
@@ -1510,7 +1551,7 @@ function DcSection({ rows, qtyTracking, editMode: editing, saveRef, customers, c
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
         <div>
           <span className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">DC No</span>
-          <span className="text-sm text-slate-800 font-mono font-bold break-words">{first.delivery_no || '—'}</span>
+          <input aria-label="DC No" className={`${inputCls} font-bold`} value={dcNo} onChange={(e) => setDcNo(e.target.value)} />
         </div>
         <div>
           <span className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Date</span>
@@ -1581,9 +1622,10 @@ function DcSection({ rows, qtyTracking, editMode: editing, saveRef, customers, c
           </>
         )}
       </div>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mt-4">
         {editMode ? (
           <>
+            <div><span className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Enquiry No</span><input aria-label="Enquiry No" className={inputCls} value={enquiryNo} onChange={(e) => setEnquiryNo(e.target.value)} /></div>
             <div><span className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Vehicle No</span><input className={inputCls} value={vehicleNo} onChange={(e) => setVehicleNo(e.target.value)} /></div>
             <div><span className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Phone No</span><input className={inputCls} value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
             <div><span className="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Notes</span><input className={inputCls} value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Notes..." /></div>
@@ -1591,6 +1633,7 @@ function DcSection({ rows, qtyTracking, editMode: editing, saveRef, customers, c
           </>
         ) : (
           <>
+            {textCell('Enquiry No', enquiryNo)}
             {textCell('Vehicle No', vehicleNo)}
             {textCell('Phone No', phone)}
             {textCell('Notes', category)}
@@ -3065,6 +3108,8 @@ export function SalesPipelinePage() {
     if (!dcSaveRefs.current[i]) dcSaveRefs.current[i] = { current: null };
     return dcSaveRefs.current[i];
   };
+  // Pending invoice save, flushed the same way.
+  const invoiceSaveRef = useRef<(() => Promise<boolean>) | null>(null);
   // Pending quotation save, flushed the same way.
   const quoSaveRef = useRef<(() => Promise<boolean>) | null>(null);
   const [mockImages, setMockImages] = useState<Record<string, string>>({});
@@ -3544,21 +3589,6 @@ export function SalesPipelinePage() {
         ...entries.filter(([k]) => !first.includes(k)),
       ];
     }
-    if (title === 'Invoice') {
-      const preferred = ['invoice_type', 'invoice_no', 'invoice_date', 'amount', 'taxable_value', 'cgst', 'sgst', 'igst', 'discount_amount', 'round_off', 'notes'];
-      const map = new Map(entries);
-      if (!map.has('invoice_type')) {
-        map.set('invoice_type', 'Sales Invoice');
-      }
-      if (!map.has('invoice_no')) {
-        map.set('invoice_no', '');
-      }
-      const all = Array.from(map.entries());
-      return [
-        ...all.filter(([k]) => preferred.includes(k)).sort((a, b) => preferred.indexOf(a[0]) - preferred.indexOf(b[0])),
-        ...all.filter(([k]) => !preferred.includes(k)),
-      ];
-    }
     return entries;
   };
 
@@ -3649,69 +3679,26 @@ export function SalesPipelinePage() {
             </div>
           </>) : (
           orderDetailEntries(title, Object.entries(raw)).map(([key, value]) => {
-            if (key === 'id' || key.startsWith('_') || key.endsWith('_id') || ((value === null || value === '') && !(title === 'Inward' && (key === 'product_name' || key === 'part_name' || key === 'category')) && !(title === 'Invoice' && key === 'invoice_no')) || key === 'items' || key === 'contacts' || key === 'attachments' || key === 'quote_no' || key === 'order_no' || key === 'inward_no' || key === 'enquiry_no' || key === 'delivery_no' || key === 'dc_no' || (key === 'invoice_no' && title !== 'Invoice') || key === 'sales_order_no' || key === 'sales_order_ref' || key === 'image_url' || key === 'drawing_url' || key === 'enquiring_for' || key === 'description' || key === 'status' || key === 'delivered' || key === 'contact_person' || key === 'phone' || key === 'email' || key === 'part_no' || key === 'part_number' || key === 'partNo' || key === 'partNumber') return null;
+            if (key === 'id' || key.startsWith('_') || key.endsWith('_id') || ((value === null || value === '') && !(title === 'Inward' && (key === 'product_name' || key === 'part_name' || key === 'category'))) || key === 'items' || key === 'contacts' || key === 'attachments' || key === 'quote_no' || key === 'order_no' || key === 'inward_no' || key === 'enquiry_no' || key === 'delivery_no' || key === 'dc_no' || key === 'invoice_no' || key === 'sales_order_no' || key === 'sales_order_ref' || key === 'image_url' || key === 'drawing_url' || key === 'enquiring_for' || key === 'description' || key === 'status' || key === 'delivered' || key === 'contact_person' || key === 'phone' || key === 'email' || key === 'part_no' || key === 'part_number' || key === 'partNo' || key === 'partNumber') return null;
             if (title === 'Enquiry' && (key === 'status' || key === 'estimated_value' || key === 'received_date' || key === 'pipeline_stage' || key === 'expected_date' || key === 'source' || key === 'created_at' || key === 'lead_no')) return null;
             if (title === 'Sales Order' && (key === 'part_name' || key === 'quantity' || key === 'lead_no' || key === 'value' || key === 'customer' || key === 'created_at' || key === 'payment_terms' || key === 'total_value' || key === 'delivery_date')) return null;
             if (title === 'Quotation' && (key === 'customer' || key === 'part_name' || key === 'salesperson')) return null;
             if (title === 'Inward' && (key === 'project_name' || key === 'sales_order_ref' || key === 'party_name' || key === 'created_at' || key === 'updated_at')) return null;
             if (title === 'Finished Goods' && (key === 'wo_no' || key === 'part_name' || key === 'customer' || key === 'sales_order' || key === 'quantity' || key === 'rejected' || key === 'due_date' || key === 'priority' || key === 'drawing_revision' || key === 'created_at')) return null;
-            if (title === 'Invoice' && (key === 'customer_name' || key === 'part_name' || key === 'quantity' || key === 'created_at' || key === 'basic_value' || key === 'cancelled' || key === 'created_by' || key === 'updated_at')) return null;
             if (title === 'Quotation' && (key === 'valid_till' || key === 'valid_until' || key === 'status' || key === 'created_at' || key === 'part_number' || key === 'part_no')) return null;
             let formattedKey = key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
             if (key === 'lead_no') formattedKey = 'Company ID';
             if (key === 'part_name') formattedKey = 'Product Name';
-            if (key === 'invoice_type') formattedKey = 'Document Type';
-            if (key === 'invoice_no') formattedKey = 'Invoice No';
-            const isInvoiceNo = title === 'Invoice' && key === 'invoice_no';
-            const autoInvNo = isInvoiceNo ? (raw.invoice_no || value || (raw.id ? `INV-${String(raw.id).substring(0, 5).toUpperCase()}` : '')) : '';
-            const displayVal = isInvoiceNo ? autoInvNo : (key === 'part_name' && title !== 'Inward') ? formatLeadProductDisplay(raw) : value;
+            const displayVal = (key === 'part_name' && title !== 'Inward') ? formatLeadProductDisplay(raw) : value;
             // A date field (invoice_date, due_date, delivery_date ...) is picked from a calendar, so it can never be saved misspelt.
             const isDateField = /(^|_)date$/.test(key) && /^\d{4}-\d{2}-\d{2}/.test(String(displayVal ?? ''));
-            const isEditable = (viewEditMode && key !== 'created_at' && key !== 'updated_at') || isInvoiceNo;
-            if (isInvoiceNo) {
-              return (
-                <div key={key}>
-                  <InlineInvoiceNoCell
-                    invoiceId={String(raw.id || '')}
-                    savedValue={String(displayVal ?? '')}
-                    customerName={String(raw.customer_name || raw.customer || '')}
-                    docType={String(raw.invoice_type || 'Sales Invoice')}
-                    onSaveInvoiceNo={(nextVal) =>
-                      handleInlineEdit('Invoice', raw.id, 'invoice_no', nextVal, true)
-                    }
-                  />
-                </div>
-              );
-            }
+            const isEditable = viewEditMode && key !== 'created_at' && key !== 'updated_at';
             return (
               <div key={key}>
                 <div className="flex items-center justify-between mb-0.5">
                   <span className="block text-[10px] font-bold text-slate-500 uppercase">{formattedKey}</span>
                 </div>
-                {key === 'invoice_type' ? (
-                  viewEditMode ? (
-                    <select
-                      className="w-full text-sm font-medium rounded px-2 py-1 bg-white border border-brand-400 focus:outline-none"
-                      value={displayVal || 'Sales Invoice'}
-                      onChange={(e) => {
-                        handleInlineEdit('Invoice', raw.id, 'invoice_type', e.target.value);
-                      }}
-                    >
-                      <option value="Sales Invoice">Sales Invoice</option>
-                      <option value="Estimated">Estimated</option>
-                      <option value="Proforma Invoice">Proforma Invoice</option>
-                      <option value="Quotation">Quotation</option>
-                      <option value="Credit Note">Credit Note</option>
-                    </select>
-                  ) : (
-                    <input
-                      readOnly
-                      aria-label="Document Type"
-                      className="w-full text-sm font-medium rounded px-2 py-1 bg-slate-50 text-slate-700 border border-slate-300 cursor-default focus:outline-none"
-                      value={displayVal || 'Sales Invoice'}
-                    />
-                  )
-                ) : isEditable ? (
+                {isEditable ? (
                    <input
                      type={isDateField ? 'date' : 'text'}
                      className="w-full text-sm font-medium rounded px-2 py-1 bg-white focus:outline-none text-slate-800 border border-slate-300 focus:border-brand-500"
@@ -3750,7 +3737,6 @@ export function SalesPipelinePage() {
                 <thead className="text-[10px] text-slate-500 bg-slate-50 uppercase border-b border-slate-200">
                   <tr>
                     <th className="px-4 py-2">Product Name</th>
-                    {title === 'Invoice' && <th className="px-4 py-2">HSN/SAC</th>}
                     <th className="px-4 py-2">Qty</th>
                     <th className="px-4 py-2">Unit Price</th>
                     <th className="px-4 py-2">Total</th>
@@ -3790,21 +3776,6 @@ export function SalesPipelinePage() {
                           </div>
                         )}
                       </td>
-                      {title === 'Invoice' && (
-                        <td className="px-4 py-3">
-                          <input
-                            key={`hsn-${i}-${String(item.hsn ?? '')}`}
-                            aria-label={`HSN / SAC code for ${item.partName || item.productName || `item ${i + 1}`}`}
-                            list={HSN_LIST_ID}
-                            placeholder="HSN / SAC"
-                            title="HSN / SAC code — printed on the invoice"
-                            defaultValue={String(item.hsn ?? '')}
-                            onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-                            onBlur={(e) => void saveInvoiceItemHsn(raw, i, e.target.value)}
-                            className="w-24 rounded border border-slate-300 bg-white px-2 py-1 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none"
-                          />
-                        </td>
-                      )}
                       <td className="px-4 py-3">{item.quantity}</td>
                       <td className="px-4 py-3">{formatINR(item.unitPrice || 0)}</td>
                       <td className="px-4 py-3 font-bold text-brand-600">{formatINR((item.quantity||0) * (item.unitPrice||0))}</td>
@@ -3910,9 +3881,7 @@ export function SalesPipelinePage() {
     if (invoice) {
       const items = Array.isArray(record.items) ? record.items : [];
       const comp = await fetchCompanyPrintDetails((company as any)?.id);
-      const invBasic = Number(record.basic_value ?? record.taxable_value ?? record.subtotal ?? 0) || 0;
-      const invDiscount = Number(record.discount_amount ?? record.discount ?? 0) || 0;
-      const invSubtotal = Number(record.subtotal) || (invBasic + invDiscount);
+      const { subtotal: invSubtotal, discount: invDiscount, taxable: invBasic } = printedValues(record);
       const invCgst = Number(record.cgst ?? 0) || 0;
       const invSgst = Number(record.sgst ?? 0) || 0;
       const invIgst = Number(record.igst ?? 0) || 0;
@@ -3974,6 +3943,7 @@ export function SalesPipelinePage() {
         dcNo: invDcNo,
         dcDate: invDcDate,
         poNo: invPo,
+        placeOfSupply: placeOfSupplyFromGstin(stateCode(record.place_of_supply)),
         items: items.length
           ? items.map((item: any) => {
               const q = Number(item.quantity ?? item.qty ?? 0) || 0;
@@ -6424,6 +6394,13 @@ export function SalesPipelinePage() {
     setInvoiceDocTab('combined');
     setQuotationDocTab('without_workings');
     setViewModalTarget(card);
+    // A challan or invoice is read again, so the popup never shows the board's older copy right after an edit.
+    if (card.type === 'dc' || card.type === 'invoice') {
+      const id = (card.raw as any)?.id;
+      const { data: now } = id ? await supabase.from(card.type === 'dc' ? 'cnc_deliveries' : 'cnc_invoices').select('*').eq('id', id).maybeSingle() : { data: null };
+      if (now) card = { ...card, raw: { ...(card.raw as any), ...(now as any) } };
+    }
+    setViewModalTarget(card);
     setLoading(true);
     const aggregated: any = { enquiry: null, quotation: null, order: null, inward: null, finished_goods: null, dc: null, invoice: null };
       const parseItems = (rawObj: any, field: string) => {
@@ -6543,7 +6520,7 @@ export function SalesPipelinePage() {
           registerInvoiceSeries(autoNo, compName);
         }
         try {
-          const { data: invItems } = await supabase.from('cnc_invoice_items').select('id,description,quantity,unit,rate,hsn,gst_rate,amount').eq('invoice_id', card.raw.id).order('line_no');
+          const { data: invItems } = await supabase.from('cnc_invoice_items').select('id,description,quantity,unit,rate,hsn,gst_rate,discount_pct,amount').eq('invoice_id', card.raw.id).order('line_no');
           if (invItems && invItems.length) {
             // a line saved without HSN shows the code the PDF prints (same part on the DC, else the parts master)
             const withHsn = await fillMissingHsn(
@@ -6555,7 +6532,7 @@ export function SalesPipelinePage() {
               invoice_no: aggregated.invoice.invoice_no || card.raw.invoice_no || '',
               items: withHsn.map((r: any) => ({
                 id: r.id, partName: r.description, quantity: r.quantity, unit: r.unit,
-                unitPrice: r.rate, rate: r.rate, hsn: r.hsn, gst_rate: r.gst_rate, amount: r.amount,
+                unitPrice: r.rate, rate: r.rate, hsn: r.hsn, gst_rate: r.gst_rate, discount_pct: r.discount_pct, amount: r.amount,
               })),
             };
           }
@@ -11082,7 +11059,11 @@ export function SalesPipelinePage() {
                           const ok = await saveDc();
                           if (!ok) return;
                         }
-                        if (savers.length > 1) fetchPipeline();
+                        if (savers.length > 1) { fetchPipeline(); if (viewModalTarget) await openViewModal(viewModalTarget); }
+                      }
+                      if (viewEditMode && viewModalTarget?.stage === 'Invoice' && invoiceSaveRef.current) {
+                        const ok = await invoiceSaveRef.current();
+                        if (!ok) return;
                       }
                       if (!viewEditMode && viewModalTarget?.stage === 'Quotation' && viewModalData?.quotation) {
                         const qCard = { ...viewModalTarget, raw: viewModalData.quotation };
@@ -11102,7 +11083,29 @@ export function SalesPipelinePage() {
             {(() => {
               // Show the opened card's own stage details first, then the rest in pipeline order.
               const sections = [
-                { key: 'Invoice', node: renderRecordData('Invoice', viewModalData?.invoice) },
+                { key: 'Invoice', node: viewModalData?.invoice ? (
+                  <InvoiceEditSection
+                    key={`${viewModalData.invoice.id}-${viewEditMode ? 'edit' : `view-${JSON.stringify(viewModalData.invoice, (k, v) => (k === 'hsn' || k === 'invoice_no' ? undefined : v))}`}`}
+                    invoice={viewModalData.invoice}
+                    dc={viewModalData.dc}
+                    editing={viewEditMode}
+                    saveRef={invoiceSaveRef}
+                    companyId={company?.id}
+                    customers={customerList}
+                    companies={allKnownCompanies}
+                    invoiceNoCell={(
+                      <InlineInvoiceNoCell
+                        invoiceId={String(viewModalData.invoice.id || '')}
+                        savedValue={String(viewModalData.invoice.invoice_no || '')}
+                        customerName={String(viewModalData.invoice.customer_name || '')}
+                        docType={String(viewModalData.invoice.invoice_type || 'Sales Invoice')}
+                        onSaveInvoiceNo={(next) => handleInlineEdit('Invoice', viewModalData.invoice.id, 'invoice_no', next, true)}
+                      />
+                    )}
+                    onSaveHsn={(i, hsn) => void saveInvoiceItemHsn(viewModalData.invoice, i, hsn)}
+                    onSaved={async () => { fetchPipeline(); if (viewModalTarget) await openViewModal(viewModalTarget); }}
+                  />
+                ) : null },
                 { key: 'DC', node: (() => {
                   const rows = viewModalData.dcRows || (viewModalData.dc ? [viewModalData.dc] : []);
                   if (!rows.length) return null;
@@ -11130,7 +11133,7 @@ export function SalesPipelinePage() {
                             customers={customerList}
                             companies={allKnownCompanies}
                             onSaved={groups.length > 1
-                              ? () => { fetchPipeline(); }
+                              ? () => undefined   // reloaded once by Done Editing, after every challan is saved
                               : () => { fetchPipeline(); if (viewModalTarget) void openViewModal(viewModalTarget); }}
                           />
                         </div>

@@ -5,6 +5,8 @@ import { supabase } from '@/lib/supabase';
 import { fetchCompanyPrintDetails, type SalesInvoiceInput } from '@/lib/brandedDocument';
 import { invoiceDocTitle } from '@/lib/invoiceTypes';
 import { defaultTermsText } from '@/lib/termsLibrary';
+import { placeOfSupplyFromGstin } from '@/lib/quotationDocument';
+import { printedValues, stateCode } from '@/lib/invoiceEdit';
 
 export async function invoicePdfInput(
   inv: any,
@@ -13,9 +15,7 @@ export async function invoicePdfInput(
   const company = ctx.company as any;
   const customers = ctx.customers ?? [];
   const comp = await fetchCompanyPrintDetails(company?.id);
-  const basic = Number(inv.basic_value ?? inv.taxable_value ?? 0) || 0;
-  const disc = Number(inv.discount_amount ?? inv.discount ?? 0) || 0;
-  const sub = Number(inv.subtotal) || (basic + disc);
+  const { subtotal: sub, discount: disc, taxable: basic } = printedValues(inv);
   const cg = Number(inv.cgst) || 0;
   const sg = Number(inv.sgst) || 0;
   const ig = Number(inv.igst) || 0;
@@ -49,6 +49,7 @@ export async function invoicePdfInput(
     dcNo: inv.dc_no || '',
     dcDate,
     poNo: inv.po_no || '',
+    placeOfSupply: placeOfSupplyFromGstin(stateCode(inv.place_of_supply)),
     items: (inv.items || []).map((item: any) => {
       const q = Number(item.quantity) || 0;
       const r = Number(item.rate) || 0;
