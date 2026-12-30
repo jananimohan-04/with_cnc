@@ -13,7 +13,7 @@ const OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'segments-'));
 after(() => fs.rmSync(OUT, { recursive: true, force: true }));
 const outfile = path.join(OUT, 't.cjs');
 require('esbuild').buildSync({
-  stdin: { contents: "export * from './src/config/navigation';export * from './src/config/permissions';export * from './src/lib/legalDates';", resolveDir: ROOT, loader: 'ts' },
+  stdin: { contents: "export * from './src/config/navigation';export * from './src/config/permissions';export * from './src/lib/legalDates';export * from './src/config/retailRoutes';", resolveDir: ROOT, loader: 'ts' },
   outfile, bundle: true, platform: 'node', format: 'cjs', logLevel: 'silent', alias: { '@': path.join(ROOT, 'src') },
 });
 const t = require(outfile);
@@ -35,6 +35,18 @@ test('no menu is lost and none is there twice', () => {
   // the approved diagram (docs/BI_SEGMENTS.png), with CRM as one menu in Marketing
   const count = Object.fromEntries(t.navSections.map((s) => [s.key, s.items.filter((i) => !i.mergedInto).length]));
   assert.deepEqual(count, { marketing: 5, sales: 12, operations: 17, finance: 12, hr: 3, legal: 5, management: 9, chat: 2 });
+});
+
+test('a BI menu opens its BI page, not the Retail Store', () => {
+  const wrong = items.filter((i) => i.module !== 'retail-store').map((i) => `/${i.page}`).filter(t.isRetailRoute);
+  assert.deepEqual(wrong, []);
+  // and every BI page under /finance, also those opened from inside another page
+  const app = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
+  const finance = [...app.matchAll(/path="(\/finance\/[^"]+)"/g)].map((m) => m[1]);
+  assert.ok(finance.includes('/finance/budget-compare'));
+  assert.deepEqual(finance.filter((p) => t.isRetailRoute(p)), []);
+  // the Retail Store keeps its own
+  for (const p of ['/finance', '/finance/123', '/store/home', '/admin/orders']) assert.equal(t.isRetailRoute(p), true, p);
 });
 
 test('7 segments and Chat & Support, each with its colour', () => {
