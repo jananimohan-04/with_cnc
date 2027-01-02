@@ -108,8 +108,10 @@ const inrShort = (n: number) =>
   n >= 1e7 ? `₹${(n / 1e7).toFixed(n >= 1e8 ? 0 : 1)}Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(n >= 1e6 ? 0 : 1)}L` : inr(n);
 
 // ================================================================== one card
-function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd, onNext, onLost, onRestore, onHover, onDocType, onDemoDate, onCall, where, quotes, onQuote }: {
+function LeadCard({ lead, category, stage, movable, busy, dragging, onDragStart, onDragEnd, onNext, onLost, onRestore, onHover, onDocType, onDemoDate, onCall, where, quotes, onQuote }: {
   lead: Lead;
+  /** the business category of a lead from an Excel / Google Sheet list (undefined: not read yet) */
+  category?: string;
   /** where the planned demo happens (address or meeting link) */
   where?: DemoWhere | null;
   /** the quotations and sales invoices made for this lead, newest first */
@@ -135,6 +137,8 @@ function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd
 }) {
   const overdue = lead.next_follow_up_at && new Date(lead.next_follow_up_at) < new Date();
   const next = stage.next ? STAGES.find((s) => s.key === stage.next) : undefined;
+  // "CSV import" says nothing about the lead: its category stands there, or else its campaign (the sheet's tab name)
+  const tag = lead.source !== "csv_import" ? SOURCE_LABELS[lead.source] ?? lead.source : category === undefined ? "" : category || lead.campaign || "";
   const docKind = lead.status === "proforma" ? "proforma" as const : "quotation" as const;
   // the column already says the stage; a tag only where the column holds several stages
   const showStatus = (stage.key === "leads") || (stage.key === "docs" && !DOC_TYPES.some((d) => d.status === lead.status));
@@ -163,9 +167,9 @@ function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd
 
       <div className="mt-1.5 flex flex-wrap items-center gap-1">
         {showStatus ? <StatusBadge status={lead.status} /> : null}
-        <span className="rounded-full border border-line bg-white px-2 py-px text-[11px] font-medium text-ink-2">
-          {SOURCE_LABELS[lead.source] ?? lead.source}
-        </span>
+        {tag ? (
+          <span title={tag} className="max-w-full truncate rounded-full border border-line bg-white px-2 py-px text-[11px] font-medium text-ink-2">{tag}</span>
+        ) : null}
         {dealValue(lead) > 0 ? (
           <span className="ml-auto rounded-full bg-white px-2 py-px text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200" title={lead.status === "converted" ? "Won value" : "Expected deal value"}>
             {inr(dealValue(lead))}
@@ -353,6 +357,21 @@ export default function Pipeline() {
     simCallClick(lead.phone ?? "")(event);
   };
   const shownStages = showLost ? ALL_STAGES : STAGES;
+  // the categories of the cards on screen, read once for each lead
+  const [categories, setCategories] = useState<Record<string, string>>({});
+  const unread = view !== "board" ? "" : shownStages
+    .flatMap((s) => (shown.get(s.key) ?? []).slice(0, limits[s.key] ?? STEP))
+    .filter((l) => l.source === "csv_import" && !(l.id in categories)).map((l) => l.id).join(",");
+  useEffect(() => {
+    if (!unread) return;
+    const ids = unread.split(",");
+    const timer = window.setTimeout(() => {
+      api.post<{ categories: Record<string, string> }>("/leads/categories", { ids })
+        .then((r) => setCategories((c) => ({ ...c, ...Object.fromEntries(ids.map((id) => [id, r.categories[id] ?? ""])) })))
+        .catch(() => { /* the cards stay without it */ });
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [unread]);
   const totalOnBoard = shownStages.reduce((n, s) => n + (shown.get(s.key)?.length ?? 0), 0);
 
   const putLead = useCallback((updated: Lead) => {
@@ -687,6 +706,7 @@ export default function Pipeline() {
                     <div key={lead.id} onDrop={(event) => drop(event, stage, index)}>
                       <LeadCard
                         lead={lead}
+                        category={categories[lead.id]}
                         stage={stage}
                         movable={canMove && mayWorkLead(role, lead, user?.id ?? null)}
                         busy={movingId === lead.id}

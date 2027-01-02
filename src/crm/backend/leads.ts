@@ -6,6 +6,7 @@
 // archive changes are written by database triggers, exactly as in the original.
 
 import { leadsOfSheets, sheetFiles, type ImportLine, type SheetFile, type SheetLead } from '../lib/sheetFiles';
+import { categoryOf } from '../lib/category';
 import { can, PERMISSIONS, type Permission } from '../lib/permissions';
 import {
   clearPeople, dbError, fail, nowIso, pageResult, personMap, isMember, people, T, SOCIAL_LEAD_COLUMNS, socialHubReady, leadInterestReady,
@@ -1288,6 +1289,21 @@ async function boardLeads(ctx: Ctx) {
   return { data: rows.map(leadOut), total: Math.max(total, rows.length) };
 }
 
+/** POST /leads/categories { ids } -> { categories: { id: "Precision Components" } }: for the cards on screen (the board
+    itself comes without the notes). Leads without a category are left out. */
+async function leadCategories(ctx: Ctx, body: unknown) {
+  need(ctx, PERMISSIONS.LEAD_READ);
+  const list = (body as { ids?: unknown } | null)?.ids;
+  const ids = Array.isArray(list) ? [...new Set(list.map(String))].slice(0, 2000) : [];
+  const categories: Record<string, string> = {};
+  await inBatches(ids, 100, async (chunk) => {
+    const res = await ctx.db.from(T.leads).select('id, notes').eq('company_id', ctx.companyId).in('id', chunk);
+    if (res.error) dbFail(res.error);
+    for (const r of (res.data ?? []) as Row[]) { const c = categoryOf(r.notes); if (c) categories[String(r.id)] = c; }
+  });
+  return { categories };
+}
+
 const ISO_FILTER_DATE = /^\d{4}-\d{2}-\d{2}([T ][\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/;
 
 /** The lead filters a list / export request carries (Leads page URL -> API query). */
@@ -2380,6 +2396,7 @@ export const leadRoutes: Route[] = [
   { method: 'GET', path: '/leads/campaign-names', handler: (ctx) => campaignNames(ctx) },
   { method: 'GET', path: '/leads/sheets', handler: async (ctx) => ({ files: await listSheets(ctx) }) },
   { method: 'GET', path: '/leads/board', handler: (ctx) => boardLeads(ctx) },
+  { method: 'POST', path: '/leads/categories', handler: (ctx, req) => leadCategories(ctx, req.body) },
   { method: 'POST', path: '/leads/import', handler: (ctx, req) => importLeads(ctx, req) },
   { method: 'GET', path: '/leads/duplicates', handler: (ctx) => duplicateGroups(ctx) },
   { method: 'GET', path: '/leads/duplicate-ids', handler: (ctx) => duplicateIds(ctx) },

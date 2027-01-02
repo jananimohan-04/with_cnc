@@ -18,6 +18,7 @@ const load = (entry) => {
   return require(outfile);
 };
 const { parseCsv, parseTabs, isLeadHeader } = load('src/crm/backend/leads.ts');
+const { categoryOf } = load('src/crm/lib/category.ts');
 const { joinTabs } = load('src/crm/lib/excelTabs.ts');
 const bytes = (rows) => new TextEncoder().encode(rows.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(',')).join('\n'));
 const GS = { fingerprintPrefix: 'gs-' };
@@ -37,6 +38,7 @@ test('a company list: the company is the lead, nothing of the row is lost', () =
   assert.deepEqual([a.full_name, a.organization, a.phone, a.email, a.website, a.source], ['Alpha Labs Pvt Ltd', 'Alpha Labs Pvt Ltd', '9000000001', 'admin@alpha.test', 'http://www.alpha.test/', 'csv_import']);
   for (const t of ['Business category: Precision Components', 'Products / services: Bellows, fabrication', 'PIN code: 600041', 'Source URLs: https://list.test/a.pdf']) assert.ok(a.notes.includes(t), t);
   assert.equal(a.notes.match(/District: Chennai/g).length, 1);
+  assert.deepEqual([categoryOf(a.notes), categoryOf(b.notes), categoryOf(null)], ['Precision Components', '', '']); // shown on the pipeline card
   assert.deepEqual([b.full_name, b.organization, b.job_title, b.phone, b.email], ['Ravi', 'Beta Valves', 'Manager', '9000000002', 'sales@beta.test']);
   assert.match(b.notes, /Other phones: 9000000003/); assert.match(b.notes, /Other e-mails: info@beta.test/); assert.match(b.notes, /GST number: 33AAAAA0000A1Z5/);
   assert.deepEqual([c.full_name, c.phone, c.email], ['Gamma Tools', '044-20000000', null]);
