@@ -270,7 +270,8 @@ function MainLayout() {
           </div>
         )}
         {isSuperAdmin && company && (
-          <div className="flex-shrink-0 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 text-[11px] bg-indigo-50 border-b border-indigo-200 text-indigo-900 print:hidden">
+          // Budget Planning shows the company in its own top bar on a computer
+          <div className={`flex-shrink-0 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 text-[11px] bg-indigo-50 border-b border-indigo-200 text-indigo-900 print:hidden ${currentPage.startsWith('finance/budget') ? 'min-[1340px]:hidden' : ''}`}>
             <span>Viewing as <b>{company.company_name}</b>: you see only the menus this company has.{offPlatforms.length ? ` Switched off for it: ${offPlatforms.join(', ')}.` : ''}</span>
             <button type="button" onClick={() => void setActiveCompany(null)} className="ml-auto font-bold text-indigo-700 hover:underline">Back to all companies</button>
           </div>

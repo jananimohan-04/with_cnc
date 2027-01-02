@@ -1,8 +1,9 @@
 // Finance > Budget Planning: write what a month should earn and spend, and see it beside what BI really recorded.
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Copy, Loader2, Save } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Copy, Loader2, Save, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useHeaderKpis } from '@/contexts/HeaderKpiContext';
 import { Modal } from '@/components/ui/Modal';
 import { addCategory, budgetCustomers, listPlans, monthActuals, savePlan } from '@/lib/budget';
 import { addMonths, CATEGORIES, categoriesOf, cleanAmount, compareMonth, fromPaise, isMonth, linesToSave, minus, monthName, planByCategory, sum, type ActualLine, type BudgetKey, type BudgetSide, type BudgetSource, type Compared, type Mood, type MonthCompared, type PlanLine } from '@/lib/budgetMath';
@@ -29,7 +30,7 @@ const grouped = (v: string) => { const a = cleanAmount(v); return a ? formatINR(
 const withCommas = (d: Draft): Draft => Object.fromEntries(Object.entries(d).map(([k, v]) => [k, { ...v, amount: grouped(v.amount) }]));
 
 export function BudgetPage({ view }: { view: View }) {
-  const { company, canDo } = useAuth();
+  const { company, canDo, isSuperAdmin, setActiveCompany } = useAuth();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const thisMonth = todayISO().slice(0, 7);
@@ -55,31 +56,51 @@ export function BudgetPage({ view }: { view: View }) {
   const goPlan = (plan: 'company' | 'customer', id?: string) => { if (leave()) setParams({ month, ...(plan === 'customer' ? { plan, ...(id ? { customer: id } : {}) } : {}) }, { replace: true }); };
   const goView = (v: View) => { if (v !== view && leave()) navigate(`/finance/${v === 'plan' ? 'budget' : 'budget-compare'}?${new URLSearchParams({ ...Object.fromEntries(params), month })}`); };
 
-  if (!company?.id) return <div className="p-6 text-sm text-slate-500">Choose a company first.</div>;
-  const bar = (actions: ReactNode) => (
-    <div className="flex flex-wrap items-center gap-2">
-      <h1 className="text-xl font-bold text-slate-800">Budget Planning</h1>
-      <div className="flex gap-1" role="tablist" aria-label="Budget pages">
-        {([['plan', 'Monthly Plan'], ['compare', 'Planned vs Actual']] as [View, string][]).map(([v, label]) => (
-          <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => goView(v)} className={view === v ? primary : secondary}>{label}</button>
-        ))}
-      </div>
-      <div className="flex items-center gap-1">
-        <button type="button" className={`${secondary} !px-2`} aria-label="Month before" onClick={() => goMonth(addMonths(month, -1))}><ChevronLeft size={16} /></button>
-        <input type="month" aria-label="Month" className="h-9 rounded-lg border sm:h-8 border-slate-200 bg-white px-2 text-sm font-semibold text-slate-800" value={month} onChange={(e) => goMonth(e.target.value)} />
-        <button type="button" className={`${secondary} !px-2`} aria-label="Next month" onClick={() => goMonth(addMonths(month, 1))}><ChevronRight size={16} /></button>
-      </div>
-      <select aria-label="Plan type" className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm font-medium text-slate-800 sm:h-8" value={forCustomer ? 'customer' : 'company'} onChange={(e) => goPlan(e.target.value as 'company' | 'customer')}>
-        <option value="company">Company-wide</option><option value="customer">Customer-wise</option>
-      </select>
-      {forCustomer && (
-        <select aria-label="Customer" className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm font-medium text-slate-800 sm:h-8 sm:w-56" value={customer?.id ?? ''} disabled={!customers?.length} onChange={(e) => { if (e.target.value) goPlan('customer', e.target.value); }}>
-          <option value="">{customers ? 'Choose a customer' : 'Loading customers…'}</option>
-          {customers?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+  /** Tabs, month, plan type and customer: in the top bar on a computer (`top`), above the page on a phone. */
+  const controls = (top: boolean) => {
+    const box = top ? 'h-7 rounded-md border border-slate-300 bg-white px-1.5 text-xs font-semibold text-slate-800' : 'h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm font-medium text-slate-800 sm:h-8';
+    const small = top ? '!h-7 !rounded-md !px-2 !text-xs' : '';
+    return (
+      <>
+        <div className="flex shrink-0 gap-1" role="tablist" aria-label="Budget pages">
+          {([['plan', 'Monthly Plan'], ['compare', 'Planned vs Actual']] as [View, string][]).map(([v, label]) => (
+            <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => goView(v)} className={`${view === v ? primary : secondary} ${small}`}>{label}</button>
+          ))}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <button type="button" className={`${secondary} ${small} !px-1.5`} aria-label="Month before" onClick={() => goMonth(addMonths(month, -1))}><ChevronLeft size={16} /></button>
+          <input type="month" aria-label="Month" className={box} value={month} onChange={(e) => goMonth(e.target.value)} />
+          <button type="button" className={`${secondary} ${small} !px-1.5`} aria-label="Next month" onClick={() => goMonth(addMonths(month, 1))}><ChevronRight size={16} /></button>
+        </div>
+        <select aria-label="Plan type" className={`${box} shrink-0`} value={forCustomer ? 'customer' : 'company'} onChange={(e) => goPlan(e.target.value as 'company' | 'customer')}>
+          <option value="company">Company-wide</option><option value="customer">Customer-wise</option>
         </select>
-      )}
-      <div className="flex flex-wrap items-center gap-2 sm:ml-auto">{actions}</div>
-    </div>
+        {top && isSuperAdmin && company && (
+          <button type="button" title={`Viewing as ${company.company_name}. Click to go back to all companies.`} aria-label="Back to all companies" onClick={() => { if (leave()) void setActiveCompany(null); }}
+            className="flex h-7 min-w-[5rem] max-w-[10rem] items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 text-xs font-bold text-indigo-800 hover:bg-indigo-100"><span className="truncate">{company.company_name}</span><X size={13} className="shrink-0" /></button>
+        )}
+      </>
+    );
+  };
+  const { setHeader, setHeaderCenter } = useHeaderKpis();
+  useEffect(() => { setHeader({ title: 'Budget Planning' }); return () => { setHeader(null); setHeaderCenter(null); }; }, [setHeader, setHeaderCenter]);
+  // every value shown in `controls` is in this list
+  useEffect(() => { setHeaderCenter(companyId ? <div className="hidden min-w-0 items-center gap-1.5 min-[1340px]:flex">{controls(true)}</div> : null); },
+    [setHeaderCenter, params, view, month, companyId, company?.company_name, isSuperAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!company?.id) return <div className="p-6 text-sm text-slate-500">Choose a company first.</div>;
+  const customerBox = forCustomer && (
+    <select aria-label="Customer" className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm font-medium text-slate-800 sm:h-8 sm:w-56" value={customer?.id ?? ''} disabled={!customers?.length} onChange={(e) => { if (e.target.value) goPlan('customer', e.target.value); }}>
+      <option value="">{customers ? 'Choose a customer' : 'Loading customers…'}</option>
+      {customers?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+    </select>
+  );
+  /** The second line: the customer, the totals of the plan and its two buttons. */
+  const bar = (actions: ReactNode, totals?: ReactNode) => (
+    <>
+      <div className="flex flex-wrap items-center gap-2 min-[1340px]:hidden">{controls(false)}</div>
+      {(actions || totals || customerBox) && <div className="flex flex-wrap items-center gap-2"><div className="-order-2 w-full empty:hidden sm:w-auto lg:order-none">{customerBox}</div><div className="w-full empty:hidden lg:w-auto lg:flex-1">{totals}</div><div className="-order-1 flex flex-wrap items-center gap-2 empty:hidden lg:order-none">{actions}</div></div>}
+    </>
   );
   const key = `${company.id}:${month}:${customerId ?? ''}`;
   return (
@@ -107,7 +128,7 @@ const SectionRow = ({ title, phone, children }: { title: string; phone: number; 
 
 // ---------------------------------------------------------------- Monthly Plan
 function PlanView({ companyId, customerId, month, thisMonth, bar, dirtyRef, canEdit }: {
-  companyId: string; customerId: string | null; month: string; thisMonth: string; bar: (actions: ReactNode) => ReactNode; dirtyRef: { current: boolean }; canEdit: boolean;
+  companyId: string; customerId: string | null; month: string; thisMonth: string; bar: (actions: ReactNode, totals?: ReactNode) => ReactNode; dirtyRef: { current: boolean }; canEdit: boolean;
 }) {
   const before = addMonths(month, -1);
   const [last, setLast] = useState<ActualLine[]>([]);
@@ -205,6 +226,12 @@ function PlanView({ companyId, customerId, month, thisMonth, bar, dirtyRef, canE
           <button type="button" className={secondary} onClick={copyLast}><Copy size={15} />Copy Last Month's Plan</button>
           <button type="button" className={primary} disabled={!isDirty || wrong.length > 0 || noAmount.length > 0 || saving} onClick={() => void save()}>{saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}Save Plan</button>
         </>
+      ), ready && (
+          <div className="grid grid-cols-3 gap-2">
+            <Total label="Expected Income" value={income} />
+            <Total label="Expected Expenses" value={expense} />
+            <Total label={toPaise(profit) < 0n ? 'Expected Loss' : 'Expected Profit'} value={profit} tone={toPaise(profit) < 0n ? 'text-red-700' : 'text-emerald-700'} />
+          </div>
       ))}
       {error && <Problem text={error} />}
       {note && <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{note}</p>}
@@ -212,11 +239,6 @@ function PlanView({ companyId, customerId, month, thisMonth, bar, dirtyRef, canE
       {noAmount.length > 0 && <Problem text={`Write an amount, or clear the note, for: ${noAmount.map((c) => c.name).join(', ')}.`} />}
       {loading ? <Waiting /> : ready && (
         <>
-          <div className="grid grid-cols-3 gap-2">
-            <Total label="Expected Income" value={income} />
-            <Total label="Expected Expenses" value={expense} />
-            <Total label={toPaise(profit) < 0n ? 'Expected Loss' : 'Expected Profit'} value={profit} tone={toPaise(profit) < 0n ? 'text-red-700' : 'text-emerald-700'} />
-          </div>
           <div className={card}>
             <table className="no-stripe no-autofilter w-full table-fixed text-slate-800">
               <thead><tr>
@@ -332,7 +354,7 @@ function result(side: BudgetSide, r: Compared): string {
   return `${size(r.diff)} ${side === 'EXPENSE' ? (v > 0n ? 'over' : 'left') : (v > 0n ? 'more' : 'short')}`;
 }
 
-function CompareView({ companyId, customerId, month, thisMonth, bar, onPlan }: { companyId: string; customerId: string | null; month: string; thisMonth: string; bar: (actions: ReactNode) => ReactNode; onPlan: () => void }) {
+function CompareView({ companyId, customerId, month, thisMonth, bar, onPlan }: { companyId: string; customerId: string | null; month: string; thisMonth: string; bar: (actions: ReactNode, totals?: ReactNode) => ReactNode; onPlan: () => void }) {
   const [m, setM] = useState<MonthCompared | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -345,18 +367,16 @@ function CompareView({ companyId, customerId, month, thisMonth, bar, onPlan }: {
 
   return (
     <>
-      {bar(m && (
-        <>
-          {!m.hasPlan && <p className="rounded-lg bg-amber-50 px-3 py-1 text-sm text-amber-800">No plan for {monthName(month)} yet. <button type="button" className="font-semibold underline" onClick={onPlan}>Write the plan</button></p>}
-          {month >= thisMonth && <p className="text-xs text-slate-500">{month > thisMonth ? `${monthName(month)} has not started.` : 'This month is not finished.'}</p>}
-        </>
-      ))}
+      {bar(null)}
       {error ? <Problem text={error} /> : !m ? <Waiting /> : (
         <>
           <div className="grid gap-2 md:grid-cols-3">
             <Summary title="Income" side="INCOME" r={m.income} bar />
             <Summary title="Expenses" side="EXPENSE" r={m.expense} bar />
-            <Summary title="Profit" side="INCOME" r={m.profit} />
+            <Summary title="Profit" side="INCOME" r={m.profit}>
+              {!m.hasPlan ? <span className="text-amber-800">No plan for {monthName(month)} yet. <button type="button" className="font-semibold underline" onClick={onPlan}>Write the plan</button></span>
+                : month > thisMonth ? `${monthName(month)} has not started.` : month === thisMonth && 'This month is not finished.'}
+            </Summary>
           </div>
           <div className={card}>
             <table className="no-stripe no-autofilter w-full table-fixed text-slate-800">
@@ -409,13 +429,14 @@ function CompareTotal({ label, side, r }: { label: string; side: BudgetSide; r: 
   );
 }
 
-function Summary({ title, side, r, bar = false }: { title: string; side: BudgetSide; r: Compared; bar?: boolean }) {
+function Summary({ title, side, r, bar = false, children }: { title: string; side: BudgetSide; r: Compared; bar?: boolean; children?: ReactNode }) {
   const line = (label: string, value: ReactNode, tone = 'text-slate-900') => <div className="flex items-baseline justify-between gap-2 text-sm sm:leading-5"><span className="text-slate-600">{label}</span><b className={`tabular-nums ${tone}`}>{value}</b></div>;
   return (
     <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 sm:py-1">
       {line(`Planned ${title}`, money(r.planned ?? 0))}
       {line(`Actual ${title}`, r.known ? money(r.actual) : '—')}
       {line(`${title === 'Expenses' ? 'Expense' : title} Variance`, result(side, r), TONE[r.mood])}
+      {children && <p className="mt-1 text-xs text-slate-500 sm:mt-0.5">{children}</p>}
       {bar && (
         <div className="mt-1.5 flex sm:mt-0.5 items-center gap-2">
           <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-label={`${title}: actual against plan`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, r.used ?? 0))}>
