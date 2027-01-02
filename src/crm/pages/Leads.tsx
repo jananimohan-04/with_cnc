@@ -941,7 +941,7 @@ export default function Leads() {
                             <ScoreChip score={scores.data?.scores?.[lead.id]} />
                           </span>
                           <span className="block truncate text-xs text-ink-3">
-                            {[lead.organization, SOURCE_LABELS[lead.source] ?? lead.source].filter(Boolean).join(" · ")}
+                            {[lead.organization === lead.full_name ? "" : lead.organization, SOURCE_LABELS[lead.source] ?? lead.source].filter(Boolean).join(" · ")}
                           </span>
                         </span>
                       </Link>
@@ -1041,7 +1041,7 @@ export default function Leads() {
                               <span className="shrink-0 rounded bg-amber-100 px-1.5 py-px text-[10px] font-bold uppercase text-amber-800">Came again</span>
                             ) : null}
                             <span className="truncate text-[11px] text-ink-2">
-                              {lead.organization || lead.email || lead.phone || "—"}
+                              {(lead.organization === lead.full_name ? "" : lead.organization) || lead.email || lead.phone || "—"}
                             </span>
                           </span>
                         </Link>

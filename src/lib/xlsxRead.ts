@@ -62,23 +62,34 @@ const numText = (raw: string): string => {
   return String(Number(n.toFixed(6)));
 };
 
+export interface XlsxTab { name: string; rows: string[][] }
+
+/** The first tab of the workbook. */
 export async function xlsxToGrid(buf: ArrayBuffer): Promise<string[][]> {
+  return (await readTabs(buf, true))[0].rows;
+}
+
+/** Every tab of the workbook that is not hidden, in order. */
+export const xlsxToTabs = (buf: ArrayBuffer): Promise<XlsxTab[]> => readTabs(buf, false);
+
+async function readTabs(buf: ArrayBuffer, firstOnly: boolean): Promise<XlsxTab[]> {
   const bytes = new Uint8Array(buf);
   if (bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new Error('This is an old Excel (.xls) file. Open it in Excel and Save As .xlsx or CSV.');
   const entries = listZip(bytes);
   const get = async (name: string) => { const e = entries.find(x => x.name.toLowerCase() === name.toLowerCase()); return e ? readEntry(bytes, e) : null; };
 
-  // first worksheet, in workbook order
-  let sheetPath = 'xl/worksheets/sheet1.xml';
+  // the worksheets, in workbook order
+  let sheets = [{ name: 'Sheet1', path: 'xl/worksheets/sheet1.xml' }];
   const wb = await get('xl/workbook.xml'), rels = await get('xl/_rels/workbook.xml.rels');
   if (wb && rels) {
-    const rid = xml(wb).getElementsByTagName('sheet')[0]?.getAttribute('r:id');
-    const rel = Array.from(xml(rels).getElementsByTagName('Relationship')).find(r => r.getAttribute('Id') === rid);
-    const target = rel?.getAttribute('Target');
-    if (target) sheetPath = target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.?\//, '')}`;
+    const links = Array.from(xml(rels).getElementsByTagName('Relationship'));
+    const all = Array.from(xml(wb).getElementsByTagName('sheet'));
+    const found = (firstOnly ? all.slice(0, 1) : all.filter(s => !/hidden/i.test(s.getAttribute('state') ?? ''))).flatMap(s => {
+      const target = links.find(r => r.getAttribute('Id') === s.getAttribute('r:id'))?.getAttribute('Target');
+      return target ? [{ name: s.getAttribute('name') ?? '', path: target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.?\//, '')}` }] : [];
+    });
+    if (found.length) sheets = found;
   }
-  const sheetXml = await get(sheetPath);
-  if (!sheetXml) throw new Error('No worksheet found in this .xlsx file.');
 
   const sst = await get('xl/sharedStrings.xml');
   const shared: string[] = sst
@@ -98,6 +109,16 @@ export async function xlsxToGrid(buf: ArrayBuffer): Promise<string[][]> {
     Array.from(xfs?.getElementsByTagName('xf') ?? []).forEach((xf, i) => { if (isDateFmt(Number(xf.getAttribute('numFmtId')))) dateStyle.add(i); });
   }
 
+  const tabs: XlsxTab[] = [];
+  for (const sheet of sheets) {
+    const sheetXml = await get(sheet.path);
+    if (sheetXml) tabs.push({ name: sheet.name, rows: gridOf(sheetXml, shared, dateStyle) });
+  }
+  if (!tabs.length) throw new Error('No worksheet found in this .xlsx file.');
+  return tabs;
+}
+
+function gridOf(sheetXml: string, shared: string[], dateStyle: Set<number>): string[][] {
   const rows: string[][] = [];
   for (const row of Array.from(xml(sheetXml).getElementsByTagName('row'))) {
     const cells: string[] = [];

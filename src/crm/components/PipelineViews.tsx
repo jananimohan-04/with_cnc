@@ -201,7 +201,7 @@ export function PipelineList({ leads, stageFor, valueOf, onCall, onBulk, mayRest
                   ) : null}
                   <td className="px-3 py-2">
                     <Link to={`/crm/leads/${l.id}`} className="font-semibold text-ink hover:text-brand-600">{l.full_name}</Link>
-                    {l.organization ? <p className="max-w-[16rem] truncate text-xs text-ink-3">{l.organization}</p> : null}
+                    {l.organization && l.organization !== l.full_name ? <p className="max-w-[16rem] truncate text-xs text-ink-3">{l.organization}</p> : null}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2">
                     {l.phone ? (

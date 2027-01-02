@@ -10,12 +10,13 @@ import { useToast } from "../providers/ToastProvider";
 import { Modal } from "./ui/Modal";
 import { Button, Input } from "./ui/primitives";
 
-interface SyncResult { created: number; came_again?: number; skipped: number; failed: number; total: number; error?: string }
+interface SyncResult { created: number; came_again?: number; skipped: number; failed: number; total: number; error?: string; tabs?: { name: string; rows: number }[]; left_out?: string[]; only_linked?: boolean }
 interface SheetLink {
   id: string;
   name: string;
   url: string;
   auto: boolean;
+  all_tabs?: boolean;
   off?: boolean;
   off_leads?: number;
   last_synced_at: string | null;
@@ -113,6 +114,20 @@ export function GoogleSheetsModal({ open, onClose, onSynced }: { open: boolean; 
     }
   };
 
+  const toggleTabs = async (l: SheetLink) => {
+    setBusy(l.id);
+    try {
+      await api.patch(`/google-sheets/${l.id}`, { all_tabs: !l.all_tabs });
+      setLinks((all) => all.map((x) => (x.id === l.id ? { ...x, all_tabs: !l.all_tabs } : x)));
+    } catch (e) {
+      toast.fromError(e, "Could not change the sheet.");
+      setBusy(null);
+      return;
+    }
+    if (!l.all_tabs) await syncOne(l); // bring the other tabs in now
+    else setBusy(null);
+  };
+
   const toggleOff = async (l: SheetLink) => {
     const off = !l.off;
     if (off && !window.confirm(`Turn off "${l.name}"? Everyone in this sheet (old and new leads, matched by phone or e-mail) will not show anywhere in BI until you turn it on again. Nothing is deleted.`)) return;
@@ -156,8 +171,8 @@ export function GoogleSheetsModal({ open, onClose, onSynced }: { open: boolean; 
             <div className="font-semibold">Connect a sheet</div>
             <ol className="list-decimal pl-5 text-xs text-ink-3 space-y-0.5">
               <li>In the sheet click <b>Share</b> → General access → <b>Anyone with the link</b> (Viewer).</li>
-              <li>Open the tab that holds the leads and copy the link from the address bar.</li>
-              <li>The first row must be headings, e.g. Name, Phone, Email, City, Source (Facebook / Instagram lead sheets work as they are).</li>
+              <li>Copy the link from the address bar. All tabs of the sheet come in; each lead gets its tab's name as the campaign.</li>
+              <li>The first row of each tab must be headings, e.g. Name or Company name, Mobile, Email (Facebook / Instagram lead sheets and company lists work as they are).</li>
             </ol>
             <div className="flex flex-col gap-2 sm:flex-row">
               <Input placeholder="Name (e.g. Facebook leads)" value={name} onChange={(e) => setName(e.target.value)} className="sm:w-56" />
@@ -202,11 +217,17 @@ export function GoogleSheetsModal({ open, onClose, onSynced }: { open: boolean; 
                         <div className="text-xs font-medium text-amber-700">Off: {l.off_leads ? `its ${l.off_leads} lead${l.off_leads === 1 ? "" : "s"} do${l.off_leads === 1 ? "es" : ""} not show anywhere` : "none of its people was found in the leads"}</div>
                       ) : <div className={`text-xs ${shown.r?.error ? "text-rose-700" : "text-ink-3"}`}>
                         {shown.at ? `Synced ${formatRelative(shown.at)}: ` : ""}{resultText(shown.r)}
+                        {shown.r?.tabs ? <span className="block">Tabs: {shown.r.tabs.map((t) => `${t.name} (${t.rows})`).join(", ")}{shown.r.left_out?.length ? ` · left out, no leads found: ${shown.r.left_out.join(", ")}` : ""}</span> : null}
+                        {shown.r?.only_linked ? <span className="block text-amber-700">Google did not give the other tabs this time; only the linked tab was read.</span> : null}
                       </div>}
                     </div>
                     <label className={`flex items-center gap-1.5 text-xs ${isAdmin && !l.off ? "cursor-pointer" : "opacity-60"}`} title="Bring new rows in every 5 minutes">
                       <input type="checkbox" checked={l.auto && !l.off} disabled={!isAdmin || l.off} onChange={() => void toggleAuto(l)} />
                       Auto sync
+                    </label>
+                    <label className={`flex items-center gap-1.5 whitespace-nowrap text-xs ${isAdmin && !l.off ? "cursor-pointer" : "opacity-60"}`} title="Bring in the leads of every tab, not only the linked one">
+                      <input type="checkbox" checked={!!l.all_tabs} disabled={!isAdmin || l.off || busy === l.id} onChange={() => void toggleTabs(l)} />
+                      All tabs
                     </label>
                     <Button size="sm" variant="secondary" loading={busy === l.id} disabled={l.off} onClick={() => void syncOne(l)} icon={<RefreshCw className="size-3.5" aria-hidden />}>
                       Sync now

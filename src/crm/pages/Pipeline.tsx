@@ -160,7 +160,7 @@ function LeadCard({ lead, stage, movable, busy, dragging, onDragStart, onDragEnd
       {movable ? <GripVertical className="absolute right-1.5 top-2 size-4 text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden /> : null}
       <Link to={`/crm/leads/${lead.id}`} className="block min-w-0 pr-5">
         <h4 className="truncate text-sm font-bold text-ink group-hover:text-brand-600">{lead.full_name}</h4>
-        {lead.organization ? <p className="truncate text-xs text-ink-2">{lead.organization}</p> : null}
+        {lead.organization && lead.organization !== lead.full_name ? <p className="truncate text-xs text-ink-2">{lead.organization}</p> : null}
       </Link>
       {lead.phone ? (
         <a href={`tel:${lead.phone}`} onClick={(e) => { onCall?.(); simCallClick(lead.phone ?? "")(e); }} className="mt-0.5 flex w-fit max-w-full items-center gap-1 truncate text-xs font-medium text-ink-2 hover:text-brand-600" title="Call">

@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { xlsxToGrid } from "../../lib/xlsxRead";
+import { xlsxToTabs } from "../../lib/xlsxRead";
+import { joinTabs } from "../lib/excelTabs";
 import { Link, useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
@@ -60,13 +61,14 @@ const FIELD_LABELS: Record<string, string> = {
 };
 const TO_NOTES = "__notes";
 
-/** An Excel workbook's first sheet as a CSV file, so the same importer reads it. */
-async function excelToCsv(picked: File): Promise<File> {
-  const grid = (await xlsxToGrid(await picked.arrayBuffer())).filter((r) => r.some((c) => String(c ?? "").trim()));
-  if (!grid.length) throw new Error("The first sheet of this workbook is empty.");
-  const width = Math.max(...grid.map((r) => r.length));
-  const [head, ...rows] = grid.map((r) => Array.from({ length: width }, (_, i) => r[i] ?? ""));
-  return new File([toCsv(head, rows)], picked.name.replace(/\.xlsx$/i, "") + ".csv", { type: "text/csv" });
+/** All tabs of an Excel workbook that hold leads as one CSV file, so the same importer reads them. */
+async function excelToCsv(picked: File): Promise<{ file: File; note: string }> {
+  const { isLeadHeader } = await import("../backend/leads");
+  const { head, rows, used, left } = joinTabs(await xlsxToTabs(await picked.arrayBuffer()), isLeadHeader);
+  if (!rows.length) throw new Error("This workbook has no rows under a heading row.");
+  const note = used.length + left.length > 1
+    ? `Tabs read: ${used.map((t) => `${t.name} (${t.rows})`).join(", ")}.${left.length ? ` Left out, no leads found: ${left.join(", ")}.` : ""}` : "";
+  return { file: new File([toCsv(head, rows)], picked.name.replace(/\.xlsx$/i, "") + ".csv", { type: "text/csv" }), note };
 }
 
 /**
@@ -94,6 +96,8 @@ export default function ImportLeads() {
   /** the mapping was changed after the last analysis: analyse again before importing */
   const [mappingDirty, setMappingDirty] = useState(false);
   const [originalName, setOriginalName] = useState("");
+  /** which tabs of the workbook were read */
+  const [tabNote, setTabNote] = useState("");
 
   async function onPick(picked: File | null | undefined) {
     setDone(null);
@@ -101,6 +105,7 @@ export default function ImportLeads() {
     setError(null);
     setMapping(null);
     setMappingDirty(false);
+    setTabNote("");
     if (!picked) return;
     if (!/\.(csv|tsv|txt|xlsx)$/i.test(picked.name)) {
       setError(/\.xls$/i.test(picked.name)
@@ -115,7 +120,9 @@ export default function ImportLeads() {
     setOriginalName(picked.name);
     if (/\.xlsx$/i.test(picked.name)) {
       try {
-        setFile(await excelToCsv(picked));
+        const out = await excelToCsv(picked);
+        setFile(out.file);
+        setTabNote(out.note);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Could not read that Excel file.");
       }
@@ -216,7 +223,7 @@ export default function ImportLeads() {
       <Card>
         <CardHeader
           title="1 · Choose a file"
-          subtitle="A CSV or Excel (.xlsx, first sheet) file with a header row. Columns are matched automatically; you can change the match before importing. A Facebook / Instagram lead-ads download can be uploaded as it is: form answers and remarks go into each lead's notes."
+          subtitle="A CSV or Excel (.xlsx, all tabs) file with a header row. Company lists (Company name, Mobile Numbers, Email IDs, GST number ...) work as they are. Columns are matched automatically; you can change the match before importing. A Facebook / Instagram lead-ads download can be uploaded as it is: form answers and remarks go into each lead's notes."
           actions={
             <Button variant="outline" size="sm" onClick={downloadTemplate} icon={<Download className="size-4" aria-hidden />}>
               Download template
@@ -236,7 +243,7 @@ export default function ImportLeads() {
               {file ? originalName || file.name : "Click or drop a CSV or Excel file to begin"}
             </span>
             <span className="text-xs text-ink-3">
-              {file ? `${(file.size / 1024).toFixed(1)} KB` : "CSV or .xlsx up to 20 MB, with a header row"}
+              {file ? `${(file.size / 1024).toFixed(1)} KB${tabNote ? ` · ${tabNote}` : ""}` : "CSV or .xlsx up to 20 MB, with a header row"}
             </span>
           </button>
           <input
@@ -578,8 +585,8 @@ export default function ImportLeads() {
           <div className="space-y-3 text-sm text-ink-2">
             <p className="flex items-start gap-2">
               <FileSpreadsheet className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden />
-              UTF-8 CSV with a header row (comma or semicolon separated; quoted cells supported), or an Excel .xlsx file: its
-              first sheet is read. Excel dates are kept as dates.
+              UTF-8 CSV with a header row (comma or semicolon separated; quoted cells supported), or an Excel .xlsx file: all its
+              tabs are read, and each lead gets its tab's name as the campaign. Excel dates are kept as dates.
             </p>
             <p className="flex items-start gap-2">
               <AlertTriangle className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden />

@@ -12,7 +12,8 @@
 
 import { can, PERMISSIONS } from '../lib/permissions';
 import { fail, must, nowIso, requirePerm, T, type Ctx, type Route } from './core';
-import { parseCsv, phoneKey, syncSheetRows, type ParsedFile } from './leads';
+import { xlsxToTabs, type XlsxTab } from '../../lib/xlsxRead';
+import { parseCsv, parseTabs, phoneKey, syncSheetRows, type ParsedFile } from './leads';
 
 const KEY = 'google_sheets';
 /** how old a sheet's last sync must be before the automatic sync reads it again */
@@ -27,6 +28,8 @@ export interface SheetLink {
   published: boolean;
   gid: string;
   auto: boolean;
+  /** every tab of the spreadsheet comes in, not only the linked one (sheets connected before this have it off) */
+  all_tabs?: boolean;
   /** switched off: not read, and its leads show nowhere */
   off?: boolean;
   /** how many leads that hides */
@@ -34,7 +37,7 @@ export interface SheetLink {
   created_at: string;
   created_by: string;
   last_synced_at: string | null;
-  last_result: { created: number; came_again?: number; skipped: number; failed: number; total: number; error?: string } | null;
+  last_result: { created: number; came_again?: number; skipped: number; failed: number; total: number; error?: string; tabs?: { name: string; rows: number }[]; left_out?: string[]; only_linked?: boolean } | null;
 }
 
 async function loadLinks(ctx: Ctx): Promise<SheetLink[]> {
@@ -85,7 +88,26 @@ async function fetchSheet(l: Pick<SheetLink, 'sheet_id' | 'published' | 'gid'>):
 
 type Result = NonNullable<SheetLink['last_result']>;
 
-const readSheet = async (l: SheetLink) => parseCsv(await fetchSheet(l), `Google Sheet: ${l.name}`.slice(0, 300), { fingerprintPrefix: 'gs-' });
+/** The whole spreadsheet as an Excel file: the only way Google gives all tabs at once. */
+async function fetchTabs(l: Pick<SheetLink, 'sheet_id' | 'published'>): Promise<XlsxTab[]> {
+  const url = l.published
+    ? `https://docs.google.com/spreadsheets/d/e/${l.sheet_id}/pub?output=xlsx`
+    : `https://docs.google.com/spreadsheets/d/${l.sheet_id}/export?format=xlsx`;
+  const res = await fetch(url, { cache: 'no-store', credentials: 'omit' });
+  if (!res.ok) throw new Error(`Google answered ${res.status}.`);
+  return xlsxToTabs(await res.arrayBuffer());
+}
+
+type ReadSheet = ParsedFile & { tabs?: { name: string; rows: number }[]; left_out?: string[]; only_linked?: boolean };
+async function readSheet(l: Pick<SheetLink, 'sheet_id' | 'published' | 'gid' | 'name' | 'all_tabs'>): Promise<ReadSheet> {
+  const name = `Google Sheet: ${l.name}`.slice(0, 300);
+  const opts = { fingerprintPrefix: 'gs-' };
+  const linked = await fetchSheet(l);
+  if (!l.all_tabs) return parseCsv(linked, name, opts);
+  let tabs: XlsxTab[];
+  try { tabs = await fetchTabs(l); } catch { return { ...parseCsv(linked, name, opts), only_linked: true }; }
+  return parseTabs(linked, tabs, name, opts);
+}
 
 /** The leads that came in from the rows of this sheet. */
 async function leadsOfSheet(ctx: Ctx, parsed: ParsedFile): Promise<string[]> {
@@ -150,7 +172,8 @@ async function syncOne(ctx: Ctx, l: SheetLink): Promise<Result> {
     const parsed = await readSheet(l);
     const out = await syncSheetRows(ctx, parsed, `Google Sheet "${l.name}"`);
     try { await tagLeads(ctx, l, await leadsOfSheet(ctx, parsed)); } catch { /* the leads are in; the next sync tells it again */ }
-    return { created: out.created, came_again: out.came_again, skipped: out.skipped + out.invalid, failed: out.failed.length, total: out.total };
+    return { created: out.created, came_again: out.came_again, skipped: out.skipped + out.invalid, failed: out.failed.length, total: out.total,
+      ...(parsed.tabs ? { tabs: parsed.tabs, left_out: parsed.left_out } : {}), ...(parsed.only_linked ? { only_linked: true } : {}) };
   } catch (e) {
     return { created: 0, came_again: 0, skipped: 0, failed: 0, total: 0, error: (e as Error)?.message || 'The sheet could not be read.' };
   }
@@ -182,14 +205,14 @@ export const googleSheetRoutes: Route[] = [
       const where = parseSheetUrl(url);
       if (!where) fail(422, 'validation_error', 'Paste the Google Sheet link (it looks like https://docs.google.com/spreadsheets/d/…).');
       const loc = where as NonNullable<typeof where>;
-      parseCsv(await fetchSheet(loc), 'sheet'); // throws a clear message when there is no name / e-mail column
+      await readSheet({ ...loc, name: 'sheet', all_tabs: true }); // throws a clear message when no tab has a name / company / e-mail column
       const links = await loadLinks(ctx);
-      if (links.some((l) => l.sheet_id === loc.sheet_id && l.gid === loc.gid)) fail(409, 'conflict', 'This sheet (and tab) is already connected.');
+      if (links.some((l) => l.sheet_id === loc.sheet_id)) fail(409, 'conflict', 'This spreadsheet is already connected. Tick "All tabs" on it below to bring in its other tabs too.');
       const link: SheetLink = {
         id: crypto.randomUUID(),
         name: String(req.body?.name ?? '').trim().slice(0, 120) || `Sheet ${links.length + 1}`,
         url, ...loc,
-        auto: req.body?.auto !== false,
+        auto: req.body?.auto !== false, all_tabs: true,
         created_at: nowIso(), created_by: ctx.userId,
         last_synced_at: null, last_result: null,
       };
@@ -237,6 +260,12 @@ export const googleSheetRoutes: Route[] = [
       }
       const next = { ...links[i] };
       if (typeof req.body?.auto === 'boolean') next.auto = req.body.auto;
+      if (typeof req.body?.all_tabs === 'boolean') {
+        if (req.body.all_tabs && links.some((l) => l.id !== next.id && l.sheet_id === next.sheet_id)) {
+          fail(409, 'conflict', 'Another tab of this spreadsheet is connected separately. Disconnect that one first, then tick "All tabs".');
+        }
+        next.all_tabs = req.body.all_tabs;
+      }
       if (typeof req.body?.name === 'string' && req.body.name.trim()) next.name = req.body.name.trim().slice(0, 120);
       links[i] = next;
       await saveLinks(ctx, links);

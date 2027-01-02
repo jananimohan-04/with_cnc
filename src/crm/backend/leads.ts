@@ -665,14 +665,14 @@ const CANONICAL_COLUMNS = [
 
 const HEADER_ALIASES: Record<string, string[]> = {
   full_name: ['full_name', 'fullname', 'name', 'lead_name', 'contact_name', 'contact name', 'contact person', 'contact',
-    'full name', 'lead name', 'customer name', 'first name'],
-  email: ['email', 'e-mail', 'email address', 'mail', 'email_address', 'primary email'],
-  phone: ['phone', 'phone number', 'mobile', 'telephone', 'tel', 'phone_no', 'cell'],
-  organization: ['organization', 'organisation', 'company', 'account', 'business', 'org', 'company name', 'account name'],
+    'full name', 'lead name', 'customer name', 'first name', 'contact persons'],
+  email: ['email', 'e-mail', 'email address', 'mail', 'email_address', 'primary email', 'email id', 'email ids', 'emails', 'e-mail id'],
+  phone: ['phone', 'phone number', 'mobile', 'telephone', 'tel', 'phone_no', 'cell', 'mobile number', 'mobile numbers', 'mobile no', 'phone numbers', 'contact number'],
+  organization: ['organization', 'organisation', 'company', 'account', 'business', 'org', 'company name', 'account name', 'business name'],
   job_title: ['job_title', 'job title', 'title', 'designation', 'position', 'role'],
-  website: ['website', 'web', 'url', 'site', 'company website', 'web site'],
+  website: ['website', 'web', 'url', 'site', 'company website', 'web site', 'websites'],
   source: ['source', 'lead source', 'channel', 'origin', 'lead_source', 'platform'],
-  campaign: ['campaign', 'campaign name', 'utm_campaign', 'ad campaign'],
+  campaign: ['campaign', 'campaign name', 'utm_campaign', 'ad campaign', 'sheet tab'],
   external_id: ['external_id', 'external id', 'id', 'lead id', 'leadgen_id', 'external id ', 'source id', 'reference', 'ref'],
   status: ['status', 'lead status', 'stage', 'pipeline stage'],
   priority: ['priority', 'lead priority', 'urgency'],
@@ -723,6 +723,8 @@ interface ParsedRow {
   index: number; values: Record<string, CsvValue>; errors: string[]; duplicate_of: string | null;
   /** Google Sheet sync: the row's earlier fingerprint (name+e-mail+phone only) and its date / time cells */
   alt_ids?: string[]; stamp?: string;
+  /** name | e-mail | phone */
+  who?: string;
 }
 export interface ParsedFile {
   filename: string; headers: string[]; mapping: Record<string, string>; rows: ParsedRow[];
@@ -733,6 +735,24 @@ export interface ParsedFile {
   notes_columns?: string[];
   /** set when no column holds the name or e-mail (only on a lenient read) */
   mapping_problem?: string;
+}
+
+/** A company directory list (Company name, Mobile Numbers, Email IDs, GST number, Products ...) instead of a list of people. */
+const DIRECTORY_HEADERS = ['business category', 'business type', 'products / services', 'gst number', 'source urls', 'other phone numbers', 'pin code'];
+function isDirectoryList(headers: string[], mapping: Record<string, string>): boolean {
+  const have = new Set(headers.map(normHeader));
+  return Object.values(mapping).includes('organization') && DIRECTORY_HEADERS.filter((h) => have.has(h)).length >= 2;
+}
+
+/** "9677078856; 9840222338" -> both numbers; one number, however it is written, stays as it is. */
+function splitPhones(text: string): string[] {
+  const parts = text.split(/[;,|\n]+|\s\/\s/).map((p) => p.trim()).filter((p) => p.replace(/\D/g, '').length >= 7);
+  return parts.length > 1 ? [...new Set(parts)] : text ? [text] : [];
+}
+function splitEmails(text: string): string[] {
+  if (!text || EMAIL_RE.test(text) && !/[;,|]/.test(text)) return text ? [text] : [];
+  const parts = text.split(/[;,|\s]+/).filter((p) => EMAIL_RE.test(p));
+  return parts.length ? [...new Set(parts)] : [text];
 }
 
 /** In a chosen mapping: copy this column into the lead's notes. */
@@ -835,7 +855,7 @@ function parseWhen(value: string): string | null {
 }
 
 /** normalise_row: one raw CSV record -> a validated crm_leads payload. */
-function normaliseRow(mapping: Record<string, string>, raw: Record<string, string | null>, extraNotes: string[] = []): { values: Record<string, CsvValue>; errors: string[] } {
+function normaliseRow(mapping: Record<string, string>, raw: Record<string, string | null>, extraNotes: string[] = [], directory = false): { values: Record<string, CsvValue>; errors: string[]; oldWho: string } {
   const values: Record<string, CsvValue> = {};
   const errors: string[] = [];
   // text that does not fit a field (a free-text Priority such as "High Intent", form answers) is kept in the notes
@@ -845,25 +865,42 @@ function normaliseRow(mapping: Record<string, string>, raw: Record<string, strin
     return header ? (raw[header] ?? '').trim() : '';
   };
 
+  const emails = splitEmails(get('email'));
+  const phones = splitPhones(get('phone').replace(/^p:\s*/i, '')); // Meta lead exports write phones as p:+91...
+  if (!phones.length && directory) {
+    const other = Object.keys(raw).find((h) => normHeader(h) === 'other phone numbers');
+    phones.push(...splitPhones((other && raw[other]?.trim()) || ''));
+  }
+  if (phones.length > 1) keep.push(`Other phones: ${phones.slice(1).join(', ')}`);
+  if (emails.length > 1) keep.push(`Other e-mails: ${emails.slice(1).join(', ')}`);
+
   let name = get('full_name');
+  // how the row was read before lists of companies were understood: its fingerprint must still be known
+  const emailName = (em: string) => (em ? pyTitle(em.split('@')[0].replace(/\./g, ' ').replace(/_/g, ' ')) : '');
+  const oldWho = [(name || emailName(get('email'))).slice(0, 200), get('email').slice(0, 320), get('phone').replace(/^p:\s*/i, '').slice(0, 50)].map((v) => v.trim().toLowerCase()).join('|');
+  // no contact person: the lead is the company
+  if (!name) name = get('organization').slice(0, 200);
   if (!name) {
-    const em = get('email');
+    const em = emails[0] ?? '';
     name = em ? pyTitle(em.split('@')[0].replace(/\./g, ' ').replace(/_/g, ' ')) : '';
   }
   if (!name) errors.push('full_name is required (no name or e-mail supplied)');
   else if (strLen(name) > 200) errors.push('full_name must be 200 characters or fewer');
   values.full_name = name ? name.slice(0, 200) : null;
 
-  const email = get('email');
+  let email = emails[0] ?? '';
+  if (directory && email && !EMAIL_RE.test(email)) { keep.push(`E-mail: ${email}`); email = ''; }
   if (email && !EMAIL_RE.test(email)) errors.push(`invalid e-mail address: ${email}`);
   values.email = email ? email.slice(0, 320) : null;
 
-  const phone = get('phone').replace(/^p:\s*/i, ''); // Meta lead exports write phones as p:+91...
+  const phone = phones[0] ?? '';
   if (strLen(phone) > 50) errors.push('phone must be 50 characters or fewer');
   values.phone = phone ? phone.slice(0, 50) : null;
 
   for (const [column, limit] of [['organization', 200], ['job_title', 200], ['website', 500], ['campaign', 200], ['external_id', 255]] as const) {
-    const text = get(column);
+    let text = get(column);
+    if (directory && column === 'website') text = text.split(/[;,\s]+/)[0];
+    else if (directory) text = text.slice(0, limit);
     if (strLen(text) > limit) errors.push(`${column} must be ${limit} characters or fewer`);
     values[column] = text ? text.slice(0, limit) : null;
   }
@@ -916,7 +953,7 @@ function normaliseRow(mapping: Record<string, string>, raw: Record<string, strin
     values.next_follow_up_at = iso;
   } else values.next_follow_up_at = null;
 
-  return { values, errors };
+  return { values, errors, oldWho };
 }
 
 /** Decode like the API: utf-8 (BOM stripped), falling back to cp1252. */
@@ -1031,9 +1068,17 @@ export function parseCsv(
   }
   const text = decodeCsv(bytes);
   if (text === null) importInvalid('The file could not be decoded as text. Save it as UTF-8 CSV.');
-  const records = readCsv(text as string, sniffDelimiter((text as string).slice(0, 4096)));
+  return parseRecords(readCsv(text as string, sniffDelimiter((text as string).slice(0, 4096))), filename, opts);
+}
+
+/** The rows of a list (the first one holds the headings) as leads. */
+function parseRecords(
+  records: string[][],
+  filename: string,
+  opts: { fingerprintPrefix?: string; mapping?: Record<string, string> | null; lenient?: boolean } = {},
+): ParsedFile {
   const fieldnames = records.shift() ?? [];
-  const headers = fieldnames.map((h) => h.trim()).filter((h) => h);
+  const headers = [...new Set(fieldnames.map((h) => h.trim()).filter((h) => h))];
   if (!headers.length) importInvalid('The file has no header row.');
 
   const chosen = opts.mapping ? chosenMapping(headers, opts.mapping) : null;
@@ -1043,11 +1088,14 @@ export function parseCsv(
   // A Facebook / Instagram lead-ads download (Meta Leads Center / Ads Manager): read as is (unless columns were chosen)
   const lower = new Set(headers.map((h) => h.toLowerCase()));
   const isMeta = !chosen && lower.has('ad_id') && lower.has('form_id');
+  // a list of companies: the company is the lead, and every other column is kept in the notes
+  const isDirectory = !chosen && !isMeta && isDirectoryList(headers, mapping);
+  if (isDirectory) notesColumns.push(...unmapped);
   let mappingProblem: string | undefined;
-  if (!mapped.includes('full_name') && !mapped.includes('email')) {
+  if (!mapped.includes('full_name') && !mapped.includes('email') && !mapped.includes('organization')) {
     mappingProblem = chosen
-      ? 'Choose which column holds the name (or the e-mail address).'
-      : "Could not find a name or e-mail column. Choose the columns below, or use headers such as 'name', 'email', 'phone'.";
+      ? 'Choose which column holds the name (or the company, or the e-mail address).'
+      : "Could not find a name, company or e-mail column. Choose the columns below, or use headers such as 'name', 'email', 'phone'.";
     if (!opts.lenient) importInvalid(mappingProblem, { headers, detected: mapping });
   }
   const samples: Record<string, string[]> = Object.fromEntries(headers.map((h) => [h, [] as string[]]));
@@ -1059,7 +1107,7 @@ export function parseCsv(
     index++;
     if (rows.length >= CSV_MAX_ROWS) importInvalid(`Too many rows. The limit is ${CSV_MAX_ROWS}.`, { limit: CSV_MAX_ROWS });
     const raw: Record<string, string | null> = {};
-    fieldnames.forEach((h, i) => { const key = h.trim(); if (key) raw[key] = i < rec.length ? rec[i] : null; });
+    fieldnames.forEach((h, i) => { const key = h.trim(); if (key && !raw[key]?.trim()) raw[key] = i < rec.length ? rec[i] : null; });
     if (!Object.values(raw).some((v) => v !== null && v.trim())) continue; // skip blank lines
     const extra: string[] = [];
     for (const h of headers) {
@@ -1081,31 +1129,74 @@ export function parseCsv(
       const loose = rec.filter((v, i) => !(fieldnames[i] ?? '').trim() && v && v.trim()).map((v) => v.trim());
       if (loose.length) extra.push(`Remarks: ${loose.join(' | ')}`);
     }
-    const { values, errors } = normaliseRow(mapping, raw, extra);
+    const { values, errors, oldWho } = normaliseRow(mapping, raw, extra, isDirectory || (!!chosen && isDirectoryList(headers, mapping)));
     // the row's date / time cells (Lead created, Timestamp ...): a later form fill by the same person is a new row
     const stamp = fieldnames
       .map((h, i) => (/time|date|created|submitted/i.test(h) && mapping[h.trim()] !== 'next_follow_up_at' ? (rec[i] ?? '').trim() : ''))
       .filter(Boolean).join(' ');
     let altIds: string[] | undefined;
+    const who = [values.full_name, values.email, values.phone].map((v) => (typeof v === 'string' ? v.trim().toLowerCase() : '')).join('|');
     if (opts.fingerprintPrefix && !(typeof values.external_id === 'string' && values.external_id.trim())) {
-      const who = [values.full_name, values.email, values.phone].map((v) => (typeof v === 'string' ? v.trim().toLowerCase() : '')).join('|');
       if (who.replace(/\|/g, '')) {
         values.external_id = opts.fingerprintPrefix + rowFingerprint(stamp ? `${who}|${stamp}` : who);
-        if (stamp) altIds = [opts.fingerprintPrefix + rowFingerprint(who)]; // rows synced before the time was part of it
+        const alt = stamp ? [who] : []; // rows synced before the time was part of it
+        if (oldWho !== who && oldWho.replace(/\|/g, '')) alt.push(oldWho, ...(stamp ? [`${oldWho}|${stamp}`] : []));
+        if (alt.length) altIds = alt.map((x) => opts.fingerprintPrefix + rowFingerprint(x));
       }
     }
-    rows.push({ index, values, errors, duplicate_of: null, alt_ids: altIds, stamp: stamp || undefined });
+    rows.push({ index, values, errors, duplicate_of: null, alt_ids: altIds, stamp: stamp || undefined, who });
   }
   if (!rows.length) importInvalid('The file contains no data rows.');
 
   const suggestions: string[] = [];
   if (isMeta) suggestions.push('Facebook / Instagram lead-ads file: the form answers, lead time, ad and form names and any remarks are kept in each lead\'s notes.');
-  else if (unmapped.length) suggestions.push('Ignored columns: ' + unmapped.join(', '));
+  else if (unmapped.length && !isDirectory) suggestions.push('Ignored columns: ' + unmapped.join(', '));
   if (notesColumns.length) suggestions.push('Kept in each lead\'s notes: ' + notesColumns.join(', '));
   if (mapped.includes('assigned_to')) suggestions.push("'assigned_to' is applied by e-mail or user id lookup on import.");
   // a lead-ads file keeps its form answers in the notes automatically: show those columns that way in the mapping step
-  const shownNotes = chosen ? notesColumns : isMeta ? unmapped.filter((h) => !META_SKIP.has(h.toLowerCase())) : [];
+  const shownNotes = chosen || isDirectory ? notesColumns : isMeta ? unmapped.filter((h) => !META_SKIP.has(h.toLowerCase())) : [];
   return { filename, headers, mapping, rows, unmapped, suggestions, samples, notes_columns: shownNotes, mapping_problem: mappingProblem };
+}
+
+/**
+ * A linked Google Sheet with all its tabs: the linked tab as always, then the rows of every other tab that is a list of
+ * leads. The tab's name becomes the campaign where the row has none. Tabs that are no list (no name, company or e-mail
+ * column, or no rows) are left out and named.
+ */
+export function parseTabs(linked: Uint8Array | null, tabs: { name: string; rows: string[][] }[], filename: string, opts: { fingerprintPrefix?: string } = {}):
+  ParsedFile & { tabs: { name: string; rows: number }[]; left_out: string[] } {
+  let first: ParsedFile | null = null;
+  let problem: unknown = null;
+  if (linked) { try { first = parseCsv(linked, filename, opts); } catch (e) { problem = e; } }
+  const known = new Set((first?.rows ?? []).map((r) => r.who));
+  const read: { name: string; file: ParsedFile; same: number }[] = [];
+  const left: string[] = [];
+  for (const t of tabs) {
+    try {
+      const file = parseRecords([...t.rows], filename, opts);
+      read.push({ name: t.name, file, same: file.rows.filter((r) => known.has(r.who)).length });
+    } catch { left.push(t.name); }
+  }
+  // the linked tab is also one of the tabs: the one most of whose rows are already there
+  const own = first ? read.filter((t) => t.same * 2 > t.file.rows.length).sort((a, b) => Math.abs(a.file.rows.length - known.size) - Math.abs(b.file.rows.length - known.size) || b.same - a.same)[0] : undefined;
+  const parts = [...(first ? [{ name: own?.name ?? 'Linked tab', file: first }] : []), ...read.filter((t) => t !== own)];
+  if (!parts.length) { if (problem) throw problem; importInvalid('No tab of this sheet has a name, company or e-mail column.'); }
+  const rows: ParsedRow[] = [];
+  const counts: { name: string; rows: number }[] = [];
+  for (const p of parts) {
+    // the same person in the linked tab and in another tab is one row (the two are read in different ways)
+    const mine = p.file === first ? p.file.rows : p.file.rows.filter((r) => !known.has(r.who));
+    for (const r of mine) if (!r.values.campaign) r.values.campaign = p.name.slice(0, 200);
+    rows.push(...mine);
+    counts.push({ name: p.name, rows: mine.length });
+  }
+  return { ...parts[0].file, rows, tabs: counts, left_out: left };
+}
+
+/** Whether a heading row is that of a list of leads (a name, company or e-mail column). */
+export function isLeadHeader(headers: string[]): boolean {
+  const found = Object.values(detectMapping(headers.map((h) => h.trim()).filter(Boolean)).mapping);
+  return ['full_name', 'email', 'organization'].some((f) => found.includes(f));
 }
 
 /** duplicate_key: spots duplicates within the uploaded file. */
