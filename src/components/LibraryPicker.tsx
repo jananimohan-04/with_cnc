@@ -1,13 +1,21 @@
-// Pick images / videos from the Library (one content or all of it), many at once, to send by WhatsApp or e-mail.
+// Pick images / videos from the Library, many at once, to send by WhatsApp or e-mail: by folder, or by content, the same
+// two tabs and folders as on the Library page.
 // Used by the CRM Leads "Share" button; the picked files go to BulkSendModal through prepareShareFiles.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Film, Image as ImageIcon, Loader2, Mail, MessageCircle, Play, Search, X } from 'lucide-react';
+import { ArrowLeft, Check, Film, Image as ImageIcon, Images, Layers, Loader2, Mail, MessageCircle, Play, Search, X } from 'lucide-react';
 import { keyOf, listContents, listMedia, urlsFor, type LibraryContent, type MediaItem, type MediaKind } from '@/lib/library';
+import { listFolderMedia, loadContentFolders, loadFolders } from '@/lib/libraryFolders';
+import { foldersIn, placeExists, within, type FolderNode, type FolderTree } from '@/lib/folderTree';
+import { FolderTile, PathLine, type DropRule } from '@/pages/library/Folders';
 import type { BulkChannel } from '@/components/BulkSendModal';
 
 const PAGE = 60;
+// only for choosing: folders are not changed here
+const LOOK = { create: false, edit: false, remove: false };
+const NO_DROP: DropRule = { can: () => false, drop: () => undefined };
+const nothing = () => undefined;
 
 export function LibraryPicker({ companyId, onClose, onPick, busy = false }: {
   companyId: string | null | undefined;
@@ -17,6 +25,12 @@ export function LibraryPicker({ companyId, onClose, onPick, busy = false }: {
 }) {
   const [contents, setContents] = useState<LibraryContent[]>([]);
   const [contentId, setContentId] = useState('');
+  const [tab, setTab] = useState<'files' | 'contents'>('files');
+  // undefined = still loading, null = folders are not set up (everything is shown in one list)
+  const [tree, setTree] = useState<FolderTree | null | undefined>(undefined);
+  const [contentFolders, setContentFolders] = useState<Awaited<ReturnType<typeof loadContentFolders>>>(null);
+  const [folder, setFolder] = useState('');
+  const [contentFolder, setContentFolder] = useState('');
   const [kind, setKind] = useState<MediaKind | ''>('');
   const [search, setSearch] = useState('');
   const [searchApplied, setSearchApplied] = useState('');
@@ -32,21 +46,60 @@ export function LibraryPicker({ companyId, onClose, onPick, busy = false }: {
   useEffect(() => {
     if (!companyId) return;
     listContents(companyId).then(setContents).catch(() => setContents([]));
+    loadFolders(companyId).then(setTree).catch(() => setTree(null));
+    loadContentFolders(companyId).then(setContentFolders).catch(() => setContentFolders(null));
   }, [companyId]);
 
+  const place = tree && placeExists(tree, folder) ? folder : '';
+  /** A search looks into the folders inside too. */
+  const deep = !!(searchApplied || (!place && kind));
+  const content = contents.find(c => c.id === contentId);
+  const contentTree = useMemo<FolderTree | null>(() => {
+    if (!contentFolders) return null;
+    const counts: Record<string, number> = {};
+    for (const c of contents) { const p = contentFolders.where[c.id] ?? ''; counts[p] = (counts[p] ?? 0) + 1; }
+    return { modules: [], folders: contentFolders.folders, counts, root: 'Contents', unit: 'content' };
+  }, [contentFolders, contents]);
+  const words = searchApplied.trim().toLowerCase();
+  const nodes = (t: FolderTree, at: string): FolderNode[] => !words ? foldersIn(t, at)
+    : t.folders.filter(f => f.id !== at && (!at || within(t, at).includes(f.id)) && f.name.toLowerCase().includes(words)).map(f => ({ place: f.id, name: f.name, auto: false, depth: 0 }));
+  /** Only folders and contents are on the screen, no files. */
+  const onlyList = tab === 'contents' ? !contentId : tree === undefined || (!!tree && !place && !deep);
+  const shownTree = tab === 'contents' ? (contentId ? null : contentTree) : tree;
+  const at = tab === 'contents' ? contentFolder : place;
+  const shownFolders = shownTree && (tab === 'contents' || !kind || place) ? nodes(shownTree, at) : [];
+  const shownContents = tab !== 'contents' || contentId ? [] : contents.filter(c => {
+    if (contentTree) {
+      const p = contentFolders?.where[c.id] ?? '';
+      if (words ? !!contentFolder && !within(contentTree, contentFolder).includes(p) : p !== contentFolder) return false;
+    }
+    return !words || [c.title, c.description ?? '', ...c.tags].some(t => t.toLowerCase().includes(words));
+  });
+  const clearSearch = () => { setSearch(''); setSearchApplied(''); };
+  const openFolder = (p: string) => { clearSearch(); if (tab === 'contents') setContentFolder(p); else { setKind(''); setFolder(p); } };
+  const openContent = (id: string) => { clearSearch(); setContentId(id); };
+  const openTab = (t: 'files' | 'contents') => { clearSearch(); setKind(''); setContentId(''); setTab(t); };
+
+  const loadSeq = useRef(0);
   const load = async (offset: number) => {
     if (!companyId) return;
-    setLoading(true); setErr('');
+    const seq = ++loadSeq.current;
+    setErr('');
+    if (!offset) { setItems([]); setTotal(0); }
+    if (onlyList) { setLoading(false); return; }
+    setLoading(true);
     try {
-      const res = await listMedia(companyId, { kind: kind || null, contentId: contentId || null, search: searchApplied || null }, offset, PAGE);
+      const filters = { kind: kind || null, contentId: tab === 'contents' ? contentId : null, search: searchApplied || null };
+      const res = tab === 'files' && tree ? await listFolderMedia(companyId, place, deep, filters, offset, PAGE) : await listMedia(companyId, filters, offset, PAGE);
+      if (seq !== loadSeq.current) return;
       setItems(prev => (offset ? [...prev, ...res.items] : res.items));
       setTotal(res.total);
       const u = await urlsFor(res.items);
       setUrls(prev => ({ ...prev, ...u }));
-    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
-    finally { setLoading(false); }
+    } catch (e) { if (seq === loadSeq.current) setErr(e instanceof Error ? e.message : String(e)); }
+    finally { if (seq === loadSeq.current) setLoading(false); }
   };
-  useEffect(() => { void load(0); }, [companyId, kind, contentId, searchApplied]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void load(0); }, [companyId, tab, kind, contentId, searchApplied, place, onlyList]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggle = (m: MediaItem) => setPicked(prev => {
     const n = new Map(prev); const k = keyOf(m);
@@ -72,27 +125,56 @@ export function LibraryPicker({ companyId, onClose, onPick, busy = false }: {
           <button type="button" onClick={onClose} disabled={busy} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close"><X size={18} /></button>
         </div>
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2">
+          <div className="flex gap-1">
+            {([['files', 'Images & videos', Images], ['contents', 'Contents', Layers]] as const).map(([key, label, Icon]) => (
+              <button key={key} type="button" aria-pressed={tab === key} onClick={() => openTab(key)}
+                className={`inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-sm font-semibold ${tab === key ? 'bg-brand-600 text-white' : 'border border-slate-200 text-slate-700 hover:bg-slate-50'}`}><Icon size={15} />{label}</button>
+            ))}
+          </div>
           <label className="relative min-w-[160px] flex-1">
             <Search size={15} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search files" className="h-9 w-full rounded-lg border border-slate-200 pl-8 pr-2 text-sm" />
+            <input value={search} onChange={e => setSearch(e.target.value)} placeholder={tab === 'contents' && !contentId ? 'Search contents' : 'Search files'} className="h-9 w-full rounded-lg border border-slate-200 pl-8 pr-2 text-sm" />
           </label>
-          <select value={contentId} onChange={e => setContentId(e.target.value)} className="h-9 max-w-[200px] rounded-lg border border-slate-200 px-2 text-sm" aria-label="Content">
-            <option value="">All contents</option>
-            {contents.map(c => <option key={c.id} value={c.id}>{c.title} ({c.item_count})</option>)}
-          </select>
-          <select value={kind} onChange={e => setKind(e.target.value as MediaKind | '')} className="h-9 rounded-lg border border-slate-200 px-2 text-sm" aria-label="Type">
+          {(tab === 'files' || contentId) && <select value={kind} onChange={e => setKind(e.target.value as MediaKind | '')} className="h-9 rounded-lg border border-slate-200 px-2 text-sm" aria-label="Type">
             <option value="">Images & videos</option>
             <option value="image">Images</option>
             <option value="video">Videos</option>
-          </select>
-          <button type="button" onClick={toggleAll} disabled={!items.length} className="h-9 whitespace-nowrap rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+          </select>}
+          {items.length > 0 && <button type="button" onClick={toggleAll} className="h-9 whitespace-nowrap rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
             {allShown ? 'Clear shown' : 'Select all shown'}
-          </button>
+          </button>}
         </div>
         <div className="min-h-[240px] flex-1 overflow-y-auto p-3">
+          {content && tab === 'contents' && (
+            <div className="mb-2 flex items-center gap-2 text-sm">
+              <button type="button" onClick={() => openContent('')} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-slate-600 hover:bg-slate-100"><ArrowLeft size={15} />All contents</button>
+              <b className="truncate text-slate-800">{content.title}</b>
+            </div>
+          )}
+          {shownTree && at && <div className="mb-2"><PathLine tree={shownTree} place={at} onOpen={openFolder} rule={NO_DROP} /></div>}
+          {shownTree && shownFolders.length > 0 && (
+            <ul className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
+              {shownFolders.map(n => (
+                <FolderTile key={n.place} tree={shownTree} node={n} may={LOOK} rule={NO_DROP} showPath={!!words} onOpen={() => openFolder(n.place)}
+                  onRename={nothing} onMove={nothing} onDelete={nothing} onDragStart={nothing} onDragEnd={nothing} />
+              ))}
+            </ul>
+          )}
+          {shownContents.length > 0 && (
+            <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
+              {shownContents.map(c => (
+                <li key={c.id}>
+                  <button type="button" data-content={c.title} onClick={() => openContent(c.id)} className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left hover:shadow-md">
+                    <Layers size={30} className="shrink-0 text-brand-600" strokeWidth={1.4} />
+                    <span className="min-w-0"><span className="block truncate text-sm font-medium text-slate-800">{c.title}</span><span className="block text-xs text-slate-500">{c.item_count} file{c.item_count === 1 ? '' : 's'}</span></span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           {err ? <p className="p-4 text-sm text-rose-600">{err}</p>
-            : !items.length && loading ? <p className="flex items-center gap-2 p-4 text-sm text-slate-500"><Loader2 size={15} className="animate-spin" />Loading…</p>
-              : !items.length ? <p className="p-4 text-sm text-slate-500">No images or videos here.</p> : (
+            : !items.length && (loading || (tab === 'files' && tree === undefined)) ? <p className="flex items-center gap-2 p-4 text-sm text-slate-500"><Loader2 size={15} className="animate-spin" />Loading…</p>
+              : !items.length ? (shownFolders.length || shownContents.length ? null : <p className="p-4 text-sm text-slate-500">{onlyList && tab === 'contents' ? 'No contents here.' : 'No images or videos here.'}</p>) : (
                 <>
                   <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
                     {items.map(m => {
