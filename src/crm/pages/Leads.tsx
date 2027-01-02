@@ -410,6 +410,8 @@ export default function Leads() {
     [allIds.join(",")],
     { enabled: allIds.length > 0 },
   );
+  // only Hot and Warm are shown in the list: a fresh sheet of leads is all Cold, which says nothing
+  const warmScore = (id: string) => { const s = scores.data?.scores?.[id]; return s && s.grade !== "cold" ? s : undefined; };
   const allSelected = allIds.length > 0 && allIds.every((id) => selected.has(id));
   const someSelected = allIds.some((id) => selected.has(id));
 
@@ -578,8 +580,9 @@ export default function Leads() {
 
       {/* ------------------------------------------------------------ view tabs */}
       {/* ------------------------------------------------------------ view tabs & search/filters */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="inline-flex shrink-0 self-start rounded-xl border border-line bg-surface-2/70 p-1 shadow-xs lg:self-auto">
+      <div className="lead-bar">
+      <div className="lead-bar-row flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="lead-bar-tabs inline-flex shrink-0 self-start rounded-xl border border-line bg-surface-2/70 p-1 shadow-xs lg:self-auto">
           {VIEW_TABS.map((tab) => (
             <button
               key={tab.key}
@@ -597,8 +600,9 @@ export default function Leads() {
           ))}
         </div>
 
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 lg:justify-end">
-          <div className="relative min-w-44 flex-1 sm:max-w-xs">
+        {/* crm.css keeps these in one line where there is room (not while two dates are being typed) */}
+        <div className={`lead-filters flex min-w-0 flex-1 flex-wrap items-center gap-2 lg:justify-end ${createdPreset === "custom" ? "" : "lead-filters-line"}`}>
+          <div className="lead-search relative min-w-44 flex-1 sm:max-w-xs">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-4"
               aria-hidden
@@ -710,7 +714,7 @@ export default function Leads() {
             }}
             className={`h-9 w-auto shrink-0 min-w-32 text-xs ${createdPreset ? "!border-brand-300 !bg-brand-50 font-semibold text-brand-800" : ""}`}
           >
-            <option value="">Added: Any time</option>
+            <option value="">Added: All</option>
             {CREATED_PRESETS.map((p) => (
               <option key={p.value} value={p.value}>
                 {p.label}
@@ -746,6 +750,7 @@ export default function Leads() {
             </Button>
           ) : null}
         </div>
+      </div>
       </div>
 
       {/* -------------------------------------------------------- the filters in use, each removable */}
@@ -938,7 +943,7 @@ export default function Leads() {
                         <span className="min-w-0">
                           <span className="flex items-center gap-1.5">
                             <span className="truncate text-sm font-semibold text-ink">{lead.full_name}</span>
-                            <ScoreChip score={scores.data?.scores?.[lead.id]} />
+                            <ScoreChip score={warmScore(lead.id)} />
                           </span>
                           <span className="block truncate text-xs text-ink-3">
                             {[lead.organization === lead.full_name ? "" : lead.organization, SOURCE_LABELS[lead.source] ?? lead.source].filter(Boolean).join(" · ")}
@@ -1033,7 +1038,7 @@ export default function Leads() {
                             <span className="truncate font-semibold text-ink group-hover/link:text-brand-600 transition-colors">
                               {lead.full_name}
                             </span>
-                            <ScoreChip score={scores.data?.scores?.[lead.id]} />
+                            <ScoreChip score={warmScore(lead.id)} />
                             {isDuplicate ? (
                               <span className="shrink-0 rounded bg-rose-100 px-1.5 py-px text-[10px] font-bold uppercase text-rose-700">Duplicate</span>
                             ) : null}

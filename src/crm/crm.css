@@ -270,3 +270,19 @@
 .crm-leads-table tr.crm-row-came-again > td:first-child { box-shadow: inset 3px 0 0 #f59e0b; }
 .crm-leads-table tr.crm-row-duplicate > td { background-color: #fff1f2 !important; }
 .crm-leads-table tr.crm-row-duplicate > td:first-child { box-shadow: inset 3px 0 0 #f43f5e; }
+
+/* Leads: the tabs, the search and all filters in one straight line. It goes by the room the page really has (the BI menu
+   may be open or closed); with less room, and on a phone, they wrap as before. */
+.crm-root .lead-bar { container-type: inline-size; position: relative; z-index: 30; }
+@container (min-width: 1150px) {
+  .crm-root .lead-bar-row { gap: 8px; }
+  .crm-root .lead-bar-tabs button { padding-left: 10px; padding-right: 10px; }
+  .crm-root .lead-filters-line { flex-wrap: nowrap; gap: 6px; }
+  .crm-root .lead-filters-line .lead-search { min-width: 110px; }
+  /* chosen filters have longer names: they get shorter with "..." instead of starting a second line */
+  .crm-root .lead-filters-line > div:not(.lead-search) { flex-shrink: 1; min-width: 0; max-width: 130px; }
+  .crm-root .lead-filters-line > div:not(.lead-search) > button { max-width: 100%; padding-left: 8px; padding-right: 8px; gap: 4px; }
+  .crm-root .lead-filters-line > select { min-width: 0; width: 138px; padding-left: 8px !important; padding-right: 20px !important; }
+  .crm-root .lead-filters-line > button { flex-shrink: 0; white-space: nowrap; padding-left: 6px; padding-right: 6px; }
+  .crm-root .lead-filters-line > select + select { width: 114px; }
+}
