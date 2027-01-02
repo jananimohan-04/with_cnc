@@ -1,7 +1,8 @@
 // Library folders in the database: 20270114000000_library_folders.sql (images and videos; the files themselves never
-// move) and 20270115000000_library_content_folders.sql (contents). Both in supabase/migrations.
+// move), 20270115000000_library_content_folders.sql (contents) and 20270126000000_library_module_folders.sql (own names
+// for the folders BI makes by itself, and hiding them). All in supabase/migrations.
 import { supabase } from '@/lib/supabase';
-import { SOURCE_LABELS, displayName, type MediaFilters, type MediaItem } from '@/lib/library';
+import { SOURCE_LABELS, displayName, type MediaFilters, type MediaItem, type MediaSource } from '@/lib/library';
 import type { FolderTree } from '@/lib/folderTree';
 
 export const FOLDER_SQL = '20270114000000_library_folders.sql';
@@ -23,15 +24,22 @@ function explain(e: Failure): never {
 }
 
 /** null: the SQL file has not been run yet (the Library then shows all files as before). */
-export async function loadFolders(companyId: string): Promise<FolderTree | null> {
-  const [f, c] = await Promise.all([
+export async function loadFolders(companyId: string): Promise<(FolderTree & { canName: boolean }) | null> {
+  const [f, c, m] = await Promise.all([
     supabase.from('library_folders').select('id, name, parent_id, parent_source').eq('company_id', companyId).order('created_at').limit(1000),
     supabase.rpc('library_folder_counts', { p_company: companyId }),
+    supabase.from('library_module_folders').select('source, name, hidden').eq('company_id', companyId),
   ]);
   const error = f.error ?? c.error;
   if (error) { if (isMissing(error)) return null; explain(error); }
+  if (m.error && !isMissing(m.error)) explain(m.error);
+  const own = (m.data ?? []) as { source: string; name: string | null; hidden: boolean }[];
+  const modules = MODULES.map(({ place, name }) => { const o = own.find((x) => x.source === place); return { place, name: o?.name?.trim() || name, hidden: !!o?.hidden }; });
+  // the names of this company, also under each file and in the filters
+  for (const x of modules) SOURCE_LABELS[x.place as MediaSource] = x.name;
   return {
-    modules: MODULES,
+    canName: !m.error, // false: that SQL file has not been run yet
+    modules,
     folders: ((f.data ?? []) as { id: string; name: string; parent_id: string | null; parent_source: string | null }[])
       .map((r) => ({ id: r.id, name: r.name, parent: r.parent_id ?? r.parent_source ?? '' })),
     counts: Object.fromEntries(((c.data ?? []) as { place: string; files: number }[]).map((r) => [r.place, Number(r.files) || 0])),
@@ -65,6 +73,12 @@ async function changeFolder(id: string, patch: Record<string, unknown>, area: Ar
 }
 export const renameFolder = (id: string, name: string, area: Area = 'files') => changeFolder(id, { name: name.trim() }, area);
 export const moveFolder = (id: string, to: string, area: Area = 'files') => changeFolder(id, parentOf(to, area), area);
+
+/** Names, hides or shows a folder that BI makes by itself. What is not given stays as it is; no file is touched. */
+export async function changeModuleFolder(companyId: string, source: string, patch: { name?: string; hidden?: boolean }): Promise<void> {
+  const { error } = await supabase.from('library_module_folders').upsert({ company_id: companyId, source, ...patch, updated_at: new Date().toISOString() }, { onConflict: 'company_id,source' });
+  if (error) explain(error);
+}
 
 /** Deletes the folder and the folders inside it. Nothing in it is deleted: files show in the folder of their module
  *  again, contents on the first level. */

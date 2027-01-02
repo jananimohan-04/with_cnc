@@ -1,12 +1,13 @@
 // Library folders: the tree on the page. A place is a folder id, a module ('crm', 'inventory', ...: the folder every
 // module has by itself) or '' for the first level.
 export interface LibraryFolder { id: string; name: string; parent: string } // parent: a place
-export interface FolderNode { place: string; name: string; auto: boolean; depth: number }
+export interface FolderNode { place: string; name: string; auto: boolean; depth: number; hidden?: boolean }
 
 export interface FolderTree {
   folders: LibraryFolder[];
   counts: Record<string, number>;     // files directly in each place
-  modules: { place: string; name: string }[]; // in the order shown
+  modules: { place: string; name: string; hidden?: boolean }[]; // in the order shown
+  showHidden?: boolean;               // also the modules' folders that are hidden
   root?: string;                      // name of the first level (Library)
   unit?: string;                      // what is counted (file)
 }
@@ -14,11 +15,14 @@ export interface FolderTree {
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
 const childrenOf = (t: FolderTree, place: string) => t.folders.filter((f) => f.parent === place).sort(byName);
 
-/** The folders shown inside a place. A module shows on the first level once it has something ("library" always). */
+const inUse = (t: FolderTree) => t.modules.filter((m) => m.place === 'library' || t.counts[m.place] || t.folders.some((f) => f.parent === m.place));
+export const hiddenCount = (t: FolderTree) => inUse(t).filter((m) => m.hidden).length;
+
+/** The folders shown inside a place. A module shows on the first level once it has something ("library" always), unless it is hidden. */
 export function foldersIn(t: FolderTree, place: string): FolderNode[] {
   const own = childrenOf(t, place).map((f) => ({ place: f.id, name: f.name, auto: false, depth: 0 }));
   if (place) return own;
-  const auto = t.modules.filter((m) => m.place === 'library' || t.counts[m.place] || t.folders.some((f) => f.parent === m.place));
+  const auto = inUse(t).filter((m) => t.showHidden || !m.hidden);
   return [...auto.map((m) => ({ ...m, auto: true, depth: 0 })), ...own];
 }
 

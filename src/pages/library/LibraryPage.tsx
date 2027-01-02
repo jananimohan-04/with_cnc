@@ -15,8 +15,8 @@ import {
   type MediaItem, type MediaKind, type MediaSource, type LibraryContent, type ContentDraft,
 } from '@/lib/library';
 import { splitName } from '@/lib/mediaEdit';
-import { canMoveFolder, foldersIn, pathName, placeExists, placeName, within, type FolderNode, type FolderTree } from '@/lib/folderTree';
-import { FOLDER_SQL, CONTENT_FOLDER_SQL, createFolder, deleteFolder, listFolderMedia, loadContentFolders, loadFolders, placeNewContent, moveFiles, moveFolder, placeUploads, renameFolder } from '@/lib/libraryFolders';
+import { canMoveFolder, foldersIn, hiddenCount, pathName, placeExists, placeName, within, type FolderNode, type FolderTree } from '@/lib/folderTree';
+import { FOLDER_SQL, CONTENT_FOLDER_SQL, changeModuleFolder, createFolder, deleteFolder, listFolderMedia, loadContentFolders, loadFolders, placeNewContent, moveFiles, moveFolder, placeUploads, renameFolder } from '@/lib/libraryFolders';
 import { ContentsTab } from './ContentsTab';
 import { MediaEditor } from './MediaEditor';
 import { Preview } from './Preview';
@@ -58,7 +58,9 @@ export function LibraryPage() {
   useEffect(() => { const t = setTimeout(() => setSearchApplied(search), 350); return () => clearTimeout(t); }, [search]);
 
   // ---- folders. undefined = still loading, null = the SQL file has not been run (all files are shown, as before)
-  const [tree, setTree] = useState<FolderTree | null | undefined>(undefined);
+  const [loadedTree, setTree] = useState<Awaited<ReturnType<typeof loadFolders>> | undefined>(undefined);
+  const [showHidden, setShowHidden] = useState(false);
+  const tree = useMemo(() => loadedTree && { ...loadedTree, showHidden }, [loadedTree, showHidden]);
   const [params, setParams] = useSearchParams();
   const wanted = params.get('folder') ?? '';
   const inFolders = !!tree && params.get('view') !== 'all';
@@ -191,11 +193,21 @@ export function LibraryPage() {
     if (!window.confirm(`Delete the folder "${n.name}"${tree && within(tree, n.place).length > 1 ? ' and the folders inside it' : ''}?\n\nNo image or video is deleted. They go back to the folder of the module they came from.`)) return;
     try { await deleteFolder(n.place); ok(`Folder "${n.name}" deleted. Its files are back in the folder of their module.`); await refreshAll(); } catch (e) { fail(e); }
   }
+  async function hideFolder(n: FolderNode) {
+    if (!companyId) return;
+    try {
+      await changeModuleFolder(companyId, n.place, { hidden: !n.hidden });
+      ok(n.hidden ? `"${n.name}" is shown again.` : `"${n.name}" is hidden. Its files are safe; "Show hidden folders" brings it back.`);
+      await refreshFolders();
+    } catch (e) { fail(e); }
+  }
   const shownFolders: (FolderNode & { found?: boolean })[] = !inFolders || !tree ? []
     : !deep ? foldersIn(tree, place)
       : searchApplied && !contentId && !kind
         ? tree.folders.filter((f) => f.id !== place && (!place || within(tree, place).includes(f.id)) && f.name.toLowerCase().includes(searchApplied.trim().toLowerCase()))
           .map((f) => ({ place: f.id, name: f.name, auto: false, depth: 0, found: true })) : [];
+
+  const allHidden = !!tree && inFolders && !place && !shownFolders.length && hiddenCount(tree) > 0;
 
   const selectedItems = items.filter((m) => selected.has(keyOf(m)));
   const toggle = (m: MediaItem) => setSelected((prev) => {
@@ -325,6 +337,9 @@ export function LibraryPage() {
               {contentId && contentById[contentId] && <> in <b className="text-slate-700">{contentById[contentId].title}</b></>}
             </span>
             <div className="flex items-center gap-3">
+              {tree && inFolders && !place && !deep && may.edit && hiddenCount(tree) > 0 && (
+                <button type="button" className="text-brand-700 hover:underline" onClick={() => setShowHidden((v) => !v)}>{showHidden ? 'Do not show hidden folders' : `Show hidden folders (${hiddenCount(tree)})`}</button>
+              )}
               {filtered && (
                 <button type="button" className="text-brand-700 hover:underline" onClick={() => { setSearch(''); setKind(''); setSource(''); setContentId(''); }}>Clear filters</button>
               )}
@@ -365,7 +380,7 @@ export function LibraryPage() {
             <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
               {shownFolders.map((n) => (
                 <FolderTile key={n.place} tree={tree} node={n} may={may} rule={dropRule} showPath={n.found} onOpen={() => openFolder(n.place)}
-                  onRename={() => setNamingFolder(n)} onMove={() => setMoving({ folder: n })} onDelete={() => void removeFolder(n)}
+                  onRename={() => setNamingFolder(n)} onMove={() => setMoving({ folder: n })} onDelete={() => void removeFolder(n)} onHide={tree.canName ? () => void hideFolder(n) : undefined}
                   onDragStart={() => { dragged.current = { folder: n }; }} onDragEnd={() => { dragged.current = null; }} />
               ))}
             </ul>
@@ -375,9 +390,9 @@ export function LibraryPage() {
           {!ready || (!items.length && shownFolders.length > 0) ? null : !loading && !items.length && !error ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
               <Images className="mx-auto mb-2 text-slate-300" size={40} />
-              <p className="font-medium text-slate-700">{filtered ? 'Nothing matches these filters.' : place ? 'This folder is empty.' : 'No images or videos yet.'}</p>
+              <p className="font-medium text-slate-700">{filtered ? 'Nothing matches these filters.' : allHidden ? 'All folders are hidden.' : place ? 'This folder is empty.' : 'No images or videos yet.'}</p>
               <p className="mt-1 text-sm text-slate-500">
-                {filtered ? 'Try another filter.' : place ? 'Upload here, or move files here from another folder.' : 'Images and videos added anywhere in BI show here. You can also upload them here.'}
+                {filtered ? 'Try another filter.' : allHidden ? 'The files are safe. They are in "All files", or show the hidden folders again.' : place ? 'Upload here, or move files here from another folder.' : 'Images and videos added anywhere in BI show here. You can also upload them here.'}
               </p>
             </div>
           ) : (
@@ -468,7 +483,11 @@ export function LibraryPage() {
         <FolderNameModal title={namingFolder === 'new' ? `New folder in ${placeName(tree, place)}` : 'Rename folder'} start={namingFolder === 'new' ? '' : namingFolder.name}
           action={namingFolder === 'new' ? 'Create' : 'Rename'} onClose={() => setNamingFolder(null)}
           onSave={async (name) => {
-            if (namingFolder === 'new') await createFolder(companyId, name, place); else await renameFolder(namingFolder.place, name);
+            if (namingFolder === 'new') await createFolder(companyId, name, place);
+            else if (namingFolder.auto) {
+              if (foldersIn({ ...tree, showHidden: true }, '').some((n) => n.place !== namingFolder.place && n.name.trim().toLowerCase() === name.toLowerCase())) throw new Error('There is already a folder with this name here.');
+              await changeModuleFolder(companyId, namingFolder.place, { name });
+            } else await renameFolder(namingFolder.place, name);
             setNamingFolder(null);
             ok(namingFolder === 'new' ? `Folder "${name}" created.` : `Folder renamed to "${name}".`);
             await refreshFolders();

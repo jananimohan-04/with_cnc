@@ -46,3 +46,11 @@ test('a broken circle of folders does not hang the page', () => {
   assert.equal(t.within(bad, 'x').length, 2);
   assert.equal(t.trail(bad, 'x').length, 3);
 });
+test('a hidden module folder: out of the first level and "Move to", back with showHidden, still a place with its files', () => {
+  const h = { ...tree, modules: [{ place: 'library', name: 'Ours' }, { place: 'crm', name: 'CRM', hidden: true }, { place: 'retail', name: 'Retail', hidden: true }] };
+  assert.deepEqual(names(t.foldersIn(h, '')), ['Ours', 'Offers']);
+  assert.ok(!names(t.allFolders(h)).includes('Ads'));
+  assert.deepEqual(names(t.foldersIn({ ...h, showHidden: true }, '')), ['Ours', 'CRM', 'Offers']);
+  assert.equal(t.hiddenCount(h), 1); // Retail has nothing in it
+  assert.ok(t.placeExists(h, 'crm') && t.filesIn(h, 'crm') === 6);
+});

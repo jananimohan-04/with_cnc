@@ -1,6 +1,6 @@
 // Library folders: the path line, a folder tile, and the popups for a name and for "Move to".
 import { useState, type DragEvent } from 'react';
-import { ArrowUp, ChevronRight, Folder, FolderInput, Home, Loader2, Pencil, Trash2 } from 'lucide-react';
+import { ArrowUp, ChevronRight, Eye, EyeOff, Folder, FolderInput, Home, Loader2, Pencil, Trash2 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { allFolders, filesIn, foldersIn, pathName, placeName, trail, type FolderNode, type FolderTree } from '@/lib/folderTree';
 
@@ -49,9 +49,9 @@ export function PathLine({ tree, place, onOpen, rule }: { tree: FolderTree; plac
   );
 }
 
-export function FolderTile({ tree, node, may, rule, showPath, onOpen, onRename, onMove, onDelete, onDragStart, onDragEnd }: {
+export function FolderTile({ tree, node, may, rule, showPath, onOpen, onRename, onMove, onDelete, onHide, onDragStart, onDragEnd }: {
   tree: FolderTree; node: FolderNode; may: { edit: boolean; remove: boolean }; rule: DropRule; showPath?: boolean;
-  onOpen: () => void; onRename: () => void; onMove: () => void; onDelete: () => void; onDragStart: () => void; onDragEnd: () => void;
+  onOpen: () => void; onRename: () => void; onMove: () => void; onDelete: () => void; /** for a folder BI makes by itself: hide it, or show it again */ onHide?: () => void; onDragStart: () => void; onDragEnd: () => void;
 }) {
   const { over, props } = useDrop(node.place, rule);
   const files = filesIn(tree, node.place), inside = foldersIn(tree, node.place).length;
@@ -60,16 +60,22 @@ export function FolderTile({ tree, node, may, rule, showPath, onOpen, onRename, 
   return (
     <li {...props} data-folder={node.name} draggable={movable} onDragEnd={onDragEnd}
       onDragStart={(e) => { e.dataTransfer.setData('text/plain', node.name); e.dataTransfer.effectAllowed = 'move'; onDragStart(); }}
-      className={`overflow-hidden rounded-xl border bg-white transition-shadow hover:shadow-md ${over ? 'border-brand-500 bg-brand-50 ring-2 ring-brand-500/50' : 'border-slate-200'}`}>
+      className={`overflow-hidden rounded-xl border bg-white transition-shadow hover:shadow-md ${over ? 'border-brand-500 bg-brand-50 ring-2 ring-brand-500/50' : 'border-slate-200'} ${node.hidden ? 'opacity-60' : ''}`}>
       <button type="button" className="flex w-full items-center gap-3 p-3 text-left" onClick={onOpen}>
         <Folder size={38} className="shrink-0 fill-amber-300 text-amber-500" strokeWidth={1.2} />
         <span className="min-w-0">
           <span className="block truncate text-sm font-medium text-slate-800" title={node.name}>{node.name}</span>
           <span className="block truncate text-xs text-slate-500">
-            {showPath ? pathName(tree, node.place) : `${files} ${tree.unit ?? 'file'}${files === 1 ? '' : 's'}${inside ? `, ${inside} folder${inside === 1 ? '' : 's'}` : ''}`}
+            {node.hidden ? 'Hidden · ' : ''}{showPath ? pathName(tree, node.place) : `${files} ${tree.unit ?? 'file'}${files === 1 ? '' : 's'}${inside ? `, ${inside} folder${inside === 1 ? '' : 's'}` : ''}`}
           </span>
         </span>
       </button>
+      {node.auto && onHide && may.edit && (
+        <div className="flex justify-end border-t border-slate-100 px-1 py-0.5">
+          <button type="button" className={small} title="Rename folder" aria-label={`Rename folder ${node.name}`} onClick={onRename}><Pencil size={14} /></button>
+          <button type="button" className={small} title={node.hidden ? 'Show this folder again' : 'Hide folder'} aria-label={`${node.hidden ? 'Show' : 'Hide'} folder ${node.name}`} onClick={onHide}>{node.hidden ? <Eye size={14} /> : <EyeOff size={14} />}</button>
+        </div>
+      )}
       {!node.auto && (may.edit || may.remove) && (
         <div className="flex justify-end border-t border-slate-100 px-1 py-0.5">
           {may.edit && <button type="button" className={small} title="Rename folder" aria-label={`Rename folder ${node.name}`} onClick={onRename}><Pencil size={14} /></button>}
