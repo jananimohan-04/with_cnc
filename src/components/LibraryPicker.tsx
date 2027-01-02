@@ -1,13 +1,13 @@
 // Pick images / videos from the Library, many at once, to send by WhatsApp or e-mail: by folder, or by content, the same
-// two tabs and folders as on the Library page.
+// two tabs and folders as on the Library page. A folder or a content can be ticked too: that picks every file in it.
 // Used by the CRM Leads "Share" button; the picked files go to BulkSendModal through prepareShareFiles.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, Check, Film, Image as ImageIcon, Images, Layers, Loader2, Mail, MessageCircle, Play, Search, X } from 'lucide-react';
+import { ArrowLeft, Check, Film, Image as ImageIcon, Images, Layers, Loader2, Mail, MessageCircle, Minus, Play, Search, X } from 'lucide-react';
 import { keyOf, listContents, listMedia, urlsFor, type LibraryContent, type MediaItem, type MediaKind } from '@/lib/library';
 import { listFolderMedia, loadContentFolders, loadFolders } from '@/lib/libraryFolders';
-import { foldersIn, placeExists, within, type FolderNode, type FolderTree } from '@/lib/folderTree';
+import { filesIn, foldersIn, placeExists, within, type FolderNode, type FolderTree } from '@/lib/folderTree';
 import { FolderTile, PathLine, type DropRule } from '@/pages/library/Folders';
 import type { BulkChannel } from '@/components/BulkSendModal';
 
@@ -16,6 +16,33 @@ const PAGE = 60;
 const LOOK = { create: false, edit: false, remove: false };
 const NO_DROP: DropRule = { can: () => false, drop: () => undefined };
 const nothing = () => undefined;
+
+/** Every file of a list that comes in pages. */
+async function allOf(page: (offset: number, limit: number) => Promise<{ items: MediaItem[]; total: number }>): Promise<MediaItem[]> {
+  const out: MediaItem[] = [];
+  for (;;) {
+    const r = await page(out.length, 200);
+    out.push(...r.items);
+    if (!r.items.length || out.length >= r.total) return out;
+  }
+}
+
+/** What a tick on a folder or a content stands for. */
+interface Group { key: string; name: string; total: number; has: (m: MediaItem) => boolean; files: () => Promise<MediaItem[]> }
+
+/** The same file can be listed by folder and by content; only the folder list tells its place, so that is kept. */
+const add = (to: Map<string, MediaItem>, m: MediaItem) => { const k = keyOf(m); to.set(k, { ...m, place: m.place ?? to.get(k)?.place }); };
+
+function GroupTick({ name, state, busy, disabled, onClick }: { name: string; state: 'all' | 'some' | 'none'; busy: boolean; disabled: boolean; onClick: () => void }) {
+  return (
+    <button type="button" role="checkbox" aria-checked={state === 'all' ? true : state === 'some' ? 'mixed' : false} aria-label={`Pick everything in ${name}`} title={state === 'all' ? 'Remove all its files' : 'Pick all its files'}
+      disabled={disabled} onClick={onClick} className="absolute inset-y-0 right-0 z-10 grid w-12 place-items-center disabled:opacity-40">
+      <span className={`grid size-6 place-items-center rounded-full border-2 ${state === 'none' ? 'border-slate-300 bg-white text-slate-300' : 'border-brand-600 bg-brand-600 text-white'}`}>
+        {busy ? <Loader2 size={13} className="animate-spin" /> : state === 'some' ? <Minus size={13} /> : <Check size={13} />}
+      </span>
+    </button>
+  );
+}
 
 export function LibraryPicker({ companyId, onClose, onPick, busy = false }: {
   companyId: string | null | undefined;
@@ -41,6 +68,8 @@ export function LibraryPicker({ companyId, onClose, onPick, busy = false }: {
   const [err, setErr] = useState('');
   // picked files are kept across filters, so a content and a search can be combined
   const [picked, setPicked] = useState<Map<string, MediaItem>>(new Map());
+  const [totals, setTotals] = useState<Record<string, number>>({}); // how many files a ticked folder or content really gave
+  const [picking, setPicking] = useState('');
 
   useEffect(() => { const t = setTimeout(() => setSearchApplied(search), 350); return () => clearTimeout(t); }, [search]);
   useEffect(() => {
@@ -103,16 +132,52 @@ export function LibraryPicker({ companyId, onClose, onPick, busy = false }: {
 
   const toggle = (m: MediaItem) => setPicked(prev => {
     const n = new Map(prev); const k = keyOf(m);
-    if (n.has(k)) n.delete(k); else n.set(k, m);
+    if (n.has(k)) n.delete(k); else add(n, m);
     return n;
   });
   const allShown = items.length > 0 && items.every(m => picked.has(keyOf(m)));
   const toggleAll = () => setPicked(prev => {
     const n = new Map(prev);
-    for (const m of items) { if (allShown) n.delete(keyOf(m)); else n.set(keyOf(m), m); }
+    for (const m of items) { if (allShown) n.delete(keyOf(m)); else add(n, m); }
     return n;
   });
   const list = useMemo(() => [...picked.values()], [picked]);
+
+  // ---- a whole folder or content (with Images or Videos chosen: only those)
+  const ofKind = (m: MediaItem) => !kind || m.kind === kind;
+  const folderGroup = (n: FolderNode): Group => {
+    const places = tree ? within(tree, n.place) : [];
+    return {
+      key: `f:${n.place}:${kind}`, name: n.name, total: kind || !tree ? Infinity : filesIn(tree, n.place),
+      has: m => ofKind(m) && !!m.place && places.includes(m.place),
+      files: () => allOf((offset, limit) => listFolderMedia(companyId!, n.place, true, { kind: kind || null }, offset, limit)),
+    };
+  };
+  const contentGroup = (key: string, name: string, cs: LibraryContent[]): Group => ({
+    key, name, total: cs.length === 1 ? cs[0].item_count : cs.some(c => c.item_count) ? Infinity : 0,
+    has: m => cs.some(c => m.content_ids.includes(c.id)),
+    files: async () => (await Promise.all(cs.map(c => allOf((offset, limit) => listMedia(companyId!, { contentId: c.id }, offset, limit))))).flat(),
+  });
+  const groupOf = (n: FolderNode): Group => {
+    if (tab === 'files' || !contentTree) return folderGroup(n);
+    const places = within(contentTree, n.place);
+    return contentGroup(`cf:${n.place}`, n.name, contents.filter(c => places.includes(contentFolders?.where[c.id] ?? '')));
+  };
+  const groupTick = (g: Group) => {
+    const have = list.filter(g.has).length, total = totals[g.key] ?? g.total;
+    const state = !have ? 'none' : have >= total ? 'all' : 'some';
+    const change = async () => {
+      if (state === 'all') { setPicked(prev => new Map([...prev].filter(([, m]) => !g.has(m)))); return; }
+      setPicking(g.key); setErr('');
+      try {
+        const files = await g.files();
+        setTotals(prev => ({ ...prev, [g.key]: new Set(files.map(keyOf)).size }));
+        setPicked(prev => { const n = new Map(prev); for (const m of files) add(n, m); return n; });
+      } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+      finally { setPicking(''); }
+    };
+    return <GroupTick name={g.name} state={state} busy={picking === g.key} disabled={busy || !!picking || total === 0} onClick={() => void change()} />;
+  };
 
   return createPortal(
     <div className="fixed inset-0 z-[95] flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4" onClick={() => !busy && onClose()}>
@@ -120,7 +185,7 @@ export function LibraryPicker({ companyId, onClose, onPick, busy = false }: {
         <div className="flex items-center gap-2 border-b border-slate-200 px-4 py-3">
           <div className="min-w-0 flex-1">
             <h3 className="text-base font-bold text-slate-900">Share from the Library</h3>
-            <p className="text-xs text-slate-500">Tick the images and videos to send, then choose WhatsApp or e-mail.</p>
+            <p className="text-xs text-slate-500">Tick folders, contents or single files to send, then choose WhatsApp or e-mail.</p>
           </div>
           <button type="button" onClick={onClose} disabled={busy} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close"><X size={18} /></button>
         </div>
@@ -156,15 +221,16 @@ export function LibraryPicker({ companyId, onClose, onPick, busy = false }: {
             <ul className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
               {shownFolders.map(n => (
                 <FolderTile key={n.place} tree={shownTree} node={n} may={LOOK} rule={NO_DROP} showPath={!!words} onOpen={() => openFolder(n.place)}
-                  onRename={nothing} onMove={nothing} onDelete={nothing} onDragStart={nothing} onDragEnd={nothing} />
+                  onRename={nothing} onMove={nothing} onDelete={nothing} onDragStart={nothing} onDragEnd={nothing} pick={groupTick(groupOf(n))} />
               ))}
             </ul>
           )}
           {shownContents.length > 0 && (
             <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
               {shownContents.map(c => (
-                <li key={c.id}>
-                  <button type="button" data-content={c.title} onClick={() => openContent(c.id)} className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left hover:shadow-md">
+                <li key={c.id} className="relative">
+                  {groupTick(contentGroup(`c:${c.id}`, c.title, [c]))}
+                  <button type="button" data-content={c.title} onClick={() => openContent(c.id)} className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 pr-12 text-left hover:shadow-md">
                     <Layers size={30} className="shrink-0 text-brand-600" strokeWidth={1.4} />
                     <span className="min-w-0"><span className="block truncate text-sm font-medium text-slate-800">{c.title}</span><span className="block text-xs text-slate-500">{c.item_count} file{c.item_count === 1 ? '' : 's'}</span></span>
                   </button>
@@ -207,11 +273,11 @@ export function LibraryPicker({ companyId, onClose, onPick, busy = false }: {
         </div>
         <div className="flex items-center gap-2 border-t border-slate-200 px-4 py-3">
           <span className="flex-1 text-sm text-slate-600"><b>{list.length}</b> file{list.length === 1 ? '' : 's'} picked</span>
-          <button type="button" disabled={busy || !list.length} onClick={() => onPick(list, 'whatsapp')}
+          <button type="button" disabled={busy || !!picking || !list.length} onClick={() => onPick(list, 'whatsapp')}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
             {busy ? <Loader2 size={15} className="animate-spin" /> : <MessageCircle size={15} />}WhatsApp
           </button>
-          <button type="button" disabled={busy || !list.length} onClick={() => onPick(list, 'email')}
+          <button type="button" disabled={busy || !!picking || !list.length} onClick={() => onPick(list, 'email')}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
             {busy ? <Loader2 size={15} className="animate-spin" /> : <Mail size={15} />}E-mail
           </button>

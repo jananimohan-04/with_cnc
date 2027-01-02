@@ -1,5 +1,5 @@
 // Library folders: the path line, a folder tile, and the popups for a name and for "Move to".
-import { useState, type DragEvent } from 'react';
+import { useState, type DragEvent, type ReactNode } from 'react';
 import { ArrowUp, ChevronRight, Eye, EyeOff, Folder, FolderInput, Home, Loader2, Pencil, Trash2 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { allFolders, filesIn, foldersIn, pathName, placeName, trail, type FolderNode, type FolderTree } from '@/lib/folderTree';
@@ -49,9 +49,9 @@ export function PathLine({ tree, place, onOpen, rule }: { tree: FolderTree; plac
   );
 }
 
-export function FolderTile({ tree, node, may, rule, showPath, onOpen, onRename, onMove, onDelete, onHide, onDragStart, onDragEnd }: {
+export function FolderTile({ tree, node, may, rule, showPath, onOpen, onRename, onMove, onDelete, onHide, onDragStart, onDragEnd, pick }: {
   tree: FolderTree; node: FolderNode; may: { edit: boolean; remove: boolean }; rule: DropRule; showPath?: boolean;
-  onOpen: () => void; onRename: () => void; onMove: () => void; onDelete: () => void; /** for a folder BI makes by itself: hide it, or show it again */ onHide?: () => void; onDragStart: () => void; onDragEnd: () => void;
+  onOpen: () => void; onRename: () => void; onMove: () => void; onDelete: () => void; /** for a folder BI makes by itself: hide it, or show it again */ onHide?: () => void; onDragStart: () => void; onDragEnd: () => void; /** a tick at the right of the tile, for choosing the whole folder */ pick?: ReactNode;
 }) {
   const { over, props } = useDrop(node.place, rule);
   const files = filesIn(tree, node.place), inside = foldersIn(tree, node.place).length;
@@ -60,8 +60,9 @@ export function FolderTile({ tree, node, may, rule, showPath, onOpen, onRename, 
   return (
     <li {...props} data-folder={node.name} draggable={movable} onDragEnd={onDragEnd}
       onDragStart={(e) => { e.dataTransfer.setData('text/plain', node.name); e.dataTransfer.effectAllowed = 'move'; onDragStart(); }}
-      className={`overflow-hidden rounded-xl border bg-white transition-shadow hover:shadow-md ${over ? 'border-brand-500 bg-brand-50 ring-2 ring-brand-500/50' : 'border-slate-200'} ${node.hidden ? 'opacity-60' : ''}`}>
-      <button type="button" className="flex w-full items-center gap-3 p-3 text-left" onClick={onOpen}>
+      className={`relative overflow-hidden rounded-xl border bg-white transition-shadow hover:shadow-md ${over ? 'border-brand-500 bg-brand-50 ring-2 ring-brand-500/50' : 'border-slate-200'} ${node.hidden ? 'opacity-60' : ''}`}>
+      {pick}
+      <button type="button" className={`flex w-full items-center gap-3 p-3 text-left ${pick ? 'pr-12' : ''}`} onClick={onOpen}>
         <Folder size={38} className="shrink-0 fill-amber-300 text-amber-500" strokeWidth={1.2} />
         <span className="min-w-0">
           <span className="block truncate text-sm font-medium text-slate-800" title={node.name}>{node.name}</span>
