@@ -19,6 +19,21 @@ interface Options {
   /** Surface a toast when the initial load fails. Default false — the page
    *  usually renders an inline error state instead, which is less noisy. */
   toastOnError?: boolean;
+  /** Keep the answer while BI is open (per person and company): coming back to the page shows it at once, and the
+   *  new answer replaces it quietly. */
+  keep?: string;
+}
+
+const kept = new Map<string, unknown>();
+
+/** useState that is still there when the person opens another page and comes back (until BI is closed). */
+export function useKept<T>(name: string, initial: T): [T, React.Dispatch<React.SetStateAction<T>>] {
+  const { companyId, user } = useAuth();
+  const key = `state:${user?.id}:${companyId}:${name}`;
+  const [value, setValue] = useState<T>(() => (kept.has(key) ? (kept.get(key) as T) : initial));
+  const [mine] = useState(key); // after a change of person or company this value is no longer theirs to keep
+  useEffect(() => { if (key === mine) kept.set(key, value); }, [key, mine, value]);
+  return [value, setValue];
 }
 
 /**
@@ -38,9 +53,12 @@ export function useAsync<T>(
 ): AsyncState<T> {
   const { enabled = true, toastOnError = false } = options;
   const toast = useToast();
-  const { companyId } = useAuth();
+  const { companyId, user } = useAuth();
+  const keepKey = options.keep ? `data:${user?.id}:${companyId}:${options.keep}` : "";
 
-  const [data, setDataState] = useState<T | null>(null);
+  const [data, setDataState] = useState<T | null>(() => (keepKey ? (kept.get(keepKey) as T | undefined) ?? null : null));
+  const [mine] = useState(keepKey); // what was read for one company is never kept for another
+  useEffect(() => { if (keepKey && keepKey === mine && data !== null) kept.set(keepKey, data); }, [keepKey, mine, data]);
   const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState<unknown>(null);
 

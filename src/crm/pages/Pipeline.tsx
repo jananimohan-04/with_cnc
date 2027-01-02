@@ -13,7 +13,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api } from "../lib/api";
-import { useAsync } from "../lib/hooks";
+import { useAsync, useKept } from "../lib/hooks";
 import { useToast } from "../providers/ToastProvider";
 import { useAuth } from "../providers/AuthProvider";
 import { can, mayTouchLead, mayWorkLead, PERMISSIONS } from "../lib/permissions";
@@ -255,26 +255,27 @@ export default function Pipeline() {
   const { role, user } = useAuth();
   const toast = useToast();
 
-  const [showLost, setShowLost] = useState(false);
+  const [showLost, setShowLost] = useKept("pipe.lost", false);
   // Kanban Board / List View / Calendar, as on the BI Sales Pipeline; a stage tile narrows the list and calendar
-  const [view, setView] = useState<PipelineView>("board");
-  const [stagePick, setStagePick] = useState("");
+  const [view, setView] = useKept<PipelineView>("pipe.view", "board");
+  const [stagePick, setStagePick] = useKept("pipe.stage", "");
   // bulk WhatsApp / e-mail from the List view
   const [bulkSend, setBulkSend] = useState<{ leads: Lead[]; channel: BulkChannel } | null>(null);
   const bi = useBiAuth();
   // the stage counts sit in the top bar, before the bell (the page line has no room for them)
   const [topbarSlot, setTopbarSlot] = useState<HTMLElement | null>(null);
   useEffect(() => { setTopbarSlot(document.getElementById("crm-topbar-slot")); }, []);
-  const [search, setSearch] = useState("");
-  const [owner, setOwner] = useState(""); // "" all, "me", "none", or a user id
-  const [source, setSource] = useState("");
-  const [sheet, setSheet] = useState(""); // "" all leads, ANY_SHEET, or one file / Google Sheet
-  const sheetList = useAsync<{ files: SheetFile[] }>((signal) => api.get("/leads/sheets", undefined, { signal }), []);
+  const [search, setSearch] = useKept("pipe.search", "");
+  const [owner, setOwner] = useKept("pipe.owner", ""); // "" all, "me", "none", or a user id
+  const [source, setSource] = useKept("pipe.source", "");
+  const [sheet, setSheet] = useKept("pipe.sheet", ""); // "" all leads, ANY_SHEET, or one file / Google Sheet
+  const sheetList = useAsync<{ files: SheetFile[] }>((signal) => api.get("/leads/sheets", undefined, { signal }), [], { keep: "sheets" });
   const sheetIds = useMemo(() => (sheet ? leadsOfSheets(sheetList.data?.files ?? [], [sheet]) : null), [sheet, sheetList.data]);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<StageKey | null>(null);
   const [movingId, setMovingId] = useState<string | null>(null);
-  const [limits, setLimits] = useState<Partial<Record<StageKey, number>>>({});
+  const [limits, setLimits] = useKept<Partial<Record<StageKey, number>>>("pipe.limits", {});
+  const [scrolled] = useKept<Partial<Record<StageKey, number>>>("pipe.scroll", {}); // how far each column is scrolled; written in place
   /** The demo window: which lead, and where it is dropped (null = only the date is being set). */
   const [demo, setDemo] = useState<{ lead: Lead; index: number | null } | null>(null);
   const [demoAt, setDemoAt] = useState("");
@@ -290,9 +291,9 @@ export default function Pipeline() {
   // every active lead (without its notes), so the counts, the totals, the search and the filters are about all of them
   // today: only for a Sales person, the leads given to them today
   const board = useAsync<{ data: Lead[]; total: number; today?: { day: string; per_day: number; ids: string[] } | null; today_problem?: string }>(
-    (signal) => api.get("/leads/board", undefined, { signal }), []);
+    (signal) => api.get("/leads/board", undefined, { signal }), [], { keep: "board" });
   const today = board.data?.today ?? null;
-  const [allMine, setAllMine] = useState(false);
+  const [allMine, setAllMine] = useKept("pipe.allMine", false);
   // a board left open overnight gets the leads of the new day
   const day = today?.day;
   const reload = board.refetch;
@@ -307,14 +308,14 @@ export default function Pipeline() {
   // the planned demos: where each one happens (in person / online), for the cards and the calendar
   const demos = useAsync<{ data: FollowUp[] }>(
     (signal) => api.get("/follow-ups", { type: "demo", status: ["pending"], page: 1, page_size: 200 }, { signal }),
-    [],
+    [], { keep: "demos" },
   );
   const demoByLead = useMemo(() => {
     const map = new Map<string, FollowUp>();
     for (const f of demos.data?.data ?? []) if (!map.has(f.lead_id)) map.set(f.lead_id, f);
     return map;
   }, [demos.data]);
-  const quoteList = useAsync<QuoteList>((signal) => api.get("/quotes", undefined, { signal }), []);
+  const quoteList = useAsync<QuoteList>((signal) => api.get("/quotes", undefined, { signal }), [], { keep: "quotes" });
   const quote = useQuotePopup({ onChanged: () => void quoteList.refetch() });
   const quotesByLead = useMemo(() => {
     const map = new Map<string, CrmQuoteRow[]>();
@@ -379,7 +380,7 @@ export default function Pipeline() {
   };
   const shownStages = showLost ? ALL_STAGES : STAGES;
   // the categories of the cards on screen, read once for each lead
-  const [categories, setCategories] = useState<Record<string, string>>({});
+  const [categories, setCategories] = useKept<Record<string, string>>("pipe.categories", {});
   const unread = view !== "board" ? "" : shownStages
     .flatMap((s) => (shown.get(s.key) ?? []).slice(0, limits[s.key] ?? STEP))
     .filter((l) => l.source === "csv_import" && !(l.id in categories)).map((l) => l.id).join(",");
@@ -735,7 +736,9 @@ export default function Pipeline() {
                   <span className={`shrink-0 rounded-full bg-gradient-to-br px-2 py-0.5 text-xs font-black text-white ${stage.tile}`}>{items.length.toLocaleString("en-IN")}</span>
                 </header>
 
-                <div className="scroll-thin min-h-0 flex-1 space-y-2 overflow-y-auto pr-0.5">
+                <div className="scroll-thin min-h-0 flex-1 space-y-2 overflow-y-auto pr-0.5"
+                  onScroll={(e) => { scrolled[stage.key] = e.currentTarget.scrollTop; }}
+                  ref={(el) => { if (el && !el.dataset.back) { el.dataset.back = "1"; el.scrollTop = scrolled[stage.key] ?? 0; } }}>
                   {items.slice(0, limit).map((lead, index) => (
                     <div key={lead.id} onDrop={(event) => drop(event, stage, index)}>
                       <LeadCard

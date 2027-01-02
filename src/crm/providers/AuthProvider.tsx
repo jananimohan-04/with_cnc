@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { useAuth as useBiAuth } from "@/contexts/AuthContext";
 import { supabase } from "../lib/supabase";
@@ -45,33 +45,48 @@ const managedInBi = async () => {
   throw new Error("Sign-in is managed by BI.");
 };
 
+/** Who was in the CRM last, so coming back from another BI page opens at once (the role is asked again quietly). */
+let last: { session: Session; companyId: string; role: Role } | null = null;
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const bi = useBiAuth();
-  const [session, setSession] = useState<Session | null>(null);
-  const [role, setRole] = useState<Role | null>(null);
-  const [roleLoaded, setRoleLoaded] = useState(false);
+  const [before] = useState(() => (last && bi.status === "authorized" && last.companyId === bi.company?.id
+    && !!bi.email && last.session.user.email?.toLowerCase() === bi.email.toLowerCase() ? last : null));
+  const [session, setSession] = useState<Session | null>(before?.session ?? null);
+  const [role, setRole] = useState<Role | null>(before?.role ?? null);
+  const [roleLoaded, setRoleLoaded] = useState(Boolean(before));
+  /** the person and company the role on screen belongs to */
+  const roleOf = useRef(before ? `${before.session.user.id}:${before.companyId}` : "");
   const [setupNeeded, setSetupNeeded] = useState(false);
   const companyId = bi.company?.id ?? null;
 
   useEffect(() => {
-    void supabase.auth.getSession().then(({ data }) => setSession(data.session ?? null));
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
+    // the browser tab coming back to the front sends the same session again: that is no new sign-in
+    const keep = (s: Session | null) => setSession((now) => (now && s && now.access_token === s.access_token ? now : s));
+    void supabase.auth.getSession().then(({ data }) => keep(data.session ?? null));
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => keep(s));
     return () => sub.subscription.unsubscribe();
   }, []);
 
+  const userId = session?.user.id ?? null;
   const loadRole = useCallback(async () => {
-    if (!companyId || !session) { setRole(null); setCrmSession({ companyId: null, role: null }); setRoleLoaded(!!session || bi.status !== "loading"); return; }
-    setRoleLoaded(false);
+    if (!companyId || !userId) { roleOf.current = ""; last = null; setRole(null); setCrmSession({ companyId: null, role: null }); setRoleLoaded(!!userId || bi.status !== "loading"); return; }
+    // the page is replaced by "Loading your workspace" only for another person or company, never for a renewed sign-in
+    const who = `${userId}:${companyId}`;
+    const same = roleOf.current === who;
+    if (!same) { roleOf.current = who; setRoleLoaded(false); }
     const { data, error } = await supabase.rpc("crm_role", { p_company_id: companyId });
+    if (roleOf.current !== who || (same && error)) return; // switched meanwhile; or no internet for a moment: keep the page
     const r = !error && data ? (data as Role) : null;
     setSetupNeeded(!!error && /crm_role|PGRST202|42883|schema cache|does not exist/i.test(`${error.code ?? ""} ${error.message ?? ""}`));
     setRole(r);
     setCrmSession({ companyId, role: r });
     clearPeople(companyId);
     setRoleLoaded(true);
-  }, [companyId, session, bi.status]);
+  }, [companyId, userId, bi.status]);
 
   useEffect(() => { void loadRole(); }, [loadRole]);
+  useEffect(() => { if (session && companyId && role && roleLoaded) last = { session, companyId, role }; }, [session, companyId, role, roleLoaded]);
 
   const currentCompany = useMemo<CompanyWithRole | null>(() => {
     if (!bi.company || !role) return null;
