@@ -748,6 +748,11 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
                             >
                               {emp._loginOnly ? <IdCard className="w-3.5 h-3.5" /> : <Edit2 className="w-3.5 h-3.5" />}
                             </button>
+                            {people && emp._loginOnly && (
+                              <button type="button" onClick={() => loginAction(emp)} className="p-1.5 rounded-md hover:bg-amber-50 text-amber-600 transition-colors" title="Edit user (name, e-mail, role, status)">
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => void handleDelete(emp.id, emp.employee_name || 'Employee')}
@@ -758,14 +763,14 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
                             </button>
                             {people && (
                               <>
-                                <button
+                                {!emp._loginOnly && <button
                                   type="button"
                                   onClick={() => loginAction(emp)}
                                   className="p-1.5 rounded-md hover:bg-indigo-50 text-indigo-600 transition-colors"
                                   title={emp._login ? 'Sign-in and role' : 'Give an Argus BI sign-in'}
                                 >
                                   <UserCog className="w-3.5 h-3.5" />
-                                </button>
+                                </button>}
                                 {emp._login && (
                                   <>
                                     {people.canEdit(emp._login) && (
@@ -849,6 +854,11 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
                     >
                       {emp._loginOnly ? <IdCard className="w-3.5 h-3.5" /> : <Edit2 className="w-3.5 h-3.5" />}
                     </button>
+                    {people && emp._loginOnly && (
+                      <button type="button" onClick={() => loginAction(emp)} className="p-1.5 rounded-md hover:bg-amber-50 text-amber-600 transition-colors" title="Edit user (name, e-mail, role, status)">
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => void handleDelete(emp.id, emp.employee_name || 'Employee')}
@@ -859,14 +869,14 @@ export const EmployeeDirectoryPage: React.FC<Props> = ({
                     </button>
                     {people && (
                               <>
-                                <button
+                                {!emp._loginOnly && <button
                                   type="button"
                                   onClick={() => loginAction(emp)}
                                   className="p-1.5 rounded-md hover:bg-indigo-50 text-indigo-600 transition-colors"
                                   title={emp._login ? 'Sign-in and role' : 'Give an Argus BI sign-in'}
                                 >
                                   <UserCog className="w-3.5 h-3.5" />
-                                </button>
+                                </button>}
                                 {emp._login && (
                                   <>
                                     {people.canEdit(emp._login) && (
