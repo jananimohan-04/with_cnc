@@ -66,6 +66,7 @@ import { Modal } from "../components/ui/Modal";
 import { GoogleSheetsModal } from "../components/GoogleSheetsModal";
 import { DuplicatesModal } from "../components/DuplicatesModal";
 import { MultiSelect } from "../components/ui/MultiSelect";
+import { ANY_SHEET, sheetLabel, type SheetFile } from "../lib/sheetFiles";
 import { CREATED_PRESETS, createdLabel, createdRange } from "../lib/dateRange";
 import { displayName, formatRelative, fromLocalInputValue, toLocalInputValue } from "../lib/format";
 import { whatsappNumber } from "../lib/contact";
@@ -179,6 +180,7 @@ export default function Leads() {
   const assignedFilter = searchParams.getAll("assigned_to");
   const followUpWindow = searchParams.get("follow_up") ?? "";
   const campaignFilter = searchParams.getAll("campaign");
+  const sheetFilter = searchParams.getAll("sheet");
   const createdPreset = searchParams.get("created") ?? "";
   const createdFrom = searchParams.get("from");
   const createdTo = searchParams.get("to");
@@ -234,6 +236,7 @@ export default function Leads() {
     if (assignedFilter.includes("__none")) params.unassigned = true;
     if (followUpWindow) params.follow_up = followUpWindow;
     if (campaignFilter.length) params.campaign = campaignFilter;
+    if (sheetFilter.length) params.sheet = sheetFilter;
     const range = createdRange(createdPreset, createdFrom, createdTo);
     if (range.from) params.created_from = range.from;
     if (range.to) params.created_to = range.to;
@@ -241,7 +244,7 @@ export default function Leads() {
   }, [
     page, pageSize, sort, order, view, search,
     statusFilter, priorityFilter, sourceFilter, assignedFilter, followUpWindow, user?.id,
-    campaignFilter, createdPreset, createdFrom, createdTo,
+    campaignFilter, sheetFilter, createdPreset, createdFrom, createdTo,
   ]);
 
   // campaign names on this company's leads, for the campaign filter
@@ -249,6 +252,10 @@ export default function Leads() {
     (signal) => api.get("/leads/campaign-names", undefined, { signal }),
     [],
   );
+
+  // the Excel / CSV files and Google Sheets leads came from, for the sheet filter
+  const sheetList = useAsync<{ files: SheetFile[] }>((signal) => api.get("/leads/sheets", undefined, { signal }), []);
+  const sheetName = (key: string) => (key === ANY_SHEET ? "All sheets" : sheetList.data?.files.find((f) => f.key === key)?.label ?? sheetLabel(key));
 
   const leads = useAsync<ListPayload>(
     (signal) => api.get<ListPayload>("/leads", query, { signal }),
@@ -392,6 +399,7 @@ export default function Leads() {
     sourceFilter.length +
     assignedFilter.length +
     campaignFilter.length +
+    sheetFilter.length +
     (createdPreset ? 1 : 0) +
     (followUpWindow ? 1 : 0);
 
@@ -566,7 +574,7 @@ export default function Leads() {
       })()}
 
       <DuplicatesModal open={dupOpen} onClose={() => setDupOpen(false)} />
-      <GoogleSheetsModal open={sheetsOpen} onClose={() => setSheetsOpen(false)} onSynced={() => { void leads.refetch(); void dupIds.refetch(); }} />
+      <GoogleSheetsModal open={sheetsOpen} onClose={() => setSheetsOpen(false)} onSynced={() => { void leads.refetch(); void dupIds.refetch(); void sheetList.refetch(); }} />
 
       {/* ------------------------------------------------------------ view tabs */}
       {/* ------------------------------------------------------------ view tabs & search/filters */}
@@ -643,6 +651,21 @@ export default function Leads() {
               ...campaignFilter
                 .filter((c) => c !== "__none" && !(campaignList.data?.campaigns ?? []).some((x) => x.name === c))
                 .map((c) => ({ value: c, label: c, hint: "0" })),
+            ]}
+          />
+
+          <MultiSelect
+            label="Sheet"
+            width="w-72"
+            value={sheetFilter}
+            onChange={(next) => patchParams({ sheet: next })}
+            options={[
+              { value: ANY_SHEET, label: "All Excel / Google Sheets", hint: String((sheetList.data?.files ?? []).reduce((n, f) => n + f.count, 0)) },
+              ...(sheetList.data?.files ?? []).map((f) => ({ value: f.key, label: f.label, hint: String(f.count) })),
+              // a sheet chosen through the URL that has no lead any more still shows, so it can be cleared
+              ...sheetFilter
+                .filter((k) => k !== ANY_SHEET && !(sheetList.data?.files ?? []).some((f) => f.key === k))
+                .map((k) => ({ value: k, label: sheetName(k), hint: "0" })),
             ]}
           />
 
@@ -732,6 +755,7 @@ export default function Leads() {
             ...statusFilter.map((v) => ({ key: "status", v, text: `Status: ${STATUS_LABELS[v as keyof typeof STATUS_LABELS] ?? v}` })),
             ...sourceFilter.map((v) => ({ key: "source", v, text: `Source: ${SOURCE_LABELS[v as keyof typeof SOURCE_LABELS] ?? v}` })),
             ...campaignFilter.map((v) => ({ key: "campaign", v, text: `Campaign: ${v === "__none" ? "No campaign" : v}` })),
+            ...sheetFilter.map((v) => ({ key: "sheet", v, text: `Sheet: ${sheetName(v)}` })),
             ...assignedFilter.map((v) => ({
               key: "assigned_to",
               v,

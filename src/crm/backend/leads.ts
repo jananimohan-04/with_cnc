@@ -5,6 +5,7 @@
 // checks below give the same early messages the FastAPI routes gave. Activity rows for created / status / assignment /
 // archive changes are written by database triggers, exactly as in the original.
 
+import { leadsOfSheets, sheetFiles, type ImportLine, type SheetFile, type SheetLead } from '../lib/sheetFiles';
 import { can, PERMISSIONS, type Permission } from '../lib/permissions';
 import {
   clearPeople, dbError, fail, nowIso, pageResult, personMap, isMember, people, T, SOCIAL_LEAD_COLUMNS, socialHubReady, leadInterestReady,
@@ -364,6 +365,41 @@ async function fetchLeads(ctx: Ctx, f: LeadFilters, p: Paging): Promise<{ rows: 
     .range(from, Math.max(from + p.page_size - 1, 0));
   if (res.error) dbFail(res.error);
   return { rows: ((res.data ?? []) as unknown as Row[]).filter(isObj), total: res.count ?? 0 };
+}
+
+/** The Excel / CSV files and Google Sheets leads came from, each with its leads (GET /leads/sheets and the Sheet filter). */
+async function listSheets(ctx: Ctx): Promise<SheetFile[]> {
+  need(ctx, PERMISSIONS.LEAD_READ);
+  return memo(`sheets:${ctx.companyId}:${ctx.userId}`, 60_000, async () => {
+    const all = async (table: string, columns: string, live: boolean) => {
+      const out: Row[] = [];
+      for (let from = 0; ; from += 1000) {
+        let q = ctx.db.from(table).select(columns).eq('company_id', ctx.companyId);
+        if (live) q = q.is('deleted_at', null);
+        const res = await q.order('id').range(from, from + 999);
+        if (res.error) dbFail(res.error);
+        const rows = (res.data ?? []) as unknown as Row[];
+        out.push(...rows);
+        if (rows.length < 1000) return out;
+      }
+    };
+    const [imports, leads] = await Promise.all([
+      all(T.imports, 'filename, created_by, created_at, imported_rows', false),
+      all(T.leads, 'id, created_by, created_at, source, external_id, archived_at', true),
+    ]);
+    return sheetFiles(imports as ImportLine[], leads as SheetLead[]);
+  });
+}
+
+/** One page of the leads that came from the chosen sheets: the other filters and the order are the database's. */
+async function fetchSheetLeads(ctx: Ctx, f: LeadFilters, p: Paging, ids: Set<string>): Promise<{ rows: Row[]; total: number }> {
+  const found: Row[] = [];
+  for (let page = 1; ; page++) {
+    const { rows } = await fetchLeads(ctx, f, { ...p, page, page_size: 1000 });
+    found.push(...rows.filter((r) => ids.has(String(r.id))));
+    if (rows.length < 1000) break;
+  }
+  return { rows: found.slice((p.page - 1) * p.page_size, p.page * p.page_size), total: found.length };
 }
 
 /** fetch_all_leads (CSV export) */
@@ -1123,7 +1159,10 @@ async function listLeads(ctx: Ctx, req: Req) {
   if (!['active', 'archived', 'all'].includes(filters.view)) {
     fail(422, 'validation_error', 'view must be one of: active, archived, all.', { value: filters.view });
   }
-  const { rows, total } = await fetchLeads(ctx, filters, paging);
+  const sheets = qList(q, 'sheet');
+  const { rows, total } = sheets.length
+    ? await fetchSheetLeads(ctx, filters, paging, leadsOfSheets(await listSheets(ctx), sheets))
+    : await fetchLeads(ctx, filters, paging);
   await enrich(ctx, rows);
   return pageResult(rows, total, paging.page, paging.page_size);
 }
@@ -1184,7 +1223,10 @@ async function exportLeads(ctx: Ctx, req: Req): Promise<string> {
   need(ctx, PERMISSIONS.LEAD_EXPORT);
   // the same filters as the list, so the file holds exactly the leads on screen
   const filters = filtersFromQuery(q, unassigned);
-  const records = await fetchAllLeads(ctx, filters, limit);
+  const sheets = qList(q, 'sheet');
+  const records = sheets.length
+    ? (await fetchSheetLeads(ctx, filters, { page: 1, page_size: limit, sort: 'created_at', order: 'asc' }, leadsOfSheets(await listSheets(ctx), sheets))).rows
+    : await fetchAllLeads(ctx, filters, limit);
   const map = await safePersonMap(ctx);
   return toCsv(records.map((r) => ({
     ...r,
@@ -2163,6 +2205,7 @@ export const leadRoutes: Route[] = [
   { method: 'POST', path: '/leads', handler: createLead },
   { method: 'GET', path: '/leads/export', handler: exportLeads },
   { method: 'GET', path: '/leads/campaign-names', handler: (ctx) => campaignNames(ctx) },
+  { method: 'GET', path: '/leads/sheets', handler: async (ctx) => ({ files: await listSheets(ctx) }) },
   { method: 'POST', path: '/leads/import', handler: (ctx, req) => importLeads(ctx, req) },
   { method: 'GET', path: '/leads/duplicates', handler: (ctx) => duplicateGroups(ctx) },
   { method: 'GET', path: '/leads/duplicate-ids', handler: (ctx) => duplicateIds(ctx) },

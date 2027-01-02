@@ -17,6 +17,7 @@ import { useAsync } from "../lib/hooks";
 import { useToast } from "../providers/ToastProvider";
 import { useAuth } from "../providers/AuthProvider";
 import { can, mayTouchLead, mayWorkLead, PERMISSIONS } from "../lib/permissions";
+import { ANY_SHEET, leadsOfSheets, type SheetFile } from "../lib/sheetFiles";
 import { SOURCE_LABELS, STATUS_LABELS, type FollowUp, type Lead, type LeadStatus } from "../lib/types";
 import { Button, Card, EmptyState, ErrorState, Field, Input, Skeleton, StatusBadge } from "../components/ui/primitives";
 import { Modal } from "../components/ui/Modal";
@@ -267,6 +268,9 @@ export default function Pipeline() {
   const [search, setSearch] = useState("");
   const [owner, setOwner] = useState(""); // "" all, "me", "none", or a user id
   const [source, setSource] = useState("");
+  const [sheet, setSheet] = useState(""); // "" all leads, ANY_SHEET, or one file / Google Sheet
+  const sheetList = useAsync<{ files: SheetFile[] }>((signal) => api.get("/leads/sheets", undefined, { signal }), []);
+  const sheetIds = useMemo(() => (sheet ? leadsOfSheets(sheetList.data?.files ?? [], [sheet]) : null), [sheet, sheetList.data]);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<StageKey | null>(null);
   const [movingId, setMovingId] = useState<string | null>(null);
@@ -322,7 +326,7 @@ export default function Pipeline() {
   }, [board.data]);
 
   // search and filters narrow what is drawn; moves still use the full columns (see fullIndex)
-  const filtering = Boolean(search.trim() || owner || source);
+  const filtering = Boolean(search.trim() || owner || source || sheet);
   const shown = useMemo(() => {
     if (!filtering) return columns;
     const q = search.trim().toLowerCase();
@@ -331,9 +335,10 @@ export default function Pipeline() {
       (!q || [l.full_name, l.organization, l.email, l.campaign].some((v) => v?.toLowerCase().includes(q))
         || (digits.length >= 3 && (l.phone ?? "").replace(/\D/g, "").includes(digits)))
       && (!owner || (owner === "me" ? l.assigned_to === user?.id : owner === "none" ? !l.assigned_to : l.assigned_to === owner))
-      && (!source || l.source === source);
+      && (!source || l.source === source)
+      && (!sheetIds || sheetIds.has(l.id));
     return new Map([...columns].map(([k, list]) => [k, list.filter(keep)] as const));
-  }, [columns, filtering, search, owner, source, user?.id]);
+  }, [columns, filtering, search, owner, source, sheetIds, user?.id]);
   /** A drop position among the shown cards, as a position in the whole column. */
   const fullIndex = (key: StageKey, index: number) => {
     const all = columns.get(key) ?? [];
@@ -600,8 +605,14 @@ export default function Pipeline() {
             <option value="">All sources</option>
             {sources.map((s) => <option key={s} value={s}>{SOURCE_LABELS[s] ?? s}</option>)}
           </select>
+          <select value={sheet} onChange={(e) => setSheet(e.target.value)} aria-label="Filter by Excel file or Google Sheet"
+            className="h-8 max-w-56 rounded-lg border border-line bg-surface px-2 text-sm">
+            <option value="">Sheet: All leads</option>
+            <option value={ANY_SHEET}>All Excel / Google Sheets</option>
+            {(sheetList.data?.files ?? []).map((f) => <option key={f.key} value={f.key}>{f.label} ({f.count})</option>)}
+          </select>
           {filtering ? (
-            <Button variant="ghost" size="sm" onClick={() => { setSearch(""); setOwner(""); setSource(""); }}>Clear</Button>
+            <Button variant="ghost" size="sm" onClick={() => { setSearch(""); setOwner(""); setSource(""); setSheet(""); }}>Clear</Button>
           ) : null}
           <div className="ml-auto flex flex-wrap items-center gap-1.5 text-xs" aria-label="Pipeline totals">
             <span className="rounded-lg bg-blue-50 px-2.5 py-1 font-semibold text-blue-900 ring-1 ring-blue-200" title="Expected value of Leads, Demo and Quotation / Invoice">
