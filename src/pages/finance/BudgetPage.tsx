@@ -11,12 +11,12 @@ type View = 'plan' | 'compare';
 type Draft = Partial<Record<BudgetKey, { amount: string; note: string }>>;
 
 const SIDES: { key: BudgetSide; title: string }[] = [{ key: 'INCOME', title: 'Income' }, { key: 'EXPENSE', title: 'Expenses' }];
-const btn = 'inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors disabled:opacity-50';
+const btn = 'inline-flex h-9 sm:h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors disabled:opacity-50';
 const primary = `${btn} bg-brand-600 text-white hover:bg-brand-700`;
 const secondary = `${btn} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`;
-const input = 'h-8 w-full rounded-md border border-slate-300 bg-white px-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 disabled:border-transparent disabled:bg-transparent disabled:text-slate-700';
-const th = 'whitespace-nowrap px-2 sm:px-3 py-1.5 text-xs font-semibold';
-const td = 'px-2 py-1 align-middle text-[13px] sm:px-3 sm:text-sm';
+const input = 'h-8 w-full sm:h-6 rounded-md border border-slate-300 bg-white px-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 disabled:border-transparent disabled:bg-transparent disabled:text-slate-700';
+const th = 'whitespace-nowrap px-2 sm:px-3 py-1.5 sm:py-1 text-xs font-semibold';
+const td = 'px-2 py-1 align-middle text-[13px] sm:px-3 sm:py-0.5 sm:text-sm sm:leading-5';
 const num = 'text-right tabular-nums whitespace-nowrap';
 const card = 'no-height-cap overflow-hidden rounded-xl border border-slate-200 bg-white';
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -51,7 +51,7 @@ export function BudgetPage({ view }: { view: View }) {
       </div>
       <div className="flex items-center gap-1">
         <button type="button" className={`${secondary} !px-2`} aria-label="Month before" onClick={() => goMonth(addMonths(month, -1))}><ChevronLeft size={16} /></button>
-        <input type="month" aria-label="Month" className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm font-semibold text-slate-800" value={month} onChange={(e) => goMonth(e.target.value)} />
+        <input type="month" aria-label="Month" className="h-9 rounded-lg border sm:h-8 border-slate-200 bg-white px-2 text-sm font-semibold text-slate-800" value={month} onChange={(e) => goMonth(e.target.value)} />
         <button type="button" className={`${secondary} !px-2`} aria-label="Next month" onClick={() => goMonth(addMonths(month, 1))}><ChevronRight size={16} /></button>
       </div>
       <div className="flex flex-wrap items-center gap-2 sm:ml-auto">{actions}</div>
@@ -59,7 +59,7 @@ export function BudgetPage({ view }: { view: View }) {
   );
   const key = `${company.id}:${month}`;
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-3 p-3 sm:p-4">
+    <div className="budget-page w-full space-y-2 p-3 sm:space-y-1.5 sm:px-3 sm:py-1.5">
       {view === 'plan'
         ? <PlanView key={key} companyId={company.id} month={month} thisMonth={thisMonth} bar={bar} dirtyRef={dirty} canEdit={canDo('budget-planning', 'edit')} />
         : <CompareView key={key} companyId={company.id} month={month} thisMonth={thisMonth} bar={bar} onPlan={() => goView('plan')} />}
@@ -72,7 +72,7 @@ const Waiting = () => <div className="flex justify-center py-16 text-slate-400">
 /** Two headings, one for phones: a hidden column that a heading still spans would keep its width. */
 const SectionRow = ({ title, phone }: { title: string; phone: number }) => (
   <tr className="!bg-brand-50">{[[phone, 'sm:hidden'], [4, 'hidden sm:table-cell']].map(([span, when]) => (
-    <td key={when} colSpan={Number(span)} className={`${when} px-2 py-1 sm:px-3 text-xs font-bold uppercase tracking-wide text-brand-800`}>{title}</td>
+    <td key={when} colSpan={Number(span)} className={`${when} px-2 py-1 sm:px-3 sm:py-0.5 text-xs font-bold uppercase tracking-wide text-brand-800`}>{title}</td>
   ))}</tr>
 );
 
@@ -175,9 +175,9 @@ function PlanView({ companyId, month, thisMonth, bar, dirtyRef, canEdit }: {
             <table className="no-stripe no-autofilter w-full table-fixed text-slate-800">
               <thead><tr>
                 <th className={`${th} text-left`}>Category</th>
-                <th className={`${th} hidden w-44 text-right sm:table-cell`}>{monthName(before)} actual</th>
-                <th className={`${th} w-32 text-right sm:w-44`}>Planned (₹)</th>
-                <th className={`${th} hidden w-[30%] text-left sm:table-cell`}>Note</th>
+                <th className={`${th} hidden w-[18%] text-right sm:table-cell`}>{monthName(before)} actual</th>
+                <th className={`${th} w-32 text-right sm:w-[18%]`}>Planned (₹)</th>
+                <th className={`${th} hidden w-[36%] text-left sm:table-cell`}>Note</th>
               </tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {SIDES.map((s) => (
@@ -218,7 +218,7 @@ function PlanView({ companyId, month, thisMonth, bar, dirtyRef, canEdit }: {
 function PlanTotal({ label, last, value, tone = '' }: { label: string; last: string; value: string; tone?: string }) {
   return (
     <tr className="!bg-slate-50 font-bold">
-      <td className={`${td} !py-1.5`}>{label}</td><td className={`${td} ${num} hidden text-slate-500 sm:table-cell`}>{money(last)}</td>
+      <td className={`${td}`}>{label}</td><td className={`${td} ${num} hidden text-slate-500 sm:table-cell`}>{money(last)}</td>
       <td className={`${td} ${num} !pr-5 ${tone}`}>{money(value)}</td><td className="hidden sm:table-cell" />
     </tr>
   );
@@ -226,9 +226,9 @@ function PlanTotal({ label, last, value, tone = '' }: { label: string; last: str
 
 function Total({ label, value, tone = 'text-slate-900' }: { label: string; value: string; tone?: string }) {
   return (
-    <div className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2">
+    <div className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 sm:flex sm:items-center sm:justify-between sm:gap-3 sm:py-1">
       <p className="text-xs font-semibold text-slate-500">{label}</p>
-      <p className={`break-words text-sm font-bold tabular-nums sm:text-xl ${tone}`}>{money(value)}</p>
+      <p className={`break-words text-sm font-bold tabular-nums sm:text-lg sm:leading-6 ${tone}`}>{money(value)}</p>
     </div>
   );
 }
@@ -258,11 +258,14 @@ function CompareView({ companyId, month, thisMonth, bar, onPlan }: { companyId: 
 
   return (
     <>
-      {bar(null)}
+      {bar(m && (
+        <>
+          {!m.hasPlan && <p className="rounded-lg bg-amber-50 px-3 py-1 text-sm text-amber-800">No plan for {monthName(month)} yet. <button type="button" className="font-semibold underline" onClick={onPlan}>Write the plan</button></p>}
+          {month >= thisMonth && <p className="text-xs text-slate-500">{month > thisMonth ? `${monthName(month)} has not started.` : 'This month is not finished.'}</p>}
+        </>
+      ))}
       {error ? <Problem text={error} /> : !m ? <Waiting /> : (
         <>
-          {!m.hasPlan && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">There is no plan for {monthName(month)} yet. <button type="button" className="font-semibold underline" onClick={onPlan}>Write the plan</button></p>}
-          {month >= thisMonth && <p className="text-xs text-slate-500">{month > thisMonth ? `${monthName(month)} has not started.` : `${monthName(month)} is not finished, so the actual figures will still change.`}</p>}
           <div className="grid gap-2 md:grid-cols-3">
             <Summary title="Income" side="INCOME" r={m.income} bar />
             <Summary title="Expenses" side="EXPENSE" r={m.expense} bar />
@@ -271,8 +274,8 @@ function CompareView({ companyId, month, thisMonth, bar, onPlan }: { companyId: 
           <div className={card}>
             <table className="no-stripe no-autofilter w-full table-fixed text-slate-800">
               <thead><tr>
-                <th className={`${th} text-left`}>Category</th><th className={`${th} w-[7.5rem] text-right sm:w-40`}>Planned</th>
-                <th className={`${th} w-[7.5rem] text-right sm:w-40`}>Actual</th><th className={`${th} hidden w-52 text-right sm:table-cell`}>Difference</th>
+                <th className={`${th} text-left`}>Category</th><th className={`${th} w-[7.5rem] text-right sm:w-[20%]`}>Planned</th>
+                <th className={`${th} w-[7.5rem] text-right sm:w-[20%]`}>Actual</th><th className={`${th} hidden w-[24%] text-right sm:table-cell`}>Difference</th>
               </tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {SIDES.map((s) => (
@@ -280,7 +283,7 @@ function CompareView({ companyId, month, thisMonth, bar, onPlan }: { companyId: 
                     <SectionRow title={s.title} phone={3} />
                     {m.rows.filter((r) => r.side === s.key).map((r) => (
                       <tr key={r.key} data-category={r.key}>
-                        <td className={`${td} !py-1.5 font-medium`}>{r.name}
+                        <td className={`${td} font-medium`}>{r.name}
                           {r.sources.length > 0 && <span className="ml-2 hidden text-xs font-normal text-slate-400 lg:inline">{r.sources.map((x) => SOURCE[x]).join(' + ')}</span>}
                           <span className={`block text-xs font-semibold sm:hidden ${TONE[r.mood]}`}>{result(s.key, r)}</span></td>
                         <td className={`${td} ${num} !text-xs sm:!text-sm`}>{r.planned === null ? <span className="text-slate-400">—</span> : money(r.planned)}</td>
@@ -295,7 +298,7 @@ function CompareView({ companyId, month, thisMonth, bar, onPlan }: { companyId: 
               </tbody>
             </table>
           </div>
-          <details className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
+          <details className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm sm:py-1 text-slate-700">
             <summary className="cursor-pointer font-semibold">Where do the actual figures come from?</summary>
             <ul className="mt-2 space-y-1">{CATEGORIES.map((c) => <li key={c.key}><b>{c.name}:</b> {c.from}</li>)}</ul>
             <p className="mt-2 text-slate-500">Sales orders, purchase orders, delivery challans and goods purchases are never counted. A bank payment of a bill that is already counted is not counted again.</p>
@@ -309,7 +312,7 @@ function CompareView({ companyId, month, thisMonth, bar, onPlan }: { companyId: 
 function CompareTotal({ label, side, r }: { label: string; side: BudgetSide; r: Compared }) {
   return (
     <tr className="!bg-slate-50 font-bold">
-      <td className={`${td} !py-1.5`}>{label}<span className={`block text-xs sm:hidden ${TONE[r.mood]}`}>{result(side, r)}</span></td>
+      <td className={`${td}`}>{label}<span className={`block text-xs sm:hidden ${TONE[r.mood]}`}>{result(side, r)}</span></td>
       <td className={`${td} ${num} !text-xs sm:!text-sm`}>{money(r.planned ?? 0)}</td><td className={`${td} ${num} !text-xs sm:!text-sm`}>{money(r.actual)}</td>
       <td className={`${td} ${num} !text-xs sm:!text-sm hidden sm:table-cell ${TONE[r.mood]}`}>{result(side, r)}</td>
     </tr>
@@ -317,14 +320,14 @@ function CompareTotal({ label, side, r }: { label: string; side: BudgetSide; r: 
 }
 
 function Summary({ title, side, r, bar = false }: { title: string; side: BudgetSide; r: Compared; bar?: boolean }) {
-  const line = (label: string, value: ReactNode, tone = 'text-slate-900') => <div className="flex items-baseline justify-between gap-2 text-sm"><span className="text-slate-600">{label}</span><b className={`tabular-nums ${tone}`}>{value}</b></div>;
+  const line = (label: string, value: ReactNode, tone = 'text-slate-900') => <div className="flex items-baseline justify-between gap-2 text-sm sm:leading-5"><span className="text-slate-600">{label}</span><b className={`tabular-nums ${tone}`}>{value}</b></div>;
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
+    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 sm:py-1">
       {line(`Planned ${title}`, money(r.planned ?? 0))}
       {line(`Actual ${title}`, money(r.actual))}
       {line(`${title === 'Expenses' ? 'Expense' : title} Variance`, result(side, r), TONE[r.mood])}
       {bar && (
-        <div className="mt-1.5 flex items-center gap-2">
+        <div className="mt-1.5 flex sm:mt-0.5 items-center gap-2">
           <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-label={`${title}: actual against plan`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, r.used ?? 0))}>
             <div className={`h-full rounded-full ${FILL[r.mood]}`} style={{ width: `${Math.max(0, Math.min(100, r.used ?? 0))}%` }} />
           </div>
