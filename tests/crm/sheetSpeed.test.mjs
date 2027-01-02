@@ -147,3 +147,30 @@ test('the Sales Pipeline gets every active lead once, without the notes', async 
   assert.ok(db.most <= 1000, 'at most 1000 rows at a time');
   assert.doesNotMatch(columns, /notes/);
 });
+
+test('a Sales person: the leads of the day come with the board, and sheets and lists are left to an admin', async () => {
+  google([HEAD, line(1)].join('\n'));
+  const db = fakeDb();
+  await connect(db.ctx);
+  const { leadRoutes } = require(path.join(OUT, 'leads.cjs'));
+  const run = (p, ctx, req = {}) => leadRoutes.find((r) => r.path === p).handler(ctx, { params: {}, query: new URLSearchParams(), ...req });
+  const as = (answers, role = 'salesperson') => { const asked = []; return { ...db.ctx, role, asked, db: { ...db.ctx.db, rpc: async (fn) => { asked.push(fn); return answers[fn] ?? { data: null, error: null }; } } }; };
+  const yes = as({ crm_is_sales: { data: true, error: null }, crm_take_daily_leads: { data: { sales: true, day: '2027-01-02', per_day: 100, ids: ['a', 'b'] }, error: null } });
+  assert.deepEqual((await run('/leads/board', yes)).today, { day: '2027-01-02', per_day: 100, ids: ['a', 'b'] });
+  const calls = db.calls;
+  assert.deepEqual(await sync(yes, 'auto=1'), { data: [] });
+  await assert.rejects(sync(yes), /CRM admin or manager/);
+  await assert.rejects(route('POST', '/google-sheets/:id/sync')(yes, { params: { id: db.t.crm_settings[0].value.sheets[0].id }, query: new URLSearchParams() }), /CRM admin or manager/);
+  await assert.rejects(run('/leads/import', yes, { formData: new Map([['file', new Blob(['Name\nA'])]]) }), /CRM admin or manager/);
+  assert.ok(db.calls - calls < 5, 'nothing was synced');
+
+  // another User, and a company where the SQL has not run: as before
+  const missing = { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } };
+  for (const ctx of [as({ crm_take_daily_leads: { data: { sales: false }, error: null }, crm_is_sales: { data: false, error: null } }), as({ crm_take_daily_leads: missing, crm_is_sales: missing })]) {
+    const board = await run('/leads/board', ctx);
+    assert.equal(board.today, null); assert.equal(board.today_problem, undefined);
+    assert.equal((await sync(ctx)).data.length, 1);
+  }
+  assert.match((await run('/leads/board', as({ crm_take_daily_leads: { data: null, error: { code: '57014', message: 'timeout' } } }))).today_problem, /timeout/);
+  const boss = as({}, 'owner'); await run('/leads/board', boss); assert.deepEqual(boss.asked, []);
+});

@@ -96,6 +96,9 @@ const DOC_TYPES: { status: LeadStatus; label: string }[] = [
 
 const STEP = 50; // cards drawn per column before "Show more"
 
+/** Today in India (YYYY-MM-DD): the day the leads of a Sales person are given out for. */
+const indiaDay = (d: Date | string = new Date()) => new Date(d).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
 /** datetime-local value (local time) for a date. */
 const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 const tomorrowAt11 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(11, 0, 0, 0); return localInput(d); };
@@ -285,7 +288,21 @@ export default function Pipeline() {
   const canMove = can(role, PERMISSIONS.LEAD_UPDATE_ANY) || can(role, PERMISSIONS.LEAD_UPDATE_OWN);
 
   // every active lead (without its notes), so the counts, the totals, the search and the filters are about all of them
-  const board = useAsync<{ data: Lead[]; total: number }>((signal) => api.get("/leads/board", undefined, { signal }), []);
+  // today: only for a Sales person, the leads given to them today
+  const board = useAsync<{ data: Lead[]; total: number; today?: { day: string; per_day: number; ids: string[] } | null; today_problem?: string }>(
+    (signal) => api.get("/leads/board", undefined, { signal }), []);
+  const today = board.data?.today ?? null;
+  const [allMine, setAllMine] = useState(false);
+  // a board left open overnight gets the leads of the new day
+  const day = today?.day;
+  const reload = board.refetch;
+  useEffect(() => {
+    if (!day) return;
+    const check = () => { if (document.visibilityState === "visible" && indiaDay() > day) void reload(); };
+    const timer = window.setInterval(check, 300_000);
+    document.addEventListener("visibilitychange", check);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", check); };
+  }, [day, reload]);
 
   // the planned demos: where each one happens (in person / online), for the cards and the calendar
   const demos = useAsync<{ data: FollowUp[] }>(
@@ -315,8 +332,12 @@ export default function Pipeline() {
 
   // search and filters narrow what is drawn; moves still use the full columns (see fullIndex)
   const filtering = Boolean(search.trim() || owner || source || sheet);
+  // the Leads column of a Sales person: today's leads and those they typed in today; a search looks in all of theirs
+  const onlyToday = Boolean(today) && !allMine && !search.trim();
   const shown = useMemo(() => {
-    if (!filtering) return columns;
+    if (!filtering && !onlyToday) return columns;
+    const given = new Set(today?.ids ?? []);
+    const ofToday = (l: Lead) => given.has(l.id) || (l.created_by === user?.id && l.source !== "csv_import" && indiaDay(l.created_at) === today?.day);
     const q = search.trim().toLowerCase();
     const digits = q.replace(/\D/g, "");
     const keep = (l: Lead) =>
@@ -325,8 +346,8 @@ export default function Pipeline() {
       && (!owner || (owner === "me" ? l.assigned_to === user?.id : owner === "none" ? !l.assigned_to : l.assigned_to === owner))
       && (!source || l.source === source)
       && (!sheetIds || sheetIds.has(l.id));
-    return new Map([...columns].map(([k, list]) => [k, list.filter(keep)] as const));
-  }, [columns, filtering, search, owner, source, sheetIds, user?.id]);
+    return new Map([...columns].map(([k, list]) => [k, list.filter((l) => keep(l) && (!onlyToday || k !== "leads" || ofToday(l)))] as const));
+  }, [columns, filtering, search, owner, source, sheetIds, user?.id, onlyToday, today]);
   /** A drop position among the shown cards, as a position in the whole column. */
   const fullIndex = (key: StageKey, index: number) => {
     const all = columns.get(key) ?? [];
@@ -598,13 +619,19 @@ export default function Pipeline() {
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, company, phone…" aria-label="Search the board"
               className="h-8 w-full rounded-lg border border-line bg-surface pl-8 pr-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15" />
           </label>
-          <select value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Filter by assigned employee"
+          {today ? (
+            <select value={allMine ? "all" : "today"} onChange={(e) => setAllMine(e.target.value === "all")} aria-label="Today's leads or all my leads"
+              className="h-8 rounded-lg border border-blue-300 bg-blue-50 px-2 text-sm font-semibold text-blue-900">
+              <option value="today">Today ({today.ids.length})</option>
+              <option value="all">All mine ({(columns.get("leads")?.length ?? 0).toLocaleString("en-IN")})</option>
+            </select>
+          ) : <select value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Filter by assigned employee"
             className="h-8 rounded-lg border border-line bg-surface px-2 text-sm">
             <option value="">All employees</option>
             {user ? <option value="me">Assigned to me</option> : null}
             <option value="none">Unassigned</option>
             {owners.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </select>
+          </select>}
           <select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Filter by lead source"
             className="h-8 rounded-lg border border-line bg-surface px-2 text-sm">
             <option value="">All sources</option>
@@ -640,6 +667,13 @@ export default function Pipeline() {
 
       {board.data && board.data.total > 50_000 ? (
         <p className="text-xs font-medium text-amber-700">Showing the first 50,000 of {board.data.total.toLocaleString("en-IN")} leads.</p>
+      ) : null}
+      {board.data?.today_problem ? (
+        <p className="text-xs font-medium text-amber-700">Today's leads could not be given out: {board.data.today_problem}</p>
+      ) : today && today.ids.length < today.per_day ? (
+        <p className="text-xs font-medium text-amber-700">
+          {today.ids.length ? `Only ${today.ids.length} leads were free today.` : "No free leads are left to give out today."} More come as soon as new leads are added.
+        </p>
       ) : null}
       {!canMove ? <p className="text-xs font-medium text-ink-2">Your role can view this board but not move cards.</p> : null}
 
@@ -695,7 +729,7 @@ export default function Pipeline() {
                   <div className="min-w-0 flex-1">
                     <h2 className={`text-xs font-extrabold uppercase leading-tight ${stage.head}`} title={stage.title}>{stage.title}</h2>
                     <p className="truncate text-[11px] text-ink-2" title={columnValue > 0 ? `${stage.key === "customers" ? "Won" : "Expected"} value ${inr(columnValue)}` : undefined}>
-                      {columnValue > 0 ? <b className="text-ink">{inrShort(columnValue)}</b> : stage.desc}
+                      {columnValue > 0 ? <b className="text-ink">{inrShort(columnValue)}</b> : stage.key === "leads" && today ? (onlyToday ? "Today's leads" : "All my leads") : stage.desc}
                     </p>
                   </div>
                   <span className={`shrink-0 rounded-full bg-gradient-to-br px-2 py-0.5 text-xs font-black text-white ${stage.tile}`}>{items.length.toLocaleString("en-IN")}</span>
@@ -744,7 +778,7 @@ export default function Pipeline() {
                     </button>
                   ) : null}
                   {items.length === 0 ? (
-                    <p className="grid h-24 place-items-center rounded-xl border-2 border-dashed border-line text-xs font-medium text-ink-2">{filtering ? "No matching leads" : "Drop lead here"}</p>
+                    <p className="grid h-24 place-items-center rounded-xl border-2 border-dashed border-line text-xs font-medium text-ink-2">{filtering ? "No matching leads" : stage.key === "leads" && onlyToday ? "No leads for today" : "Drop lead here"}</p>
                   ) : null}
                 </div>
               </section>

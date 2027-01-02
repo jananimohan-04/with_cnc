@@ -1267,9 +1267,32 @@ const BOARD_COLUMNS =
 const BOARD_PAGE = 1000;
 const BOARD_MAX = 50_000;
 
+/** Role "Sales" in Employees & Users, working as a Sales Executive: sees only their own leads and gets new ones every day
+    (20270123000000_sales_daily_leads.sql; before it has run: nobody). */
+export async function isSalesPerson(ctx: Ctx): Promise<boolean> {
+  if (ctx.role !== 'salesperson') return false;
+  const res = await ctx.db.rpc('crm_is_sales');
+  return !res.error && res.data === true;
+}
+
+interface DailyLeads { day: string; per_day: number; ids: string[] }
+/** The leads a Sales person is given today: picked at random from those nobody owns, the first time they look on a day. */
+async function dailyLeads(ctx: Ctx): Promise<{ today: DailyLeads | null; today_problem?: string }> {
+  if (ctx.role !== 'salesperson') return { today: null };
+  const res = await ctx.db.rpc('crm_take_daily_leads', { p_company: ctx.companyId });
+  if (res.error) {
+    const missing = res.error.code === 'PGRST202' || /could not find the function/i.test(res.error.message);
+    return missing ? { today: null } : { today: null, today_problem: res.error.message };
+  }
+  const out = res.data as (Partial<DailyLeads> & { sales?: boolean }) | null;
+  if (out?.sales !== true) return { today: null };
+  return { today: { day: String(out.day), per_day: Number(out.per_day), ids: (out.ids ?? []).map(String) } };
+}
+
 /** GET /leads/board: every active lead this person may see (up to 50,000), with the columns above. */
 async function boardLeads(ctx: Ctx) {
   need(ctx, PERMISSIONS.LEAD_READ);
+  const daily = await dailyLeads(ctx); // first: the leads of today must be theirs before the list is read
   const [social, interest] = await Promise.all([socialHubReady(ctx), leadInterestReady(ctx)]);
   const columns = BOARD_COLUMNS + (social ? ', location, expected_value, won_value' : '') + (interest ? ', interested_in' : '');
   const pages: Row[][] = [];
@@ -1286,7 +1309,7 @@ async function boardLeads(ctx: Ctx) {
   // a lead saved while the pages were read can move others to the next page: each one counts once
   const rows = [...new Map(pages.flat().map((r) => [String(r.id), r])).values()];
   await enrich(ctx, rows);
-  return { data: rows.map(leadOut), total: Math.max(total, rows.length) };
+  return { data: rows.map(leadOut), total: Math.max(total, rows.length), ...daily };
 }
 
 /** POST /leads/categories { ids } -> { categories: { id: "Precision Components" } }: for the cards on screen (the board
@@ -1641,6 +1664,8 @@ export async function importLeads(ctx: Ctx, req: Req, pre?: ParsedFile) {
   if (!pre && !(file instanceof Blob)) c.add('file', 'Field required');
   c.done();
   need(ctx, PERMISSIONS.LEAD_IMPORT);
+  // they see only their own leads, so a list could not be checked for leads that are already in
+  if (await isSalesPerson(ctx)) fail(403, 'forbidden', 'Lists are imported by a CRM admin or manager. The leads then come to the Sales people by themselves, some every day.');
   const upload = file as File;
   // the columns the person chose on the import page (header -> field), when they changed the automatic match
   let chosen: Record<string, string> | null = null;

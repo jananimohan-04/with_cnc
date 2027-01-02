@@ -13,7 +13,7 @@
 import { can, PERMISSIONS } from '../lib/permissions';
 import { fail, must, nowIso, requirePerm, T, type Ctx, type Route } from './core';
 import { xlsxToTabs, type XlsxTab } from '../../lib/xlsxRead';
-import { parseCsv, parseTabs, phoneKey, syncSheetRows, type ParsedFile } from './leads';
+import { parseCsv, parseTabs, isSalesPerson, phoneKey, syncSheetRows, type ParsedFile } from './leads';
 
 const KEY = 'google_sheets';
 /** how old a sheet's last sync must be before the automatic sync reads it again */
@@ -200,6 +200,8 @@ async function noteResults(ctx: Ctx, results: Map<string, Result>): Promise<void
   } catch { /* best effort */ }
 }
 
+/** A Sales person sees only their own leads, so their computer cannot tell which rows of a sheet are already in. */
+const notForSales = () => fail(403, 'forbidden', 'Google Sheets are synced by a CRM admin or manager. New leads then come to you by themselves.');
 
 export const googleSheetRoutes: Route[] = [
   {
@@ -241,6 +243,7 @@ export const googleSheetRoutes: Route[] = [
     handler: async (ctx, req) => {
       requirePerm(ctx, PERMISSIONS.LEAD_IMPORT, 'Your role cannot import leads.');
       const auto = req.query.get('auto') === '1';
+      if (await isSalesPerson(ctx)) { if (auto) return { data: [] }; notForSales(); }
       const links = (await loadLinks(ctx)).filter((l) => !l.off && (!auto || (l.auto && (!l.last_synced_at || Date.now() - Date.parse(l.last_synced_at) >= AUTO_SYNC_MS - 15_000))));
       const results = new Map<string, Result>();
       for (const l of links) results.set(l.id, await syncOne(ctx, l));
@@ -255,6 +258,7 @@ export const googleSheetRoutes: Route[] = [
       const link = (await loadLinks(ctx)).find((l) => l.id === req.params.id);
       if (!link) fail(404, 'not_found', 'That sheet is no longer connected.');
       if ((link as SheetLink).off) fail(409, 'conflict', 'This sheet is off. Turn it on first.');
+      if (await isSalesPerson(ctx)) notForSales();
       const result = await syncOne(ctx, link as SheetLink);
       await noteResults(ctx, new Map([[(link as SheetLink).id, result]]));
       return { result };
