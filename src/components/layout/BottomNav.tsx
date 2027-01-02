@@ -72,7 +72,7 @@ export function BottomNav({
           {/* the segments as coloured blocks, every menu in view */}
           <div className="columns-1 gap-2 px-2 pb-1 pt-1 sm:columns-2 xl:columns-4">
             {visibleSections.map((section) => (
-              <section key={section.key} data-segment={section.key} aria-label={section.label} className="mb-2 break-inside-avoid overflow-hidden rounded-lg bg-brand-100">
+              <section key={section.key} data-segment={section.key} aria-label={section.label} className="mb-2 break-inside-avoid overflow-hidden rounded-lg bg-white ring-1 ring-inset ring-brand-300">
                 <h2 className="bg-brand-600 px-2.5 py-1.5 text-[13px] font-bold text-white">{section.label}</h2>
                 {section.items.map((item) => {
                   const active = isNavItemActive(currentPage, item.page);
@@ -81,7 +81,7 @@ export function BottomNav({
                       key={item.page}
                       onClick={() => navigateAndClose(item.page)}
                       className={`flex w-full items-center gap-2 px-2.5 py-2.5 text-left transition-colors sm:py-1 ${
-                        active ? 'rounded-md bg-white font-bold text-brand-700 ring-2 ring-inset ring-brand-600' : 'text-slate-800 hover:bg-brand-200 hover:text-brand-900'
+                        active ? 'rounded-md bg-white font-bold text-brand-700 ring-2 ring-inset ring-brand-600' : 'font-semibold text-brand-700 hover:bg-brand-100 hover:text-brand-900'
                       }`}
                     >
                       <item.icon size={14} className="shrink-0 text-brand-700" />
@@ -123,7 +123,7 @@ export function BottomNav({
                 onClick={() => navigateAndClose(item.page)}
                 title={item.label}
                 className={`${hideClass} shrink-0 min-w-0 flex items-center gap-1.5 px-2.5 h-9 rounded-lg text-xs font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
-                  active ? 'bg-brand-600 text-white shadow-md shadow-brand-500/25' : 'text-slate-700 hover:bg-brand-100'
+                  active ? 'bg-brand-600 text-white shadow-md shadow-brand-500/25' : 'text-brand-700 hover:bg-brand-100'
                 }`}
               >
                 <item.icon size={15} className={`${active ? 'text-white' : 'text-brand-600'} shrink-0`} />

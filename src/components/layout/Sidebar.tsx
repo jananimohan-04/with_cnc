@@ -112,7 +112,7 @@ export function Sidebar({
   const rowHeight = `clamp(14.5px, calc((100dvh - ${98 + gapsIn(longest)}px) / ${rowsIn(longest).toFixed(2)}), 24px)`;
 
   const renderSection = (section: (typeof visibleSections)[number]) => (
-    <section key={section.key} data-segment={section.key} aria-label={section.label} className="min-w-0 overflow-hidden rounded-lg bg-brand-100">
+    <section key={section.key} data-segment={section.key} aria-label={section.label} className="min-w-0 overflow-hidden rounded-lg bg-white ring-1 ring-inset ring-brand-300">
       <h2 className="flex items-center bg-brand-600 px-2 text-[13px] font-bold leading-none text-white h-8 lg:h-[calc(var(--row)*1.15)]">{section.label}</h2>
       {section.items.map((item) => {
         const active = isItemActive(item.page);
@@ -129,7 +129,7 @@ export function Sidebar({
             className={`flex w-full items-center px-2 text-left text-[13px] leading-none outline-none transition-colors duration-150 h-9 lg:h-[var(--row)] focus-visible:ring-2 focus-visible:ring-inset ${
               active
                 ? 'rounded-md bg-white font-bold text-brand-700 ring-2 ring-inset ring-brand-600 focus-visible:ring-slate-900'
-                : 'font-medium text-slate-800 hover:bg-brand-200 hover:text-brand-900 focus-visible:bg-brand-200 focus-visible:ring-brand-600'
+                : 'font-semibold text-brand-700 hover:bg-brand-100 hover:text-brand-900 focus-visible:bg-brand-100 focus-visible:ring-brand-600'
             }`}
           >
             <span className="truncate py-px">{item.label}</span>

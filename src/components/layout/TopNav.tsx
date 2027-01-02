@@ -123,7 +123,7 @@ export function TopNav({
         key={item.page}
         onClick={() => navigateAndClose(item.page)}
         className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-xs text-left transition-colors ${
-          active ? 'rounded-md bg-white font-bold text-brand-700 ring-2 ring-inset ring-brand-600' : 'font-medium text-slate-800 hover:bg-brand-200 hover:text-brand-900'
+          active ? 'rounded-md bg-white font-bold text-brand-700 ring-2 ring-inset ring-brand-600' : 'font-semibold text-brand-700 hover:bg-brand-100 hover:text-brand-900'
         }`}
       >
         <item.icon size={15} className="shrink-0 text-brand-700" />
@@ -203,7 +203,7 @@ export function TopNav({
             data-segment={dropdown.section.key}
             className="w-[264px] border border-slate-200 bg-white rounded-xl shadow-2xl overflow-hidden z-[120] animate-scale-in"
           >
-            <div className="bg-brand-100 pb-1">
+            <div className="bg-white pb-1">
             <p className="mb-1 bg-brand-600 px-3 py-1.5 text-xs font-bold text-white">{dropdown.section.label}</p>
             {dropdown.section.items.map(menuRow)}
             </div>
@@ -224,7 +224,7 @@ export function TopNav({
             className="w-[300px] max-h-[70vh] overflow-y-auto scrollbar-dark border border-slate-200 bg-white rounded-xl shadow-2xl z-[120] animate-scale-in space-y-1.5 p-1.5"
           >
             {visibleSections.slice(overflowFrom).map((section) => (
-              <div key={section.key} data-segment={section.key} className="overflow-hidden rounded-lg bg-brand-100 pb-1">
+              <div key={section.key} data-segment={section.key} className="overflow-hidden rounded-lg bg-white ring-1 ring-inset ring-brand-300 pb-1">
                 <p className="mb-1 bg-brand-600 px-3 py-1.5 text-xs font-bold text-white">{section.label}</p>
                 {section.items.map(menuRow)}
               </div>
