@@ -96,7 +96,7 @@ export function OAuthConsentPage() {
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-100 via-white to-orange-50 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-white flex items-center justify-center p-4">
       <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
         <div className="mb-5 flex items-center gap-2">
           <img src="/argus-logo.png" alt="Argus" className="h-6 w-auto" />

@@ -300,7 +300,7 @@ export function MindMapWorkspacePage() {
   }, [maps, search, statusFilter]);
 
   return (
-    <div className="min-h-[calc(100vh-56px)] bg-[#f8fbff] pb-12">
+    <div className="min-h-[calc(100vh-56px)] bg-white pb-12">
       {/* Page Header matching Argus BI design system */}
       <div className="border-b border-slate-200 bg-white px-4 sm:px-6 py-4">
         <div className="w-full flex flex-wrap items-center justify-between gap-3">

@@ -625,8 +625,8 @@ function JourneyMap({ levels: allLevels, selected, onSelect, play, lastEvent, cu
         </div>
       )}
       {/* 2. the road: the customer's messages on the left (white), ours on the right (green), like a WhatsApp chat */}
-      <div ref={boxRef} onScroll={checkEdge} className="flex-1 min-h-0 overflow-y-auto flex flex-col rounded-xl border border-slate-200 shadow-sm bg-[#efeae2]">
-        <div className="sticky top-0 z-20 shrink-0 grid grid-cols-[minmax(0,1fr)_96px_minmax(0,1fr)] text-[10px] font-bold uppercase tracking-wider bg-[#efeae2]/95 backdrop-blur border-b border-slate-200">
+      <div ref={boxRef} onScroll={checkEdge} className="flex-1 min-h-0 overflow-y-auto flex flex-col rounded-xl border border-slate-200 shadow-sm bg-white">
+        <div className="sticky top-0 z-20 shrink-0 grid grid-cols-[minmax(0,1fr)_96px_minmax(0,1fr)] text-[10px] font-bold uppercase tracking-wider bg-white/95 backdrop-blur border-b border-slate-200">
           <span className={`px-3 py-1 text-right truncate ${planMode ? 'text-lime-700' : 'text-slate-600'}`}>{planMode ? 'The plan (routing)' : customer || 'Customer'}</span>
           <span />
           <span className="px-3 py-1 text-emerald-700">{planMode ? `What actually happened · ${customer}` : 'Our side'}</span>

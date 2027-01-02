@@ -63,16 +63,10 @@ html[data-segment] {
   --g-brand-b: rgb(var(--brand-600));
   --sb-a: rgb(var(--brand-400) / .85);
   --sb-b: rgb(var(--brand-600) / .85);
-  /* card shadows */
-  --glow-a: rgb(var(--brand-600) / .22);
-  --glow-b: rgb(var(--brand-600) / .16);
+  /* card shadows: grey, so no colour shows on the white page */
+  --glow-a: rgba(15, 23, 42, .16);
+  --glow-b: rgba(15, 23, 42, .12);
 }
-
-/* page background: a light wash of the segment colour */
-html[data-segment] main {
-  background: linear-gradient(135deg, rgb(var(--brand-200)) 0%, rgb(var(--brand-100)) 45%, rgb(var(--brand-50)) 100%) !important;
-}
-html[data-segment] main .bg-grid { background-color: transparent !important; }
 
 /* top bar: coloured edge */
 html[data-segment] header.sticky.app-topbar { border-left: 6px solid rgb(var(--brand-600)) !important; }

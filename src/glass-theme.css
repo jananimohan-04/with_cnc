@@ -9,38 +9,22 @@
   --g-ink: #1b1030;
   --g-glass: rgba(255, 255, 255, .58);
   --g-glass-strong: rgba(255, 255, 255, .80);
-  --g-edge: rgba(255, 255, 255, .78);
+  --g-edge: #e2e8f0; /* cards sit on white, so their edge is a light grey line */
   --g-line: rgba(148, 163, 184, .28);
-  --g-glow: 0 14px 40px -16px var(--glow-a, rgba(124, 58, 237, .30)), 0 6px 18px -10px var(--glow-b, rgba(234, 88, 12, .22));
+  --g-glow: 0 14px 40px -16px var(--glow-a, rgba(15, 23, 42, .16)), 0 6px 18px -10px var(--glow-b, rgba(15, 23, 42, .12));
   --g-ease: cubic-bezier(.2, .8, .2, 1);
   --g-brand-a: #fb923c;
   --g-brand-b: #ea580c;
 }
 
-/* ---------- living aurora behind everything ---------- */
-html { background: #f6f0ff; }
+/* ---------- every page is plain white: no colour behind it ---------- */
+html { background: #ffffff; }
 body { background: transparent !important; }
-body:not(.ai-attendance-active)::before {
-  content: ''; position: fixed; inset: -10%; z-index: -2; pointer-events: none;
-  background:
-    radial-gradient(48vmax 48vmax at 12% 8%,  rgba(251, 146, 60, .42), transparent 60%),
-    radial-gradient(52vmax 52vmax at 92% 12%, rgba(139, 92, 246, .38), transparent 62%),
-    radial-gradient(56vmax 56vmax at 80% 95%, rgba(45, 212, 191, .34), transparent 62%),
-    radial-gradient(50vmax 50vmax at 6% 90%,  rgba(56, 189, 248, .30), transparent 62%),
-    linear-gradient(135deg, #fff7ed 0%, #f5f3ff 50%, #ecfeff 100%);
-  animation: g-drift 28s ease-in-out infinite alternate;
-}
-body:not(.ai-attendance-active)::after { /* fine grain keeps big gradients from banding */
-  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .5;
-  background-image: radial-gradient(rgba(255, 255, 255, .35) 1px, transparent 1px); background-size: 22px 22px;
-}
-@keyframes g-drift { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(-3%, 2%, 0) scale(1.08); } }
 
-/* app canvases become see-through so the aurora shows */
+/* app canvases are see-through: the white of the page shows */
 #root > div,
 #root .bg-slate-50:is(.h-screen, .min-h-screen),
 :is(.retail-shell, .retail-app) { background: transparent !important; }
-/* every page sits on plain white (the colourful backdrop only shows outside the page area) */
 main { background: #ffffff !important; }
 main .bg-grid { background-color: #ffffff !important; background-image: none !important; }
 
@@ -55,7 +39,7 @@ main .bg-grid { background-color: #ffffff !important; background-image: none !im
 :is(body:not(.ai-attendance-active) main, .retail-shell, .retail-app) :is(.shadow-premium, .card) { transition: transform .35s var(--g-ease), box-shadow .35s var(--g-ease); }
 :is(body:not(.ai-attendance-active) main, .retail-shell, .retail-app) :is(.shadow-premium, .card):hover {
   transform: translateY(-3px);
-  box-shadow: 0 24px 54px -18px var(--glow-a, rgba(124, 58, 237, .38)), 0 10px 26px -12px var(--glow-b, rgba(234, 88, 12, .30)), inset 0 1px 0 #fff !important;
+  box-shadow: 0 24px 54px -18px var(--glow-a, rgba(15, 23, 42, .16)), 0 10px 26px -12px var(--glow-b, rgba(15, 23, 42, .12)), inset 0 1px 0 #fff !important;
 }
 
 /* other white / pale surfaces: translucent, no blur (cheap, still glassy) */
@@ -72,7 +56,7 @@ header.sticky, .topbar {
   background: rgba(255, 255, 255, .55) !important;
   -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
   border-bottom: 1px solid var(--g-edge) !important;
-  box-shadow: 0 8px 30px -18px rgba(76, 29, 149, .45) !important;
+  box-shadow: 0 8px 30px -18px rgba(15, 23, 42, .25) !important;
 }
 /* the app's top title bar (every page): the same dark blue as the table headings */
 header.sticky.app-topbar {
@@ -116,7 +100,7 @@ body.ai-attendance-active :is(div, section, aside, header, table, thead, tbody, 
 }
 .attendance-module-shell,
 body.ai-attendance-active .attendance-module-shell {
-  background-color: #f1f5f9 !important;
+  background-color: #ffffff !important;
   background-image: none !important;
   position: relative !important;
   z-index: 1 !important;

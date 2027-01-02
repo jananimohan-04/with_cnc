@@ -1437,7 +1437,7 @@ export function ProjectCostingPage() {
   }, [setHeader, setTabActions]);
 
   return (
-    <div className="p-3 sm:p-5 lg:px-6 lg:pt-3 lg:pb-8 space-y-4 bg-[#F8F5F1] min-h-full">
+    <div className="p-3 sm:p-5 lg:px-6 lg:pt-3 lg:pb-8 space-y-4 bg-white min-h-full">
       <div className="lg:hidden">
         <PageHeader
           title="Product Costing"

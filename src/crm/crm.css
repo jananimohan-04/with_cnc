@@ -11,7 +11,7 @@
   --font-display: "Exo 2", "Montserrat", ui-sans-serif, system-ui, sans-serif;
 
   /* Neutrals: Cool, crisp slate-tinted canvas for high contrast and readability */
-  --color-canvas: #f8fafc;
+  --color-canvas: #ffffff;
   --color-surface: #ffffff;
   --color-surface-2: #f1f5f9;
   --color-surface-hover: #f8fafc;

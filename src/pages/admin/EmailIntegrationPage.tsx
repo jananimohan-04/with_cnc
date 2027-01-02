@@ -368,7 +368,7 @@ export function EmailIntegrationPage() {
   const canManage = isSuperAdmin || isCompanyAdmin || callerPerms.can_connect_sending || callerPerms.can_connect_receiving;
 
   return (
-    <div className="min-h-full space-y-2.5 bg-[#f8fbff] p-2.5 font-sans text-slate-800 sm:p-3">
+    <div className="min-h-full space-y-2.5 bg-white p-2.5 font-sans text-slate-800 sm:p-3">
       {/* The connected mail IDs: one slim block, so the mailbox below gets the screen */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs" data-testid="mail-ids">
         <div className="flex flex-wrap items-center gap-2 px-3 py-1.5">
