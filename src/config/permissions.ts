@@ -163,7 +163,7 @@ export const MODULE_CATALOG: ModuleDef[] = [
   { key: 'profit-loss', label: 'Profit & Loss', category: 'Finance', actions: [...VCEDX], pages: ['accounts/profit-loss'], parent: 'ledger' },
   { key: 'balance-sheet', label: 'Balance Sheet', category: 'Finance', actions: [...VCEDX], pages: ['accounts/balance-sheet'], parent: 'ledger' },
   { key: 'opening-balances', label: 'Opening Balances', category: 'Finance', actions: [...VCEDX], pages: ['accounts/opening-balances'] },
-  { key: 'budget-planning', label: 'Budget Planning', category: 'Finance', actions: ['view', 'edit', 'export'], pages: ['finance/budget', 'finance/budget-compare'] },
+  { key: 'budget-planning', label: 'Budget Planning', category: 'Finance', actions: ['view', 'edit'], pages: ['finance/budget', 'finance/budget-compare'] },
   { key: 'project-costing', label: 'Product Costing', category: 'Finance', actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'], pages: ['costing/job-costing', 'costing/job_costing'] },
   { key: 'product-costing', label: 'Material Cost', category: 'Finance', actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'], pages: ['costing/material', 'costing/machine', 'costing/labour', 'costing/tooling', 'costing/overhead', 'costing/quote-costing'] },
 

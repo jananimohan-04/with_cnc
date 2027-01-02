@@ -325,11 +325,11 @@ export const PAGE_TEACHINGS: Record<string, { en: string; ta: string }> = {
     ta: `Balance Sheet-க்கு வரவேற்கிறோம்!`
   },
   '/finance/budget': {
-    en: `Welcome to Budget Planning! Choose a month and write what you plan to earn and spend in each account, then press Save.
+    en: `Welcome to Budget Planning! Choose a month, write what you expect to earn and spend, then press Save Plan.
 
-    "Copy last plan" and "Copy last actual" fill only the empty lines.
+    "Copy Last Month's Plan" fills only the empty lines.
 
-    Open "Planned vs Actual" to see the plan beside the real figures of your books.`,
+    Open "Planned vs Actual" to see the plan beside the real figures. BI fetches them by itself; you never type them.`,
     ta: `Budget Planning-க்கு வரவேற்கிறோம்!`
   },
   '/accounts/opening-balances': {
