@@ -1,7 +1,7 @@
 // Sales Pipeline (Leads CRM): the stage counts above the board, and the List and Calendar views next to the
 // Kanban board, laid out like the BI Sales Pipeline (Kanban Board / List View / Calendar).
 
-import { useMemo, useState, type MouseEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Download, Mail, MapPin, MessageCircle, Phone, RotateCcw, Video, type LucideIcon } from "lucide-react";
 import { SOURCE_LABELS, type Lead } from "../lib/types";
@@ -53,9 +53,27 @@ export function StageCounts({ stages, counts, values, active, onPick }: {
   onPick: (key: string) => void;
 }) {
   const total = stages.reduce((n, s) => n + (counts[s.key] ?? 0), 0);
-  const pill = "no-glass flex shrink-0 items-center gap-1.5 rounded-lg border !bg-white py-1 pl-1 pr-2.5 text-left shadow-sm transition hover:shadow-md";
+  // all counts in one line without scrolling: the first look (0 = full size ... 3 = name above the number) that fits
+  const row = useRef<HTMLDivElement>(null);
+  const numbers = stages.map((s) => counts[s.key] ?? 0).join(",");
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    const fit = () => {
+      for (let size = 0; size <= 3; size++) {
+        el.dataset.size = String(size);
+        if (el.scrollWidth <= el.clientWidth) return;
+      }
+    };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(el);
+    void document.fonts?.ready.then(fit);
+    return () => watch.disconnect();
+  }, [numbers]);
+  const pill = "stage-count no-glass flex shrink-0 items-center gap-1.5 rounded-lg border !bg-white py-1 pl-1 pr-2.5 text-left shadow-sm transition hover:shadow-md";
   return (
-    <div className="scroll-thin flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5" aria-label="Leads in each stage">
+    <div ref={row} className="stage-counts flex min-w-0 flex-1 items-center gap-1.5 py-0.5" aria-label="Leads in each stage">
       <button type="button" onClick={() => onPick("")} title="All leads"
         className={`${pill} pl-2.5 ${active === "" ? "border-slate-700 ring-2 ring-slate-300" : "border-slate-200"}`}>
         <span className="text-[11px] font-bold uppercase text-ink-2">All</span>
@@ -68,7 +86,7 @@ export function StageCounts({ stages, counts, values, active, onPick }: {
           <button key={s.key} type="button" onClick={() => onPick(on ? "" : s.key)}
             title={`${s.title}: ${counts[s.key] ?? 0} lead${counts[s.key] === 1 ? "" : "s"}${values[s.key] ? `, ${inr(values[s.key])}` : ""}. Click to show them in the list`}
             className={`${pill} ${on ? "border-brand-500 ring-2 ring-brand-300" : "border-slate-200"}`}>
-            <span className={`grid size-6 shrink-0 place-items-center rounded-md bg-gradient-to-br text-white ${s.tile}`}><Icon className="size-3.5" aria-hidden /></span>
+            <span className={`stage-count-icon grid size-6 shrink-0 place-items-center rounded-md bg-gradient-to-br text-white ${s.tile}`}><Icon className="size-3.5" aria-hidden /></span>
             <span className="whitespace-nowrap text-[11px] font-bold uppercase text-ink-2">{SHORT[s.key] ?? s.title}</span>
             <span className="text-sm font-black text-ink">{(counts[s.key] ?? 0).toLocaleString("en-IN")}</span>
           </button>

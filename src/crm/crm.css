@@ -295,3 +295,18 @@
   .crm-root .pipe-line > div { flex-wrap: nowrap; flex-shrink: 0; white-space: nowrap; gap: 5px; }
   .crm-root .pipe-line > div > span { padding-left: 7px; padding-right: 7px; }
 }
+
+/* Sales Pipeline: the count of each stage, in the top bar, all of them without scrolling. StageCounts picks the first size
+   that fits (data-size): tighter, then without icons, then the name above the number. (The top bar is outside .crm-root.) */
+.stage-counts { overflow: hidden; padding-left: 3px; padding-right: 3px; }
+.stage-counts:not([data-size="0"]) { gap: 4px; }
+.stage-counts:not([data-size="0"]) .stage-count { gap: 4px; padding: 3px 6px 3px 4px; }
+.stage-counts:not([data-size="0"]) .stage-count:first-child { padding-left: 7px; }
+.stage-counts[data-size="1"] .stage-count-icon { width: 20px; height: 20px; }
+.stage-counts[data-size="2"] .stage-count-icon, .stage-counts[data-size="3"] .stage-count-icon { display: none; }
+.stage-counts[data-size="2"] .stage-count { padding-left: 7px; padding-right: 7px; }
+.stage-counts[data-size="3"] { gap: 3px; overflow-x: auto; scrollbar-width: none; } /* a phone still slides it with the finger */
+.stage-counts[data-size="3"]::-webkit-scrollbar { display: none; }
+.stage-counts[data-size="3"] .stage-count { flex: 1 0 auto; flex-direction: column; gap: 0; padding: 1px 4px; text-align: center; }
+.stage-counts[data-size="3"] .stage-count > span { font-size: 12px; line-height: 1.15; }
+.stage-counts[data-size="3"] .stage-count > span:not(:last-child) { font-size: 9px; }
