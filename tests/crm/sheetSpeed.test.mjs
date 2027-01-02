@@ -45,7 +45,8 @@ export function fakeDb({ wait = 0, offline } = {}) {
       let data = hit;
       if (range) data = data.slice(range[0], range[1] + 1);
       if (limit) data = data.slice(0, limit);
-      return { data: structuredClone(data), error: null };
+      db.most = Math.max(db.most ?? 0, data.length);
+      return { data: structuredClone(data), error: null, count: hit.length };
     };
     const q = {
       select: () => q, order: () => q, ilike: () => q, or: () => q, not: () => q,
@@ -126,4 +127,23 @@ test('no internet: it stops at once and says so, and the next sync brings the re
   assert.equal(db.t.crm_leads.length, 800);
   assert.equal((await sync(db.ctx)).data[0].created, 1200);
   assert.equal(new Set(names(db)).size, 2000);
+});
+
+test('the Sales Pipeline gets every active lead once, without the notes', async () => {
+  const board = path.join(OUT, 'leads.cjs');
+  require('esbuild').buildSync({ entryPoints: [path.join(ROOT, 'src/crm/backend/leads.ts')], outfile: board, bundle: true, platform: 'node', format: 'cjs', logLevel: 'silent',
+    alias: { '@': path.join(ROOT, 'src') }, define: { 'import.meta.env': '{"VITE_SUPABASE_URL":"http://localhost","VITE_SUPABASE_ANON_KEY":"test"}' } });
+  const { leadRoutes } = require(board);
+  const at = (p) => leadRoutes.findIndex((r) => r.method === 'GET' && r.path === p);
+  assert.ok(at('/leads/board') >= 0 && at('/leads/board') < at('/leads/:lead_id')); // not taken for a lead called "board"
+  const db = fakeDb();
+  db.t.crm_leads = Array.from({ length: 8500 }, (_, i) => ({ id: `l${i}`, company_id: i % 17 ? 'c' : 'other', full_name: `N${i}`, status: i % 5 ? 'new' : 'lost', deleted_at: i % 100 ? null : 'x', archived_at: null }));
+  const want = db.t.crm_leads.filter((l) => l.company_id === 'c' && !l.deleted_at).length;
+  let columns = '';
+  const from = db.ctx.db.from;
+  db.ctx.db.from = (name) => { const q = from(name); const select = q.select; q.select = (c, o) => { if (name === 'crm_leads' && /full_name/.test(c)) columns = c; return select(c, o); }; return q; };
+  const out = await leadRoutes[at('/leads/board')].handler(db.ctx, { params: {}, query: new URLSearchParams() });
+  assert.deepEqual([out.data.length, out.total, new Set(out.data.map((l) => l.id)).size], [want, want, want]);
+  assert.ok(db.most <= 1000, 'at most 1000 rows at a time');
+  assert.doesNotMatch(columns, /notes/);
 });

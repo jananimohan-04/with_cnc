@@ -26,11 +26,6 @@ import { QuoteOnCard, useQuotePopup, type QuoteList, type QuoteTarget } from "..
 import type { CrmQuoteRow } from "../lib/quotes";
 import { displayName, formatDateTime, formatDue, formatRelative } from "../lib/format";
 
-interface ListPayload {
-  data: Lead[];
-  pagination: { total: number; pages: number };
-}
-
 // ================================================================== the board's columns
 type StageKey = "leads" | "demo" | "docs" | "paid" | "customers" | "lost";
 interface Stage {
@@ -99,8 +94,6 @@ const DOC_TYPES: { status: LeadStatus; label: string }[] = [
   { status: "proforma", label: "Sales Invoice" },
 ];
 
-const PAGE = 200;
-const MAX_PAGES = 10;
 const STEP = 50; // cards drawn per column before "Show more"
 
 /** datetime-local value (local time) for a date. */
@@ -287,17 +280,8 @@ export default function Pipeline() {
 
   const canMove = can(role, PERMISSIONS.LEAD_UPDATE_ANY) || can(role, PERMISSIONS.LEAD_UPDATE_OWN);
 
-  const board = useAsync<ListPayload>(async (signal) => {
-    const get = (page: number) =>
-      api.get<ListPayload>("/leads", { page, page_size: PAGE, sort: "sort_order", order: "asc", view: "active" }, { signal });
-    const first = await get(1);
-    const rest = await Promise.all(
-      Array.from({ length: Math.min(first.pagination.pages, MAX_PAGES) - 1 }, (_, i) => get(i + 2)),
-    );
-    const seen = new Set<string>();
-    const data = [first, ...rest].flatMap((r) => r.data).filter((l) => !seen.has(l.id) && Boolean(seen.add(l.id)));
-    return { data, pagination: first.pagination };
-  }, []);
+  // every active lead (without its notes), so the counts, the totals, the search and the filters are about all of them
+  const board = useAsync<{ data: Lead[]; total: number }>((signal) => api.get("/leads/board", undefined, { signal }), []);
 
   // the planned demos: where each one happens (in person / online), for the cards and the calendar
   const demos = useAsync<{ data: FollowUp[] }>(
@@ -635,8 +619,8 @@ export default function Pipeline() {
         </div>
       ) : null}
 
-      {board.data && board.data.pagination.total > PAGE * MAX_PAGES ? (
-        <p className="text-xs font-medium text-amber-700">Showing the first {(PAGE * MAX_PAGES).toLocaleString("en-IN")} of {board.data.pagination.total.toLocaleString("en-IN")} leads.</p>
+      {board.data && board.data.total > 50_000 ? (
+        <p className="text-xs font-medium text-amber-700">Showing the first 50,000 of {board.data.total.toLocaleString("en-IN")} leads.</p>
       ) : null}
       {!canMove ? <p className="text-xs font-medium text-ink-2">Your role can view this board but not move cards.</p> : null}
 
@@ -695,7 +679,7 @@ export default function Pipeline() {
                       {columnValue > 0 ? <b className="text-ink">{inrShort(columnValue)}</b> : stage.desc}
                     </p>
                   </div>
-                  <span className={`shrink-0 rounded-full bg-gradient-to-br px-2 py-0.5 text-xs font-black text-white ${stage.tile}`}>{items.length}</span>
+                  <span className={`shrink-0 rounded-full bg-gradient-to-br px-2 py-0.5 text-xs font-black text-white ${stage.tile}`}>{items.length.toLocaleString("en-IN")}</span>
                 </header>
 
                 <div className="scroll-thin min-h-0 flex-1 space-y-2 overflow-y-auto pr-0.5">
@@ -736,7 +720,7 @@ export default function Pipeline() {
                   {items.length > limit ? (
                     <button type="button" onClick={() => setLimits((v) => ({ ...v, [stage.key]: limit + STEP }))}
                       className="w-full rounded-lg border border-line bg-surface-2 py-1.5 text-xs font-bold text-ink-2 hover:text-ink">
-                      Show more ({items.length - limit})
+                      Show more ({(items.length - limit).toLocaleString("en-IN")})
                     </button>
                   ) : null}
                   {items.length === 0 ? (

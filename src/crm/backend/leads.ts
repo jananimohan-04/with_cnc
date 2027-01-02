@@ -1258,6 +1258,36 @@ async function listLeads(ctx: Ctx, req: Req) {
   return pageResult(rows, total, paging.page, paging.page_size);
 }
 
+/** What the Sales Pipeline draws and searches. Without the notes and the ad details a lead is a tenth of its size, so the
+    board can hold every lead and its counts and totals are the real ones. */
+const BOARD_COLUMNS =
+  'id, company_id, full_name, email, phone, organization, job_title, source, campaign, status, priority, assigned_to, created_by, ' +
+  'tags, sort_order, next_follow_up_at, created_at, updated_at';
+const BOARD_PAGE = 1000;
+const BOARD_MAX = 50_000;
+
+/** GET /leads/board: every active lead this person may see (up to 50,000), with the columns above. */
+async function boardLeads(ctx: Ctx) {
+  need(ctx, PERMISSIONS.LEAD_READ);
+  const [social, interest] = await Promise.all([socialHubReady(ctx), leadInterestReady(ctx)]);
+  const columns = BOARD_COLUMNS + (social ? ', location, expected_value, won_value' : '') + (interest ? ', interested_in' : '');
+  const pages: Row[][] = [];
+  const read = async (page: number) => {
+    const res = await applyLeadFilters(ctx, leadSelect(ctx, columns, page === 0), emptyFilters())
+      .order('id').range(page * BOARD_PAGE, (page + 1) * BOARD_PAGE - 1);
+    if (res.error) dbFail(res.error);
+    pages[page] = (res.data ?? []) as unknown as Row[];
+    return res.count ?? 0;
+  };
+  const total = await read(0);
+  const more = Array.from({ length: Math.ceil(Math.min(total, BOARD_MAX) / BOARD_PAGE) - 1 }, (_, i) => i + 1);
+  await inBatches(more, 1, async ([page]) => { await read(page); });
+  // a lead saved while the pages were read can move others to the next page: each one counts once
+  const rows = [...new Map(pages.flat().map((r) => [String(r.id), r])).values()];
+  await enrich(ctx, rows);
+  return { data: rows.map(leadOut), total: Math.max(total, rows.length) };
+}
+
 const ISO_FILTER_DATE = /^\d{4}-\d{2}-\d{2}([T ][\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/;
 
 /** The lead filters a list / export request carries (Leads page URL -> API query). */
@@ -2349,6 +2379,7 @@ export const leadRoutes: Route[] = [
   { method: 'GET', path: '/leads/export', handler: exportLeads },
   { method: 'GET', path: '/leads/campaign-names', handler: (ctx) => campaignNames(ctx) },
   { method: 'GET', path: '/leads/sheets', handler: async (ctx) => ({ files: await listSheets(ctx) }) },
+  { method: 'GET', path: '/leads/board', handler: (ctx) => boardLeads(ctx) },
   { method: 'POST', path: '/leads/import', handler: (ctx, req) => importLeads(ctx, req) },
   { method: 'GET', path: '/leads/duplicates', handler: (ctx) => duplicateGroups(ctx) },
   { method: 'GET', path: '/leads/duplicate-ids', handler: (ctx) => duplicateIds(ctx) },
