@@ -46,6 +46,14 @@ export function GoogleSheetsModal({ open, onClose, onSynced }: { open: boolean; 
   // the result of a sync made in this window (people who cannot write settings do not get last_result saved)
   const [local, setLocal] = useState<Record<string, SyncResult & { at: string }>>({});
 
+  // what a running sync is doing now (also one the automatic sync started)
+  const [progress, setProgress] = useState<{ id: string; text: string } | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => { const d = (e as CustomEvent<{ id: string; text: string }>).detail; setProgress(d.text ? d : null); };
+    window.addEventListener("crm:sheet-progress", on);
+    return () => window.removeEventListener("crm:sheet-progress", on);
+  }, []);
+
   const load = async () => {
     setLoading(true);
     try {
@@ -182,6 +190,9 @@ export function GoogleSheetsModal({ open, onClose, onSynced }: { open: boolean; 
                 Connect &amp; sync
               </Button>
             </div>
+            {busy === "connect" ? (
+              <div className="text-xs text-ink-2" role="status"><b>{progress?.text || "Connecting…"}</b> You can close this window and go on working; keep BI open until it is done.</div>
+            ) : null}
             {error ? <div className="rounded-md bg-rose-50 px-2 py-1.5 text-xs font-medium text-rose-700">{error}</div> : null}
           </div>
         ) : (
@@ -216,7 +227,8 @@ export function GoogleSheetsModal({ open, onClose, onSynced }: { open: boolean; 
                       {l.off ? (
                         <div className="text-xs font-medium text-amber-700">Off: {l.off_leads ? `its ${l.off_leads} lead${l.off_leads === 1 ? "" : "s"} do${l.off_leads === 1 ? "es" : ""} not show anywhere` : "none of its people was found in the leads"}</div>
                       ) : <div className={`text-xs ${shown.r?.error ? "text-rose-700" : "text-ink-3"}`}>
-                        {shown.at ? `Synced ${formatRelative(shown.at)}: ` : ""}{resultText(shown.r)}
+                        {progress?.id === l.id ? <b className="block text-ink-2" role="status">{progress.text}</b> : null}
+                        {shown.at ? `Synced ${formatRelative(shown.at)}: ` : ""}{progress?.id === l.id && !shown.r ? "" : resultText(shown.r)}
                         {shown.r?.tabs ? <span className="block">Tabs: {shown.r.tabs.map((t) => `${t.name} (${t.rows})`).join(", ")}{shown.r.left_out?.length ? ` · left out, no leads found: ${shown.r.left_out.join(", ")}` : ""}</span> : null}
                         {shown.r?.only_linked ? <span className="block text-amber-700">Google did not give the other tabs this time; only the linked tab was read.</span> : null}
                       </div>}

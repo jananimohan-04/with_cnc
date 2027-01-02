@@ -1377,7 +1377,7 @@ async function loadLeadKeys(ctx: Ctx): Promise<LeadKeys> {
 async function loadCameAgainRefs(ctx: Ctx): Promise<Set<string>> {
   const refs = new Set<string>();
   for (let from = 0; from < 50_000; from += 1000) {
-    const res = await ctx.db.from(T.notes).select('body').eq('company_id', ctx.companyId).ilike('body', '%[ref %').range(from, from + 999);
+    const res = await ctx.db.from(T.notes).select('body').eq('company_id', ctx.companyId).ilike('body', '%[ref %').order('id').range(from, from + 999);
     if (res.error) break;
     const rows = (res.data ?? []) as Row[];
     for (const n of rows) for (const m of String(n.body ?? '').matchAll(/\[ref ([^\]\s]+)\]/g)) refs.add(m[1]);
@@ -1415,6 +1415,58 @@ async function readDuplicateIds(ctx: Ctx): Promise<{ ids: string[] }> {
   return { ids: [...ids] };
 }
 
+const SAVE_AT_ONCE = 200;
+const SAVES_TOGETHER = 3;
+
+/** Do the work for lists of up to `size` items, a few lists at the same time. */
+async function inBatches<X>(items: X[], size: number, work: (chunk: X[]) => Promise<void>): Promise<void> {
+  const chunks: X[][] = [];
+  for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(SAVES_TOGETHER, chunks.length) }, async () => {
+    while (next < chunks.length) await work(chunks[next++]);
+  }));
+}
+
+/** No answer from the database at all: trying the same rows in smaller lists would not help. */
+function stopIfOffline(error: { code?: string; message?: string }): void {
+  if (!error.code && /fetch|network|load failed/i.test(error.message || '')) {
+    fail(503, 'offline', 'The internet connection was lost. What is saved so far stays; sync again to bring in the rest.');
+  }
+}
+
+/** Save many new leads. A list that is refused is made smaller until only the bad rows are left out, and rows someone else
+    brought in a moment ago are skipped. */
+async function insertLeads(ctx: Ctx, rows: Row[], onProgress?: (done: number) => void) {
+  const out = { created: 0, skipped: 0, failed: [] as { row: string; message: string }[], ids: new Map<string, string>() };
+  const keep = (list: Row[] | null | undefined) => { for (const x of list ?? []) if (x.external_id) out.ids.set(String(x.external_id), String(x.id)); };
+  const save = async (chunk: Row[]): Promise<void> => {
+    if (!chunk.length) return;
+    const res = await ctx.db.from(T.leads).insert(chunk).select('id, external_id');
+    if (!res.error) { out.created += chunk.length; keep(res.data as Row[]); return; }
+    stopIfOffline(res.error);
+    const twice = /duplicate key/i.test(res.error.message);
+    if (chunk.length === 1) {
+      if (twice) out.skipped += 1;
+      else out.failed.push({ row: String(chunk[0].full_name ?? ''), message: res.error.message });
+      return;
+    }
+    if (twice) {
+      const ids = chunk.map((x) => String(x.external_id ?? '')).filter(Boolean);
+      const there = await ctx.db.from(T.leads).select('id, external_id').eq('company_id', ctx.companyId).in('external_id', ids);
+      const found = new Set(((there.data ?? []) as Row[]).map((x) => String(x.external_id)));
+      const rest = chunk.filter((x) => !found.has(String(x.external_id ?? '')));
+      if (rest.length < chunk.length) { keep(there.data as Row[]); out.skipped += chunk.length - rest.length; return save(rest); }
+    }
+    const half = Math.ceil(chunk.length / 2);
+    await save(chunk.slice(0, half));
+    await save(chunk.slice(half));
+  };
+  let done = 0;
+  await inBatches(rows, SAVE_AT_ONCE, async (chunk) => { await save(chunk); done += chunk.length; onProgress?.(done); });
+  return out;
+}
+
 /**
  * Google Sheet sync: bring the sheet's rows in without ever making a second lead for the same person.
  *  - the same row again (its id / fingerprint is known)             -> skipped
@@ -1422,10 +1474,9 @@ async function readDuplicateIds(ctx: Ctx): Promise<{ ids: string[] }> {
  *    and gets a note with the time and the form answers (once per row)
  *  - anyone else                                                     -> a new lead
  */
-export async function syncSheetRows(ctx: Ctx, parsed: ParsedFile, label: string) {
+export async function syncSheetRows(ctx: Ctx, parsed: ParsedFile, label: string, onProgress?: (text: string) => void) {
   need(ctx, PERMISSIONS.LEAD_IMPORT);
-  const keys = await loadLeadKeys(ctx);
-  const refs = await loadCameAgainRefs(ctx);
+  const [keys, refs, resolveAssignee] = await Promise.all([loadLeadKeys(ctx), loadCameAgainRefs(ctx), assigneeResolver(ctx)]);
   const str = (v: CsvValue | undefined) => (typeof v === 'string' ? v.trim() : '');
 
   const toCreate: Row[] = [];
@@ -1436,7 +1487,6 @@ export async function syncSheetRows(ctx: Ctx, parsed: ParsedFile, label: string)
   const sortCursor = new Map<string, number>();
   let skipped = 0;
   let invalid = 0;
-  const resolveAssignee = await assigneeResolver(ctx);
 
   for (const row of parsed.rows) {
     if (row.errors.length) { invalid++; continue; }
@@ -1471,25 +1521,14 @@ export async function syncSheetRows(ctx: Ctx, parsed: ParsedFile, label: string)
   }
 
   // ---------------------------------------------------------------- new leads
-  let created = 0;
-  const failed: { row: string; message: string }[] = [];
-  const newIdByExternal = new Map<string, string>();
-  const keep = (rows: Row[] | null | undefined) => { for (const x of rows ?? []) if (x.external_id) newIdByExternal.set(String(x.external_id), String(x.id)); };
-  for (let start = 0; start < toCreate.length; start += 100) {
-    const chunk = toCreate.slice(start, start + 100);
-    const res = await ctx.db.from(T.leads).insert(chunk).select('id, external_id');
-    if (!res.error) { created += chunk.length; keep(res.data as Row[]); continue; }
-    for (const item of chunk) {
-      const one = await ctx.db.from(T.leads).insert(item).select('id, external_id');
-      if (!one.error) { created += 1; keep(one.data as Row[]); }
-      else if (/duplicate key/i.test(one.error.message)) skipped += 1; // brought in by someone else a moment ago
-      else failed.push({ row: String(item.full_name ?? ''), message: one.error.message });
-    }
-  }
+  const count = (n: number) => n.toLocaleString('en-IN');
+  if (toCreate.length) onProgress?.(`Saving leads: 0 of ${count(toCreate.length)}`);
+  const saved = await insertLeads(ctx, toCreate, (n) => onProgress?.(`Saving leads: ${count(n)} of ${count(toCreate.length)}`));
+  const { created, failed, ids: newIdByExternal } = saved;
+  skipped += saved.skipped;
 
   // ---------------------------------------------------------------- came again
-  let cameAgain = 0;
-  const tagged = new Set<string>();
+  const notes: Row[] = [];
   for (const rp of repeats) {
     const leadId = rp.leadId ?? (rp.createIdx !== undefined ? newIdByExternal.get(String(toCreate[rp.createIdx]?.external_id ?? '')) : undefined);
     if (!leadId) continue;
@@ -1497,17 +1536,42 @@ export async function syncSheetRows(ctx: Ctx, parsed: ParsedFile, label: string)
       `Came again${rp.when ? ` (${rp.when})` : ''} through ${label}.`,
       rp.notes,
       rp.ref ? `[ref ${rp.ref}]` : '',
-    ].filter(Boolean).join('\n').slice(0, 9000);
-    const note = await ctx.db.from(T.notes).insert({ company_id: ctx.companyId, lead_id: leadId, author_id: ctx.userId, body });
-    if (note.error) { failed.push({ row: leadId, message: note.error.message }); continue; }
-    cameAgain += 1;
-    if (tagged.has(leadId)) continue;
-    tagged.add(leadId);
-    const tags = keys.tags.get(leadId) ?? (toCreate.find((t) => newIdByExternal.get(String(t.external_id ?? '')) === leadId)?.tags as string[] | undefined) ?? [];
-    if (!tags.includes(CAME_AGAIN_TAG)) {
-      await ctx.db.from(T.leads).update({ tags: [...tags, CAME_AGAIN_TAG].slice(-50) }).eq('id', leadId).eq('company_id', ctx.companyId);
-    }
+    ].filter(Boolean);
+    // the ref at the end must survive, or the row would be noted again at every sync
+    const last = body.length > 1 && rp.ref ? `\n${body.pop()}` : '';
+    notes.push({ company_id: ctx.companyId, lead_id: leadId, author_id: ctx.userId, body: body.join('\n').slice(0, 9000 - last.length) + last });
   }
+  let cameAgain = 0;
+  let noted = 0;
+  const again = new Set<string>();
+  const saveNotes = async (chunk: Row[]): Promise<void> => {
+    const res = await ctx.db.from(T.notes).insert(chunk);
+    if (!res.error) { cameAgain += chunk.length; chunk.forEach((n) => again.add(String(n.lead_id))); return; }
+    stopIfOffline(res.error);
+    if (chunk.length === 1) { failed.push({ row: String(chunk[0].lead_id), message: res.error.message }); return; }
+    const half = Math.ceil(chunk.length / 2);
+    await saveNotes(chunk.slice(0, half));
+    await saveNotes(chunk.slice(half));
+  };
+  await inBatches(notes, SAVE_AT_ONCE, async (chunk) => {
+    await saveNotes(chunk);
+    noted += chunk.length;
+    onProgress?.(`Marking people who came again: ${count(noted)} of ${count(notes.length)}`);
+  });
+  // the tag, for all leads with the same tags in one go
+  const newTags = new Map<string, string[]>();
+  for (const t of toCreate) { const id = newIdByExternal.get(String(t.external_id ?? '')); if (id) newTags.set(id, (t.tags as string[] | undefined) ?? []); }
+  const byTags = new Map<string, { tags: string[]; ids: string[] }>();
+  for (const id of again) {
+    const tags = keys.tags.get(id) ?? newTags.get(id) ?? [];
+    if (tags.includes(CAME_AGAIN_TAG)) continue;
+    const key = JSON.stringify(tags);
+    const g = byTags.get(key);
+    if (g) g.ids.push(id); else byTags.set(key, { tags: [...tags, CAME_AGAIN_TAG].slice(-50), ids: [id] });
+  }
+  const tagWork: { tags: string[]; ids: string[] }[] = [];
+  for (const g of byTags.values()) for (let i = 0; i < g.ids.length; i += 100) tagWork.push({ tags: g.tags, ids: g.ids.slice(i, i + 100) });
+  await inBatches(tagWork, 1, async ([g]) => { await ctx.db.from(T.leads).update({ tags: g.tags }).in('id', g.ids).eq('company_id', ctx.companyId); });
 
   try {
     await ctx.db.from(T.imports).insert({
@@ -1644,21 +1708,9 @@ export async function importLeads(ctx: Ctx, req: Req, pre?: ParsedFile) {
     }
   }
 
-  let created = 0;
   let updated = 0;
-  const failed: { row: string; message: string }[] = [];
-
-  for (let start = 0; start < toCreate.length; start += 100) {
-    const chunk = toCreate.slice(start, start + 100);
-    const res = await ctx.db.from(T.leads).insert(chunk);
-    if (!res.error) { created += chunk.length; continue; }
-    // a batch can fail on one bad row: retry one by one
-    for (const item of chunk) {
-      const one = await ctx.db.from(T.leads).insert(item);
-      if (one.error) failed.push({ row: String(item.full_name ?? ''), message: one.error.message });
-      else created += 1;
-    }
-  }
+  const saved = await insertLeads(ctx, toCreate);
+  const { created, failed } = saved;
 
   for (const item of toUpdate) {
     const res = await ctx.db.from(T.leads).update(item.values).eq('id', item.id).eq('company_id', ctx.companyId).select('id');
@@ -1676,7 +1728,7 @@ export async function importLeads(ctx: Ctx, req: Req, pre?: ParsedFile) {
       status: 'completed',
       total_rows: parsed.rows.length,
       imported_rows: imported,
-      duplicate_rows: Math.max(0, skipped.length - errorRows.length),
+      duplicate_rows: Math.max(0, skipped.length + saved.skipped - errorRows.length),
       error_rows: errorRows.length,
       mapping: parsed.mapping,
       errors: failed.slice(0, 100),
@@ -1685,7 +1737,7 @@ export async function importLeads(ctx: Ctx, req: Req, pre?: ParsedFile) {
     });
   } catch { /* ignore */ }
 
-  return { ...report, dry_run: false, created, updated, skipped: skipped.length, failed: failed.slice(0, 100) };
+  return { ...report, dry_run: false, created, updated, skipped: skipped.length + saved.skipped, failed: failed.slice(0, 100) };
 }
 
 /** GET /leads/duplicates: company duplicate report: leads joined into one group when they share an e-mail or a phone

@@ -109,41 +109,32 @@ async function readSheet(l: Pick<SheetLink, 'sheet_id' | 'published' | 'gid' | '
   return parseTabs(linked, tabs, name, opts);
 }
 
-/** The leads that came in from the rows of this sheet. */
-async function leadsOfSheet(ctx: Ctx, parsed: ParsedFile): Promise<string[]> {
+/** The leads of this sheet: those that came in from its rows, or (everyone) also every lead of a person who is in it, by
+    e-mail or phone, wherever the lead came from first. All leads are read once, 1000 at a time: a long sheet asked row
+    by row took minutes. */
+async function leadsOfSheet(ctx: Ctx, parsed: ParsedFile, everyone = false): Promise<string[]> {
   const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
   const rows = new Map<string, { email: string; phone: string }>();
+  const emails = new Set<string>();
+  const phones = new Set<string>();
   for (const r of parsed.rows) {
     const who = { email: text(r.values.email).toLowerCase(), phone: phoneKey(r.values.phone) };
+    if (who.email) emails.add(who.email);
+    if (who.phone) phones.add(who.phone);
     for (const id of [text(r.values.external_id), ...(r.alt_ids ?? [])]) if (id) rows.set(id, who);
   }
-  const ids = [...rows.keys()];
   const found: string[] = [];
-  for (let i = 0; i < ids.length; i += 100) {
-    const data = must(await ctx.db.from(T.leads).select('id, external_id, email, phone').eq('company_id', ctx.companyId)
-      .is('deleted_at', null).in('external_id', ids.slice(i, i + 100))) as { id: string; external_id: string; email: string | null; phone: string | null }[];
-    for (const l of data) {
-      const who = rows.get(l.external_id.trim());
-      // a short id (1, 2, 3 ...) can also be another list's: then the e-mail or phone must agree
-      const sure = l.external_id.trim().length >= 10
-        || (who?.email && who.email === text(l.email).toLowerCase()) || (who?.phone && who.phone === phoneKey(l.phone));
-      if (who && sure) found.push(l.id);
-    }
-  }
-  return found;
-}
-
-/** Every lead of a person who is in this sheet: by the row's id, the e-mail or the phone, wherever the lead came from first. */
-async function peopleOfSheet(ctx: Ctx, parsed: ParsedFile): Promise<string[]> {
-  const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
-  const emails = new Set(parsed.rows.map((r) => text(r.values.email).toLowerCase()).filter(Boolean));
-  const phones = new Set(parsed.rows.map((r) => phoneKey(r.values.phone)).filter(Boolean));
-  const found = new Set(await leadsOfSheet(ctx, parsed));
   for (let at = 0; ; at += 1000) {
-    const data = must(await ctx.db.from(T.leads).select('id, email, phone').eq('company_id', ctx.companyId).is('deleted_at', null)
-      .order('id').range(at, at + 999)) as { id: string; email: string | null; phone: string | null }[];
-    for (const l of data) if (emails.has(text(l.email).toLowerCase()) || phones.has(phoneKey(l.phone))) found.add(l.id);
-    if (data.length < 1000) return [...found];
+    const data = must(await ctx.db.from(T.leads).select('id, external_id, email, phone').eq('company_id', ctx.companyId).is('deleted_at', null)
+      .order('id').range(at, at + 999)) as { id: string; external_id: string | null; email: string | null; phone: string | null }[];
+    for (const l of data) {
+      const ext = text(l.external_id), email = text(l.email).toLowerCase(), phone = phoneKey(l.phone);
+      const who = ext ? rows.get(ext) : undefined;
+      // a short id (1, 2, 3 ...) can also be another list's: then the e-mail or phone must agree
+      const fromRow = who && (ext.length >= 10 || (who.email && who.email === email) || (who.phone && who.phone === phone));
+      if (fromRow || (everyone && (emails.has(email) || phones.has(phone)))) found.push(l.id);
+    }
+    if (data.length < 1000) return found;
   }
 }
 
@@ -160,17 +151,37 @@ async function tagLeads(ctx: Ctx, l: SheetLink, leads: string[]): Promise<void> 
 async function switchSheet(ctx: Ctx, l: SheetLink, off: boolean): Promise<{ leads: number; unread: boolean }> {
   let parsed: ParsedFile | null = null;
   if (off) { try { parsed = await readSheet(l); } catch { /* no longer shared: the leads known so far are hidden */ } }
-  if (parsed) await tagLeads(ctx, l, await peopleOfSheet(ctx, parsed));
+  if (parsed) await tagLeads(ctx, l, await leadsOfSheet(ctx, parsed, true));
   const { data, error } = await ctx.db.rpc('crm_switch_sheet', { p_company: ctx.companyId, p_link: l.id, p_off: off });
   if (error) fail(422, 'validation_error', /crm_switch_sheet/.test(error.message || '') ? NEEDS_UPDATE : error.message);
   return { leads: Number(data) || 0, unread: off && !parsed };
 }
 
+/** What a running sync is doing now, for the Google Sheets window. */
+export const SHEET_PROGRESS = 'crm:sheet-progress';
+function tell(id: string, text: string): void {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(SHEET_PROGRESS, { detail: { id, text } }));
+}
+
+/** The syncs running now. The automatic sync must not start a sheet that is still being connected or synced: the two
+    would save the same rows and get in each other's way. Whoever asks second gets the running one's answer. */
+const running = new Map<string, Promise<Result>>();
+function syncOne(ctx: Ctx, l: SheetLink, already?: ReadSheet): Promise<Result> {
+  const key = `${ctx.companyId}:${l.id}:${l.all_tabs ? 'all' : 'one'}`;
+  const now = running.get(key);
+  if (now) return now;
+  const work = syncNow(ctx, l, already).finally(() => { running.delete(key); tell(l.id, ''); });
+  running.set(key, work);
+  return work;
+}
+
 /** Bring the sheet's new rows in as leads (a person already in is marked "came again" instead of added twice). */
-async function syncOne(ctx: Ctx, l: SheetLink): Promise<Result> {
+async function syncNow(ctx: Ctx, l: SheetLink, already?: ReadSheet): Promise<Result> {
   try {
-    const parsed = await readSheet(l);
-    const out = await syncSheetRows(ctx, parsed, `Google Sheet "${l.name}"`);
+    if (!already) tell(l.id, 'Reading the sheet…');
+    const parsed = already ?? await readSheet(l);
+    tell(l.id, `Checking ${parsed.rows.length.toLocaleString('en-IN')} rows…`);
+    const out = await syncSheetRows(ctx, parsed, `Google Sheet "${l.name}"`, (text) => tell(l.id, text));
     try { await tagLeads(ctx, l, await leadsOfSheet(ctx, parsed)); } catch { /* the leads are in; the next sync tells it again */ }
     return { created: out.created, came_again: out.came_again, skipped: out.skipped + out.invalid, failed: out.failed.length, total: out.total,
       ...(parsed.tabs ? { tabs: parsed.tabs, left_out: parsed.left_out } : {}), ...(parsed.only_linked ? { only_linked: true } : {}) };
@@ -205,19 +216,21 @@ export const googleSheetRoutes: Route[] = [
       const where = parseSheetUrl(url);
       if (!where) fail(422, 'validation_error', 'Paste the Google Sheet link (it looks like https://docs.google.com/spreadsheets/d/…).');
       const loc = where as NonNullable<typeof where>;
-      await readSheet({ ...loc, name: 'sheet', all_tabs: true }); // throws a clear message when no tab has a name / company / e-mail column
       const links = await loadLinks(ctx);
       if (links.some((l) => l.sheet_id === loc.sheet_id)) fail(409, 'conflict', 'This spreadsheet is already connected. Tick "All tabs" on it below to bring in its other tabs too.');
+      const name = String(req.body?.name ?? '').trim().slice(0, 120) || `Sheet ${links.length + 1}`;
+      const id = crypto.randomUUID();
+      tell(id, 'Reading the sheet…');
+      const parsed = await readSheet({ ...loc, name, all_tabs: true }); // throws a clear message when no tab has a name / company / e-mail column
       const link: SheetLink = {
-        id: crypto.randomUUID(),
-        name: String(req.body?.name ?? '').trim().slice(0, 120) || `Sheet ${links.length + 1}`,
+        id, name,
         url, ...loc,
         auto: req.body?.auto !== false, all_tabs: true,
         created_at: nowIso(), created_by: ctx.userId,
         last_synced_at: null, last_result: null,
       };
       await saveLinks(ctx, [...links, link]);
-      const result = await syncOne(ctx, link);
+      const result = await syncOne(ctx, link, parsed);
       await noteResults(ctx, new Map([[link.id, result]]));
       return { link, result };
     },
