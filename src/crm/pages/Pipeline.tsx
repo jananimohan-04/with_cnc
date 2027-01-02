@@ -587,7 +587,9 @@ export default function Pipeline() {
       })()}
 
       {board.data && board.data.data.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="lead-bar">
+        {/* crm.css keeps this in one line where there is room */}
+        <div className="pipe-line flex flex-wrap items-center gap-2">
           <label className="relative min-w-[200px] flex-1 sm:max-w-xs">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-ink-3" aria-hidden />
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, company, phone…" aria-label="Search the board"
@@ -629,6 +631,7 @@ export default function Pipeline() {
             </span>
           </div>
           {pageButtons}
+        </div>
         </div>
       ) : null}
 

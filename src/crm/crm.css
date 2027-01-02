@@ -285,4 +285,13 @@
   .crm-root .lead-filters-line > select { min-width: 0; width: 138px; padding-left: 8px !important; padding-right: 20px !important; }
   .crm-root .lead-filters-line > button { flex-shrink: 0; white-space: nowrap; padding-left: 6px; padding-right: 6px; }
   .crm-root .lead-filters-line > select + select { width: 114px; }
+
+  /* Sales Pipeline: search, filters, totals and buttons in one line. When the amounts get long, the search and the
+     filters give way; the amounts and the buttons stay whole. */
+  .crm-root .pipe-line { flex-wrap: nowrap; gap: 6px; }
+  .crm-root .pipe-line > label { min-width: 110px; }
+  .crm-root .pipe-line > select { min-width: 70px; max-width: 150px; flex-shrink: 1; text-overflow: ellipsis; }
+  .crm-root .pipe-line > button { flex-shrink: 0; }
+  .crm-root .pipe-line > div { flex-wrap: nowrap; flex-shrink: 0; white-space: nowrap; gap: 5px; }
+  .crm-root .pipe-line > div > span { padding-left: 7px; padding-right: 7px; }
 }
