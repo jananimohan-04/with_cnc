@@ -327,6 +327,10 @@ export const PAGE_TEACHINGS: Record<string, { en: string; ta: string }> = {
   '/finance/budget': {
     en: `Welcome to Budget Planning! Choose a month, write what you expect to earn and spend, then press Save Plan.
 
+    "Customer-wise" keeps a separate plan for one customer; it is never added to the company's plan.
+
+    "+ Add category" puts a category in the table, or makes a new one of your own.
+
     "Copy Last Month's Plan" fills only the empty lines.
 
     Open "Planned vs Actual" to see the plan beside the real figures. BI fetches them by itself; you never type them.`,

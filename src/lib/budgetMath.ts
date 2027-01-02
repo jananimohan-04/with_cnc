@@ -2,10 +2,11 @@
 import { toPaise } from '@/lib/format';
 
 export type BudgetSide = 'INCOME' | 'EXPENSE';
-export type BudgetKey = 'sales' | 'other_income' | 'materials' | 'inventory' | 'direct' | 'salaries' | 'power' | 'repairs' | 'depreciation' | 'other';
+/** 'sales', 'power' ... for the standard categories, 'c:<id>' for a category the company added itself. */
+export type BudgetKey = string;
 export type BudgetSource = 'books' | 'bank' | 'bills' | 'attendance';
 
-/** The ten lines of every plan. `from` says where BI takes the actual amount (budget_actuals in the database). */
+/** The ten standard categories. `from` says where BI takes the actual amount (budget_actuals in the database). */
 export const CATEGORIES: { key: BudgetKey; side: BudgetSide; name: string; from: string }[] = [
   { key: 'sales', side: 'INCOME', name: 'Sales Revenue', from: 'Invoices by invoice date, without GST, less credit notes. Quotations, proforma and cancelled invoices are not counted.' },
   { key: 'other_income', side: 'INCOME', name: 'Other Income', from: 'Entries on other income ledgers, and bank receipts with a type such as Other Income or Interest.' },
@@ -26,11 +27,22 @@ export interface ActualLine {
   account_id: string | null;
   /** every ledger account of the category */
   account_ids: string[];
+  side: BudgetSide;
+  /** only for a category the company added itself */
+  category_id: string | null;
+  name: string | null;
+  /** false: BI does not record this for one customer */
+  known: boolean;
   amount: string;
   entries: number;
   sources: { from: BudgetSource; amount: string; entries: number }[];
 }
-export interface PlanLine { account_id: string; month: string; amount: string | number; note: string | null }
+export interface PlanLine { account_id: string | null; category_id: string | null; month: string; amount: string | number; note: string | null }
+
+export interface Category { key: BudgetKey; side: BudgetSide; name: string }
+/** Every category of the company: the ten standard ones, then its own. */
+export const categoriesOf = (actuals: ActualLine[]): Category[] =>
+  actuals.map((a) => ({ key: a.key, side: a.side, name: a.name ?? CATEGORIES.find((c) => c.key === a.key)?.name ?? a.key }));
 
 const two = (n: number) => String(n).padStart(2, '0');
 /** "2026-12" and -1 -> "2026-11" */
@@ -57,23 +69,26 @@ export function fromPaise(p: bigint): string {
 export const sum = (values: (string | number)[]) => fromPaise(values.reduce<bigint>((t, v) => t + toPaise(v), 0n));
 export const minus = (a: string | number, b: string | number) => fromPaise(toPaise(a) - toPaise(b));
 
+const isOf = (a: ActualLine, p: PlanLine) => (p.category_id ? p.category_id === a.category_id : !!p.account_id && a.account_ids.includes(p.account_id));
+
 export interface PlannedCategory { amount: string; note: string }
 /** The saved lines of one month -> the amount and note of each category. Older plans with several ledgers of one
     category are added together. */
-export function planByCategory(actuals: ActualLine[], plans: PlanLine[]): Partial<Record<BudgetKey, PlannedCategory>> {
-  const out: Partial<Record<BudgetKey, PlannedCategory>> = {};
+export function planByCategory(actuals: ActualLine[], plans: PlanLine[]): Record<BudgetKey, PlannedCategory> {
+  const out: Record<BudgetKey, PlannedCategory> = {};
   for (const a of actuals) {
-    const mine = plans.filter((p) => a.account_ids.includes(p.account_id));
+    const mine = plans.filter((p) => isOf(a, p));
     if (mine.length) out[a.key] = { amount: String(Number(sum(mine.map((p) => p.amount)))), note: mine.map((p) => p.note?.trim()).filter(Boolean).join('; ').slice(0, 300) };
   }
   return out;
 }
 
-/** What to save for one category: the amount on its own ledger, and nothing on the others it was added up from. */
-export function linesToSave(line: ActualLine, plans: PlanLine[], amount: string | null, note: string): { account_id: string; amount: string | null; note: string }[] {
-  if (!line.account_id) return [];
-  return [{ account_id: line.account_id, amount, note },
-    ...plans.filter((p) => p.account_id !== line.account_id && line.account_ids.includes(p.account_id)).map((p) => ({ account_id: p.account_id, amount: null, note: '' }))];
+export interface SaveLine { account_id?: string; category_id?: string; amount: string | null; note: string }
+/** What to save for one category: the amount on its own ledger (or own category), and nothing on the others it was added up from. */
+export function linesToSave(line: ActualLine, plans: PlanLine[], amount: string | null, note: string): SaveLine[] {
+  const home: SaveLine | null = line.category_id ? { category_id: line.category_id, amount, note } : line.account_id ? { account_id: line.account_id, amount, note } : null;
+  if (!home) return [];
+  return [home, ...plans.filter((p) => isOf(line, p) && p.account_id && p.account_id !== home.account_id).map((p) => ({ account_id: p.account_id!, amount: null, note: '' }))];
 }
 
 /** good: within the plan (expense) or reached (income); bad: over the plan / below the target; none: no transactions yet. */
@@ -87,32 +102,35 @@ export interface Compared {
   /** actual as a whole-number % of the plan; null without a plan */
   used: number | null;
   mood: Mood;
+  /** false: BI has no figure for this (expenses of one customer) */
+  known: boolean;
 }
-export function compare(side: BudgetSide, planned: string | null, actual: string, entries: number): Compared {
+export function compare(side: BudgetSide, planned: string | null, actual: string, entries: number, known = true): Compared {
   const diff = minus(actual, planned ?? 0);
   const p = toPaise(planned ?? 0), d = toPaise(diff);
-  return { planned, actual, diff, used: p > 0n ? Number((toPaise(actual) * 100n) / p) : null, mood: !entries ? 'none' : (side === 'INCOME' ? d >= 0n : d <= 0n) ? 'good' : 'bad' };
+  return { planned, actual, diff, known, used: known && p > 0n ? Number((toPaise(actual) * 100n) / p) : null, mood: !entries || !known ? 'none' : (side === 'INCOME' ? d >= 0n : d <= 0n) ? 'good' : 'bad' };
 }
 
 export interface ComparedRow extends Compared { key: BudgetKey; side: BudgetSide; name: string; entries: number; sources: BudgetSource[] }
 export interface MonthCompared { rows: ComparedRow[]; income: Compared; expense: Compared; profit: Compared; hasPlan: boolean }
+/** Every category that is planned or has transactions (and always Sales Revenue), with the totals of all of them. */
 export function compareMonth(actuals: ActualLine[], plans: PlanLine[]): MonthCompared {
   const plan = planByCategory(actuals, plans);
-  const rows = CATEGORIES.map((c): ComparedRow => {
-    const a = actuals.find((x) => x.key === c.key);
-    const entries = a?.entries ?? 0;
-    return { key: c.key, side: c.side, name: c.name, entries, sources: (a?.sources ?? []).map((s) => s.from), ...compare(c.side, plan[c.key] ? sum([plan[c.key]!.amount]) : null, sum([a?.amount ?? 0]), entries) };
-  });
+  const rows = categoriesOf(actuals).map((c): ComparedRow => {
+    const a = actuals.find((x) => x.key === c.key)!;
+    const entries = a.entries;
+    return { key: c.key, side: c.side, name: c.name, entries, sources: a.sources.map((s) => s.from), ...compare(c.side, plan[c.key] ? sum([plan[c.key]!.amount]) : null, sum([a.amount]), entries, a.known) };
+  }).filter((r) => r.planned !== null || r.entries > 0 || r.key === 'sales');
   const hasPlan = rows.some((r) => r.planned !== null);
   const total = (side: BudgetSide) => {
     const of = rows.filter((r) => r.side === side);
-    return { planned: sum(of.map((r) => r.planned ?? 0)), actual: sum(of.map((r) => r.actual)), entries: of.reduce((n, r) => n + r.entries, 0) };
+    return { planned: sum(of.map((r) => r.planned ?? 0)), actual: sum(of.map((r) => r.actual)), entries: of.reduce((n, r) => n + r.entries, 0), known: actuals.some((a) => a.side === side && a.known) };
   };
   const i = total('INCOME'), e = total('EXPENSE');
   return {
     rows, hasPlan,
-    income: compare('INCOME', i.planned, i.actual, i.entries),
-    expense: compare('EXPENSE', e.planned, e.actual, e.entries),
-    profit: compare('INCOME', minus(i.planned, e.planned), minus(i.actual, e.actual), i.entries + e.entries),
+    income: compare('INCOME', i.planned, i.actual, i.entries, i.known),
+    expense: compare('EXPENSE', e.planned, e.actual, e.entries, e.known),
+    profit: compare('INCOME', minus(i.planned, e.planned), minus(i.actual, e.actual), i.entries + e.entries, i.known && e.known),
   };
 }
