@@ -14,6 +14,7 @@ import {
   Archive,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { supabase } from '@/lib/supabase';
 import { isTauri } from '@/lib/desktop/isTauri';
 import { checkAndUpdateNow } from '@/lib/desktop/updater';
 import { useHeaderKpis } from '@/contexts/HeaderKpiContext';
@@ -55,6 +56,18 @@ export function Topbar({
   const { from: globalFrom, to: globalTo, isAllTime: globalAllTime } = useDateRange();
 
   const displayName = profile?.full_name || profile?.email || '';
+  // a User may be called "Sales" (Employees & Users): the same access, another name
+  const [isSales, setIsSales] = useState(false);
+  const userId = profile?.role === 'USER' ? profile.id : null;
+  useEffect(() => {
+    setIsSales(false);
+    if (!userId) return;
+    let live = true;
+    void supabase.from('company_users').select('is_sales').eq('id', userId).maybeSingle()
+      .then(({ data }) => { if (live) setIsSales(!!(data as { is_sales?: boolean } | null)?.is_sales); });
+    return () => { live = false; };
+  }, [userId]);
+  const roleText = isSales ? 'Sales' : ROLE_LABELS[profile?.role ?? ''] ?? '';
   const initials = displayName.split(/[s@.]+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join('');
 
   useEffect(() => {
@@ -220,7 +233,7 @@ export function Topbar({
           </div>
           <div className="tb-name hidden lg:flex items-center gap-1.5 text-left leading-none min-w-0">
             <p className="text-[9px] font-bold text-slate-700 max-w-[120px] truncate">{displayName}</p>
-            <span className="text-[8px] text-slate-400 font-medium uppercase tracking-wider whitespace-nowrap">· {ROLE_LABELS[profile?.role ?? ''] ?? ''}</span>
+            <span className="text-[8px] text-slate-400 font-medium uppercase tracking-wider whitespace-nowrap">· {roleText}</span>
           </div>
           <ChevronDown size={12} className="text-slate-400" />
         </button>
@@ -230,7 +243,7 @@ export function Topbar({
               <p className="text-sm font-bold text-slate-800 truncate">{displayName}</p>
               <p className="text-xs text-slate-500 mt-0.5 truncate">{profile?.email}</p>
               <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mt-2">
-                {ROLE_LABELS[profile?.role ?? '']}
+                {roleText}
               </p>
             </div>
             {/* Company: switchable by the Super Admin and the support team (only the companies open to support), read-only for everyone else */}

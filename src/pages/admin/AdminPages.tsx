@@ -60,6 +60,8 @@ interface UserRow {
   mobile?: string | null;
   retail_role?: string | null;
   support_read_only?: boolean;
+  /** shown as "Sales": a User in every other way (20270122000000_sales_role.sql) */
+  is_sales?: boolean;
 }
 
 /** A Retail Store role (sales partner tier, content writer, finance...), kept by the Retail Store backend. */
@@ -71,6 +73,7 @@ const ROLE_LABELS: Record<ErpRole, string> = {
   USER: 'User',
   SUPPORT: 'Support team',
 };
+const roleName = (u: { role: ErpRole; is_sales?: boolean }) => (u.role === 'USER' && u.is_sales ? 'Sales' : ROLE_LABELS[u.role] ?? u.role);
 
 /** Super Admin and support team accounts have no company of their own. */
 const spansCompanies = (role: ErpRole) => role === 'SUPER_ADMIN' || role === 'SUPPORT';
@@ -146,7 +149,7 @@ function PartnerTree({ mainId, links, companies, onOpen }: { mainId: string; lin
 // User Management
 // ======================================================================================
 
-const emptyUserForm = { id: null as string | null, full_name: '', email: '', role: 'USER' as ErpRole, status: 'Active' as 'Active' | 'Inactive', company_id: '', mobile: '', retail_role: '', terms: false, support_read_only: false,
+const emptyUserForm = { id: null as string | null, full_name: '', email: '', role: 'USER' as ErpRole, status: 'Active' as 'Active' | 'Inactive', company_id: '', mobile: '', retail_role: '', terms: false, support_read_only: false, is_sales: false,
   // demo access ('' = follow the company setting, 'none' = no demo, or a demo company id), changes allowed, demo menus (null = same as their account)
   demo_choice: '', demo_edit: false, demo_menus: null as string[] | null,
   // name and mobile are kept in the employee entry: not asked again here
@@ -231,6 +234,7 @@ export function UsersPage({ embeddedCompanyId, people }: { embeddedCompanyId?: s
   const [viewingJd, setViewingJd] = useState<JobDescription | null>(null);
   const [targetUserForJd, setTargetUserForJd] = useState<UserRow | null>(null);
 
+  const [salesReady, setSalesReady] = useState(false); // the "Sales" role is offered once its SQL has been run
   const loadUsers = useCallback(async () => {
     setLoading(true);
     const [usersRes, jdsRes, mapRes] = await Promise.all([
@@ -248,7 +252,10 @@ export function UsersPage({ embeddedCompanyId, people }: { embeddedCompanyId?: s
     // View only for support team members (column added by 20261205000000_support_team.sql)
     const sup = await supabase.from('company_users').select('id, support_read_only').eq('role', 'SUPPORT');
     const roById = new Map(((sup.error ? [] : sup.data) as any[]).map(x => [x.id, !!x.support_read_only]));
-    setUsers(((usersRes.data as any[]) || []).map(u => ({ ...u, mobile: extraById.get(u.id)?.mobile ?? null, retail_role: extraById.get(u.id)?.retail_role ?? null, support_read_only: roById.get(u.id) ?? false, company_name: u.companies?.company_name ?? (u.role === 'SUPER_ADMIN' ? 'All companies' : u.role === 'SUPPORT' ? 'Companies open to support' : '—') })));
+    const sales = await supabase.from('company_users').select('id').eq('is_sales', true);
+    const salesIds = new Set(((sales.error ? [] : sales.data) as any[]).map(x => x.id));
+    setSalesReady(!sales.error);
+    setUsers(((usersRes.data as any[]) || []).map(u => ({ ...u, is_sales: salesIds.has(u.id), mobile: extraById.get(u.id)?.mobile ?? null, retail_role: extraById.get(u.id)?.retail_role ?? null, support_read_only: roById.get(u.id) ?? false, company_name: u.companies?.company_name ?? (u.role === 'SUPER_ADMIN' ? 'All companies' : u.role === 'SUPPORT' ? 'Companies open to support' : '—') })));
     setAllJds(jdsRes);
     setUserJdMap(mapRes);
     setLoading(false);
@@ -279,7 +286,7 @@ export function UsersPage({ embeddedCompanyId, people }: { embeddedCompanyId?: s
   };
 
   const openEdit = (u: UserRow, from?: FromEmployee) => {
-    setForm({ ...emptyUserForm, id: u.id, full_name: u.full_name, email: u.email, role: u.role, status: u.status, company_id: u.company_id ?? '', mobile: u.mobile ?? '', retail_role: u.retail_role ?? '', terms: false, support_read_only: !!u.support_read_only,
+    setForm({ ...emptyUserForm, id: u.id, full_name: u.full_name, email: u.email, role: u.role, status: u.status, company_id: u.company_id ?? '', mobile: u.mobile ?? '', retail_role: u.retail_role ?? '', terms: false, support_read_only: !!u.support_read_only, is_sales: !!u.is_sales,
       ...(from ? { full_name: from.full_name || u.full_name, mobile: from.mobile || (u.mobile ?? ''), from_employee: true } : {}) });
     if (isSuperAdmin && demoInfo.ready) {
       void supabase.from('company_users').select('demo_company_id, demo_blocked, demo_read_only, demo_modules').eq('id', u.id).maybeSingle().then(({ data }) => {
@@ -351,6 +358,12 @@ export function UsersPage({ embeddedCompanyId, people }: { embeddedCompanyId?: s
       setSaving(false);
       setFormError(error.message);
       return { error: error.message, data: null };
+    }
+    // "Sales" or plain "User": the same access, another name
+    if (salesReady && next.role === 'USER') {
+      const uid = next.id || (savedData as any)?.id;
+      const { error: sErr } = uid ? await supabase.rpc('erp_set_user_sales', { p_user_id: uid, p_sales: next.is_sales }) : { error: null };
+      if (sErr) { setSaving(false); setFormError('The person was saved, but the Sales role was not: ' + sErr.message); await loadUsers(); return { error: sErr.message, data: savedData }; }
     }
     // support team: View only (Super Admin only)
     if (next.role === 'SUPPORT' && isSuperAdmin) {
@@ -483,7 +496,7 @@ export function UsersPage({ embeddedCompanyId, people }: { embeddedCompanyId?: s
     )},
     { key: 'email', label: 'Email', sortable: true, render: (r) => <span className="text-sm text-slate-600">{r.email}</span> },
     { key: 'company_name', label: 'Company', sortable: true, render: (r) => <span className="text-sm text-slate-600">{r.company_name}</span> },
-    { key: 'role', label: 'Role', sortable: true, render: (r) => <Badge variant={r.role === 'USER' ? 'neutral' : 'brand'}>{ROLE_LABELS[r.role]}</Badge> },
+    { key: 'role', label: 'Role', sortable: true, render: (r) => <Badge variant={r.role === 'USER' ? 'neutral' : 'brand'}>{roleName(r)}</Badge> },
     {
       key: 'jd',
       label: 'Job Description',
@@ -559,7 +572,7 @@ export function UsersPage({ embeddedCompanyId, people }: { embeddedCompanyId?: s
     return visibleUsers.filter(u =>
       (u.full_name || '').toLowerCase().includes(q) ||
       (u.email || '').toLowerCase().includes(q) ||
-      (u.role || '').toLowerCase().includes(q) ||
+      (u.role || '').toLowerCase().includes(q) || roleName(u).toLowerCase().includes(q) ||
       (u.company_name || '').toLowerCase().includes(q)
     );
   }, [visibleUsers, search]);
@@ -575,7 +588,7 @@ export function UsersPage({ embeddedCompanyId, people }: { embeddedCompanyId?: s
         u.full_name || '',
         u.email || '',
         u.company_name || '',
-        ROLE_LABELS[u.role] || u.role,
+        roleName(u),
         u.status || '',
         formatDate(u.created_at),
       ]),
@@ -666,7 +679,7 @@ export function UsersPage({ embeddedCompanyId, people }: { embeddedCompanyId?: s
   const link: PeopleLink | null = people ? {
     users: visibleUsers,
     loading,
-    roleLabel: (u) => ROLE_LABELS[u.role as ErpRole] ?? u.role,
+    roleLabel: (u) => roleName(u as UserRow),
     jdTitle: (u) => allJds.find(j => j.id === getUserJdId(userJdMap, u as UserRow))?.title ?? null,
     canEdit: (u) => canEdit(u as UserRow),
     create: (from) => openCreate(from),
@@ -762,8 +775,10 @@ export function UsersPage({ embeddedCompanyId, people }: { embeddedCompanyId?: s
             )}
           </FormField>
           <FormField label="Role" required>
-            <select className={inputClass} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as ErpRole })} disabled={roleOptions.length === 1}>
+            <select className={inputClass} value={form.role === 'USER' && form.is_sales ? 'SALES' : form.role}
+              onChange={(e) => setForm({ ...form, is_sales: e.target.value === 'SALES', role: e.target.value === 'SALES' ? 'USER' : e.target.value as ErpRole })} disabled={roleOptions.length === 1}>
               {roleOptions.map(r => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+              {salesReady && <option value="SALES">Sales</option>}
             </select>
           </FormField>
           {isSuperAdmin && form.role === 'SUPPORT' && (
@@ -1009,7 +1024,7 @@ export function UsersPage({ embeddedCompanyId, people }: { embeddedCompanyId?: s
             <dt className="text-slate-500">Name</dt><dd className="col-span-2 font-medium text-slate-800">{viewing.full_name || '—'}</dd>
             <dt className="text-slate-500">Email</dt><dd className="col-span-2 font-medium text-slate-800 break-all">{viewing.email}</dd>
             <dt className="text-slate-500">Company</dt><dd className="col-span-2 font-medium text-slate-800">{viewing.company_name}</dd>
-            <dt className="text-slate-500">Role</dt><dd className="col-span-2 font-medium text-slate-800">{ROLE_LABELS[viewing.role]}</dd>
+            <dt className="text-slate-500">Role</dt><dd className="col-span-2 font-medium text-slate-800">{roleName(viewing)}</dd>
             <dt className="text-slate-500">Status</dt><dd className="col-span-2 font-medium text-slate-800">{viewing.status}</dd>
             <dt className="text-slate-500">Job Description</dt>
             <dd className="col-span-2 font-medium text-slate-800">
@@ -2721,6 +2736,7 @@ export function PermissionEditor({ userId, userEmail, userRole, companyId, compa
 
 interface AccessUser {
   id: string;
+  is_sales?: boolean;
   email: string;
   full_name: string;
   role: ErpRole;
@@ -2750,7 +2766,10 @@ export function AccessPage() {
       .select('id, email, full_name, role, status, company_id, companies!company_users_company_id_fkey(company_name)')
       .order('created_at', { ascending: false });
     if (error) console.error('Failed to load users:', error);
+    const sales = await supabase.from('company_users').select('id').eq('is_sales', true);
+    const salesIds = new Set(((sales.error ? [] : sales.data) as any[]).map((x) => x.id));
     const rows = ((data as any[]) || []).map((u) => ({
+      is_sales: salesIds.has(u.id),
       id: u.id, email: u.email, full_name: u.full_name, role: u.role, status: u.status,
       company_id: u.company_id, company_name: u.companies?.company_name ?? (u.role === 'SUPER_ADMIN' ? 'All companies' : '—'),
     }));
@@ -2935,7 +2954,7 @@ export function AccessPage() {
                             <span className="min-w-0 flex-1">
                               <span className="block text-[13px] font-semibold text-slate-700 truncate">{u.full_name || u.email}</span>
                               <span className="block text-[11px] text-slate-400 truncate">
-                                {ROLE_LABELS[u.role] ?? u.role} · {u.status}
+                                {roleName(u)} · {u.status}
                                 {mc === undefined ? '' : mc === -2 ? ' · full access (role)' : ` · ${mc} modules`}
                               </span>
                             </span>
